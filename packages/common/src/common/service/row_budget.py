@@ -28,7 +28,10 @@ its own deadline waiting, as the public parents' in-flight cap
 Work a claim covers can run in a worker thread that outlives the coroutine awaiting it:
 a store read or write cut off by its deadline, or a call cancelled at the call limit.
 `RowClaim.hold_through` runs such work so the claim gives its rows back only once the
-work and the claim's `with` block have both ended.
+work and the claim's `with` block have both ended. Every such work waits on a worker
+thread, which no cancellation ends, so the process's shutdown leaves it running and its
+rows held until the thread returns; a store's own close waits for its threads
+(`common.service.threads.ThreadCalls`).
 
 Every count changes under one lock, so claims from threads and from concurrent
 coroutines on one event loop see one consistent count.
@@ -140,7 +143,11 @@ class RowClaim:
         until it ends. A deadline or a cancellation that stops the awaiting coroutine
         leaves `work` running, as it leaves a worker thread running, and a `release`
         in the meantime gives the rows back only when `work` ends. Work that then
-        fails has no caller left to raise to, so its exception is logged."""
+        fails has no caller left to raise to, so its exception is logged.
+
+        Every caller passes work that waits on a worker thread (a store call, a decode),
+        which no cancellation ends, so the process lifecycle does not keep it: the
+        shutdown leaves it running, and its rows held, until the thread returns."""
         name = getattr(work, "__qualname__", repr(work))
         task = asyncio.ensure_future(work)
         self._work.add(task)

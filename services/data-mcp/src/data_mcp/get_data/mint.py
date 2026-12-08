@@ -33,6 +33,7 @@ from common.reading.breakdown_labels import (
 )
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
+from common.service.lifecycle import LIFECYCLE
 from common.service.logging import JSON_FIELDS
 from fastmcp.exceptions import ResourceError
 from fastmcp.tools import ToolResult
@@ -95,7 +96,7 @@ from data_mcp.get_data.statistics_digest import render_get_data_digest, summaris
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import facet_issues_from
-from data_mcp.settings import Settings
+from data_mcp.settings import Settings, settings
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import DEADLINE_RETRY_AFTER_S, current_call_budget
@@ -163,19 +164,26 @@ type _MintOutcome = httpx2.Response | ToolRefusal | UpstreamError
 
 @dataclass(eq=False)
 class _OpenPost:
-    """One mint POST still open (`_post_mint`): the task that sends it, the future set
-    when it ends, to its outcome, to `None` when it was never written out, or cancelled
-    when it was written out and ended without one, and how many calls wait on it.
+    """One mint POST still open (`_post_mint`): the task that sends it, whether its
+    body was written out, its ledger slot, when it started, whether its sender's budget
+    waits out apis' synchronous mint, and how many calls wait on it. Every call that
+    waits on it reads how it ended from `task` itself, which is done before its done
+    callback (`_post_ended`) runs.
 
     The POST runs in a task of its own, under its own bound (`_send_mint`), so the call
     that sent it and the calls that joined it wait on it alike, each until its own
     deadline. It runs while any of them waits, and the last to stop waiting closes it,
-    so a POST no call waits on ends when its sender stops waiting, as it did when it
-    ran inside that call. apis runs on a mint whose client went away (`_send_mint`).
+    so a POST no call waits on ends when its sender stops waiting. apis runs on a
+    mint whose client went away (`_send_mint`).
+    A call that stops waiting before the POST answers, sender or joiner alike, refuses
+    by the POST's state at that moment (`left_unanswered`).
     """
 
     task: asyncio.Task[_MintOutcome]
-    ended: asyncio.Future[_MintOutcome | None]
+    written: _WrittenOut
+    held: HeldMint | None
+    started_at: float
+    waits_out_sync_mint: bool
     waiting: int = 0
 
     async def wait(self, timeout_s: float) -> None:
@@ -183,17 +191,56 @@ class _OpenPost:
         other call waits on it."""
         self.waiting += 1
         try:
-            await asyncio.wait({self.ended}, timeout=max(timeout_s, 0.0))
+            await asyncio.wait({self.task}, timeout=max(timeout_s, 0.0))
         finally:
             self.waiting -= 1
             if self.waiting == 0 and not self.task.done():
                 self.task.cancel()
                 await asyncio.wait({self.task})
 
+    def left_unanswered(self, *, spec_id: str, waited_s: float, now: float) -> ToolRefusal:
+        """The refusal of a call that stopped waiting `waited_s` before the POST
+        answered, by the POST's state at `now`.
+
+        A POST still open, since another call waits on it, refuses `mint_rejoinable`:
+        a repeat call joins it. One closed before its body was written out refuses
+        `mint_not_sent`, since apis started nothing. One closed after refuses
+        `mint_unanswered`, since apis may still be running it, for the window its
+        ledger slot holds the request.
+        """
+        if not self.task.done():
+            return ToolRefusal.mint_rejoinable(
+                spec_id=spec_id, waited_s=waited_s, retry_after_s=DEADLINE_RETRY_AFTER_S
+            )
+        if not self.written.sent:
+            return ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+        return ToolRefusal.mint_unanswered(
+            spec_id=spec_id,
+            elapsed_s=now - self.started_at,
+            retry_after_s=_unanswered_retry_after_s(self.held, now=now),
+            waits_out_sync_mint=self.waits_out_sync_mint,
+        )
+
+
+def _unanswered_retry_after_s(held: HeldMint | None, *, now: float) -> float:
+    """The wait a call that got no answer to a written POST is told: what is left at
+    `now` of the window its ledger slot `held` holds the request for, and never less
+    than `DEADLINE_RETRY_AFTER_S`, which is all a POST the ledger does not count, or one
+    whose window has ended, is told."""
+    if held is None:
+        return DEADLINE_RETRY_AFTER_S
+    return max(held.expires_at - now, DEADLINE_RETRY_AFTER_S)
+
 
 # Each mint POST still open, under its caller class and request key (`_post_mint`).
 # Per process. Only the POST that added an entry removes it, when it ends.
 _open_mint_posts: dict[tuple[bool, str], _OpenPost] = {}
+
+
+def _not_sent_at_shutdown(spec_id: str) -> ToolRefusal:
+    """The refusal of a mint call made once the process lifecycle's gate has shut: no
+    POST is sent or joined, so apis started nothing (`mint_not_sent`)."""
+    return ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
 
 
 def _open_post_for(request_key: str, *, joins_outside: bool) -> _OpenPost | None:
@@ -901,7 +948,7 @@ async def _post_mint(
     `UpstreamError` it raised, which is raised here. An outside call that joins counts
     among the calls waiting for a mint slot (`MintLedger.joining`), since it holds one of
     the combined server's in-flight slots as they do, and refuses
-    `mint_joined_unanswered` at once when `settings.external_mint_waiters` calls wait. When that POST was never
+    `mint_rejoinable` at once when `settings.external_mint_waiters` calls wait. When that POST was never
     written out (`on_sent`), or apis declined it as a background mint, apis started
     nothing, and the call posts its own. The harness posts a card's mints
     in the background before the user approves it (`harness.pipeline.early_mint`), and the run
@@ -910,14 +957,23 @@ async def _post_mint(
     An outside call takes its slot in `_mint_ledger` first (`_admit_external_mint`),
     waiting for one when every slot is held, and registers its POST only once admitted,
     so no other call joins a POST that may never be sent. A POST of the same request
-    that opens during the wait ends the wait, and the call joins it.
+    that opens during the wait ends the wait, and the call joins it. So does the gate
+    shutting, seen when the wait next wakes, and the call refuses `mint_not_sent`.
 
     The POST runs in a task of its own (`_OpenPost`) with the call's context, so apis
     sees the caller that sent it, and this call waits on it like any call that joins
-    it: until what `deadline` leaves before `post_mint_reserve_s`, the end its POST
-    had when it ran inside the call. A POST still open then refuses `mint_unanswered`,
-    or `mint_not_sent` when its body's write had not begun, as a POST cut at that
-    moment did (`_send_mint`), and runs on while another call waits on it.
+    it: until what `deadline` leaves before `post_mint_reserve_s`. A POST that has
+    not answered by then refuses by its state as the call leaves
+    (`_OpenPost.left_unanswered`): `mint_rejoinable` while another call waits on it
+    and it runs on, else `mint_unanswered`, or `mint_not_sent` when its body's write
+    had not begun, the refusal `_send_mint` gives a POST cut before its write.
+
+    Once the process lifecycle's gate has shut (`common.service.lifecycle.LIFECYCLE`),
+    the upstream client closes after the drain, so the call neither joins an open POST
+    nor sends one: it refuses `mint_not_sent`, as the sender of a POST closed unwritten
+    does. The gate is read before every lookup of an open POST and again once the call
+    holds its slot, before it registers its own; the lifecycle keeps the POST's task,
+    so its shutdown ends it.
 
     Every POST is held open per process, in `_open_mint_posts`, from before it is
     sent until it ends, answered, failed or cancelled, and only that POST removes
@@ -935,7 +991,12 @@ async def _post_mint(
     # was never sent waits only what is left of it.
     slot_wait_ends = deadline.clock() + _MINT_SLOT_WAIT_S
     while True:
-        while (open_post := _open_post_for(request_key, joins_outside=joins_outside)) is not None:
+        # The gate is read before every lookup: a POST joined here may end unwritten
+        # under the drain while another of the request stays open, which this call must
+        # not join.
+        while LIFECYCLE.admitting and (
+            (open_post := _open_post_for(request_key, joins_outside=joins_outside)) is not None
+        ):
             if admission is not None:
                 return background_result(spec_id=spec_id, outcome="joined")
             seat = (
@@ -946,7 +1007,7 @@ async def _post_mint(
             with seat as seated:
                 if not seated:
                     return to_tool_result(
-                        ToolRefusal.mint_joined_unanswered(
+                        ToolRefusal.mint_rejoinable(
                             spec_id=spec_id, waited_s=0.0, retry_after_s=DEADLINE_RETRY_AFTER_S
                         )
                     )
@@ -955,6 +1016,9 @@ async def _post_mint(
                 raise joined
             if joined is not None:
                 return to_tool_result(joined) if isinstance(joined, ToolRefusal) else joined
+        if not LIFECYCLE.admitting:
+            held = _not_sent_at_shutdown(spec_id)
+            break
         held = await _admit_external_mint(
             request_key=request_key,
             spec_id=spec_id,
@@ -962,6 +1026,13 @@ async def _post_mint(
             deadline=deadline,
             slot_wait_ends=slot_wait_ends,
         )
+        if not LIFECYCLE.admitting:
+            # The gate shut while this call waited for a slot, which ended the wait
+            # without one, and a POST sent now would outlive the drain.
+            if isinstance(held, HeldMint):
+                _mint_ledger.release(held)
+            held = _not_sent_at_shutdown(spec_id)
+            break
         if _open_post_for(request_key, joins_outside=joins_outside) is None:
             break
         # A POST of this request opened while the call waited for a slot: join it.
@@ -987,31 +1058,25 @@ async def _post_mint(
         except UpstreamError as exc:
             return exc
 
-    started_at = deadline.clock()
+    budget = current_call_budget()
     post = _OpenPost(
-        task=asyncio.create_task(send(), context=contextvars.copy_context()),
-        ended=asyncio.get_running_loop().create_future(),
+        task=LIFECYCLE.keep(asyncio.create_task(send(), context=contextvars.copy_context())),
+        written=written,
+        held=held,
+        started_at=deadline.clock(),
+        waits_out_sync_mint=budget.waits_out_sync_mint,
     )
     post.task.add_done_callback(
-        functools.partial(_post_ended, post_key=post_key, post=post, written=written, held=held)
+        functools.partial(_post_ended, post_key=post_key, written=written, held=held)
     )
     _open_mint_posts[post_key] = post
     _mint_ledger.wake_waiters()
-    budget = current_call_budget()
     await post.wait(deadline.reserving(budget.post_mint_reserve_s).remaining())
     if not post.task.done() or post.task.cancelled():
         now = deadline.clock()
-        refusal = (
-            ToolRefusal.mint_unanswered(
-                spec_id=spec_id,
-                elapsed_s=now - started_at,
-                retry_after_s=DEADLINE_RETRY_AFTER_S if held is None else held.expires_at - now,
-                waits_out_sync_mint=budget.waits_out_sync_mint,
-            )
-            if written.sent
-            else ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+        return to_tool_result(
+            post.left_unanswered(spec_id=spec_id, waited_s=now - post.started_at, now=now)
         )
-        return to_tool_result(refusal)
     sent = post.task.result()
     if isinstance(sent, UpstreamError):
         raise sent
@@ -1022,25 +1087,18 @@ def _post_ended(
     task: asyncio.Task[_MintOutcome],
     *,
     post_key: tuple[bool, str],
-    post: _OpenPost,
     written: _WrittenOut,
     held: HeldMint | None,
 ) -> None:
-    """Remove the ended POST `post` from `_open_mint_posts` and settle its `ended`.
+    """Remove the ended POST `task` sends from `_open_mint_posts`.
 
     `held` is freed again when nothing was sent: `_send_mint` frees it on every such
     path, but a POST closed before its task first ran never reached `_send_mint`, and
     `MintLedger.release` leaves a freed slot alone.
     """
     del _open_mint_posts[post_key]
-    if not written.sent:
-        if held is not None:
-            _mint_ledger.release(held)
-        post.ended.set_result(None)
-    elif task.cancelled() or task.exception() is not None:
-        post.ended.cancel()
-    else:
-        post.ended.set_result(task.result())
+    if not written.sent and held is not None:
+        _mint_ledger.release(held)
 
 
 async def _joined_outcome(
@@ -1053,27 +1111,28 @@ async def _joined_outcome(
     once it holds its ledger slot (`_post_mint`), so no ledger refusal reaches a joiner.
 
     The call waits while `deadline` leaves more than `post_mint_reserve_s`, the most
-    its own POST could have waited (`_OpenPost.wait`). A POST still open then, or one
-    that ended cancelled after it was sent, refuses `mint_joined_unanswered`: apis may
-    still be running it, and a repeat call joins it again or finds the frame it built.
+    its own POST could have waited (`_OpenPost.wait`). A POST that has not answered by
+    then, or one that ended cancelled after it was sent, refuses by its state as the
+    call leaves (`_OpenPost.left_unanswered`): `mint_rejoinable` while another call
+    waits on it, and `mint_unanswered` for the ledger's window once this call, its last
+    waiter, closed it after its write, as its sender would.
     """
     budget = current_call_budget()
     joined_at = deadline.clock()
     await open_post.wait(deadline.reserving(budget.post_mint_reserve_s).remaining())
-    ended = open_post.ended
-    if ended.done() and not ended.cancelled():
-        outcome = ended.result()
+    task = open_post.task
+    if task.done() and not open_post.written.sent:
+        return None
+    if task.done() and not task.cancelled() and task.exception() is None:
+        outcome = task.result()
         if (
             isinstance(outcome, UpstreamError)
             and outcome.extensions.get(CONSTRAINT_ID_KEY) == BACKGROUND_DECLINED
         ):
             return None
         return outcome
-    return ToolRefusal.mint_joined_unanswered(
-        spec_id=spec_id,
-        waited_s=deadline.clock() - joined_at,
-        retry_after_s=DEADLINE_RETRY_AFTER_S,
-    )
+    now = deadline.clock()
+    return open_post.left_unanswered(spec_id=spec_id, waited_s=now - joined_at, now=now)
 
 
 class _WrittenOut:
@@ -1156,7 +1215,11 @@ async def _admit_external_mint(
             ),
         ),
         clock=deadline.clock,
-        join_open=lambda: _open_post_for(request_key, joins_outside=True) is not None,
+        # A shut gate ends the wait without a slot, before the open POSTs are read, and
+        # `_post_mint` then refuses `mint_not_sent`.
+        join_open=lambda: (
+            not LIFECYCLE.admitting or _open_post_for(request_key, joins_outside=True) is not None
+        ),
     )
 
 
@@ -1197,7 +1260,8 @@ async def _send_mint(
       on it): apis does not cancel a mint whose client went away,
       so `held` is marked ended (`MintLedger.post_ended`) and stays held until apis
       would have stopped running the mint, and an `UpstreamTransportError` refuses
-      `mint_unanswered` with the time left in that window.
+      `mint_unanswered` with the time left in that window, at least
+      `DEADLINE_RETRY_AFTER_S`.
     - Answered, by a frame or by an error: `held` is freed.
 
     Not retried: a timed-out mint upstream refuses cancellation, so a second POST
@@ -1242,7 +1306,7 @@ async def _send_mint(
         return ToolRefusal.mint_unanswered(
             spec_id=spec_id,
             elapsed_s=now - started_at,
-            retry_after_s=DEADLINE_RETRY_AFTER_S if held is None else held.expires_at - now,
+            retry_after_s=_unanswered_retry_after_s(held, now=now),
             waits_out_sync_mint=budget.waits_out_sync_mint,
         )
     except UpstreamError:
@@ -1441,7 +1505,7 @@ class RootMint:
 
 
 async def mint_recorded_root(
-    record: MintRecord, *, deadline: CallDeadline, settings: Settings | None = None
+    record: MintRecord, *, deadline: CallDeadline
 ) -> RootMint | QueuedOperation | ToolResult:
     """Mint the dataset `record` names again, with the `options` and `scope` it
     records, sent as recorded, and register the current frame of that rendering in
@@ -1471,7 +1535,6 @@ async def mint_recorded_root(
     Args:
         record: The mint record of the root to mint again.
         deadline: Bounds every step, as a `get_data` call's deadline does.
-        settings: This service's settings, read from the environment when `None`.
 
     Returns:
         A `RootMint` once the store holds the frame. A `QueuedOperation` for a mint
@@ -1479,10 +1542,10 @@ async def mint_recorded_root(
         which is `service_unavailable` with a wait when the mint succeeded and the
         frame could not be fetched or stored inside `deadline`.
     """
-    settings = settings or Settings()
+    config = settings()
     client = get_client()
     minted_response = await _mint_recorded_response(
-        client, record, settings=settings, deadline=deadline
+        client, record, settings=config, deadline=deadline
     )
     if isinstance(minted_response, ToolResult):
         return minted_response
@@ -1500,7 +1563,7 @@ async def mint_recorded_root(
 
     outcome = await materialise_and_register(
         manifest=_narrowed_to_rendering(manifest, options=options),
-        settings=settings,
+        settings=config,
         writer=current_writer(),
         options=options,
         scope=record.scope,
@@ -1622,24 +1685,27 @@ def _places_named(refs: Sequence[str], entity_labels: Mapping[str, str]) -> str:
     return f"{render_dcids(named, {})} and {unnamed} more {noun}"
 
 
-# The background mints whose POST is still open, so none is collected mid-flight
-# and `aclose_background_mints` can close them at shutdown.
-_background_mints: set[asyncio.Task[ToolResult]] = set()
-
-
 async def posted_in_background(
     mint: Callable[..., Coroutine[Any, Any, ToolResult]], *, spec_id: str
 ) -> ToolResult:
     """Run `mint` as a task of its own and answer once its POST is written out,
     with `background_result` outcome `"posted"`, or once it ends, with its result,
-    whichever comes first.
+    whichever comes first. A mint that ends cancelled, as the process's shutdown ends
+    one, answers `"posted"` when its POST was written out, else refuses
+    `mint_not_sent`, retryable, since apis received nothing. Once the process
+    lifecycle's gate has shut (`common.service.lifecycle.LIFECYCLE`) it starts no mint
+    and refuses `mint_not_sent` at once.
 
     The task keeps the POST open until apis answers: apis runs the mint on CPU
-    that Cloud Run allocates only while the request is open.
+    that Cloud Run allocates only while the request is open. The lifecycle keeps the
+    task, so nothing collects it mid-flight and the shutdown ends it.
     """
+    if not LIFECYCLE.admitting:
+        return to_tool_result(_not_sent_at_shutdown(spec_id))
     sent = asyncio.Event()
-    task = asyncio.create_task(mint(on_sent=sent.set))
-    _background_mints.add(task)
+    task = LIFECYCLE.keep(
+        asyncio.create_task(mint(on_sent=sent.set), name=f"background mint of {spec_id}")
+    )
     task.add_done_callback(
         functools.partial(
             _background_mint_done,
@@ -1653,18 +1719,22 @@ async def posted_in_background(
         await asyncio.wait({task, sent_wait}, return_when=asyncio.FIRST_COMPLETED)
     finally:
         sent_wait.cancel()
-    if task.done():
-        return task.result()
-    return background_result(spec_id=spec_id, outcome="posted")
+    # A cancellation of the caller's own task raises out of the wait above, so a
+    # `task` that ended cancelled was cancelled by something else: the shutdown.
+    if not task.done() or (task.cancelled() and sent.is_set()):
+        return background_result(spec_id=spec_id, outcome="posted")
+    if task.cancelled():
+        refusal = ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+        return to_tool_result(refusal)
+    return task.result()
 
 
 def _background_mint_done(
     task: asyncio.Task[ToolResult], *, spec_id: str, caller: str, started: float
 ) -> None:
-    """Forget `task` and log how apis answered its POST (`declined` when apis had
-    no room for it, else the outcome or refusal code), with the caller and the
-    seconds since the call started, so the line joins the caller's own."""
-    _background_mints.discard(task)
+    """Log how apis answered `task`'s POST (`declined` when apis had no room for it,
+    else the outcome or refusal code), with the caller and the seconds since the call
+    started, so the line joins the caller's own."""
     if task.cancelled():
         outcome = "cancelled"
     elif (exc := task.exception()) is not None:
@@ -1678,12 +1748,3 @@ def _background_mint_done(
         outcome,
         time.monotonic() - started,
     )
-
-
-async def aclose_background_mints() -> None:
-    """Close every background mint POST still open, at shutdown. apis runs on
-    any mint it admitted."""
-    tasks = list(_background_mints)
-    for task in tasks:
-        task.cancel()
-    await asyncio.gather(*tasks, return_exceptions=True)

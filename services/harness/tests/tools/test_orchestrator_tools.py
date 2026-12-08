@@ -7003,7 +7003,7 @@ async def _searched_france_kenya(
     conversation = ConversationState(conversation_id="c1")
     current_recorded_identity.set(conversation.recorded_identity)
     await by_name["search"](ctx, [{"variable": "aid"}])
-    conversation.turn_specs = dict(ctx.state["orchestrator:specs"])
+    conversation.turn.specs = dict(ctx.state["orchestrator:specs"])
     return by_name, ctx, executor
 
 
@@ -8308,7 +8308,7 @@ async def test_fetching_an_alternative_preserves_recorded_source_confirmation():
     token = current_recorded_identity.set(conversation.recorded_identity)
     try:
         await by_name["search"](ctx, [{"variable": "aid", "sources": [{"text": "DAC"}]}])
-        conversation.turn_specs = dict(ctx.state["orchestrator:specs"])
+        conversation.turn.specs = dict(ctx.state["orchestrator:specs"])
         before = conversation.recorded_identity(FRANCE_KENYA_NET)
         assert before is not None
         assert [m.model_dump() for m in before.resolved_sources] == [mention]
@@ -8317,7 +8317,7 @@ async def test_fetching_an_alternative_preserves_recorded_source_confirmation():
 
         block = ctx.state["orchestrator:specs"][FRANCE_KENYA_NET]
         assert [m.model_dump() for m in source_from_spec_block(block).resolved_sources] == [mention]
-        conversation.turn_specs = dict(ctx.state["orchestrator:specs"])
+        conversation.turn.specs = dict(ctx.state["orchestrator:specs"])
         after = conversation.recorded_identity(FRANCE_KENYA_NET)
         assert after is not None
         assert after.resolved_sources == before.resolved_sources
@@ -9459,7 +9459,7 @@ def test_a_turn_that_only_defaulted_a_unit_opens_a_prior_ledger() -> None:
     still gives a later turn a prior ledger naming it."""
     conversation = ConversationState(conversation_id="c1")
     link = {"part": _US_TOTAL_ID, "unit": _CONSTANT_2024, "sibling": None, "facets": None}
-    conversation.turn_unit_defaults = {"spec_series": [link]}
+    conversation.turn.unit_defaults = {"spec_series": [link]}
     conversation.close_turn(final_text="Here it is.")
 
     ledger = conversation.prior_ledger_state()

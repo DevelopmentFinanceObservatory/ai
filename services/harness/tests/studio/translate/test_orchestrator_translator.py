@@ -140,7 +140,7 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
     """The note is sent as one more delta, so the deltas add up to the message."""
     translator = _translator()
     conversation = translator._conversation
-    conversation.turn_readings = [
+    conversation.turn.readings = [
         {
             "text": "climate finance",
             "status": "chosen",
@@ -150,7 +150,7 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
             "fetch": {"summary": "12 observations"},
         }
     ]
-    conversation.turn_specs = {
+    conversation.turn.specs = {
         "spec_c": {
             "resolved": {
                 "facets": {
@@ -176,7 +176,7 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
         "match: Climate support worldwide, with no donor or recipient detail."
     ]
     assert "".join(deltas) == complete[0]
-    assert conversation.turn_final_text == complete[0]
+    assert conversation.turn.final_text == complete[0]
 
 
 @pytest.mark.parametrize(
@@ -1330,7 +1330,7 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
     answers = {"call_2": {"summary": summary}, "call_3": {"summary": summary, "period_note": note}}
     # The search tool's state write, which `studio._keep_turn_records` keeps
     # on the conversation before the translator sees the event.
-    translator._conversation.turn_readings = [
+    translator._conversation.turn.readings = [
         {"text": "life expectancy", "status": "definite", "spec_id": "spec_le"},
         {"text": "infant mortality", "status": "definite", "spec_id": "spec_im"},
     ]
@@ -1398,7 +1398,7 @@ async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a
             ],
         },
     ]
-    conversation.turn_readings = [
+    conversation.turn.readings = [
         {
             "text": "debt",
             "status": "candidates",
@@ -2086,7 +2086,7 @@ async def test_one_fetch_names_its_measure_and_the_years_its_retrieval_covers(wi
         return {"outcome": "ok", "frame_refs": [ref], "summary": summary}
 
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_readings = [
+    conversation.turn.readings = [
         {"text": "life expectancy", "status": "definite", "spec_id": "spec_le"}
     ]
     recorder = RecordingExecutor(get_data, store=unconnected_store())
@@ -2339,11 +2339,11 @@ async def test_a_manifest_older_than_one_the_stream_sent_is_logged_and_not_sent(
 
     assert await revisions(*_batch(removal)) == [sent.revision]
     # The same revision again, as after a `/composition` response the client holds.
-    conversation._removal_unreported = True
+    conversation.mark_removal_unreported()
     assert await revisions(*_batch(removal)) == [sent.revision]
 
     conversation.composition = older
-    conversation._removal_unreported = True
+    conversation.mark_removal_unreported()
     with caplog.at_level(logging.ERROR, logger="harness.studio.translate.translator"):
         assert await revisions(*_batch(removal)) == []
     (record,) = caplog.records

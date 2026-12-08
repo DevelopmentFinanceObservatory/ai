@@ -100,10 +100,14 @@ from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
 from harness.plan.search.envelope import bound_refs
 from harness.plan.state.held_plan import decision_pick, load_plan, save_plan
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
     ALIGNMENTS_STATE_KEY,
+    AMENDMENT_ENTRY_SLOT,
     ASKS_STATE_KEY,
+    FULL_HISTORIES_SLOT,
     MAX_PLAN_ROUNDS,
     OPTIONAL_DECLINES_STATE_KEY,
+    PIN_SOURCES_SLOT,
     REFUSED_SPECS_STATE_KEY,
     TERMINAL_DECLINES_STATE_KEY,
     UNSUPPORTED_STATE_KEY,
@@ -112,20 +116,15 @@ from harness.plan.state.plan_slots import (
     FullHistory,
     PinSource,
     RefusedSpec,
-    SessionState,
-    alignments,
-    amendment_entry,
     current_discovery_time_left,
     current_earlier_blocks,
     current_recorded_identity,
     discovery_time_left,
-    full_histories,
     load_refused_specs,
-    pin_sources,
-    save_pin_sources,
     save_refused_specs,
     windowed_origins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import (
     GroupBy,
@@ -148,10 +147,10 @@ from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
 )
 from harness.turn.store import AgentRecord
 from harness.wiring import handing_back_planner_failures
@@ -360,7 +359,7 @@ class _Malawi:
         """One entry, as `PlannerHarness.run` runs it, on the conversation's specs."""
         state = await self.harness.state()
         conversation = ConversationState(conversation_id=KEY.conversation_id)
-        conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
+        conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
         identities = current_recorded_identity.set(conversation.recorded_identity)
         blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:
@@ -415,7 +414,7 @@ async def _malawi_picked(*script: Step) -> tuple[_Malawi, Plan, DecisionPick]:
         choice_id=f"decision/user_prices_{MALAWI_SPEC}",
         option_id=decision_option_id(CONSTANT_PRICES),
         to_origin=windowed_origins(state),
-        alignments=alignments(state),
+        alignments=ALIGNMENTS_SLOT.read(state),
     )
     assert pick is not None
     return malawi, plan, pick
@@ -1314,7 +1313,7 @@ async def _entry_state(
     (the blocks and warnings `search` keeps, and the earlier turns' ledger) already
     in session state, answering `refusal` or the user's `amendment`."""
     harness = PlannerHarness({**(stored or {}), ORCHESTRATOR_SEARCHES_KEY: searches})
-    earlier = stored_mapping(dict(stored or {}), ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", [])
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(dict(stored or {})).get("readings", [])
     await harness.run(
         served_planner(ScriptedGenai([_says("stop")] * 2)),
         question=plan.question,
@@ -1333,7 +1332,7 @@ async def test_an_entry_holds_a_pin_source_for_every_id_its_searches_name(
 
     state = await _entry_state(_turn_readings(), plan=plan)
 
-    assert list(pin_sources(state)) == [SPEC, SPEC_B, SPEC_C]
+    assert list(PIN_SOURCES_SLOT.read(state)) == [SPEC, SPEC_B, SPEC_C]
 
 
 # When `SPEC`'s definite reading was observed, and a day before.
@@ -1409,7 +1408,7 @@ async def test_every_shown_id_is_a_pin_source_settled_only_by_its_own_reading(
         SPEC_B: PinSource(block={"spec_id": SPEC_B}),
         SPEC_C: PinSource(block={"spec_id": SPEC_C}, settled=True),
     }
-    assert pin_sources(state) == {spec_id: expected[spec_id] for spec_id in kept}
+    assert PIN_SOURCES_SLOT.read(state) == {spec_id: expected[spec_id] for spec_id in kept}
 
 
 @pytest.mark.parametrize(
@@ -1483,7 +1482,7 @@ async def test_a_refusal_payload_is_held_with_its_code_until_a_later_search_lift
     )
 
     state = await harness.state()
-    assert (SPEC in pin_sources(state)) is kept
+    assert (SPEC in PIN_SOURCES_SLOT.read(state)) is kept
 
 
 # A spec Search offered as another count of `SPEC`'s reading.
@@ -1539,7 +1538,7 @@ async def test_every_spec_refused_since_the_first_draft_is_unpinnable(
     async def _node(ctx: NodeCtx[Any]) -> Any:
         for call in calls:
             await adapter(ctx=ctx, question="aid to guatemala", readings=readings, **call)
-            pinnable.append(list(pin_sources(cast(SessionState, ctx.state))))
+            pinnable.append(list(PIN_SOURCES_SLOT.read(cast(SessionState, ctx.state))))
 
     await in_node(_node, state={ORCHESTRATOR_SEARCHES_KEY: readings})
 
@@ -1612,7 +1611,7 @@ async def test_a_replan_admits_a_pin_of_another_count_the_refused_reading_offere
     )
 
     assert (answered["outcome"], answered["status"], answered["version"]) == ("ok", "draft", 2)
-    assert list(pin_sources(replanning.state)) == ([net] if siblings == "fetched" else [])
+    assert list(PIN_SOURCES_SLOT.read(replanning.state)) == ([net] if siblings == "fetched" else [])
     plan = load_plan(replanning.state)
     assert plan is not None
     assert [r.source_spec_id for r in plan.evidence_requirements] == [net]  # type: ignore[union-attr]
@@ -1687,10 +1686,10 @@ async def test_a_later_turn_renders_and_pins_an_earlier_turns_reading(
 
     # The session's pin map holds no earlier turn's block; a pin reads it
     # through the conversation.
-    assert pin_sources(state) == {
+    assert PIN_SOURCES_SLOT.read(state) == {
         SPEC: PinSource(warnings=("role_scope_defaulted",), settled=True, earlier_turn=True)
     }
-    assert pin_sources(state)[SPEC].spec_block(SPEC) == block
+    assert PIN_SOURCES_SLOT.read(state)[SPEC].spec_block(SPEC) == block
 
 
 async def test_the_newest_reading_of_a_spec_id_wins_across_turns(
@@ -1712,8 +1711,8 @@ async def test_the_newest_reading_of_a_spec_id_wins_across_turns(
         stored={ORCHESTRATOR_PRIOR_LEDGER_KEY: prior, ORCHESTRATOR_SPECS_KEY: {SPEC: {"turn": 3}}},
     )
 
-    assert list(pin_sources(state)) == [SPEC_C, SPEC]
-    sources = pin_sources(state)
+    assert list(PIN_SOURCES_SLOT.read(state)) == [SPEC_C, SPEC]
+    sources = PIN_SOURCES_SLOT.read(state)
     assert (sources[SPEC].block, sources[SPEC_C].block) == ({"turn": 3}, None)
     assert not sources[SPEC].earlier_turn
 
@@ -1798,15 +1797,15 @@ async def test_an_entry_records_whether_the_users_amendment_opened_it() -> None:
     recorded = []
 
     await harness.run(adapter, question="kenya debt", readings=[])
-    recorded.append(amendment_entry(await harness.state()))
+    recorded.append(AMENDMENT_ENTRY_SLOT.read(await harness.state()))
     await harness.run(adapter, question="kenya debt", readings=[], amendment="one total")
-    recorded.append(amendment_entry(await harness.state()))
+    recorded.append(AMENDMENT_ENTRY_SLOT.read(await harness.state()))
     await harness.run(adapter, question="kenya debt", readings=[], answer={})
-    recorded.append(amendment_entry(await harness.state()))
+    recorded.append(AMENDMENT_ENTRY_SLOT.read(await harness.state()))
     await harness.run(
         adapter, question="kenya debt", readings=[], refusal=_rediscovery_refusal(SPEC)
     )
-    recorded.append(amendment_entry(await harness.state()))
+    recorded.append(AMENDMENT_ENTRY_SLOT.read(await harness.state()))
 
     assert recorded == [False, True, True, False]
 
@@ -1822,7 +1821,7 @@ async def test_an_entry_records_the_pick_it_replans_for() -> None:
 
     refused = await malawi.run(pick=pick, **on_card)
     state = await malawi.harness.state()
-    recorded.append((decision_pick(state), amendment_entry(state)))
+    recorded.append((decision_pick(state), AMENDMENT_ENTRY_SLOT.read(state)))
     await malawi.run(pick=pick, answer={}, **on_card)
     recorded.append(decision_pick(await malawi.harness.state()))
     amended = await malawi.run(amendment="one total", **on_card)
@@ -2790,7 +2789,7 @@ async def test_a_later_first_draft_reads_none_of_the_earlier_plans_alignments() 
 
     state = await malawi.harness.state()
     assert load_plan(state) is None
-    assert alignments(state) == {}
+    assert ALIGNMENTS_SLOT.read(state) == {}
 
 
 # What a key the stored session lacks reads as.
@@ -3248,7 +3247,7 @@ async def test_a_last_five_years_plan_reads_the_first_year_once_and_pins_from_it
     assert reads.first_year_reads == [
         {"spec_id": _AID_EVERY_YEAR_SPEC, "identity": _AID_EVERY_YEAR}
     ]
-    assert full_histories(state) == {_AID_SPEC: FullHistory(first_year=1995, rows=870)}
+    assert FULL_HISTORIES_SLOT.read(state) == {_AID_SPEC: FullHistory(first_year=1995, rows=870)}
     plan = load_plan(state)
     assert plan is not None
     assert plan.version == 2
@@ -3278,7 +3277,7 @@ async def test_a_plan_of_fixed_years_over_a_windowed_reading_reads_nothing() -> 
     state = ctx.state
 
     assert reads.first_year_reads == []
-    assert full_histories(state) == {}
+    assert FULL_HISTORIES_SLOT.read(state) == {}
     plan = load_plan(state)
     assert plan is not None
     assert plan.evidence_requirements[0].source_spec_id == _AID_SPEC  # type: ignore[union-attr]
@@ -3375,7 +3374,7 @@ async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no
     revised_pin = pinned.model_copy(update={"source_spec_id": new})
 
     async def _node(ctx: NodeCtx[Any]) -> Any:
-        save_pin_sources(cast(SessionState, ctx.state), shown)
+        PIN_SOURCES_SLOT.write(cast(SessionState, ctx.state), shown)
         return await adapter.revise(
             ctx=ctx,
             prior_plan=plan.model_dump(mode="json"),
@@ -3502,7 +3501,7 @@ async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment
 
     async def _node(ctx: NodeCtx[Any]) -> Any:
         state = cast(SessionState, ctx.state)
-        save_pin_sources(state, shown)
+        PIN_SOURCES_SLOT.write(state, shown)
         switched = await adapter.revise(
             ctx=ctx,
             prior_plan=plan.model_dump(mode="json"),
@@ -3687,7 +3686,7 @@ async def test_a_revision_the_translation_refers_back_refuses_with_its_code_and_
     )
 
     async def _node(ctx: NodeCtx[Any]) -> Any:
-        save_pin_sources(cast(SessionState, ctx.state), shown)
+        PIN_SOURCES_SLOT.write(cast(SessionState, ctx.state), shown)
         ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json")]
         return await adapter.revise(
             ctx=ctx,
@@ -3767,19 +3766,23 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
     state: dict[str, Any] = {}
     pinned = HEALTH
     if held == "earlier_turn":
-        save_pin_sources(
+        PIN_SOURCES_SLOT.write(
             cast(SessionState, state), {HEALTH: PinSource(settled=True, earlier_turn=True)}
         )
     elif held == "this_turn":
         state[ORCHESTRATOR_SPECS_KEY] = {HEALTH: block}
     elif held == "windowed_copy":
-        save_pin_sources(cast(SessionState, state), {HEALTH: PinSource(block=block, settled=True)})
+        PIN_SOURCES_SLOT.write(
+            cast(SessionState, state), {HEALTH: PinSource(block=block, settled=True)}
+        )
         state[WINDOWED_PINS_STATE_KEY] = [
             {"spec_id": _WINDOWED_HEALTH, "identity": {}, "windowed_from": HEALTH}
         ]
         pinned = _WINDOWED_HEALTH
     else:
-        save_pin_sources(cast(SessionState, state), {HEALTH: PinSource(block=block, settled=True)})
+        PIN_SOURCES_SLOT.write(
+            cast(SessionState, state), {HEALTH: PinSource(block=block, settled=True)}
+        )
         compiled = {"spec_id": HEALTH, "resolved": {"concept_label": "average health aid"}}
         save_aligned_pin(
             cast(SessionState, state),
@@ -3861,7 +3864,7 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
     adapter = served_planner(ScriptedGenai([]), surface=cast(Any, surface), translate=translate)
 
     async def _node(ctx: NodeCtx[Any]) -> Any:
-        save_pin_sources(cast(SessionState, ctx.state), shown)
+        PIN_SOURCES_SLOT.write(cast(SessionState, ctx.state), shown)
         ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [origin.model_dump(mode="json")]
         await adapter.revise(
             ctx=ctx,
@@ -3880,7 +3883,7 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
             state=state,
             on_record=held_sources(state),
             stated=switch_outcome.statement_of(revised, state),
-            held=alignments(state),
+            held=ALIGNMENTS_SLOT.read(state),
             to_origin={},
             readings=readings,
         )
@@ -4030,7 +4033,7 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
 
     async def _node(ctx: NodeCtx[Any]) -> Any:
         state = cast(SessionState, ctx.state)
-        save_pin_sources(state, shown)
+        PIN_SOURCES_SLOT.write(state, shown)
         await adapter.revise(
             ctx=ctx,
             prior_plan=plan.model_dump(mode="json"),
@@ -4039,9 +4042,12 @@ async def test_a_switch_on_a_share_plan_keeps_its_inputs_on_one_basis(
         )
         aligned = load_plan(state)
         assert aligned is not None
-        save_pin_sources(
+        PIN_SOURCES_SLOT.write(
             state,
-            {**pin_sources(state), _HEALTH_SWITCHED: PinSource(block=switched, settled=True)},
+            {
+                **PIN_SOURCES_SLOT.read(state),
+                _HEALTH_SWITCHED: PinSource(block=switched, settled=True),
+            },
         )
         await adapter.revise(
             ctx=ctx,
@@ -4242,7 +4248,7 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
 
     async def _node(ctx: NodeCtx[Any]) -> Any:
         state = cast(SessionState, ctx.state)
-        save_pin_sources(state, {part_pin: PinSource(block=health, settled=True)})
+        PIN_SOURCES_SLOT.write(state, {part_pin: PinSource(block=health, settled=True)})
         reading = SearchReading.from_part(
             {"variable": "US health aid", "status": "definite", "spec_id": part_pin, "scope": scope}
         )

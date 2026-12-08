@@ -1,5 +1,12 @@
+from collections.abc import Callable
+
 import pytest
-from common.service.settings import BaseServiceSettings, FrameServiceSettings
+from common.service.settings import (
+    BaseServiceSettings,
+    FrameServiceSettings,
+    SettingsAccessor,
+    reset_settings,
+)
 from testkit.env import clean_env
 
 _BASE_FIELDS = (
@@ -83,3 +90,56 @@ def test_a_budget_below_one_frame_at_the_ceiling_fails_naming_both_fixes(
 
     with pytest.raises(ValueError, match=r"lower MAX_FRAME_ROWS or raise FRAME_ROWS_IN_FLIGHT_MAX"):
         FrameServiceSettings()
+
+
+# Registered once, as a service's module-level accessor is, so `reset_settings` reaches it.
+_ports = SettingsAccessor(BaseServiceSettings)
+
+
+def _first_read_is_kept(monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setenv("PORT", "1001")
+    _ports()
+    monkeypatch.setenv("PORT", "1002")
+    return _ports().port
+
+
+def _set_holds_its_value(monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setenv("PORT", "1001")
+    _ports.set(BaseServiceSettings(port=1003))
+    return _ports().port
+
+
+def _set_none_reads_again(monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setenv("PORT", "1001")
+    _ports()
+    _ports.set(None)
+    monkeypatch.setenv("PORT", "1002")
+    return _ports().port
+
+
+def _reset_settings_reads_again(monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setenv("PORT", "1001")
+    _ports()
+    reset_settings()
+    monkeypatch.setenv("PORT", "1002")
+    return _ports().port
+
+
+@pytest.mark.parametrize(
+    ("read", "port"),
+    [
+        (_first_read_is_kept, 1001),
+        (_set_holds_its_value, 1003),
+        (_set_none_reads_again, 1002),
+        (_reset_settings_reads_again, 1002),
+    ],
+    ids=["first-read-kept", "set-holds-value", "set-none-reads-again", "reset-reads-again"],
+)
+def test_an_accessor_answers_what_it_read_or_was_set(
+    monkeypatch: pytest.MonkeyPatch, read: Callable[[pytest.MonkeyPatch], int], port: int
+) -> None:
+    # Emptied here, so no row leans on the conftest's `reset_settings`, which the last
+    # row tests.
+    _ports.set(None)
+
+    assert read(monkeypatch) == port

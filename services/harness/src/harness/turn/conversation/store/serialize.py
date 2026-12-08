@@ -6,8 +6,8 @@ import copy
 import dataclasses
 import json
 import logging
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Final, Literal
 
 from pydantic import ValidationError
 
@@ -16,6 +16,7 @@ from harness.cards.units.price_decisions import merged_decisions, merged_links
 from harness.db.jsonb import to_json_param
 from harness.settings import StudioHistory
 from harness.turn.conversation.approval import ApprovalRecord
+from harness.turn.conversation.draft import TurnDraft
 from harness.turn.conversation.pending import (
     PendingChoice,
     PendingInterrupt,
@@ -97,6 +98,14 @@ TURN_ITEM_PREFIX = "turn:"
 COMPONENT_ITEM_PREFIX = "component:"
 WRITE_TOKEN_ITEM_PREFIX = "write_token:"
 APPROVAL_ITEM_PREFIX = "approval:"
+# Every per-item prefix, each of which the store keeps in a table of its own
+# (`writes.ITEM_TABLES`).
+ITEM_PREFIXES: Final = (
+    TURN_ITEM_PREFIX,
+    COMPONENT_ITEM_PREFIX,
+    WRITE_TOKEN_ITEM_PREFIX,
+    APPROVAL_ITEM_PREFIX,
+)
 
 NO_BASELINE_VALUE = object()
 
@@ -110,20 +119,29 @@ def assign_changed(
 ) -> None:
     """Assign to `live` each field of `work`, a copy taken from it
     (`shallow_copy`), that changed since `base`, the snapshot taken with
-    the copy. A container counts as changed when it compares unequal, any
-    other value when it is not the same object. A field `live` changed
-    meanwhile and `work` did not keeps `live`'s value. A `TurnUsage`, which
-    `shallow_copy` copies, counts as changed when it compares unequal too.
-    Spec uses add. `live` keeps the specs it noted since the copy was
-    taken beside `work`'s, since a spec use is noted on the live state while
-    a canvas write works on its copy."""
-    for f in dataclasses.fields(ConversationState):
-        value = getattr(work, f.name)
-        before = getattr(base, f.name)
-        if value != before if isinstance(value, (*_CONTAINERS, TurnUsage)) else value is not before:
-            if isinstance(value, TurnUsage):
-                value = _with_specs_noted_meanwhile(value, live.turn_usage)
-            setattr(live, f.name, value)
+    the copy, and to `live.turn` each field of the open turn's draft that
+    changed the same way. A container counts as changed when it compares
+    unequal, any other value when it is not the same object. A field `live`
+    changed meanwhile and `work` did not keeps `live`'s value, so the draft
+    is assigned field by field. A `TurnUsage`, which `shallow_copy` copies,
+    counts as changed when it compares unequal too. Spec uses add. `live`
+    keeps the specs it noted since the copy was taken beside `work`'s, since
+    a spec use is noted on the live state while a canvas write works on its
+    copy."""
+    for into, changed, before_change in ((live, work, base), (live.turn, work.turn, base.turn)):
+        for f in dataclasses.fields(changed):
+            value = getattr(changed, f.name)
+            if isinstance(value, TurnDraft):
+                continue
+            before = getattr(before_change, f.name)
+            if (
+                value != before
+                if isinstance(value, (*_CONTAINERS, TurnUsage))
+                else value is not before
+            ):
+                if isinstance(value, TurnUsage):
+                    value = _with_specs_noted_meanwhile(value, live.turn.usage)
+                setattr(into, f.name, value)
 
 
 def _with_specs_noted_meanwhile(usage: TurnUsage, live: TurnUsage) -> TurnUsage:
@@ -157,34 +175,42 @@ def keep_chain_reset(usage: TurnUsage, noted: TurnUsage) -> None:
 
 def shallow_copy(state: ConversationState) -> ConversationState:
     """A copy of `state` whose dict, list and set fields are copies one
-    level deep, whose `turn_usage` is a copy of its own (`TurnUsage.copy`),
-    and whose other fields hold the same objects. A change that replaces the
-    values it changes, as every canvas change does, and a spec use noted on
-    the copy (`ConversationState.note_spec_use`) leave `state` itself
-    untouched."""
-    return dataclasses.replace(
-        state,
-        **{
-            f.name: copy.copy(value)
-            for f in dataclasses.fields(state)
-            if isinstance(value := getattr(state, f.name), _CONTAINERS)
-        },
-        turn_usage=state.turn_usage.copy(),
-    )
+    level deep, whose open turn is a draft copied the same way
+    (`_draft_copy`), and whose other fields hold the same objects. A change
+    that replaces the values it changes, as every canvas change does, and a
+    spec use noted on the copy (`ConversationState.note_spec_use`) leave
+    `state` itself untouched."""
+    return dataclasses.replace(state, **_containers_copied(state), turn=_draft_copy(state.turn))
+
+
+def _draft_copy(draft: TurnDraft) -> TurnDraft:
+    """A copy of `draft` whose containers are copies one level deep, whose
+    `usage` is a copy of its own (`TurnUsage.copy`), and whose other fields
+    hold the same objects."""
+    return dataclasses.replace(draft, **_containers_copied(draft), usage=draft.usage.copy())
+
+
+def _containers_copied(instance: ConversationState | TurnDraft) -> dict[str, Any]:
+    """Each dict, list and set field of `instance`, copied one level deep."""
+    return {
+        f.name: copy.copy(value)
+        for f in dataclasses.fields(instance)
+        if isinstance(value := getattr(instance, f.name), _CONTAINERS)
+    }
 
 
 def refold_turn_cards(state: ConversationState, baseline: dict[str, Any]) -> None:
-    """Fold `state.turn_components` into the turn's record again, as
+    """Fold `state.turn.components` into the turn's record again, as
     `ConversationState.close_turn` folds them, when this instance recorded
     the turn since its last stored write (`baseline`). A card write whose
     acknowledgement was lost, settled only by the closing write
     (`_resolve_canvas_writes`), adds its turn line after a failure close
     built the record without it."""
-    if not state.turn_recorded or baseline.get(KEY_TURN_RECORDED) or not state.turns:
+    if not state.turn.recorded or baseline.get(KEY_TURN_RECORDED) or not state.turns:
         return
     record = {key: value for key, value in state.turns[-1].items() if key != "cards"}
-    if state.turn_components:
-        record["cards"] = list(state.turn_components)
+    if state.turn.components:
+        record["cards"] = list(state.turn.components)
     state.turns[-1] = record
 
 
@@ -657,48 +683,13 @@ def serialize_durable(state: ConversationState) -> Snapshot:
     """Every durable field of `state` as the flat map the tables store,
     proven JSON-safe. Both a save's candidate delta (before diffing against
     a baseline) and the snapshot later saves diff against."""
-    approved, approved_added = _approved_apart(state.turn_approved)
-    data: dict[str, Any] = {
-        KEY_TURN_INDEX: state.turn_index,
-        KEY_SEQ: state.seq,
-        KEY_TRACE_ID: state.trace_id,
-        KEY_PENDING: _serialize_pending(state.pending),
-        # A JSON object's keys are always strings. `plan_version_ids`' int
-        # keys are recovered on load.
-        KEY_PLAN_VERSION_IDS: {
-            str(version): value for version, value in state.plan_version_ids.items()
-        },
-        KEY_LATEST_PLAN_VERSION: state.latest_plan_version,
-        KEY_SEGMENT: serialize_segment(state.segment) if state.segment is not None else None,
-        KEY_AUTO_ADD: state.auto_add,
-        KEY_CLIENT_FEATURES: sorted(state.client_features),
-        KEY_TIMED_OUT_CALLS: sorted(state.timed_out_calls),
-        KEY_LICENCE: state.licence,
-        KEY_CARRIED_HISTORY: state.carried_history,
-        KEY_HISTORY_ASSIGNMENT: state.history_assignment,
-        KEY_TURN_USER_MESSAGE: state.turn_user_message,
-        KEY_TURN_USER_WORDS: state.turn_user_words,
-        KEY_TURN_FINAL_TEXT: state.turn_final_text,
-        KEY_TURN_COMPONENTS: state.turn_components,
-        KEY_TURN_RECORDED: state.turn_recorded,
-        KEY_TURN_PLANS: state.turn_plans,
-        KEY_TURN_PROJECTION_ASKED: state.turn_projection_asked,
-        KEY_TURN_READINGS: state.turn_readings,
-        KEY_TURN_SKILLS: state.turn_skills,
-        KEY_TURN_PRICE_DECISIONS: state.turn_price_decisions,
-        KEY_TURN_UNIT_DEFAULTS: state.turn_unit_defaults,
-        KEY_TURN_APPLIED_CHOICE: state.turn_applied_choice,
-        KEY_TURN_CARD_CHANGE: _card_change_stamped(state),
-        KEY_TURN_IDENTITIES: _identities_stamped(state),
-        KEY_TURN_CHOICE_BASELINE: state.turn_choice_baseline,
-        # The approved plans' added members are stored beside them
-        # (`_approved_apart`), as a pause's are.
-        KEY_TURN_APPROVED: approved,
-        **{
-            f"{KEY_TURN_APPROVED}_{layer}": approved_added.get(layer, {}) for layer in ADDED_MEMBERS
-        },
-        KEY_TURN_USAGE: dataclasses.asdict(state.turn_usage),
-    }
+    data: dict[str, Any] = {entry.key: entry.dump(state) for entry in _DURABLE}
+    # The approved plans' added members are stored beside them
+    # (`_approved_apart`), as a pause's are.
+    approved, approved_added = _approved_apart(state.turn.approved)
+    data[KEY_TURN_APPROVED] = approved
+    for layer in ADDED_MEMBERS:
+        data[f"{KEY_TURN_APPROVED}_{layer}"] = approved_added.get(layer, {})
     for index, turn in enumerate(state.turns):
         data[f"{TURN_ITEM_PREFIX}{index}"] = _turn_record_apart(turn)
     for component_id, component_entry in state.components.items():
@@ -727,68 +718,15 @@ def apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
     into `turn_state`) is logged and ignored."""
     turn_before = state.turn_index
     for key, value in delta.items():
-        if key == KEY_TURN_INDEX:
-            state.turn_index = value
-        elif key == KEY_SEQ:
-            state.seq = value
-        elif key == KEY_TRACE_ID:
-            state.trace_id = value
-        elif key == KEY_PENDING:
-            state.pending = _deserialize_pending(value)
-        elif key == KEY_PLAN_VERSION_IDS:
-            state.plan_version_ids = {int(version): v for version, v in value.items()}
-        elif key == KEY_LATEST_PLAN_VERSION:
-            state.latest_plan_version = value
+        if (entry := _DURABLE_BY_KEY.get(key)) is not None:
+            if entry.load is not None:
+                entry.load(state, value)
         elif key == KEY_COMPOSITION:
             state.composition = (
                 CompositionManifest.model_validate(value) if value is not None else None
             )
-        elif key == KEY_SEGMENT:
-            state.segment = deserialize_segment(value)
-        elif key == KEY_AUTO_ADD:
-            state.auto_add = value
-        elif key == KEY_CLIENT_FEATURES:
-            state.client_features = declared_features(list(value or ()))
-        elif key == KEY_TIMED_OUT_CALLS:
-            state.timed_out_calls = set(value)
-        elif key == KEY_LICENCE:
-            state.licence = dict(value) if value else None
-        elif key == KEY_CARRIED_HISTORY:
-            state.carried_history = dict(value) if value else None
-        elif key == KEY_HISTORY_ASSIGNMENT:
-            state.history_assignment = _history_assignment(value)
-        elif key == KEY_TURN_USER_MESSAGE:
-            state.turn_user_message = value
-        elif key == KEY_TURN_USER_WORDS:
-            state.turn_user_words = value
-        elif key == KEY_TURN_FINAL_TEXT:
-            state.turn_final_text = value
-        elif key == KEY_TURN_COMPONENTS:
-            state.turn_components = list(value)
-        elif key == KEY_TURN_RECORDED:
-            state.turn_recorded = value
-        elif key == KEY_TURN_PLANS:
-            state.turn_plans = list(value)
-        elif key == KEY_TURN_PROJECTION_ASKED:
-            state.turn_projection_asked = value is True
-        elif key == KEY_TURN_READINGS:
-            state.turn_readings = list(value)
-        elif key == KEY_TURN_SKILLS:
-            state.turn_skills = dict(value or {})
-        elif key == KEY_TURN_PRICE_DECISIONS:
-            state.turn_price_decisions = merged_decisions(value or {})
-        elif key == KEY_TURN_UNIT_DEFAULTS:
-            state.turn_unit_defaults = merged_links(value or {})
-        elif key == KEY_TURN_APPLIED_CHOICE:
-            state.turn_applied_choice = dict(value) if value else None
-        elif key in {KEY_TURN_CARD_CHANGE, KEY_TURN_IDENTITIES}:
-            pass  # after the loop, against the turn index this delta leaves
-        elif key == KEY_TURN_CHOICE_BASELINE:
-            state.turn_choice_baseline = dict(value or {})
         elif key == KEY_TURN_APPROVED or key in _APPROVED_LAYER_KEYS:
             pass  # after the loop, together
-        elif key == KEY_TURN_USAGE:
-            pass  # after the loop, once `trace_id` holds its value from this delta
         elif key.startswith(TURN_ITEM_PREFIX):
             _set_list_item(
                 state.turns, int(key.removeprefix(TURN_ITEM_PREFIX)), _turn_record_back(value)
@@ -805,42 +743,42 @@ def apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
     if KEY_TURN_APPROVED in delta or not _APPROVED_LAYER_KEYS.isdisjoint(delta):
         # A delta carries any of these keys alone when only it changed, so the
         # others are read from the plans `state` holds.
-        approved, added = _approved_apart(state.turn_approved)
-        state.turn_approved = _approved_back(
+        approved, added = _approved_apart(state.turn.approved)
+        state.turn.approved = _approved_back(
             list(delta.get(KEY_TURN_APPROVED, approved) or ()),
             {**added, **_layers(delta, KEY_TURN_APPROVED)},
         )
     if KEY_TURN_CARD_CHANGE in delta:
-        state.turn_card_change = _card_change_back(
+        state.turn.card_change = _card_change_back(
             delta[KEY_TURN_CARD_CHANGE], turn_index=state.turn_index
         )
     elif state.turn_index != turn_before:
         # A release that does not know the mark moved the turn on and left
         # the stored mark as it was, so the mark held here is an earlier
         # turn's.
-        state.turn_card_change = None
+        state.turn.card_change = None
     if KEY_TURN_IDENTITIES in delta:
-        state.turn_identities = _identities_back(
+        state.turn.identities = _identities_back(
             delta[KEY_TURN_IDENTITIES], turn_index=state.turn_index
         )
     elif state.turn_index != turn_before:
-        state.turn_identities = {}
+        state.turn.identities = {}
     if KEY_TURN_USAGE in delta:
-        state.turn_usage = turn_usage(delta[KEY_TURN_USAGE], trace_id=state.trace_id)
-    elif state.turn_usage.trace_id != (state.trace_id or None):
+        state.turn.usage = turn_usage(delta[KEY_TURN_USAGE], trace_id=state.trace_id)
+    elif state.turn.usage.trace_id != (state.trace_id or None):
         # A row written before turns kept a usage, or a delta that moved the
         # trace id alone, leaves the turn an empty usage of its own, which
         # `take_identity` and `note_spec_use` can fill and a save keeps.
-        state.turn_usage = TurnUsage(trace_id=state.trace_id or None)
+        state.turn.usage = TurnUsage(trace_id=state.trace_id or None)
 
 
 def _card_change_stamped(state: ConversationState) -> dict[str, Any] | None:
     """The stored form of the open turn's card change mark: `{"turn_index", "mark"}`,
     the mark stamped with the turn it belongs to, or `None` for
     none."""
-    if not state.turn_card_change:
+    if not state.turn.card_change:
         return None
-    return {"turn_index": state.turn_index, "mark": state.turn_card_change}
+    return {"turn_index": state.turn_index, "mark": state.turn.card_change}
 
 
 def _card_change_back(value: Any, *, turn_index: int) -> dict[str, Any] | None:
@@ -859,9 +797,9 @@ def _identities_stamped(state: ConversationState) -> dict[str, Any] | None:
     """The stored form of the open turn's `turn_identities`: `{"turn_index", "identities"}`,
     stamped with the turn they belong to as the card change
     mark is (`_card_change_stamped`), or `None` for none."""
-    if not state.turn_identities:
+    if not state.turn.identities:
         return None
-    return {"turn_index": state.turn_index, "identities": state.turn_identities}
+    return {"turn_index": state.turn_index, "identities": state.turn.identities}
 
 
 def _identities_back(value: Any, *, turn_index: int) -> dict[str, dict[str, Any]]:
@@ -935,3 +873,185 @@ def turn_usage(value: Any, *, trace_id: str | None) -> TurnUsage:
         history_chain=text("history_chain"),
         carried_tokens=number("carried_tokens"),
     )
+
+
+# Where the `conversations` row holds a durable key: in the `turn_state`
+# jsonb column, in `seq_next`, or in the three lease columns.
+type StoredIn = Literal["turn_state", "seq_next", "lease"]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Durable:
+    """One durable field of `ConversationState` as `serialize_durable` stores
+    it under `key`: `name` is the field (`turn.<field>` for one of the open
+    turn's, `TurnDraft`), `dump` reads its stored form from the state, and
+    `load` sets the field from a stored value. `load` is `None` for a field
+    `apply_delta` settles after its loop. `stored_in` is the place in the
+    `conversations` row the store writes `key` to (`StoredIn`)."""
+
+    key: str
+    name: str
+    dump: Callable[[ConversationState], Any]
+    load: Callable[[ConversationState, Any], None] | None
+    stored_in: StoredIn = "turn_state"
+
+
+def _same(value: Any) -> Any:
+    return value
+
+
+def _field(
+    key: str,
+    name: str,
+    *,
+    dump: Callable[[Any], Any] = _same,
+    load: Callable[[Any], Any] = _same,
+    stored_in: StoredIn = "turn_state",
+) -> _Durable:
+    """The entry of the field `name`, stored under `key` in `stored_in`:
+    `dump` turns the field's value into its stored form, and `load` a stored
+    value into the field's."""
+    return _Durable(
+        key,
+        name,
+        dump=lambda state: dump(getattr(state, name)),
+        load=lambda state, value: setattr(state, name, load(value)),
+        stored_in=stored_in,
+    )
+
+
+def _draft_field(
+    key: str,
+    name: str,
+    *,
+    dump: Callable[[Any], Any] = _same,
+    load: Callable[[Any], Any] = _same,
+) -> _Durable:
+    """The entry of the open turn's field `name` (`TurnDraft`), stored under
+    `key`, with `dump` and `load` as `_field` takes them."""
+    return _Durable(
+        key,
+        f"turn.{name}",
+        dump=lambda state: dump(getattr(state.turn, name)),
+        load=lambda state, value: setattr(state.turn, name, load(value)),
+    )
+
+
+# The durable fields `serialize_durable` stores and `apply_delta` loads, by
+# key, in the order the snapshot holds them. The turn's approved plans
+# (`_approved_apart`), `composition` (a column of its own, which no snapshot
+# holds) and the per-item keys are outside the table.
+_DURABLE: tuple[_Durable, ...] = (
+    _field(KEY_TURN_INDEX, "turn_index"),
+    _field(KEY_SEQ, "seq", stored_in="seq_next"),
+    _field(KEY_TRACE_ID, "trace_id"),
+    _field(KEY_PENDING, "pending", dump=_serialize_pending, load=_deserialize_pending),
+    # A JSON object's keys are always strings. `plan_version_ids`' int keys
+    # are recovered on load.
+    _field(
+        KEY_PLAN_VERSION_IDS,
+        "plan_version_ids",
+        dump=lambda ids: {str(version): value for version, value in ids.items()},
+        load=lambda value: {int(version): v for version, v in value.items()},
+    ),
+    _field(KEY_LATEST_PLAN_VERSION, "latest_plan_version"),
+    _field(
+        KEY_SEGMENT,
+        "segment",
+        dump=lambda segment: serialize_segment(segment) if segment is not None else None,
+        load=deserialize_segment,
+        stored_in="lease",
+    ),
+    _field(KEY_AUTO_ADD, "auto_add"),
+    _field(
+        KEY_CLIENT_FEATURES,
+        "client_features",
+        dump=sorted,
+        load=lambda value: declared_features(list(value or ())),
+    ),
+    _field(KEY_TIMED_OUT_CALLS, "timed_out_calls", dump=sorted, load=set),
+    _field(KEY_LICENCE, "licence", load=lambda value: dict(value) if value else None),
+    _field(
+        KEY_CARRIED_HISTORY, "carried_history", load=lambda value: dict(value) if value else None
+    ),
+    _field(KEY_HISTORY_ASSIGNMENT, "history_assignment", load=_history_assignment),
+    _draft_field(KEY_TURN_USER_MESSAGE, "user_message"),
+    _draft_field(KEY_TURN_USER_WORDS, "user_words"),
+    _draft_field(KEY_TURN_FINAL_TEXT, "final_text"),
+    _draft_field(KEY_TURN_COMPONENTS, "components", load=list),
+    _draft_field(KEY_TURN_RECORDED, "recorded"),
+    _draft_field(KEY_TURN_PLANS, "plans", load=list),
+    _draft_field(KEY_TURN_PROJECTION_ASKED, "projection_asked", load=lambda value: value is True),
+    _draft_field(KEY_TURN_READINGS, "readings", load=list),
+    _draft_field(KEY_TURN_SKILLS, "skills", load=lambda value: dict(value or {})),
+    _draft_field(
+        KEY_TURN_PRICE_DECISIONS,
+        "price_decisions",
+        load=lambda value: merged_decisions(value or {}),
+    ),
+    _draft_field(
+        KEY_TURN_UNIT_DEFAULTS, "unit_defaults", load=lambda value: merged_links(value or {})
+    ),
+    _draft_field(
+        KEY_TURN_APPLIED_CHOICE,
+        "applied_choice",
+        load=lambda value: dict(value) if value else None,
+    ),
+    # Loaded after the loop, against the turn index the delta leaves.
+    _Durable(KEY_TURN_CARD_CHANGE, "turn.card_change", dump=_card_change_stamped, load=None),
+    _Durable(KEY_TURN_IDENTITIES, "turn.identities", dump=_identities_stamped, load=None),
+    _draft_field(KEY_TURN_CHOICE_BASELINE, "choice_baseline", load=lambda value: dict(value or {})),
+    # Loaded after the loop, once `trace_id` holds its value from the delta.
+    _Durable(
+        KEY_TURN_USAGE,
+        "turn.usage",
+        dump=lambda state: dataclasses.asdict(state.turn.usage),
+        load=None,
+    ),
+)
+_DURABLE_BY_KEY: dict[str, _Durable] = {entry.key: entry for entry in _DURABLE}
+
+
+def stored_in() -> dict[str, StoredIn]:
+    """Every key `serialize_durable` stores outside the per-item prefixes, with
+    the place in the `conversations` row that holds it: each `_DURABLE`
+    entry's `stored_in`, and `turn_state` for the turn's approved plans and
+    their layer keys."""
+    return {
+        **{entry.key: entry.stored_in for entry in _DURABLE},
+        KEY_TURN_APPROVED: "turn_state",
+        **dict.fromkeys(sorted(_APPROVED_LAYER_KEYS), "turn_state"),
+    }
+
+
+def _clashing_keys() -> list[str]:
+    """The keys `_DURABLE` holds more than once, and those it holds that
+    `serialize_durable` or the row also uses apart from it: the approved
+    plans' keys, `composition` and a key under a per-item prefix. Either
+    makes one stored key carry two fields."""
+    keys = [entry.key for entry in _DURABLE]
+    apart = {KEY_TURN_APPROVED, KEY_COMPOSITION, *_APPROVED_LAYER_KEYS}
+    return sorted(
+        {key for key in keys if keys.count(key) > 1}
+        | {key for key in keys if key in apart or key.startswith(ITEM_PREFIXES)}
+    )
+
+
+# Checked at import, so a table that stores two fields under one key stops
+# every start and every test.
+if _clashing := _clashing_keys():
+    raise RuntimeError(f"durable keys stored for more than one field: {_clashing}")
+
+# The fields `serialize_durable` stores outside `_DURABLE`: the turn's
+# approved plans (`KEY_TURN_APPROVED` and its layer keys), `composition` (a
+# column of its own) and the four per-item fields (`TURN_ITEM_PREFIX` and the
+# other prefixes), named as `_Durable.name` names a field.
+STORED_APART: Final = frozenset(
+    {"turn.approved", "composition", "turns", "components", "write_tokens", "approvals"}
+)
+
+
+def stored_fields() -> frozenset[str]:
+    """Every field of `ConversationState` the store keeps, named as
+    `_Durable.name` names one."""
+    return frozenset(entry.name for entry in _DURABLE) | STORED_APART

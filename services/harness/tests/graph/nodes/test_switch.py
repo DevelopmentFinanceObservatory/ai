@@ -85,14 +85,13 @@ from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope
 from harness.plan.state.held_plan import decision_pick, load_plan, save_decision_pick, save_plan
 from harness.plan.state.plan_slots import (
     DECISION_PICK_STATE_KEY,
+    PIN_SOURCES_SLOT,
+    WINDOWED_PINS_SLOT,
     AlignedPin,
     PinSource,
-    SessionState,
     current_recorded_identity,
-    pin_sources,
-    save_pin_sources,
-    windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import Period, RankAmong, RankDirection, Reduction, StatVarReading
 from harness.plan.terms.workflow import ReadingSetBy
 from harness.settings import Settings
@@ -1183,7 +1182,7 @@ async def test_a_switch_on_a_group_card_keeps_the_rows_its_search_bound(
     )
 
     state = switched.run.cursor.state
-    held = pin_sources(cast(SessionState, state))[new_pin].spec_block(new_pin)
+    held = PIN_SOURCES_SLOT.read(cast(SessionState, state))[new_pin].spec_block(new_pin)
     stored = state[ORCHESTRATOR_SPECS_KEY][new_pin]
     for block in (held, stored):
         assert block is not None
@@ -1821,7 +1820,7 @@ async def test_a_later_period_amendment_reads_the_switched_dataset_over_every_ye
     assert shown["resolved"]["coverage"]["window"]["start_year"] == 1995
     stored = SearchReading.model_validate(state[ORCHESTRATOR_SEARCHES_KEY][-1])
     assert stored.spec_id == new_pin
-    assert windowed_pins(cast(SessionState, state))[copy_pin].windowed_from == new_pin
+    assert WINDOWED_PINS_SLOT.read(cast(SessionState, state))[copy_pin].windowed_from == new_pin
 
 
 # --- a switch onto a family the mint adds by a declared composite ----------------
@@ -1963,7 +1962,7 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     )
     ctx = node_ctx()
     state = cast(SessionState, ctx.state)
-    save_pin_sources(state, {pin: PinSource(block=bilateral, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {pin: PinSource(block=bilateral, settled=True)})
     reading = SearchReading.from_part(
         {
             "variable": "US net ODA",
@@ -2321,7 +2320,7 @@ async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_sea
     surface = entry.RecordedSurface(recording.get("tools") or {})
     adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
+    conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     token = current_recorded_identity.set(conversation.recorded_identity)
     try:
         ctx = node_ctx(state=copy.deepcopy(state))
@@ -2378,7 +2377,7 @@ async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_
     surface = entry.RecordedSurface(recording.get("tools") or {})
     adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
+    conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     records = [
         transcript.user_message("Total ODA to Kenya."),
         turn_pause("approve", "int_card", {}),
@@ -2437,7 +2436,7 @@ async def test_a_count_row_standing_for_two_pins_switches_both() -> None:
     surface = entry.RecordedSurface(recording.get("tools") or {})
     adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
+    conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     token = current_recorded_identity.set(conversation.recorded_identity)
     try:
         with pytest.raises(_Admitted):
@@ -2854,7 +2853,7 @@ async def test_a_unit_row_switch_on_a_group_card_keeps_the_rows_its_search_bound
     (revision,) = planner.revisions
     read = [r["source_spec_id"] for r in revision["evidence_requirements"]]
     assert len(read) == 2
-    held = pin_sources(cast(SessionState, state))
+    held = PIN_SOURCES_SLOT.read(cast(SessionState, state))
     for spec_id in read:
         for block in (held[spec_id].spec_block(spec_id), state[ORCHESTRATOR_SPECS_KEY][spec_id]):
             assert block is not None

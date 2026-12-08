@@ -9,9 +9,9 @@ from pydantic import Field, TypeAdapter
 
 from harness.turn.slots.asks import PendingAsk, PendingPlan
 from harness.turn.slots.keys import (
-    APPLY_CHOICE_STATE_KEY,
-    ORCHESTRATOR_CALLS_KEY,
-    ORCHESTRATOR_PENDING_KEY,
+    APPLY_CHOICE_SLOT,
+    ORCHESTRATOR_CALLS_SLOT,
+    ORCHESTRATOR_PENDING_SLOT,
 )
 
 _PENDING_ACTION = TypeAdapter(Annotated[PendingAsk | PendingPlan, Field(discriminator="kind")])
@@ -60,7 +60,7 @@ def turn_budgets(state: Any) -> dict[str, int]:
     `APPLY_CHOICE_BUDGETS` on a turn applying a chip
     (`APPLY_CHOICE_STATE_KEY`), `DOWNLOAD_BUDGETS` on the download surface,
     `BUDGETS` otherwise. `state` is the turn's state."""
-    if state.get(APPLY_CHOICE_STATE_KEY):
+    if APPLY_CHOICE_SLOT.read(state):
         return APPLY_CHOICE_BUDGETS
     return DOWNLOAD_BUDGETS if state.get("surface") == "download" else BUDGETS
 
@@ -69,13 +69,13 @@ def count_call(state: Any, tool: str) -> None:
     """Count one more of `tool`'s calls this turn (`ORCHESTRATOR_CALLS_KEY`),
     reading the counts afresh. Synchronous, so no other tool call runs
     between a check of a budget and the change."""
-    calls = dict(state.get(ORCHESTRATOR_CALLS_KEY) or {})
+    calls = dict(ORCHESTRATOR_CALLS_SLOT.read(state))
     calls[tool] = int(calls.get(tool, 0)) + 1
-    state[ORCHESTRATOR_CALLS_KEY] = calls
+    ORCHESTRATOR_CALLS_SLOT.write(state, calls)
 
 
 def pending_action(state: Any) -> PendingAsk | PendingPlan | None:
     """The one action the agent's run recorded (`ORCHESTRATOR_PENDING_KEY`),
     or None. `state` is the turn's state."""
-    raw = state.get(ORCHESTRATOR_PENDING_KEY)
+    raw = ORCHESTRATOR_PENDING_SLOT.read(state)
     return _PENDING_ACTION.validate_python(raw) if raw else None

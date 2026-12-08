@@ -488,6 +488,7 @@ def _planner_adapter(
     production's planner has (`harness.wiring.build_stated_scope_reader`)."""
     return PlannerAdapter(
         settings=settings,
+        agent_settings=AgentSettings(),
         surface=surface,
         translate=_logged(build_translate(surface=surface), log),
         client=scripted_client(script),

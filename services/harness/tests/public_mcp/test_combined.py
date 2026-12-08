@@ -4589,7 +4589,7 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
         return jev_client
 
     monkeypatch.setattr(jev_, "_shared_client", shared)
-    monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
+    jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
     monkeypatch.setattr(mint, "_fetch_cell_labels", labels)
     monkeypatch.setattr(mint, "render_get_data_digest", render)
     result = await _get_data_served(
@@ -4615,6 +4615,6 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / ".env").write_text("DFO_JEV_API_KEY=live-key\n")
     monkeypatch.chdir(tmp_path)
-    jev_settings.cache_clear()
+    jev_settings.set(None)
 
     assert jev_settings().dfo_jev_api_key is None

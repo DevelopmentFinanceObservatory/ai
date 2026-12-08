@@ -24,6 +24,7 @@ from google import genai
 from google.genai import errors, types
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.models import usage
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.run import MINIMAL_AGENT_NAME
 from harness.agents.planner.session import ANSWERS, RESPONSE
@@ -34,7 +35,8 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.state.held_plan import load_plan, save_plan
-from harness.plan.state.plan_slots import PinSource, SessionState, save_pin_sources
+from harness.plan.state.plan_slots import PIN_SOURCES_SLOT, PinSource
+from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
@@ -416,7 +418,7 @@ async def test_a_revision_after_an_entry_reads_the_steps_of_its_stored_ask_and_a
     async def revise(adapter: PlannerAdapter, harness: PlannerHarness) -> dict[str, Any]:
         # The switch runs later in the same turn, over its state and transcript.
         ctx = node_ctx(state=await harness.state(), records=await harness.records())
-        save_pin_sources(cast(SessionState, ctx.state), shown)
+        PIN_SOURCES_SLOT.write(cast(SessionState, ctx.state), shown)
         return await adapter.revise(
             ctx=ctx,
             prior_plan=pinned.model_dump(mode="json"),
@@ -575,7 +577,12 @@ async def test_a_stream_google_genai_resumed_over_a_repeated_call_ends_the_turn_
             async_client_args={"transport": httpx.MockTransport(handler)}
         ),
     )
-    adapter = PlannerAdapter(settings=Settings(), surface=FixtureSurface(schemas=[]), client=client)
+    adapter = PlannerAdapter(
+        settings=Settings(),
+        agent_settings=AgentSettings(),
+        surface=FixtureSurface(schemas=[]),
+        client=client,
+    )
 
     frames = await _studio_frames(adapter, pg_engine)
 

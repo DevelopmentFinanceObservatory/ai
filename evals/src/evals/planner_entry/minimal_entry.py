@@ -78,6 +78,7 @@ from typing import Any, cast
 import tiktoken
 from common.apis.errors import LiveApisError
 from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.prompt.declaration import declarations
 from harness.agents.planner.prompt.instruction import INSTRUCTION
@@ -93,10 +94,10 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     AlignedPin,
-    SessionState,
     current_earlier_blocks,
     current_recorded_identity,
 )
+from harness.plan.state.slot import SessionState
 from harness.public_mcp.catalogue import compact_json
 from harness.settings import Settings
 from harness.turn import transcript
@@ -446,7 +447,7 @@ async def served_run(
     state = json.loads(json.dumps(ctx.state, allow_nan=False))
     ctx = dataclasses.replace(ctx, state=state)
     conversation = ConversationState(conversation_id=ctx.key.conversation_id)
-    conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
+    conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
     translation = (
         _Translation(surface.translation)
         if translate is None
@@ -455,6 +456,7 @@ async def served_run(
     runs: list[MinimalRun] = []
     adapter = PlannerAdapter(
         settings=Settings(),
+        agent_settings=AgentSettings(),
         surface=log,
         translate=translation,
         client=client,

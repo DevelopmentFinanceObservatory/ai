@@ -22,6 +22,7 @@ from typing import Any, cast
 
 import pytest
 import resvg_py
+from common.service.lifecycle import LIFECYCLE
 from presentation_mcp.charts import chart_image, chart_worker
 from presentation_mcp.charts.chart_worker import ChartWorker
 
@@ -434,3 +435,27 @@ async def test_stop_while_a_worker_is_starting_starts_none_and_keeps_its_bound(
     assert running._streams is None
     assert not [one for one in multiprocessing.active_children() if one.name == "chart-worker"]
     assert _chart_worker_records(caplog, level=logging.WARNING) == []
+
+
+async def test_stop_during_a_hung_render_kills_the_worker_by_the_shutdown_deadline(
+    worker: ChartWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process's shutdown deadline bounds the wait for the worker to exit, below
+    `_STOP_WAIT_S`, so the harness's shutdown fits Cloud Run's 10 s."""
+    pid = await _worker_pid(worker)
+    lock = worker._lock
+    assert lock is not None
+    monkeypatch.setattr(chart_worker, "_STOP_WAIT_S", 10.0)
+    monkeypatch.setattr("common.service.lifecycle.SHUTDOWN_BUDGET_S", 0.5)
+    monkeypatch.setattr(chart_image, "chart_png", time.sleep)
+    hung = asyncio.create_task(worker.render(cast(Any, 60.0), component_id="cmp_1"))
+    while not lock.locked():
+        await asyncio.sleep(0)
+    LIFECYCLE.shut()
+
+    started = time.monotonic()
+    await worker.stop()
+
+    assert time.monotonic() - started < 2.0
+    assert await hung is None
+    assert _gone(pid)

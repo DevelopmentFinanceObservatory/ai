@@ -587,7 +587,7 @@ def test_every_state_the_read_reports_has_one_page_action(
     if recorded:
         state.close_turn(final_text="Done.")
     elif cursor is None and lease_seconds is None:
-        state.turn_recorded = False
+        state.turn.recorded = False
     state.pending = {entry.adk_id: entry for entry in pending}
     stored = StoredConversation(
         state=state, turn_status=cursor, lease_seconds=lease_seconds, pause_id=pause_id
@@ -1297,7 +1297,7 @@ def test_a_stored_card_on_the_canvas_offers_its_unit_change() -> None:
         [{"component_id": "cmp_new", "action": "created"}],
         entry={"unit_card": {"spec_id": "spec_1", "args": {}}},
     )
-    state.turn_specs = {"spec_1": _converted_block()}
+    state.turn.specs = {"spec_1": _converted_block()}
 
     (card,) = reads_module._closed_turn(1, state).cards
 
@@ -1346,20 +1346,20 @@ def test_a_stored_card_offers_no_unit_change_it_cannot_make(
         entry={"unit_card": {"spec_id": "spec_1", "args": {}}},
         on_canvas=on_canvas,
     )
-    state.turn_specs = {"spec_1": block if block is not None else _converted_block()}
+    state.turn.specs = {"spec_1": block if block is not None else _converted_block()}
 
     (card,) = reads_module._closed_turn(1, state).cards
     pick = ApplyUnit(component_id="cmp_new", spec_id="spec_1", turn=1, unit=_CURRENT_USD)
 
     assert (card.component_id, card.unit_change) == ("cmp_new", None)
     # A block that reads but converts no unit.
-    state.turn_specs = {"spec_1": {"definition": {"spec_id": "spec_1", "identity": {}}}}
+    state.turn.specs = {"spec_1": {"definition": {"spec_id": "spec_1", "identity": {}}}}
     moved = unit_move(
         state.composition,
         state.components,
-        state.turn_specs,
+        state.turn.specs,
         state.turns,
-        state.turn_readings,
+        state.turn.readings,
         pick,
     )
     assert moved[0] == ("unit_not_offered" if on_canvas else "scope_choice_stale")

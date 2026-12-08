@@ -32,6 +32,7 @@ from harness.agents.host.switch_outcome import (
     offered_slots,
     switch_context,
 )
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.call import PLAN_READ_STATE_KEY, Step, prices_answers
 from harness.agents.planner.carried import proposal_arguments
 from harness.agents.planner.draft import model as draft_module
@@ -72,7 +73,11 @@ from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, is
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import Unit
-from harness.plan.state.plan_slots import ASKS_ACROSS_YEARS_STATE_KEY, alignments, windowed_origins
+from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    ASKS_ACROSS_YEARS_STATE_KEY,
+    windowed_origins,
+)
 from harness.settings import Settings
 from harness.turn import transcript
 from harness.turn.node import Next, Pause
@@ -136,7 +141,9 @@ def _plan(turn: _Turn) -> Plan:
 def _stated_proposal(plan: Plan, state: dict[str, Any]) -> Proposal:
     """`plan` as the planner states it, as a proposal: its authored form, less the
     decisions admission writes itself."""
-    stated = statement(plan, to_origin=windowed_origins(state), alignments=alignments(state))
+    stated = statement(
+        plan, to_origin=windowed_origins(state), alignments=ALIGNMENTS_SLOT.read(state)
+    )
     shown = as_authored(stated)
     assert shown is not None
     written = {d.slot for d in stated.decisions if is_code_written(d)}
@@ -584,7 +591,7 @@ async def test_a_program_survives_approval_a_failed_run_and_revisions_in_code(
     assert load_program(turn.state, plan) is not None
     # The switch node's revision of the plan's read, as it re-pins a count or a scope.
     stated = statement(
-        plan, to_origin=windowed_origins(turn.state), alignments=alignments(turn.state)
+        plan, to_origin=windowed_origins(turn.state), alignments=ALIGNMENTS_SLOT.read(turn.state)
     )
     (read,) = [r for r in stated.evidence_requirements if r.id == "oda"]
     requirements = [read.model_dump(mode="json")]
@@ -736,7 +743,7 @@ async def test_a_pick_whose_edit_takes_no_such_option_is_refused_before_any_writ
     turn, plan = await _drafted_malawi()
     assert turn.adapter is not None
     stated = statement(
-        plan, to_origin=windowed_origins(turn.state), alignments=alignments(turn.state)
+        plan, to_origin=windowed_origins(turn.state), alignments=ALIGNMENTS_SLOT.read(turn.state)
     )
     pick = DecisionPick.on_card(stated, slot="top_donors_n", chosen="0")
     before = copy.deepcopy(turn.state)
@@ -841,7 +848,7 @@ async def test_a_count_switch_of_a_read_search_pinned_keeps_the_program(
     )
     store_program(turn.state, plan, unpinned)
     stated = statement(
-        plan, to_origin=windowed_origins(turn.state), alignments=alignments(turn.state)
+        plan, to_origin=windowed_origins(turn.state), alignments=ALIGNMENTS_SLOT.read(turn.state)
     )
     (read,) = [r for r in stated.evidence_requirements if r.id == "oda"]
     requirements = [
@@ -1263,6 +1270,7 @@ async def test_every_switch_the_card_offers_on_a_legacy_plan_passes_admission(
     translation = surface.translation
     adapter = PlannerAdapter(
         settings=Settings(),
+        agent_settings=AgentSettings(),
         surface=surface.tools,
         translate=build_translate(
             surface=translation,

@@ -48,6 +48,11 @@ def serve(
 ) -> None:
     """Gate `mcp`, log `start_message` (formatted with the port) on `logger`, and serve
     `mcp` over streamable HTTP."""
+    # A service served here on its own spends up to 0.2 s of uvicorn's ticks, the 2 s
+    # FastMCP gives open responses, and `SHUTDOWN_BUDGET_S` (7.5 s) of waits: 9.7 s,
+    # which leaves 0.3 s of Cloud Run's 10 s for the closes no deadline bounds. Only the
+    # harness image (`deploy/Dockerfile.ai`) is deployed; it runs every service in one
+    # process, timed at `harness.server.GRACEFUL_SHUTDOWN_S`.
     apply_gate(mcp, token=settings.mcp_api_token, disabled=settings.mcp_auth_disabled)
     logger.info(start_message, settings.port)
     mcp.run(transport="streamable-http", host="0.0.0.0", port=settings.port)

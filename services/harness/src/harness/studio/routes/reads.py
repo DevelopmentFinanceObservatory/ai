@@ -95,8 +95,8 @@ def _stored_card(
     unit_change = card_changes = None
     if _on_canvas(state, component_id):
         try:
-            unit_change = stored_unit_change(entry, state.turn_specs, state.turns)
-            card_changes = stored_card_changes(entry, state.turn_specs, state.turns, places=places)
+            unit_change = stored_unit_change(entry, state.turn.specs, state.turns)
+            card_changes = stored_card_changes(entry, state.turn.specs, state.turns, places=places)
         except Exception:
             logger.warning(
                 "studio state: component %s's stored offers cannot be read",
@@ -133,11 +133,11 @@ def _on_canvas(state: ConversationState, component_id: str) -> bool:
 def _open_user_message(state: ConversationState) -> str:
     """The latest turn's message as `_closed_turn` words it: the display line
     its record keeps once it closed with one, else the turn's own line."""
-    if state.turn_recorded and state.turns:
+    if state.turn.recorded and state.turns:
         display = state.turns[-1].get("user_display")
         if isinstance(display, str) and display:
             return display
-    return state.turn_user_message
+    return state.turn.user_message
 
 
 def _closed_turn(turn_index: int, state: ConversationState, *, places: bool = False) -> ClosedTurn:
@@ -203,7 +203,7 @@ def _read_card_change(stored: Any) -> CardChangeMark | None:
 
 
 def _approved_plans(stored: Any) -> list[PlanApproved] | None:
-    """The `plan.approved` frames a turn recorded (`ConversationState.turn_approved`),
+    """The `plan.approved` frames a turn recorded (`TurnDraft.approved`),
     for the state read, `None` when it recorded none. One
     that does not validate is left out."""
     approved: list[PlanApproved] = []
@@ -258,11 +258,11 @@ def _conversation_read(
             trace_id=state.trace_id,
             user_message=_open_user_message(state),
             approved=(
-                _approved_plans(state.turn_approved)
+                _approved_plans(state.turn.approved)
                 if status in (TurnStatusName.RUNNING, TurnStatusName.PAUSED)
                 else None
             ),
-            card_change=_read_card_change(state.turn_card_change),
+            card_change=_read_card_change(state.turn.card_change),
             lease_live=stored.lease_seconds is not None,
             retry_after_seconds=(
                 math.ceil(stored.lease_seconds) if stored.lease_seconds is not None else None
@@ -368,7 +368,7 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         held = changeable(
             state.composition,
             state.components,
-            state.turn_specs,
+            state.turn.specs,
             state.turns,
             component_id,
             None,

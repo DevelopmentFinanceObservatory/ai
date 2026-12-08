@@ -31,7 +31,8 @@ from harness.pipeline.translation.discovery.log import (
 )
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import bound_codes, pinned_stat_var
-from harness.plan.state.plan_slots import SessionState, discovery_time_left
+from harness.plan.state.plan_slots import discovery_time_left
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.workflow import SelectedSource
 
 logger = logging.getLogger(__name__)

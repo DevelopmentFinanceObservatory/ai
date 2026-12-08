@@ -44,11 +44,10 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
     current_earlier_blocks,
     current_recorded_identity,
-    pin_sources,
-    save_pin_sources,
 )
 from harness.plan.terms.records import Period
 from harness.turn.conversation.state import ConversationState
@@ -225,14 +224,14 @@ async def _turn_one_conversation(decision: DecisionFactory) -> ConversationState
     the earlier blocks (`current_earlier_blocks`)."""
     state, recorded = await _turn_one(decision)
     conversation = ConversationState(conversation_id="conv_aligned")
-    conversation.turn_user_message = _COMPARISON
-    conversation.turn_readings = list(state[ORCHESTRATOR_SEARCHES_KEY])
-    conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
+    conversation.turn.user_message = _COMPARISON
+    conversation.turn.readings = list(state[ORCHESTRATOR_SEARCHES_KEY])
+    conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     record_plan(state, recorded)
-    conversation.turn_plans = list(state[ORCHESTRATOR_PLAN_RECORDS_KEY])
+    conversation.turn.plans = list(state[ORCHESTRATOR_PLAN_RECORDS_KEY])
     (aligned,) = [
         source
-        for source in PlanRecord.model_validate(conversation.turn_plans[0]).sources
+        for source in PlanRecord.model_validate(conversation.turn.plans[0]).sources
         if source.spec_id == _MULTILATERAL
     ]
     assert aligned.aligned_basis is not None
@@ -357,7 +356,7 @@ async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_mark
     ctx = _FakeToolContext()
     ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = prior
     # The planner is shown both pins as the entry opens.
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         reading_pins.pin_sources(
             ctx.state, reading_pins.HeldReadings.from_state(ctx.state), [_MULTILATERAL, _TOTAL]
@@ -389,7 +388,7 @@ async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_mark
         SearchReading.model_validate(r) for r in prior["readings"] if r["spec_id"] == _MULTILATERAL
     ]
     assert reading.planner_axes == ()
-    direct = pin_sources(state)[_MULTILATERAL]
+    direct = PIN_SOURCES_SLOT.read(state)[_MULTILATERAL]
     assert direct.spec_block(_MULTILATERAL) is None
     assert planner_axes(direct.spec_block(_MULTILATERAL)) == frozenset()
 
@@ -496,10 +495,10 @@ async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_o
     recorded = await _compiled(plan, {health["spec_id"]: health, whole["spec_id"]: covered})
 
     conversation = ConversationState(conversation_id="conv_whole")
-    conversation.turn_user_message = plan.question
-    conversation.turn_readings = [_searched(health, "US aid to health")]
-    conversation.turn_specs = {health["spec_id"]: health}
-    conversation.turn_plans = [
+    conversation.turn.user_message = plan.question
+    conversation.turn.readings = [_searched(health, "US aid to health")]
+    conversation.turn.specs = {health["spec_id"]: health}
+    conversation.turn.plans = [
         PlanRecord.from_plan(recorded, searched=[health["spec_id"]]).model_dump(mode="json")
     ]
     conversation.close_turn(final_text="About a tenth.")

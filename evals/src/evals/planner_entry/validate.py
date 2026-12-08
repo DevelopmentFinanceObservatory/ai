@@ -71,10 +71,10 @@ from harness.pipeline.translation.discovery.resolution import resolving_once
 from harness.plan.model.plan import Plan
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    PLAN_ROUNDS_SLOT,
     clear_plan,
     current_earlier_blocks,
     current_recorded_identity,
-    save_plan_rounds,
 )
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
@@ -331,7 +331,7 @@ async def accepted_run(
     async def propose(number: int) -> dict[str, Any]:
         # The served planner's `plan` tool readies the state for a first draft
         # (`harness.agents.planner.run.on_record`).
-        save_plan_rounds(state, 0)
+        PLAN_ROUNDS_SLOT.write(state, 0)
         clear_plan(state)
         call = DraftCall(state, call_id=f"propose_{number}")
         held = {"name": PLAN_NAME, "args": dict(payload.body), "response": None}
@@ -380,7 +380,7 @@ async def accepted_run(
         await propose(2)
 
     conversation = ConversationState(conversation_id=f"eval-{task.id}")
-    conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
+    conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
     error: str | None = None
     limit = asyncio.timeout(timeout_s)
     budget = current_turn_budget.set(TurnBudget.from_settings(Settings()))

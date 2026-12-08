@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from typing import Any
 
 import rfc8785
+from common.service.flight import wait_within
 
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
@@ -155,8 +156,7 @@ async def call_within_entry(
     # entry's `CutCalls.close`; a finished call is served or raised here.
     cut_calls.keep(key, task)
     try:
-        async with asyncio.timeout(time_left):
-            return await asyncio.shield(task)
+        return await wait_within(task, time_left)
     except TimeoutError as exc:
         raise _cut_off(op, time_left) from exc
     finally:

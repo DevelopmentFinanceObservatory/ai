@@ -64,13 +64,13 @@ from harness.plan.search.families import open_entity_axes_of
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    AMENDMENT_ENTRY_SLOT,
+    OPTIONAL_DECLINES_SLOT,
+    PIN_SOURCES_SLOT,
+    REDUCTION_REFUSED_ASKS_SLOT,
+    TERMINAL_DECLINES_SLOT,
+    UNSUPPORTED_SLOT,
     PinSource,
-    amendment_entry,
-    load_optional_declines,
-    load_reduction_refused_asks,
-    load_terminal_declines,
-    load_unsupported,
-    pin_sources,
 )
 from harness.plan.terms.licence import (
     Licence,
@@ -88,13 +88,13 @@ def _decline_missing(plan: Plan, view: SessionView, proposer: Proposer) -> dict[
     """Return the refusal for a plan that drops an ask answered `unsupported`.
 
     Each `unsupported` answer `propose_plan` or its translation gave in this
-    planner entry (`load_unsupported`) needs a `Decline` with its operation
+    planner entry (`UNSUPPORTED_SLOT`) needs a `Decline` with its operation
     as `code`, so the ask stays on the record instead of vanishing from a
-    reshaped plan. An optional decline (`load_optional_declines`) is owed by
+    reshaped plan. An optional decline (`OPTIONAL_DECLINES_SLOT`) is owed by
     no plan.
     """
     declined = {decline.code for decline in plan.declined}
-    missing = sorted(code.value for code in load_unsupported(view.state) - declined)
+    missing = sorted(code.value for code in UNSUPPORTED_SLOT.read(view.state) - declined)
     if not missing:
         return None
     return problem(
@@ -116,10 +116,10 @@ def _decline_unearned(
     """Return the refusal for a plan declining what no tool answered `unsupported`.
 
     A decline this plan adds needs its code among the `unsupported` answers
-    recorded in this planner entry (`load_unsupported`): `propose_plan`'s or
+    recorded in this planner entry (`UNSUPPORTED_SLOT`): `propose_plan`'s or
     its translation's, or one a replan's run-time refusal stands for
     (`harness.agents.host.answers._earned_by_refusal`); or among its optional
-    declines (`load_optional_declines`), which hold `no_operation_covers`
+    declines (`OPTIONAL_DECLINES_SLOT`), which hold `no_operation_covers`
     in a first-draft entry (`harness.agents.host.adapter`), for an ask no
     `PERIOD_REDUCTION_UNSTATED` refusal named (`_declinable`). A decline carried
     unchanged from `previous`, the plan this one amends, was earned when it
@@ -127,7 +127,7 @@ def _decline_unearned(
     the same decline. A `BREAKDOWN_NOT_KEPT` decline is earned by its own
     rule, which checks a carried one too (`_breakdown_decline_unearned`).
     `detail.asks` lists the refused asks a decline named, when there are any.
-    In an entry the user's amendment opens (`amendment_entry`), the message
+    In an entry the user's amendment opens (`AMENDMENT_ENTRY_SLOT`), the message
     points at `removed_asks` for an ask the user removed.
     """
     carried = {decline.key for decline in previous.declined} if previous is not None else set()
@@ -136,14 +136,14 @@ def _decline_unearned(
         for decline in plan.declined
         if decline.key not in carried
         and decline.code is not UnsupportedOperation.BREAKDOWN_NOT_KEPT
-        and not _declinable(decline, view, permitted=load_optional_declines(view.state))
+        and not _declinable(decline, view, permitted=OPTIONAL_DECLINES_SLOT.read(view.state))
     ]
     if not declines:
         return None
     unearned = sorted({decline.code.value for decline in declines})
     refused = sorted(
         {decline.ask_ref for decline in declines if decline.ask_ref is not None}
-        & load_reduction_refused_asks(view.state)
+        & REDUCTION_REFUSED_ASKS_SLOT.read(view.state)
     )
     message = (
         f"`declined` names {unearned!r}, and nothing in this planner entry earned that "
@@ -158,7 +158,7 @@ def _decline_unearned(
             f" A `period_reduction_unstated` refusal named ask {ask_list(refused)} in this "
             "entry, so a computation states it: make the change that refusal offers."
         )
-    if amendment_entry(view.state):
+    if AMENDMENT_ENTRY_SLOT.read(view.state):
         message += " An ask the user's amendment removes goes in `removed_asks` instead."
     return problem(
         ProblemCode.DECLINE_UNEARNED,
@@ -174,14 +174,14 @@ def _declinable(
     """Whether this planner entry earned `decline`, with `permitted` the declines it allows unasked.
 
     A tool's `unsupported` answer with the decline's code earns it
-    (`load_unsupported`). An entry's permission (`permitted`) covers no ask
+    (`UNSUPPORTED_SLOT`). An entry's permission (`permitted`) covers no ask
     a `PERIOD_REDUCTION_UNSTATED` refusal named in the entry
-    (`load_reduction_refused_asks`): that refusal found a computation the
+    (`REDUCTION_REFUSED_ASKS_SLOT`): that refusal found a computation the
     ask states, and offered the change that answers it.
     """
-    if decline.code in load_unsupported(view.state):
+    if decline.code in UNSUPPORTED_SLOT.read(view.state):
         return True
-    return decline.code in permitted and decline.ask_ref not in load_reduction_refused_asks(
+    return decline.code in permitted and decline.ask_ref not in REDUCTION_REFUSED_ASKS_SLOT.read(
         view.state
     )
 
@@ -212,7 +212,7 @@ def _breakdown_decline_unearned(plan: Plan, view: SessionView) -> dict[str, obje
 
     `plan` pins the sources as the planner named them, before alignment
     moves an input to its compile and `_window_pins` moves each pin to its
-    copy over the requirement's period (`statement`). `pin_sources` holds a
+    copy over the requirement's period (`statement`). `PIN_SOURCES_SLOT` holds a
     dataset under the spec_id its search returned, and `admit` moves every
     pin the amended plan carries back to that spec_id. A copy keeps the
     definition of the dataset it copies, so that dataset's open axes decide
@@ -233,7 +233,7 @@ def _breakdown_decline_unearned(plan: Plan, view: SessionView) -> dict[str, obje
         return None
     dropped = roles_not_kept(plan)
     parties = {breakdown.ask: breakdown.by for breakdown in plan.ask_breakdowns}
-    sources = pin_sources(view.state)
+    sources = PIN_SOURCES_SLOT.read(view.state)
     requirements = {requirement.id: requirement for requirement in plan.evidence_requirements}
     problems: list[str] = []
     held: dict[str, list[dict[str, object]]] = {"held_open": [], "held_named": []}
@@ -436,7 +436,7 @@ def _nothing_to_plan(plan: Plan, view: SessionView) -> dict[str, object] | None:
     it, each as `_declinable` allows. An optional decline of incompatible sources still leaves their
     separate figures to show, so that permission alone cannot close it.
     """
-    terminal = load_terminal_declines(view.state)
+    terminal = TERMINAL_DECLINES_SLOT.read(view.state)
     if not plan.declined or not all(
         _declinable(decline, view, permitted=terminal) for decline in plan.declined
     ):
@@ -707,7 +707,7 @@ def _sum_datasets(
         read = plan.requirement(pending.pop())
         if isinstance(read, DatasetRequirement):
             source = _pinned_source(read.source_spec_id, view, sources)
-            prior = pin_sources(view.state).get(read.source_spec_id or "")
+            prior = PIN_SOURCES_SLOT.read(view.state).get(read.source_spec_id or "")
             dataset = (
                 source.provenance_ref
                 if source is not None
@@ -1292,7 +1292,7 @@ def _period_reduction_unstated(plan: Plan, view: SessionView) -> dict[str, objec
     if not gaps:
         return None
     view.record_reduction_refused(ask for gap in gaps for ask in gap.asks)
-    in_amendment_entry = amendment_entry(view.state)
+    in_amendment_entry = AMENDMENT_ENTRY_SLOT.read(view.state)
     steps = {requirement.id: requirement for requirement in plan.evidence_requirements}
     sentences = []
     offered: list[dict[str, object] | None] = []

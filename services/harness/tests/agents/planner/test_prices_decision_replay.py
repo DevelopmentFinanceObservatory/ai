@@ -37,22 +37,20 @@ from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
+    ALIGNMENTS_SLOT,
     ASKS_STATE_KEY,
+    FOUND_SOURCES_SLOT,
+    PIN_SOURCES_SLOT,
     SCOPE_UNREAD_BLOCK_KEY,
+    UNSUPPORTED_SLOT,
     AlignedPin,
     PinSource,
-    alignments,
-    found_sources,
-    load_unsupported,
-    pin_sources,
-    save_pin_sources,
     scope_unread,
 )
 from harness.plan.state.standing import held_sources, save_found_sources
 from harness.turn.slots.keys import (
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.searches import store_search
 
@@ -158,7 +156,7 @@ def _turn_so_far(ctx: _FakeToolContext) -> None:
     searches' parts shown, and the user's answer of constant prices to the
     question on `PART`."""
     ctx.state[ASKS_STATE_KEY] = RECORDED["asks"]
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
             part["spec"]["spec_id"]: PinSource(
@@ -324,7 +322,7 @@ def test_a_re_pin_to_the_series_discovery_found_keeps_the_users_prices_and_the_n
     plan = load_plan(ctx.state)
     assert plan is not None
     assert plan.version == 2
-    aligned = alignments(ctx.state)["uk_total_oda"]
+    aligned = ALIGNMENTS_SLOT.read(ctx.state)["uk_total_oda"]
     assert (aligned.origin, aligned.option_ids) == (FOUND, ("measure_basis:net",))
     requirement = plan.requirement("uk_total_oda")
     assert isinstance(requirement, DatasetRequirement)
@@ -415,7 +413,7 @@ def test_a_candidate_leaves_a_definite_block_of_its_series_standing() -> None:
 
     save_found_sources(state, found_blocks(outcome_from_envelope(as_candidates())))
 
-    held = found_sources(state)
+    held = FOUND_SOURCES_SLOT.read(state)
     definite = _definite_found()
     candidate = found_blocks(outcome_from_envelope(as_candidates()))[FOUND]
     assert held[FOUND] == {
@@ -437,7 +435,7 @@ def test_recording_a_re_pin_drops_the_blocks_it_can_no_longer_pin() -> None:
     answer = _propose(tools, ctx, call["arguments"])
 
     assert answer["outcome"] == "ok", answer
-    assert list(found_sources(ctx.state)) == [FOUND]
+    assert list(FOUND_SOURCES_SLOT.read(ctx.state)) == [FOUND]
 
 
 def test_reading_a_candidates_scope_resolves_its_identity_once() -> None:
@@ -478,7 +476,7 @@ def test_a_re_pin_to_a_candidate_lands_on_net_once_its_scope_is_read() -> None:
     ] == [(FOUND, []), (FOUND, ["measure_basis:net"])]
     plan = load_plan(ctx.state)
     assert plan is not None
-    aligned = alignments(ctx.state)["uk_total_oda"]
+    aligned = ALIGNMENTS_SLOT.read(ctx.state)["uk_total_oda"]
     assert (aligned.origin, aligned.option_ids) == (FOUND, ("measure_basis:net",))
     requirement = plan.requirement("uk_total_oda")
     assert requirement.source_spec_id == aligned.spec_id
@@ -511,7 +509,7 @@ def test_a_re_pin_to_a_candidate_whose_basis_cannot_be_read_is_refused(
     assert (answer_["outcome"], answer_["code"]) == (outcome, code), answer_
     read = answer_["detail"]["basis" if code == "operation_unsupported" else "read"]
     assert read["requirement_id"] == "uk_total_oda"
-    assert load_unsupported(ctx.state) == frozenset()
+    assert UNSUPPORTED_SLOT.read(ctx.state) == frozenset()
     assert [one["spec_id"] for one in search.calls] == [FOUND]
     plan = load_plan(ctx.state)
     assert plan is not None
@@ -546,7 +544,7 @@ def test_a_read_that_leaves_a_candidate_unread_is_made_once(
     assert (answer["outcome"], answer["code"]) == ("unsupported", "operation_unsupported"), answer
     assert answer["detail"]["basis"]["spec_id"] == FOUND
     assert answer["action"]["needs"] == ["evidence_requirements"]
-    assert load_unsupported(ctx.state) == frozenset()
+    assert UNSUPPORTED_SLOT.read(ctx.state) == frozenset()
     assert reads == [FOUND]
 
 
@@ -560,7 +558,9 @@ def test_a_share_whose_every_input_is_an_unread_candidate_has_each_read_first() 
     `uk_total_oda` lands on `FOUND`'s compile on net disbursements."""
     search = RecordedSearch(RECORDED["resolves"], definite={_AFRICA: _searched(_AFRICA)})
     tools, ctx = after_hand_back(envelope=as_candidates(), search=search)
-    save_pin_sources(ctx.state, {k: v for k, v in pin_sources(ctx.state).items() if k != _AFRICA})
+    PIN_SOURCES_SLOT.write(
+        ctx.state, {k: v for k, v in PIN_SOURCES_SLOT.read(ctx.state).items() if k != _AFRICA}
+    )
     africa = {
         "variable_text": "ODA to Africa",
         "status": "candidates",
@@ -580,7 +580,7 @@ def test_a_share_whose_every_input_is_an_unread_candidate_has_each_read_first() 
     assert sorted(one["spec_id"] for one in search.calls if not one["scope_entries"]) == sorted(
         [FOUND, _AFRICA]
     )
-    aligned = alignments(ctx.state)["uk_total_oda"]
+    aligned = ALIGNMENTS_SLOT.read(ctx.state)["uk_total_oda"]
     assert (aligned.origin, aligned.option_ids) == (FOUND, ("measure_basis:net",))
     plan = load_plan(ctx.state)
     assert plan is not None
@@ -606,10 +606,12 @@ def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate() -
     answers, nothing moves: the plan is recorded with no Search call."""
     search = RecordedSearch(RECORDED["resolves"])
     tools, ctx = after_hand_back(envelope=as_candidates(), search=search)
-    shown = pin_sources(ctx.state)
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
     block = copy.deepcopy(dict(shown[_IDRC].block or {}))
     block["resolved"]["scope_choices"]["choices"] = []
-    save_pin_sources(ctx.state, {**shown, _IDRC: shown[_IDRC].model_copy(update={"block": block})})
+    PIN_SOURCES_SLOT.write(
+        ctx.state, {**shown, _IDRC: shown[_IDRC].model_copy(update={"block": block})}
+    )
     comparison = {
         "kind": "comparison",
         "id": "share_africa",
@@ -700,8 +702,10 @@ def _shown_as_candidate(ctx: _FakeToolContext) -> None:
     when its search answers it as a candidate (`store_search`)."""
     store = _FakeToolContext().state
     store_search(store, resolver_digest(as_candidates()))
-    block = stored_mapping(store, ORCHESTRATOR_SPECS_KEY)[FOUND]
-    save_pin_sources(ctx.state, {**pin_sources(ctx.state), FOUND: PinSource(block=dict(block))})
+    block = ORCHESTRATOR_SPECS_SLOT.read(store)[FOUND]
+    PIN_SOURCES_SLOT.write(
+        ctx.state, {**PIN_SOURCES_SLOT.read(ctx.state), FOUND: PinSource(block=dict(block))}
+    )
 
 
 @pytest.mark.parametrize("found", ["definite", "candidate", None])
@@ -727,7 +731,7 @@ def test_a_candidate_the_planner_was_shown_leaves_the_share_aligned(
     answer = _propose(tools, ctx, call["arguments"])
 
     assert answer["outcome"] == "ok", answer
-    aligned = alignments(ctx.state)["uk_total_oda"]
+    aligned = ALIGNMENTS_SLOT.read(ctx.state)["uk_total_oda"]
     assert (aligned.origin, aligned.option_ids) == (FOUND, ("measure_basis:net",))
     plan = load_plan(ctx.state)
     assert plan is not None
@@ -751,7 +755,7 @@ def test_a_candidate_read_as_stating_no_choices_is_admitted_on_that_answer() -> 
 
     assert answer["outcome"] == "ok", answer
     assert [one["spec_id"] for one in search.calls] == [FOUND]
-    assert "uk_total_oda" not in alignments(ctx.state)
+    assert "uk_total_oda" not in ALIGNMENTS_SLOT.read(ctx.state)
     plan = load_plan(ctx.state)
     assert plan is not None
     assert plan.requirement("uk_total_oda").source_spec_id == FOUND
@@ -776,7 +780,9 @@ def test_a_shown_candidate_reads_the_scope_of_a_block_that_says_more_and_keeps_i
     shown = scope_unread({**_served_as_candidate(_definite_found()), "_bound_refs": []})
     better = _definite_found(**{PLANNER_AXES_BLOCK_KEY: ["measure_basis"]})
     state = _FakeToolContext().state
-    save_pin_sources(state, {FOUND: PinSource(block=shown, warnings=("default_not_declared",))})
+    PIN_SOURCES_SLOT.write(
+        state, {FOUND: PinSource(block=shown, warnings=("default_not_declared",))}
+    )
     if rival == "found":
         save_found_sources(state, {FOUND: better})
     else:
@@ -804,8 +810,8 @@ def test_a_plan_sentence_reads_the_block_admission_reads() -> None:
     admission reads, stating `FOUND`'s scope choices."""
     ctx = _FakeToolContext()
     store_search(ctx.state, resolver_digest(as_candidates()))
-    block = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)[FOUND]
-    save_pin_sources(ctx.state, {FOUND: PinSource(block=dict(block))})
+    block = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)[FOUND]
+    PIN_SOURCES_SLOT.write(ctx.state, {FOUND: PinSource(block=dict(block))})
     save_found_sources(ctx.state, {FOUND: _definite_found()})
 
     blocks = answers._spec_blocks(ctx.state)
@@ -821,7 +827,7 @@ def test_a_plan_sentence_reads_this_turns_definite_block_over_a_found_unread_one
     `FOUND`'s pin from is the definite one: `standing_block` ranks the two."""
     ctx = _FakeToolContext()
     store_search(ctx.state, resolver_digest(RECORDED["translator"]))
-    definite = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)[FOUND]
+    definite = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)[FOUND]
     save_found_sources(ctx.state, {FOUND: {**definite, SCOPE_UNREAD_BLOCK_KEY: True}})
 
     blocks = answers._spec_blocks(ctx.state)
@@ -837,13 +843,13 @@ def test_a_later_search_offering_a_settled_series_as_a_candidate_leaves_it_as_se
     search's block and warnings together."""
     state = _FakeToolContext().state
     store_search(state, resolver_digest(RECORDED["translator"]))
-    settled = dict(stored_mapping(state, ORCHESTRATOR_SPECS_KEY)[FOUND])
+    settled = dict(ORCHESTRATOR_SPECS_SLOT.read(state)[FOUND])
     candidates = as_candidates()
     warning = {"code": "default_not_declared", "message": "fell back to a default"}
     candidates["parts"][0]["warnings"] = [warning]
     store_search(state, resolver_digest(candidates))
 
-    assert stored_mapping(state, ORCHESTRATOR_SPECS_KEY)[FOUND] == settled
+    assert ORCHESTRATOR_SPECS_SLOT.read(state)[FOUND] == settled
     assert settled["_bound_refs"] == _definite_found()["_bound_refs"]
     assert state[ORCHESTRATOR_SPEC_WARNINGS_KEY][FOUND] == []
 

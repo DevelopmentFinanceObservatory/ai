@@ -224,7 +224,13 @@ from typing import Any, Self
 from common.apis.client import SNAPSHOT_REVOKED
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.echoed_text import truncate_value
-from common.mcp.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
+from common.mcp.refusal import (
+    SERVICE_FAILURE,
+    RefusalEnvelope,
+    RetryMode,
+    internal_error_message,
+    is_upstream_error_without_wait,
+)
 from common.mcp.refusal_result import refusal_result
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
@@ -297,7 +303,7 @@ class ToolRefusal:
     def retry_mode(self) -> RetryMode:
         if self.runner_retry_mode is not None:
             return self.runner_retry_mode
-        if self.code == ToolErrorCode.UPSTREAM_ERROR and self.retry_after_s is None:
+        if is_upstream_error_without_wait(self.code, self.retry_after_s):
             # A runner refusal that was not retryable names no delay to wait.
             return RetryMode.DO_NOT_RETRY
         if isinstance(self.code, ToolErrorCode):
@@ -305,6 +311,17 @@ class ToolRefusal:
         # A runner code this module does not define, whose problem document stated
         # no retry mode.
         return RetryMode.DO_NOT_RETRY
+
+    def envelope(self) -> RefusalEnvelope:
+        """This refusal's envelope, its code as text."""
+        return RefusalEnvelope(
+            code=str(self.code),
+            retry_mode=self.retry_mode,
+            message=self.message,
+            fix=self.fix,
+            retry_after_s=self.retry_after_s,
+            upstream_code=self.upstream_code,
+        )
 
     @property
     def lost_frames(self) -> tuple[FrameRef, ...]:
@@ -914,16 +931,7 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     `structured_content` also carries `upstream_code` when set, and `meta` is
     `common.mcp.refusal.refusal_meta` of `code` and `upstream_code`.
     """
-    return refusal_result(
-        code=str(refusal.code),
-        retry_mode=refusal.retry_mode,
-        # `structured_content` carries `refusal.message` too: a caller that
-        # reads it alone (`harness.pipeline.execution.classify.parse_tool_failure`, reading
-        # the raw MCP payload) needs the prose a reader of `content` gets,
-        # preamble aside.
-        message=refusal.message,
-        fix=refusal.fix,
-        retry_after_s=refusal.retry_after_s,
-        upstream_code=refusal.upstream_code,
-        preamble=preamble,
-    )
+    # `structured_content` carries `refusal.message` too: a caller that reads it alone
+    # (`harness.pipeline.execution.classify.parse_tool_failure`, reading the raw MCP
+    # payload) needs the prose a reader of `content` gets, preamble aside.
+    return refusal_result(refusal.envelope(), preamble=preamble)

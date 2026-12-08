@@ -63,7 +63,8 @@ from harness.pipeline.translation.discovery.deadline import DefinitionNotResolve
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
 from harness.plan.model.plan import Plan
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import SessionState, current_recorded_identity
+from harness.plan.state.plan_slots import current_recorded_identity
+from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
@@ -507,7 +508,7 @@ async def translate_snapshot(
         describe_nodes=surface.describe_nodes,
     )
     conversation = ConversationState(conversation_id=f"eval-{task.id}")
-    conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
+    conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
     budget = current_turn_budget.set(TurnBudget.from_settings(Settings()))
     identities = current_recorded_identity.set(conversation.recorded_identity)
     words = current_user_message.set(task.question if task.user_message_searched else None)

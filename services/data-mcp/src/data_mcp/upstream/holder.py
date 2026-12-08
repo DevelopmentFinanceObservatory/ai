@@ -5,6 +5,10 @@ server in the harness's process and never calls `data_mcp.server.main()`, so not
 otherwise wire a client. `set_client()` (tests, and `main()` for a
 standalone data-mcp run) preempts the lazy default. `aclose_client()` is
 called from `server.py`'s lifespan on shutdown.
+
+The lazy default reads `Settings()` when it builds, so the client and the settings it
+holds share one lifecycle: after `set_client(None)`, the next `get_client()` builds at
+the environment in force then, whatever `data_mcp.settings.settings` has cached.
 """
 
 from __future__ import annotations

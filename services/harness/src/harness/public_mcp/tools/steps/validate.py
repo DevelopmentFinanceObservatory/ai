@@ -8,7 +8,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from fastmcp.tools.base import ToolResult
 from jsonschema import Draft202012Validator
@@ -398,10 +398,12 @@ def steps_invalid(problems: list[Problem]) -> ToolResult:
     lines = "\n".join(f"{_where(p)}: {p['say']}" for p in problems)
     noun = "problem" if len(problems) == 1 else "problems"
     return refusal_result(
-        code="steps_invalid",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-        message=f"The plan was not run: {len(problems)} {noun}.\n{lines}",
-        fix=stamped(
-            {"fix": {"problems": problems}}, kind="tool", name=RUN_STEPS, accepted=_PLAN_KEYS
-        )["fix"],
+        RefusalEnvelope(
+            code="steps_invalid",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message=f"The plan was not run: {len(problems)} {noun}.\n{lines}",
+            fix=stamped(
+                {"fix": {"problems": problems}}, kind="tool", name=RUN_STEPS, accepted=_PLAN_KEYS
+            )["fix"],
+        )
     )

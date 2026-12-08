@@ -27,7 +27,7 @@ from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import FrameFacts, moves_meta
 from data_mcp.upstream import holder as client_holder
@@ -516,10 +516,12 @@ async def test_change_over_refused_inside_its_expansion_names_the_verb_and_its_d
     refusal = op_result(
         "growth",
         refusal_result(
-            code="growth_gap_year",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message="2015 holds no value.",
-            fix={"window_start": "2016", "reason": "2015 holds no value"},
+            RefusalEnvelope(
+                code="growth_gap_year",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="2015 holds no value.",
+                fix={"window_start": "2016", "reason": "2015 holds no value"},
+            )
         ),
     )
     executor = RecordingExecutor({"growth": refusal})
@@ -550,15 +552,17 @@ async def test_a_rank_top_n_sends_refusing_names_the_rank_and_none_of_its_argume
     refusal = op_result(
         "rank",
         refusal_result(
-            code="request_invalid",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message="The arguments to rank do not match: rank_by is no column.",
-            fix={
-                "tool": "rank",
-                "argument": "rank_by",
-                "problems": ["rank_by: no such column"],
-                "accepted": ["rank_by"],
-            },
+            RefusalEnvelope(
+                code="request_invalid",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="The arguments to rank do not match: rank_by is no column.",
+                fix={
+                    "tool": "rank",
+                    "argument": "rank_by",
+                    "problems": ["rank_by: no such column"],
+                    "accepted": ["rank_by"],
+                },
+            )
         ),
     )
     executor = RecordingExecutor({"rank": refusal})
@@ -580,10 +584,12 @@ async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() ->
     refusal = op_result(
         "describe_frame",
         refusal_result(
-            code="frame_unavailable",
-            retry_mode=RetryMode.REFRESH_THEN_RETRY,
-            message="describe_frame could not load the frame.",
-            fix={"frame_ref": ETH},
+            RefusalEnvelope(
+                code="frame_unavailable",
+                retry_mode=RetryMode.REFRESH_THEN_RETRY,
+                message="describe_frame could not load the frame.",
+                fix={"frame_ref": ETH},
+            )
         ),
     )
     executor = RecordingExecutor({"describe_frame": refusal})
@@ -982,10 +988,12 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
     refusal = op_result(
         "growth",
         refusal_result(
-            code="growth_gap_year",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message="2015 holds no value.",
-            fix={},
+            RefusalEnvelope(
+                code="growth_gap_year",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="2015 holds no value.",
+                fix={},
+            )
         ),
     )
     plan = {

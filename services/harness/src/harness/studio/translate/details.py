@@ -425,7 +425,7 @@ def plan_approved(
     short name (`PlanDecision.question`) and the label of the option it
     held. A choice holding another label than the one `baseline` keeps for
     its choice id, the label on the card the turn's first switch of it was
-    made from (`ConversationState.turn_choice_baseline`), carries that label
+    made from (`TurnDraft.choice_baseline`), carries that label
     as `changed_from`, whether the user switched it or a switch moved it.
     """
     labels = held_labels(card)

@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import random
+from collections.abc import Callable
 from typing import Any, cast, get_args
 
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.runner.client import RUNNER_CODES
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import RefusalEnvelope, RetryMode, _tolerant_code, refusal_code
+from common.mcp.refusal_result import refusal_result
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.upstream.errors import UpstreamError
+from harness.cards.rolling.recipe_replay import _stop_fields, _tolerant_stop_fields
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
     COMPILER_PROVABLE_CODES,
@@ -27,6 +31,7 @@ from harness.pipeline.execution.classify import (
     Disposition,
     ExecutorCode,
     ToolFailure,
+    _tolerant_failure,
     candidates_of,
     classify_refusal,
     delay_before_retry,
@@ -35,7 +40,12 @@ from harness.pipeline.execution.classify import (
     parse_tool_failure,
     retry_delay,
 )
-from harness.studio.clients.summaries import presentation_refusal_outcome
+from harness.public_mcp.ops.refusals import _child_fields, _tolerant_child_fields
+from harness.studio.clients.summaries import (
+    _outcome_fields,
+    _tolerant_outcome_fields,
+    presentation_refusal_outcome,
+)
 from presentation_mcp.assembler.contract import Ceiling, Refusal
 from presentation_mcp.tools import _refusal_result
 
@@ -540,3 +550,73 @@ def test_an_unresolved_anchor_is_the_runs_fault_unless_no_period_qualified(
     assert is_anchor_fault(failure) is fault
     # Either way no replan changes it.
     assert classify_refusal(failure) is Disposition.STOP
+
+
+# One refusal per retry mode, an int wait, a float wait, no wait, an upstream code, an
+# empty message and an in-process `StrEnum` code, each as `refusal_result` renders it.
+_ENVELOPES = [
+    RefusalEnvelope(
+        code="node_not_held",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message="m",
+        fix={"dcids": ["country/XXX"], "argument": "ref"},
+    ),
+    RefusalEnvelope(
+        code="frame_expired",
+        retry_mode=RetryMode.REFRESH_THEN_RETRY,
+        message="m",
+        fix={"pointer": "/frame_ref", "detail": "gone"},
+    ),
+    RefusalEnvelope(
+        code="service_unavailable",
+        retry_mode=RetryMode.RETRY_AFTER_DELAY,
+        message="m",
+        fix={},
+        retry_after_s=3,
+    ),
+    RefusalEnvelope(
+        code="service_unavailable",
+        retry_mode=RetryMode.RETRY_AFTER_DELAY,
+        message="m",
+        fix={"waited_s": 1.5},
+        retry_after_s=2.5,
+        upstream_code="upstream_busy",
+    ),
+    RefusalEnvelope(code="upstream_error", retry_mode=RetryMode.DO_NOT_RETRY, message="", fix={}),
+    RefusalEnvelope(
+        code=DataCode.OVER_CEILING,
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message="m",
+        fix={"kind": "rows"},
+    ),
+]
+_PAYLOADS = [dict(refusal_result(envelope).structured_content or {}) for envelope in _ENVELOPES]
+
+
+def _fields(value: object) -> object:
+    """A dataclass as its fields, `compare=False` ones included; any other value as it is."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {field.name: getattr(value, field.name) for field in dataclasses.fields(value)}
+    return value
+
+
+_SITES: dict[str, tuple[Callable[[dict[str, Any]], object], Callable[[dict[str, Any]], object]]] = {
+    "parse_tool_failure": (parse_tool_failure, _tolerant_failure),
+    "refusal_outcome": (_outcome_fields, _tolerant_outcome_fields),
+    "narrowed": (_child_fields, _tolerant_child_fields),
+    "replay_stop": (_stop_fields, _tolerant_stop_fields),
+    "refusal_code": (refusal_code, _tolerant_code),
+}
+
+
+@pytest.mark.parametrize("site", list(_SITES))
+def test_a_refusal_parse_point_reads_an_envelope_as_its_tolerant_body_does(site: str) -> None:
+    """Each harness reader of a tool's refusal reads a well-formed envelope through
+    `RefusalEnvelope.read` and anything else through its tolerant reading: the whole
+    body for `parse_tool_failure` and `refusal_code`, and for the other three the
+    fields their rules then apply to. Over the envelopes the producers render, both
+    readings give the same answer."""
+    read_path, tolerant = _SITES[site]
+    for payload in _PAYLOADS:
+        assert RefusalEnvelope.read(payload) is not None, payload
+        assert _fields(read_path(payload)) == _fields(tolerant(payload)), payload

@@ -30,7 +30,7 @@ def taken_approval(
     earlier segment's `approve` node approved the plan of the card's
     revision, so no `approve` node of a segment carrying the turn on states
     it. The frame the turn recorded for that revision
-    (`ConversationState.turn_approved`) when it holds one, else one built
+    (`TurnDraft.approved`) when it holds one, else one built
     from the card. `None` when the approval is not yet taken."""
     if card is None:
         return None
@@ -39,12 +39,12 @@ def taken_approval(
     if plan is None or plan.approved_at is None or plan_revision(plan) != card.revision:
         return None
     recorded = next(
-        (kept for kept in conversation.turn_approved if kept.get("revision") == card.revision),
+        (kept for kept in conversation.turn.approved if kept.get("revision") == card.revision),
         None,
     )
     if recorded is not None:
         return PlanApproved.model_validate(recorded)
-    return plan_approved(card, seq=0, baseline=conversation.turn_choice_baseline)
+    return plan_approved(card, seq=0, baseline=conversation.turn.choice_baseline)
 
 
 def turn_approvals(
@@ -53,7 +53,7 @@ def turn_approvals(
     """Every `plan.approved` the turn recorded, then `taken` when the turn
     holds none of its revision: what a `/resume` stream sends first, for a
     page that never read them."""
-    approvals = [PlanApproved.model_validate(kept) for kept in conversation.turn_approved]
+    approvals = [PlanApproved.model_validate(kept) for kept in conversation.turn.approved]
     if taken is not None and all(kept.revision != taken.revision for kept in approvals):
         approvals.append(taken)
     return approvals

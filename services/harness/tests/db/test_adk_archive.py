@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import AsyncIterator
+import uuid
+from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -269,20 +270,41 @@ def _names(tables: tuple[str, ...]) -> set[str]:
     return {table.rsplit(".", 1)[1] for table in tables}
 
 
-async def test_after_restore_startup_refuses_until_archive_reruns_0005s_checks(
-    pg_empty_engine: AsyncEngine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "close",
+    [
+        pytest.param(
+            """UPDATE conversations SET turn_state = '{"turn_index": 3, "turn_recorded": true}' """
+            "WHERE conversation_id = 'c2'",
+            id="closed by close-open-turns",
+        ),
+        pytest.param(
+            "INSERT INTO turn_cursors (conversation, turn_index, node, status, inputs, state) "
+            "SELECT id, 3, 'plan', 'running', '{}', '{}' FROM conversations "
+            "WHERE conversation_id = 'c2'",
+            id="held in turn_cursors",
+        ),
+    ],
+)
+async def test_after_restore_archive_refuses_until_sessions_are_imported_and_open_turns_closed(
+    pg_empty_engine: AsyncEngine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    close: str,
 ) -> None:
     """A restore leaves 0005 recorded, so a start of this image beside the
     restored tables renames nothing and refuses. `archive` meets 0005's DFA02
-    check for a session the ADK-reading image wrote, then renames once it is
-    imported, and startup proceeds."""
+    check for a session the ADK-reading image wrote, then its own DFA07 check
+    for the turn that image left open on ADK, and renames once the session is
+    imported and the turn closed or held in `turn_cursors`; startup then
+    proceeds."""
     await _archived_by_startup(pg_empty_engine, tmp_path)
     assert await _verb(pg_empty_engine, "restore") == 0
     assert await _recorded(pg_empty_engine)
     capsys.readouterr()
     assert await _verb(pg_empty_engine, "restore") == 0
     assert "nothing to do" in capsys.readouterr().out
-    await execute(pg_empty_engine, session("c2"))
+    await execute(pg_empty_engine, session("c2"), session("c2#t3", app="dfo_analyst_graph"))
     tables = await table_names(pg_empty_engine)
 
     refusal = await _start_refused(pg_empty_engine)
@@ -296,9 +318,148 @@ async def test_after_restore_startup_refuses_until_archive_reruns_0005s_checks(
     assert await table_names(pg_empty_engine) == tables
 
     await execute(pg_empty_engine, imported("c2"), conversation("c2"))
+    assert await _verb(pg_empty_engine, "archive", apply=False) == 1
+    assert await _verb(pg_empty_engine, "archive") == 1
+    assert capsys.readouterr().err.count("SQLSTATE DFA07") == 2
+    assert await table_names(pg_empty_engine) == tables
+    await execute(pg_empty_engine, close)
     assert await _verb(pg_empty_engine, "archive") == 0
     await _start(pg_empty_engine)
     assert {f"adk_archive_{table}" for table in ARCHIVED} <= await table_names(pg_empty_engine)
+
+
+@contextlib.asynccontextmanager
+async def _maintenance_role(engine: AsyncEngine, *grants: str) -> AsyncGenerator[AsyncEngine]:
+    """A login role that owns the tables `archive` renames, with CREATE on
+    their schema and what recording 0005 needs, plus `grants` (each with a
+    `{role}` placeholder). Yields an engine connected as it on `engine`'s
+    `search_path`, then drops the role."""
+    role = f"archive_{uuid.uuid4().hex[:12]}"
+    async with engine.connect() as conn:
+        schema = (await conn.execute(text("SELECT current_schema()"))).scalar()
+    await execute(
+        engine,
+        f"CREATE ROLE {role} LOGIN PASSWORD '{role}'",
+        f"GRANT USAGE, CREATE ON SCHEMA {schema} TO {role}",
+        f"GRANT SELECT, INSERT ON harness_schema_migrations TO {role}",
+        *(f"ALTER TABLE {table} OWNER TO {role}" for table in ARCHIVED),
+        *(grant.format(role=role) for grant in grants),
+    )
+    as_role = create_async_engine(
+        engine.url.set(username=role, password=role),
+        connect_args={"server_settings": {"search_path": str(schema)}},
+    )
+    try:
+        yield as_role
+    finally:
+        await as_role.dispose()
+        await execute(
+            engine,
+            f"REASSIGN OWNED BY {role} TO current_user",
+            f"DROP OWNED BY {role}",
+            f"DROP ROLE {role}",
+        )
+
+
+@pytest.mark.parametrize(
+    ("grants", "sqlstate"),
+    [
+        pytest.param(
+            (
+                "GRANT SELECT (id, principal, conversation_id, turn_state) ON conversations "
+                "TO {role}",
+                "GRANT SELECT (conversation, turn_index) ON turn_cursors TO {role}",
+            ),
+            "DFA07",
+            id="column grants that cover the open-turn read",
+        ),
+        pytest.param(
+            ("GRANT SELECT (principal, conversation_id) ON conversations TO {role}",),
+            "42501",
+            id="column grants that cover only 0005's read",
+        ),
+    ],
+)
+async def test_archive_as_a_role_with_column_grants_refuses_until_its_open_turn_check_runs(
+    pg_empty_engine: AsyncEngine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    grants: tuple[str, ...],
+    sqlstate: str,
+) -> None:
+    """A role that owns ADK's tables and reads `conversations` through column
+    grants alone can run 0005. `archive` runs as it the open-turn check
+    first, which refuses with DFA07 when it can read the turn left open on
+    ADK, and with the database's own refusal when it cannot read a column it
+    needs; either way it renames nothing."""
+    await migrate_through_0004(pg_empty_engine, tmp_path)
+    await execute(
+        pg_empty_engine,
+        *ADK_V1_DDL,
+        *ADK_ROWS,
+        session("c2#t3", app="dfo_analyst_graph"),
+        conversation("c2"),
+    )
+    tables = await table_names(pg_empty_engine)
+
+    async with _maintenance_role(pg_empty_engine, *grants) as as_role:
+        capsys.readouterr()
+        assert await _verb(as_role, "archive") == 1
+        assert f"SQLSTATE {sqlstate}" in capsys.readouterr().err
+        assert await table_names(pg_empty_engine) == tables
+
+
+_OPEN_TURN_READS = {
+    "conversations": ("id", "principal", "conversation_id", "turn_state"),
+    "sessions": ("app_name", "user_id", "id"),
+    "turn_cursors": ("conversation", "turn_index"),
+}
+
+
+def _column_grants(*, without: tuple[str, str] | None = None) -> tuple[str, ...]:
+    grants = ["REVOKE ALL ON sessions FROM {role}"]
+    for table, columns in _OPEN_TURN_READS.items():
+        kept = [column for column in columns if (table, column) != without]
+        if kept:
+            grants.append(f"GRANT SELECT ({', '.join(kept)}) ON {table} TO {{role}}")
+    return tuple(grants)
+
+
+@pytest.mark.parametrize(
+    ("table", "column"),
+    [(table, column) for table, columns in _OPEN_TURN_READS.items() for column in columns],
+)
+async def test_archive_open_turn_check_needs_each_column_its_refusal_names(
+    pg_empty_engine: AsyncEngine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    table: str,
+    column: str,
+) -> None:
+    """The refusal names the columns the check reads: a role holding exactly
+    them reaches DFA07, and a role short of any one refuses with 42501 and a
+    message that lists every column."""
+    await migrate_through_0004(pg_empty_engine, tmp_path)
+    await execute(
+        pg_empty_engine,
+        *ADK_V1_DDL,
+        *ADK_ROWS,
+        session("c2#t3", app="dfo_analyst_graph"),
+        conversation("c2"),
+    )
+    async with _maintenance_role(pg_empty_engine, *_column_grants()) as as_role:
+        capsys.readouterr()
+        assert await _verb(as_role, "archive") == 1
+        assert "SQLSTATE DFA07" in capsys.readouterr().err
+    async with _maintenance_role(
+        pg_empty_engine, *_column_grants(without=(table, column))
+    ) as as_role:
+        capsys.readouterr()
+        assert await _verb(as_role, "archive") == 1
+        err = capsys.readouterr().err
+    assert "SQLSTATE 42501" in err
+    for granted, columns in _OPEN_TURN_READS.items():
+        assert f"`{granted}` ({', '.join(columns)})" in err
 
 
 async def test_startup_reports_no_archive_beside_a_foreign_table_of_an_archive_name(

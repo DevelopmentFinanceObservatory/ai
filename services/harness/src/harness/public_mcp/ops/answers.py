@@ -19,7 +19,7 @@ from typing import Any
 
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
-from common.mcp.refusal import RetryMode, refusal_meta
+from common.mcp.refusal import RefusalEnvelope, RetryMode, refusal_meta
 from common.mcp.refusal_result import refusal_result
 from common.telemetry.uri_redaction import redact_uris
 from fastmcp.tools.base import ToolResult
@@ -225,11 +225,13 @@ def as_tool_result(result: OpResult, *, tool: str, accepted: Sequence[str]) -> T
     converted = public_refusal(result, name=tool)
     envelope = stamped(converted.refusal or {}, kind="tool", name=tool, accepted=accepted)
     rendered = refusal_result(
-        code=envelope["code"],
-        retry_mode=RetryMode(envelope["retry_mode"]),
-        message=envelope["message"],
-        fix=envelope["fix"],
-        retry_after_s=envelope.get("retry_after_s"),
+        RefusalEnvelope(
+            code=envelope["code"],
+            retry_mode=RetryMode(envelope["retry_mode"]),
+            message=envelope["message"],
+            fix=envelope["fix"],
+            retry_after_s=envelope.get("retry_after_s"),
+        )
     )
     return ToolResult(
         content=rendered.content,

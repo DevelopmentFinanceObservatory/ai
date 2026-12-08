@@ -1778,10 +1778,10 @@ def test_mint_unanswered_under_a_short_mint_cap_promises_nothing_of_a_retry() ->
     assert refusal.message.endswith("Retry after 85.1s.")
 
 
-def test_mint_joined_unanswered_is_retryable_and_names_the_wait() -> None:
-    """The mint belongs to another call and this instance does not refuse a repeat, so
-    the refusal carries the joiner's own wait, not a ledger hold."""
-    refusal = ToolRefusal.mint_joined_unanswered(
+def test_mint_rejoinable_is_retryable_and_names_the_wait() -> None:
+    """Another call keeps the mint open and this instance does not refuse a repeat, so
+    the refusal carries this call's own wait, not a ledger hold."""
+    refusal = ToolRefusal.mint_rejoinable(
         spec_id="spec_" + "a" * 32, waited_s=31.96, retry_after_s=5.0
     )
 
@@ -2060,7 +2060,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         {"spec_id": _SPEC, "elapsed_s": 1.0, "retry_after_s": 1.0, "waits_out_sync_mint": True},
     ),
     "mint_not_sent": ("get_data", {"spec_id": _SPEC, "retry_after_s": 5.0}),
-    "mint_joined_unanswered": (
+    "mint_rejoinable": (
         "get_data",
         {"spec_id": _SPEC, "waited_s": 1.0, "retry_after_s": 1.0},
     ),

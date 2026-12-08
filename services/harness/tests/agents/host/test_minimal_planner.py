@@ -81,16 +81,15 @@ from harness.plan.search.scope_choices import PartScope
 from harness.plan.state.held_plan import decision_pick as held_pick
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    AMENDMENT_ENTRY_SLOT,
+    ASKS_SLOT,
+    OPTIONAL_DECLINES_SLOT,
     PIN_SOURCES_STATE_KEY,
-    alignments,
-    amendment_entry,
+    PLAN_ROUNDS_SLOT,
+    UNSUPPORTED_SLOT,
     current_discovery_time_left,
-    load_asks,
-    load_optional_declines,
-    load_plan_rounds,
-    load_unsupported,
     record_unsupported,
-    save_plan_rounds,
     windowed_origins,
 )
 from harness.studio.translate.questions import planner_question
@@ -1226,7 +1225,7 @@ async def test_a_refused_card_switch_is_drafted_only_for_a_parts_prices(
         if recorded:
             # A version of the revision on record.
             save_plan(state, plan.model_copy(update={"version": plan.version + 1}))
-        save_plan_rounds(state, 4)
+        PLAN_ROUNDS_SLOT.write(state, 4)
         state[COMPILE_FAILURES_STATE_KEY] = ["revised"]
         record_unsupported(state, UnsupportedOperation.NO_OPERATION_COVERS)
         state[ORCHESTRATOR_SEARCHES_KEY] = [*state[ORCHESTRATOR_SEARCHES_KEY], {"revised": 1}]
@@ -1238,9 +1237,9 @@ async def test_a_refused_card_switch_is_drafted_only_for_a_parts_prices(
         seen.append(
             (
                 state["plan"] is not None,
-                load_plan_rounds(state),
+                PLAN_ROUNDS_SLOT.read(state),
                 state[COMPILE_FAILURES_STATE_KEY],
-                load_unsupported(state),
+                UNSUPPORTED_SLOT.read(state),
                 {"revised": 1} in state[ORCHESTRATOR_SEARCHES_KEY],
             )
         )
@@ -1273,7 +1272,11 @@ async def test_a_pick_of_a_parts_prices_is_set_on_the_unit_and_held_into_the_pla
     plan = _priced(drafted)
     slot = f"user_prices_{MALAWI_SPEC}"
     pick = DecisionPick.on_card(
-        statement(plan, to_origin=windowed_origins(turn.state), alignments=alignments(turn.state)),
+        statement(
+            plan,
+            to_origin=windowed_origins(turn.state),
+            alignments=ALIGNMENTS_SLOT.read(turn.state),
+        ),
         slot=slot,
         chosen=CONSTANT_PRICES,
     )
@@ -1921,7 +1924,7 @@ async def test_only_a_first_draft_may_decline_an_ask_no_operation_covers(first: 
         done = await turn.run({"plan": prior.model_dump(mode="json"), "refusal": refusal})
         assert isinstance(done, Next)
 
-    declines = load_optional_declines(turn.state)
+    declines = OPTIONAL_DECLINES_SLOT.read(turn.state)
 
     assert (UnsupportedOperation.NO_OPERATION_COVERS in declines) is first
 
@@ -1937,7 +1940,7 @@ async def test_a_program_declining_every_ask_ends_the_entry_on_a_final_refusal()
 
     assert isinstance(done, Next) and done.label == "refused"
     assert (done.output["code"], done.output["final"]) == (ProblemCode.NOTHING_TO_PLAN, True)
-    assert load_asks(turn.state)[0] in done.output["text"]
+    assert ASKS_SLOT.read(turn.state)[0] in done.output["text"]
     assert len(turn.model.requests) == 1
     assert turn.state.get("plan") is None
 
@@ -1999,7 +2002,7 @@ async def test_a_picks_refused_redraft_says_why_under_the_switched_row_in_the_pl
 
     async def drafting(state: dict[str, Any], **kwargs: Any) -> MinimalRun:
         run = await planner(state, **kwargs)
-        amending.append(amendment_entry(state))
+        amending.append(AMENDMENT_ENTRY_SLOT.read(state))
         return run
 
     monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
@@ -2049,7 +2052,7 @@ async def test_an_entry_opens_and_closes_around_its_run(
         save_plan(turn.state, prior.model_copy(update={"version": prior.version + 5}))
     # What an earlier entry left, which this one clears or keeps.
     turn.state[COMPILE_FAILURES_STATE_KEY] = ["earlier"]
-    save_plan_rounds(turn.state, 3)
+    PLAN_ROUNDS_SLOT.write(turn.state, 3)
     await turn.script([])
     seen: list[dict[str, Any]] = []
     stored: list[Any] = []
@@ -2063,13 +2066,13 @@ async def test_an_entry_opens_and_closes_around_its_run(
                     "cut_calls": current_cut_calls.get() is not None,
                     "time_left": current_discovery_time_left.get() is not None,
                     "resolving_once": resolution._current_resolving.get() is not None,
-                    "rounds": load_plan_rounds(state),
-                    "amendment": amendment_entry(state),
+                    "rounds": PLAN_ROUNDS_SLOT.read(state),
+                    "amendment": AMENDMENT_ENTRY_SLOT.read(state),
                     "pick": held_pick(state),
                     "compile_failures": state[COMPILE_FAILURES_STATE_KEY],
                     "declinable": UnsupportedOperation.NO_OPERATION_COVERS
-                    in load_optional_declines(state),
-                    "earned": load_unsupported(state),
+                    in OPTIONAL_DECLINES_SLOT.read(state),
+                    "earned": UNSUPPORTED_SLOT.read(state),
                     "pins": bool(state.get(PIN_SOURCES_STATE_KEY)),
                     "plan": (plan := load_plan(state)) and plan.version,
                 }

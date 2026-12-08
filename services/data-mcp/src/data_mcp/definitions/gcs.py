@@ -18,24 +18,30 @@ companion objects beside a definition, named `.selection`,
 writes them, and the bucket's lifecycle rule clears them like any other
 object.
 
-`asyncio.to_thread` crosses the synchronous `google-cloud-storage` client
-into this async protocol, as the apis artifact store's inventory does. Retention is the bucket's own
-lifecycle rule alone: no sweep and no read-side window filter live here.
+Each synchronous `google-cloud-storage` call runs on the store's own worker threads
+(`common.service.threads.ThreadCalls`), so `aclose` waits for every call still running
+before it closes the client the calls use. Retention is the bucket's own lifecycle rule
+alone: no sweep and no read-side window filter live here.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import threading
 from collections.abc import Sequence
 from typing import Protocol, cast
 
+from common.service.lifecycle import LIFECYCLE
+from common.service.threads import ThreadCalls
 from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
 
 from data_mcp.definitions.identity import verify_read
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
+
+logger = logging.getLogger(__name__)
 
 _CONTENT_TYPE = "application/json"
 
@@ -81,8 +87,9 @@ class GCSDefinitionStore:
         # fake in its place. One cast here beats an ignore comment on every
         # call below.
         self._client = cast("_StorageClient", client if client is not None else storage.Client())
+        self._calls = ThreadCalls(name="definition store", logger=logger)
         # Set once, by `_bucket_missing`, the first time a download 404s.
-        # `_get_one` runs on `asyncio.to_thread` worker threads, so this is
+        # `_get_one` runs on the store's worker threads, so this is
         # guarded by `_bucket_probe_lock` rather than left as a bare
         # read/write.
         self._bucket_missing_verdict: bool | None = None
@@ -91,7 +98,7 @@ class GCSDefinitionStore:
     async def put_many(self, definitions: Sequence[StoredDefinition]) -> None:
         deduped = {(d.spec_id, d.schema_version): d for d in definitions}
         results = await asyncio.gather(
-            *(asyncio.to_thread(self._put_one, definition) for definition in deduped.values()),
+            *(self._calls.run(self._put_one, definition) for definition in deduped.values()),
             return_exceptions=True,
         )
         failures = [result for result in results if isinstance(result, BaseException)]
@@ -114,7 +121,7 @@ class GCSDefinitionStore:
 
     async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
         try:
-            canonical_bytes = await asyncio.to_thread(self._get_one, spec_id, schema_version)
+            canonical_bytes = await self._calls.run(self._get_one, spec_id, schema_version)
         except Exception as exc:
             raise DefinitionStoreUnavailable(
                 f"could not read {spec_id!r} (schema_version={schema_version}) from GCS"
@@ -168,6 +175,19 @@ class GCSDefinitionStore:
             return self._bucket_missing_verdict
 
     async def aclose(self) -> None:
+        """Wait for every call still running on the store's worker threads, until the
+        shutdown's deadline (`common.service.lifecycle.Lifecycle.deadline`), then close
+        the client. Calls still running then leave the client open, logged at WARNING:
+        closing it would break them mid-download, and the process ends soon after. A
+        call after this begins raises `DefinitionStoreUnavailable`."""
+        left = await self._calls.close(until=LIFECYCLE.deadline())
+        if left:
+            logger.warning(
+                "definition store: %d call(s) on worker threads still running at the "
+                "shutdown deadline; its client is left open",
+                left,
+            )
+            return
         await asyncio.to_thread(self._client.close)
 
 

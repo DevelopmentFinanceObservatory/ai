@@ -12,7 +12,7 @@ from data_mcp.search.tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.context import current_user_message
 from harness.plan.search.scope_choices import PartScope, carried_entries
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.tools.arguments import (
     add_next_steps,
     invalid_arguments,

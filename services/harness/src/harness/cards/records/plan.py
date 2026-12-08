@@ -257,7 +257,7 @@ class PlanRecord(StrictModel):
             failed_steps: The ids of the steps the run's stop landed on, if any.
             run_id: The run the plan executed as, if the ledger admitted one.
             windowed_from: The spec_id each windowed copy the plan pins was
-                copied from, by the copy's spec_id (`harness.plan.state.plan_slots.windowed_pins`).
+                copied from, by the copy's spec_id (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`).
             aligned_from: The pins the inputs alignment moved onto each compile
                 state, by the compile's spec_id (`aligned_from`).
             aligned_bases: How each of those compiles counts the inputs moved

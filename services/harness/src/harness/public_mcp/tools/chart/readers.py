@@ -10,6 +10,8 @@ from typing import Any
 
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import current_call_deadline
+from common.service.flight import FlightClosedError, wait_within
+from common.service.lifecycle import LIFECYCLE
 
 from harness.cards.charts.rows import FrameUnread
 from harness.cards.rolling.cards import CardWithheld, ClosedWindow
@@ -96,13 +98,7 @@ def withheld(withheld: CardWithheld, *, stored: Mapping[str, str] | None = None)
     return OpResult(op=WRITE, content=[], child=child)
 
 
-# The reads `in_time` started, held until they end, whether the chart waited on
-# them to the end, ran out of time, or was cancelled.
-_READS_LEFT_RUNNING: set[asyncio.Task[Any]] = set()
-
-
-def _read_ended(task: asyncio.Task[Any]) -> None:
-    _READS_LEFT_RUNNING.discard(task)
+def _read_ended(task: asyncio.Future[Any]) -> None:
     if not task.cancelled():
         task.exception()
 
@@ -117,20 +113,26 @@ async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None
 
     Raises:
         ChartRefusalError: `service_unavailable`, to repeat after `READS_RETRY_S`, for
-            a read still running then, unless `late` gives the read's own refusal.
+            a read still running then, unless `late` gives the read's own refusal, and
+            for a read the process's shutdown ended while the chart waited on it.
     """
     current = current_call_deadline()
     left = None if current is None else current.reserving(WRITE_RESERVE_S).remaining()
-    task = asyncio.ensure_future(read)
-    _READS_LEFT_RUNNING.add(task)
+    # Kept by the process lifecycle until it ends, whether the chart waited on it to
+    # the end, ran out of time, or was cancelled; the shutdown ends it.
+    task = LIFECYCLE.keep(asyncio.ensure_future(read))
     task.add_done_callback(_read_ended)
     try:
-        async with asyncio.timeout(left):
-            return await asyncio.shield(task)
+        return await wait_within(task, left)
     except TimeoutError:
         logger.warning("chart: a read before the write ran past the call's deadline")
         if late is not None:
             raise late() from None
+        raise reads_out_of_time() from None
+    except FlightClosedError:
+        if not task.cancelled():
+            raise
+        logger.warning("chart: a read before the write was ended by the shutdown")
         raise reads_out_of_time() from None
 
 

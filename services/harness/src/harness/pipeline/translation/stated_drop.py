@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any, NamedTuple, cast
+from typing import Any, Final, NamedTuple, cast
 
 from pydantic import JsonValue
 
@@ -52,7 +52,12 @@ from harness.plan.search.scope_choices import (
     measure_changing_drops,
     part_scope,
 )
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import (
+    SessionState,
+    Slot,
+    tuple_of_list,
+    view_of_dict,
+)
 from harness.plan.terms.parties import flow_side
 
 # The status a search held for an unpinned input states when its definite part left
@@ -68,10 +73,15 @@ CURRENT_PRICES_READING = f"{STATED_DROP_OPTION_PREFIX}current_prices"
 
 # The refusal the last proposal met for a stated drop (`note_stated_drop`).
 STATED_DROP_STATE_KEY = "planner:stated_drop"
+STATED_DROP_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(STATED_DROP_STATE_KEY)
 # The drops each question put to the user named, by the ask's call id.
 ASKED_DROPS_STATE_KEY = "planner:stated_drops_asked"
+ASKED_DROPS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(ASKED_DROPS_STATE_KEY, load=view_of_dict)
 # The drops the user accepted this turn, each `[axis, requested, served]`.
 ACCEPTED_DROPS_STATE_KEY = "planner:stated_drops_accepted"
+ACCEPTED_DROPS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ACCEPTED_DROPS_STATE_KEY, load=tuple_of_list
+)
 
 # A drop as the turn keeps it: its axis, the option stated and the option served.
 type DropKey = tuple[str, str, str | None]
@@ -278,21 +288,24 @@ def note_stated_drop(
 ) -> None:
     """Hold the refusal of `answer` for `requirement` as the proposal's last: its
     `detail` and the question it puts to the user."""
-    state[STATED_DROP_STATE_KEY] = {
-        **answer.detail(requirement),
-        "question": answer.question(requirement),
-    }
+    STATED_DROP_SLOT.write(
+        state,
+        {
+            **answer.detail(requirement),
+            "question": answer.question(requirement),
+        },
+    )
 
 
 def load_stated_drop(state: SessionState) -> dict[str, Any] | None:
     """The refusal `note_stated_drop` holds, or `None`."""
-    held = state.get(STATED_DROP_STATE_KEY)
+    held = STATED_DROP_SLOT.read(state)
     return dict(held) if isinstance(held, Mapping) else None
 
 
 def clear_stated_drop(state: SessionState) -> None:
     """Forget the refusal `note_stated_drop` holds."""
-    state[STATED_DROP_STATE_KEY] = None
+    STATED_DROP_SLOT.write(state, None)
 
 
 def _keys(refusal: Mapping[str, Any]) -> list[list[str | None]]:
@@ -306,9 +319,9 @@ def _keys(refusal: Mapping[str, Any]) -> list[list[str | None]]:
 
 def note_asked(state: SessionState, call_id: str, refusal: Mapping[str, Any]) -> None:
     """Note that the question of ask `call_id` named the drops `refusal` names."""
-    asked = dict(state.get(ASKED_DROPS_STATE_KEY) or {})
+    asked = dict(ASKED_DROPS_SLOT.read(state))
     asked[call_id] = _keys(refusal)
-    state[ASKED_DROPS_STATE_KEY] = asked
+    ASKED_DROPS_SLOT.write(state, asked)
 
 
 def asked_before(state: SessionState, refusal: Mapping[str, Any]) -> bool:
@@ -316,7 +329,7 @@ def asked_before(state: SessionState, refusal: Mapping[str, Any]) -> bool:
     named = sorted(map(tuple, _keys(refusal)), key=str)
     return any(
         sorted(map(tuple, keys), key=str) == named
-        for keys in (state.get(ASKED_DROPS_STATE_KEY) or {}).values()
+        for keys in (ASKED_DROPS_SLOT.read(state)).values()
     )
 
 
@@ -325,14 +338,14 @@ def accept_stated_drops(state: SessionState, call_id: str, reply: Mapping[str, A
     answer to it, picks the served reading. Any other answer accepts none."""
     if reply.get("kind") != "option" or reply.get("spec_id") != SERVED_READING:
         return
-    named = (state.get(ASKED_DROPS_STATE_KEY) or {}).get(call_id) or []
-    held = list(state.get(ACCEPTED_DROPS_STATE_KEY) or [])
-    state[ACCEPTED_DROPS_STATE_KEY] = [*held, *(key for key in named if key not in held)]
+    named = ASKED_DROPS_SLOT.read(state).get(call_id) or []
+    held = list(ACCEPTED_DROPS_SLOT.read(state))
+    ACCEPTED_DROPS_SLOT.write(state, [*held, *(key for key in named if key not in held)])
 
 
 def accepted_drops(state: SessionState) -> frozenset[DropKey]:
     """The drops the user accepted this turn (`accept_stated_drops`)."""
     return frozenset(
         (str(axis), str(requested), served)
-        for axis, requested, served in state.get(ACCEPTED_DROPS_STATE_KEY) or ()
+        for axis, requested, served in ACCEPTED_DROPS_SLOT.read(state)
     )

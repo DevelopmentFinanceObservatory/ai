@@ -3,7 +3,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from harness.plan.state.plan_slots import SessionState, aligned_pins, found_sources, pin_sources
+from harness.plan.state.plan_slots import (
+    FOUND_SOURCES_SLOT,
+    PIN_SOURCES_SLOT,
+    aligned_pins,
+)
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import (
     FOUND_BY_BLOCK_KEY,
     READ_ROWS_BLOCK_KEY,
@@ -26,8 +31,8 @@ def save_read_sources(state: SessionState, blocks: Mapping[str, Mapping[str, Any
     marked, holds a search's rows and is written unmarked, so a later search
     replaces them (`save_searched_sources`).
     """
-    found = found_sources(state)
-    shown = pin_sources(state)
+    found = FOUND_SOURCES_SLOT.read(state)
+    shown = PIN_SOURCES_SLOT.read(state)
     compiled = {pin.spec_id for pin in aligned_pins(state) if pin.block is not None}
     written: dict[str, Mapping[str, Any]] = {}
     for spec_id, block in blocks.items():
@@ -62,7 +67,7 @@ def save_searched_sources(
     (`harness.pipeline.translation.discovery.log.DiscoveryLog`), and admission reads the block's
     rows for the words the user last used.
     """
-    held = found_sources(state)
+    held = FOUND_SOURCES_SLOT.read(state)
     written: dict[str, Mapping[str, Any]] = {}
     for spec_id, block in blocks.items():
         prior = held.get(spec_id)

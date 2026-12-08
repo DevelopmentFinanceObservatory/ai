@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Literal, NamedTuple, Protocol
+from typing import Any, Final, Literal, NamedTuple, Protocol
 
 from harness.agents.planner.submit.alignment.bases import Admission, Combination, ReferralAnswers
 from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
@@ -29,7 +29,7 @@ from harness.pipeline.prices import (
     PRICES_OPTIONS,
     PRICES_PICKS,
     PRICES_SLOT_PREFIX,
-    UNIT_ROWS_STATE_KEY,
+    UNIT_ROWS_SLOT,
     USER_PRICES_SLOT_PREFIXES,
     PricesAnswers,
     PricesChoice,
@@ -44,20 +44,20 @@ from harness.plan.model.plan import DecisionPick
 from harness.plan.model.requirements import Unit, UnsupportedOperation
 from harness.plan.state.held_plan import decision_pick, keep_found_sources, load_plan, save_plan
 from harness.plan.state.plan_slots import (
-    SessionState,
+    ALIGNMENTS_SLOT,
+    PIN_SOURCES_SLOT,
+    PIN_VERDICTS_SLOT,
+    PLAN_ROUNDS_SLOT,
+    WINDOWED_PINS_SLOT,
     earlier_blocks,
-    pin_sources,
     record_optional_decline,
     record_reduction_refused_asks,
     record_unsupported,
-    save_alignments,
-    save_pin_verdicts,
-    save_plan_rounds,
-    save_windowed_pins,
 )
+from harness.plan.state.slot import SessionState, Slot
 from harness.plan.texts import PLANNER_ASK
 from harness.turn.slots.asks import resume_answers
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, stored_mapping
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
 from harness.turn.slots.searches import counts_chosen
 from harness.turn.slots.units import ServedUnit, unit_reads, units_served
 
@@ -66,6 +66,7 @@ from harness.turn.slots.units import ServedUnit, unit_reads, units_served
 # A step from a later record came after the plan (`prices_answers`). The
 # state is the turn's own, so the count is always of this turn's transcript.
 PLAN_READ_STATE_KEY = "planner:plan_read"
+PLAN_READ_SLOT: Final[Slot[object, int]] = Slot(PLAN_READ_STATE_KEY)
 
 
 class Step(NamedTuple):
@@ -219,7 +220,7 @@ def prices_answers(call: PlannerCall) -> PricesAnswers:
     earlier = earlier_blocks()
     measures = {
         spec_id: measure_key(block)
-        for spec_id, source in pin_sources(call.state).items()
+        for spec_id, source in PIN_SOURCES_SLOT.read(call.state).items()
         if (block := source.spec_block(spec_id, earlier)) is not None
     }
     reads = unit_reads(call.state)
@@ -287,7 +288,7 @@ def plan_read(state: SessionState) -> int:
     """How many records of the turn's transcript the call recording the plan
     on record read (`PLAN_READ_STATE_KEY`), 0 when no plan was recorded this
     turn."""
-    read = state.get(PLAN_READ_STATE_KEY)
+    read = PLAN_READ_SLOT.read(state)
     return read if isinstance(read, int) else 0
 
 
@@ -523,7 +524,7 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     how it holds them). The transcript is read whole, since the ask pauses the
     turn and the answer resumes it in a later segment.
     """
-    specs = stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     elected: set[str] = set()
     for args, result in _answered_calls(call):
         elected |= counts_chosen(_picks(result, _offered_candidates(args)), specs)
@@ -827,14 +828,14 @@ class CallSession:
         """Record `admission` in the call's state, with how many records of
         the turn's transcript the call read (`PLAN_READ_STATE_KEY`)."""
         state = self.call.state
-        state[PLAN_READ_STATE_KEY] = self.call.records_read()
+        PLAN_READ_SLOT.write(state, self.call.records_read())
         if admission.windowed_pins is not None:
-            save_windowed_pins(state, admission.windowed_pins)
-        save_alignments(state, admission.alignments)
-        save_pin_verdicts(state, admission.pin_verdicts)
+            WINDOWED_PINS_SLOT.write(state, admission.windowed_pins)
+        ALIGNMENTS_SLOT.write(state, admission.alignments)
+        PIN_VERDICTS_SLOT.write(state, admission.pin_verdicts)
         # Each admission replaces the record; a state that never held one
         # gains none until a row absorbs a part.
-        if admission.unit_rows or state.get(UNIT_ROWS_STATE_KEY) is not None:
+        if admission.unit_rows or UNIT_ROWS_SLOT.read(state) is not None:
             save_absorbed_rows(state, admission.unit_rows)
         save_plan(state, admission.plan)
         keep_found_sources(
@@ -844,6 +845,6 @@ class CallSession:
             windowed_pins=admission.windowed_pins or (),
             offered=load_log(state).offered_for(admission.plan),
         )
-        save_plan_rounds(state, admission.rounds)
+        PLAN_ROUNDS_SLOT.write(state, admission.rounds)
         # A new proposal supersedes whatever the translator referred back.
         clear_referral(state)

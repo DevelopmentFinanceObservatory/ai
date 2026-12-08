@@ -31,7 +31,7 @@ from collections.abc import (
     Callable,
     Mapping,
 )
-from typing import Any, NamedTuple
+from typing import Any, Final, NamedTuple
 
 from harness.agents.planner.authored import authored_answer
 from harness.agents.planner.call import (
@@ -59,7 +59,7 @@ from harness.pipeline.translation.referral import (
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, plan_revision, split_of
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState, Slot
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 
 logger = logging.getLogger(__name__)
@@ -334,6 +334,7 @@ PROPOSE_PLAN = PROPOSE_PLAN_PROPOSER.call
 # user (`AcceptedAsk`). `harness.agents.host.adapter.PlannerAdapter` reads it once the
 # planner's run ends and clears it when the next entry starts.
 PENDING_ASK_STATE_KEY = "planner:pending_ask"
+PENDING_ASK_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(PENDING_ASK_STATE_KEY)
 
 
 class AcceptedAsk(NamedTuple):
@@ -353,7 +354,7 @@ class AcceptedAsk(NamedTuple):
 
 def load_pending_ask(state: SessionState) -> AcceptedAsk | None:
     """The ask waiting for the user, or `None`."""
-    held = state.get(PENDING_ASK_STATE_KEY)
+    held = PENDING_ASK_SLOT.read(state)
     return AcceptedAsk(held["call_id"], dict(held["args"])) if isinstance(held, dict) else None
 
 
@@ -362,12 +363,12 @@ def hold_ask(state: SessionState, call_id: str, args: dict[str, Any]) -> None:
     `ask_user` holds the model's ask once `ask_refusal` accepts it. The planner run
     holds the question about a stated choice Search left out, built in code with
     options no model may offer (`harness.pipeline.translation.stated_drop`)."""
-    state[PENDING_ASK_STATE_KEY] = {"call_id": call_id, "args": args}
+    PENDING_ASK_SLOT.write(state, {"call_id": call_id, "args": args})
 
 
 def clear_pending_ask(state: SessionState) -> None:
     """Forget the ask waiting for the user."""
-    state[PENDING_ASK_STATE_KEY] = None
+    PENDING_ASK_SLOT.write(state, None)
 
 
 # What an accepted ask answers. Its call has a response, and the user's answer

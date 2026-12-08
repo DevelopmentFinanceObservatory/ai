@@ -48,7 +48,7 @@ from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_
 from data_mcp.search.answer import render_answer, withheld_warning_codes
 from data_mcp.search.digest import render_digest
 from data_mcp.search.scope import MAX_USER_MESSAGE_CHARS, ScopeEntry
-from data_mcp.settings import Settings
+from data_mcp.settings import settings
 from data_mcp.sources.tool import named_source_documents, never_readable_sources
 from data_mcp.upstream.deadline import within_current_call
 from data_mcp.upstream.errors import UpstreamError
@@ -749,7 +749,7 @@ async def search(
             )
         )
     sent = _request_context()
-    if sent is not None and not Settings().search_sends_conversation_context:
+    if sent is not None and not settings().search_sends_conversation_context:
         logger.debug("search context dropped: search_sends_conversation_context is off")
         trace.get_current_span().set_attribute("dfo.search.context_dropped", True)
         sent = None

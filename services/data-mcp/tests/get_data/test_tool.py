@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import copy
 import functools
@@ -58,8 +59,10 @@ from data_mcp.get_data.ledger import HeldMint
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.mint import RootMint
 from data_mcp.get_data.statistics_digest import STATISTICS_UNFETCHED
+from data_mcp.refusals.refusal import ToolRefusal
+from data_mcp.server import _lifespan as data_mcp_lifespan
 from data_mcp.server import mcp
-from data_mcp.settings import Settings
+from data_mcp.settings import Settings, settings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import (
@@ -406,7 +409,10 @@ async def test_mint_request_body_matches_exactly_with_a_scope_override(
     ]
 
 
-async def test_mint_call_uses_retry_false_and_a_125s_timeout() -> None:
+async def test_mint_call_uses_retry_false_and_a_125s_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_data_tool, "_deadline_clock", FakeClock())
     stored = _stored_definition()
     timeouts: list[float] = []
 
@@ -418,10 +424,10 @@ async def test_mint_call_uses_retry_false_and_a_125s_timeout() -> None:
 
     await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
-    # The read timeout is what the POST's own 125 s deadline leaves when the request is
-    # sent, so it is 125 s less the time spent building the request.
-    (timeout,) = timeouts
-    assert 124.0 < timeout <= 125.0
+    # The deadline's clock stands still, so the read timeout is the POST's 125 s bound
+    # less only the microseconds the client's own retry budget, on the real clock,
+    # spends between its start and the attempt.
+    assert timeouts == [pytest.approx(125.0, abs=0.01)]
 
 
 @pytest.mark.parametrize(
@@ -605,6 +611,11 @@ class _ApisStillMinting(httpx2.AsyncBaseTransport):
         return httpx2.Response(200, json=_manifest_response(spec_id=self.spec_id))
 
 
+def _background_mints() -> list[asyncio.Task[Any]]:
+    """The background mints running now (`get_data_mint.posted_in_background`)."""
+    return [task for task in asyncio.all_tasks() if task.get_name().startswith("background mint")]
+
+
 async def _background_call(apis: _ApisStillMinting, store: Any, *, answer: bool) -> CallToolResult:
     """One background `get_data` call from the harness against `apis`, answered by
     apis before the server shuts down when `answer`, and left unanswered at shutdown
@@ -624,7 +635,7 @@ async def _background_call(apis: _ApisStillMinting, store: Any, *, answer: bool)
                     timeout=5,
                 )
                 assert not apis.answered
-                (posting,) = get_data_mint._background_mints
+                (posting,) = _background_mints()
                 assert not posting.done()
                 if answer:
                     apis.answer.set()
@@ -646,7 +657,7 @@ async def test_a_background_call_answers_posted_once_its_post_is_out_and_keeps_i
     assert (result.structured_content or {})[BACKGROUND_OUTCOME_KEY] == "posted"
     assert apis.answered
     assert apis.posts == 1
-    assert not get_data_mint._background_mints
+    assert not _background_mints()
 
 
 async def test_apis_declining_a_posted_background_mint_is_logged_as_declined(
@@ -836,7 +847,7 @@ async def _open_post(
 
 async def test_a_foreground_mint_out_of_time_on_an_open_post_refuses_without_posting() -> None:
     """A foreground call joined to an open POST of the same request waits up to its own
-    deadline. When that runs out first it refuses `mint_unanswered`, retryable, and
+    deadline. When that runs out first it refuses `mint_rejoinable`, retryable, and
     sends nothing, so apis never runs the mint twice. The open POST answers its caller."""
     apis = _ApisFirstPostOpen(httpx2.Response(200, json={}))
 
@@ -985,15 +996,18 @@ async def test_a_foreground_mint_joined_to_a_post_whose_caller_went_away_takes_i
 
 class _ApisAnswersAfter(httpx2.AsyncBaseTransport):
     """apis answering 200 to each mint POST `answer_s` after its body is written out,
-    recording each POST closed before it answered."""
+    `write_after_s` after the POST opens, recording each POST closed before it
+    answered."""
 
-    def __init__(self, answer_s: float) -> None:
+    def __init__(self, answer_s: float, *, write_after_s: float = 0.0) -> None:
         self.answer_s = answer_s
+        self.write_after_s = write_after_s
         self.posts = 0
         self.closed = 0
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.posts += 1
+        await asyncio.sleep(self.write_after_s)
         await _body_written(request)
         try:
             await asyncio.sleep(self.answer_s)
@@ -1014,14 +1028,14 @@ _LONG_POST_BUDGET = CallBudget(
 
 
 def _post_mint_within(
-    upstream: UpstreamClient, seconds: float
+    upstream: UpstreamClient, seconds: float, *, body: Mapping[str, Any] = _REQUEST_BODY
 ) -> asyncio.Task[httpx2.Response | ToolResult]:
-    """A `_post_mint` of `_REQUEST_BODY` under `_LONG_POST_BUDGET` with `seconds` left."""
+    """A `_post_mint` of `body` under `_LONG_POST_BUDGET` with `seconds` left."""
     with use_call_budget(_LONG_POST_BUDGET):
         return asyncio.create_task(
             get_data_mint._post_mint(
                 upstream,
-                _REQUEST_BODY,
+                body,
                 spec_id="spec",
                 settings=_settings(),
                 deadline=CallDeadline.after(seconds),
@@ -1029,10 +1043,17 @@ def _post_mint_within(
         )
 
 
-async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_deadline() -> None:
+@pytest.mark.parametrize("write", ["before_the_senders_deadline", "after_it"])
+async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_deadline(
+    write: str,
+) -> None:
     """The call that sent the POST refuses at its own deadline, while the call that
-    joined it, with time left, takes apis' answer that arrives after."""
-    apis = _ApisAnswersAfter(0.6)
+    joined it, with time left, takes apis' answer that arrives after. The POST is still
+    open when the sender leaves, whether or not its body was written yet, so the sender
+    is told a short wait, and a repeat it sends at once joins the POST."""
+    apis = _ApisAnswersAfter(
+        0.6, write_after_s=0.0 if write == "before_the_senders_deadline" else 0.6
+    )
 
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
         async with asyncio.timeout(5):
@@ -1040,15 +1061,377 @@ async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_d
             while apis.posts == 0:
                 await asyncio.sleep(0.01)
             joined = _post_mint_within(upstream, 5.0)
-            refused, answered = await asyncio.gather(sender, joined)
+            refused = await sender
+            repeat = _post_mint_within(upstream, 5.0)
+            answered, repeated = await asyncio.gather(joined, repeat)
 
     assert isinstance(refused, ToolResult)
-    assert (refused.structured_content or {})["code"] == "service_unavailable"
-    assert isinstance(answered, httpx2.Response), answered
-    assert answered.status_code == 200
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["retry_after_s"] == DEADLINE_RETRY_AFTER_S
+    assert "waited_s" in refusal["fix"]
+    assert "elapsed_s" not in refusal["fix"]
+    for response in (answered, repeated):
+        assert isinstance(response, httpx2.Response), response
+        assert response.status_code == 200
     assert apis.posts == 1
     assert apis.closed == 0
     assert not get_data_mint._open_mint_posts
+
+
+async def test_a_joiner_that_closes_a_written_post_refuses_for_its_ledger_window() -> None:
+    """The last call waiting on a written POST closes it when it stops waiting, and the
+    ledger then holds the request for its window. That call is told the window, as a
+    sender that closes its own POST is, and a repeat sent at once is refused for it."""
+    apis = _ApisAnswersAfter(3.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            sender = _post_mint_within(upstream, 0.4)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            joined = _post_mint_within(upstream, 0.8)
+            await sender
+            closed = await joined
+            repeat = await _post_mint_within(upstream, 5.0)
+
+    assert isinstance(closed, ToolResult) and isinstance(repeat, ToolResult)
+    refusal = closed.structured_content or {}
+    repeated = repeat.structured_content or {}
+    assert refusal["code"] == repeated["code"] == "service_unavailable"
+    assert "elapsed_s" in refusal["fix"]
+    assert abs(refusal["retry_after_s"] - repeated["retry_after_s"]) < 1.0
+    assert apis.closed == 1
+
+
+class _ApisAnswersOnRelease(httpx2.AsyncBaseTransport):
+    """apis answering 200 to the mint POST once `release` is set, after its body is
+    written out."""
+
+    def __init__(self) -> None:
+        self.release = asyncio.Event()
+        self.posts = 0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.posts += 1
+        await _body_written(request)
+        await self.release.wait()
+        return httpx2.Response(200, json={})
+
+
+async def test_a_joiner_takes_the_answer_of_a_post_that_ended_before_its_done_callback_ran(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A joiner that stops waiting once the POST's task has ended, before the task's
+    done callback (`_post_ended`) has run, takes apis' answer, as the sender does. The
+    test holds the callback until both calls have returned, so the joiner always meets
+    that order."""
+    held_callbacks: list[Callable[[], None]] = []
+    post_ended = get_data_mint._post_ended
+
+    def hold(task: asyncio.Task[Any], **kwargs: Any) -> None:
+        held_callbacks.append(functools.partial(post_ended, task, **kwargs))
+
+    monkeypatch.setattr(get_data_mint, "_post_ended", hold)
+    apis = _ApisAnswersOnRelease()
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            sender = _post_mint_within(upstream, 0.6)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            joined = _post_mint_within(upstream, 0.6)
+            while not any(post.waiting == 2 for post in get_data_mint._open_mint_posts.values()):
+                await asyncio.sleep(0.01)
+            apis.release.set()
+            results = await asyncio.gather(sender, joined)
+            assert len(held_callbacks) == 1
+            held_callbacks[0]()
+
+    for result in results:
+        assert isinstance(result, httpx2.Response), result
+        assert result.status_code == 200
+    assert apis.posts == 1
+    assert not get_data_mint._open_mint_posts
+
+
+class _ApisCutAfterTheWrite(httpx2.AsyncBaseTransport):
+    """apis whose connection breaks once the mint POST's body is written out."""
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        await _body_written(request)
+        raise httpx2.ReadError("connection broke before the answer")
+
+
+@pytest.mark.parametrize("how", ["left", "cut"])
+async def test_an_unanswered_post_past_its_ledger_window_is_told_the_short_wait(
+    how: str,
+) -> None:
+    """A call that leaves a written POST (`left`), or whose written POST broke (`cut`),
+    after its ledger slot's window ended is told `DEADLINE_RETRY_AFTER_S`, the least
+    wait any unanswered mint names, since the ledger's window for the request has ended."""
+    clock = FakeClock()
+    deadline = CallDeadline(expires_at=60.0, clock=clock)
+    held = HeldMint(request_key="k", started_at=0.0, answer_by=50.0, expires_at=-30.0)
+    written = get_data_mint._WrittenOut(on_sent=None, held=held, clock=clock)
+    if how == "left":
+        written.mark()
+        closed = asyncio.create_task(asyncio.sleep(60, httpx2.Response(200)))
+        closed.cancel()
+        await asyncio.wait({closed})
+        post = get_data_mint._OpenPost(
+            task=closed,
+            written=written,
+            held=held,
+            started_at=0.0,
+            waits_out_sync_mint=False,
+        )
+        refusal = post.left_unanswered(spec_id="spec", waited_s=1.0, now=clock.now)
+    else:
+        async with UpstreamClient(
+            settings=_settings(), transport=_ApisCutAfterTheWrite()
+        ) as upstream:
+            refusal = await get_data_mint._send_mint(
+                upstream,
+                _REQUEST_BODY,
+                held=held,
+                spec_id="spec",
+                deadline=deadline,
+                admission=None,
+                written=written,
+            )
+
+    assert isinstance(refusal, ToolRefusal)
+    assert "elapsed_s" in (refusal.fix or {})
+    assert refusal.retry_after_s == DEADLINE_RETRY_AFTER_S
+
+
+async def test_the_shutdown_closes_every_open_post_before_the_client_closes() -> None:
+    """At shutdown data-mcp's lifespan closes a background POST a foreground call
+    joined, which kept it open past its background caller, so no POST is left running
+    when the upstream client closes. The foreground call refuses, retryable."""
+    apis = _ApisAnswersAfter(5.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+
+        async def background(on_sent: Callable[[], None]) -> ToolResult:
+            result = await get_data_mint._post_mint(
+                upstream,
+                _REQUEST_BODY,
+                spec_id="spec",
+                settings=_settings(),
+                deadline=CallDeadline.after(60.0),
+                admission="background",
+                on_sent=on_sent,
+            )
+            assert isinstance(result, ToolResult)
+            return result
+
+        async with asyncio.timeout(5):
+            async with data_mcp_lifespan(mcp):
+                await get_data_mint.posted_in_background(background, spec_id="spec")
+                foreground = asyncio.create_task(
+                    get_data_mint._post_mint(
+                        upstream,
+                        _REQUEST_BODY,
+                        spec_id="spec",
+                        settings=_settings(),
+                        deadline=CallDeadline.after(60.0),
+                    )
+                )
+                while not any(
+                    post.waiting == 2 for post in get_data_mint._open_mint_posts.values()
+                ):
+                    await asyncio.sleep(0.01)
+            assert not get_data_mint._open_mint_posts
+            closed_before_the_client = apis.closed
+            refused = await foreground
+
+    assert closed_before_the_client == 1
+    assert isinstance(refused, ToolResult)
+    assert (refused.structured_content or {})["code"] == "service_unavailable"
+
+
+@pytest.mark.parametrize("waiting", ["joined", "queued"])
+async def test_the_shutdown_leaves_no_call_to_post_after_it(waiting: str) -> None:
+    """At shutdown data-mcp's lifespan closes a POST whose body was not yet written out,
+    which frees its ledger slot. The calls it wakes send nothing after the drain: a
+    call joined to that POST (`joined`) and one queued for the slot it held (`queued`)
+    each refuse `mint_not_sent`, retryable, as its sender does."""
+    apis = _ApisAnswersAfter(5.0, write_after_s=5.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            async with data_mcp_lifespan(mcp):
+                sender = _post_mint_within(upstream, 5.0)
+                while apis.posts == 0:
+                    await asyncio.sleep(0.01)
+                if waiting == "joined":
+                    other = _post_mint_within(upstream, 5.0)
+                    while not any(
+                        post.waiting == 2 for post in get_data_mint._open_mint_posts.values()
+                    ):
+                        await asyncio.sleep(0.01)
+                else:
+                    other = _post_mint_within(upstream, 5.0, body={"input": {"spec_id": "other"}})
+                    while not get_data_mint._mint_ledger._queue:
+                        await asyncio.sleep(0.01)
+            await asyncio.wait({sender, other}, timeout=0.5)
+            posts_after_the_drain = apis.posts
+            # A call that posted again waits on that POST: end it.
+            other.cancel()
+            ended = await asyncio.gather(sender, other, return_exceptions=True)
+
+    assert posts_after_the_drain == 1
+    for result in ended:
+        assert isinstance(result, ToolResult), result
+        refusal = result.structured_content or {}
+        assert refusal["code"] == "service_unavailable"
+        assert refusal["retry_mode"] == "retry_after_delay"
+        assert "elapsed_s" not in refusal["fix"]
+    assert not get_data_mint._open_mint_posts
+    assert not get_data_mint._mint_ledger._held
+
+
+async def test_a_call_after_the_shutdown_posts_nothing_until_the_lifespan_starts_again() -> None:
+    """A call that reaches `_post_mint` after data-mcp's lifespan has shut down, before
+    the next one starts, sends no POST, since the upstream client closes after the
+    drain: it refuses `mint_not_sent`, retryable. Once the lifespan starts again, calls
+    post."""
+    apis = _ApisAnswersAfter(0.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            async with data_mcp_lifespan(mcp):
+                pass
+            refused = await _post_mint_within(upstream, 5.0)
+            posts_after_the_drain = apis.posts
+            async with data_mcp_lifespan(mcp):
+                answered = await _post_mint_within(upstream, 5.0)
+
+    assert posts_after_the_drain == 0
+    assert isinstance(refused, ToolResult)
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["retry_mode"] == "retry_after_delay"
+    assert "elapsed_s" not in refusal["fix"]
+    assert isinstance(answered, httpx2.Response)
+    assert answered.status_code == 200
+    assert apis.posts == 1
+
+
+async def test_a_background_call_whose_mint_the_drain_closes_unwritten_refuses_not_sent() -> None:
+    """data-mcp's lifespan cancels a background mint whose POST was not yet written out,
+    while its caller waits in `posted_in_background` and nothing cancels the caller. The
+    caller refuses `mint_not_sent`, retryable, as a call made after the drain does."""
+    mint_started = asyncio.Event()
+
+    async def unwritten(on_sent: Callable[[], None]) -> ToolResult:
+        del on_sent
+        mint_started.set()
+        await asyncio.Event().wait()
+        raise AssertionError("the drain cancels the mint before it answers")
+
+    async with data_mcp_lifespan(mcp):
+        caller = asyncio.create_task(get_data_mint.posted_in_background(unwritten, spec_id="spec"))
+        await mint_started.wait()
+    (ended,) = await asyncio.gather(caller, return_exceptions=True)
+
+    assert isinstance(ended, ToolResult), ended
+    refusal = ended.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["retry_mode"] == "retry_after_delay"
+    assert "elapsed_s" not in refusal["fix"]
+
+
+class _ApisUnwindsWhenClosed(httpx2.AsyncBaseTransport):
+    """apis holding each mint POST open before its body is written out. A POST closed
+    under it sets `unwinding` and ends only once `unwind` is set, however often it is
+    cancelled meanwhile."""
+
+    def __init__(self) -> None:
+        self.posts = 0
+        self.posted = asyncio.Event()
+        self.unwinding = asyncio.Event()
+        self.unwind = asyncio.Event()
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        del request
+        self.posts += 1
+        self.posted.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.unwinding.set()
+            while not self.unwind.is_set():
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self.unwind.wait()
+            raise
+        raise AssertionError("the POST is held until it is closed")
+
+
+@pytest.mark.parametrize("late", ["background", "foreground"])
+async def test_a_call_made_while_the_shutdown_unwinds_a_post_neither_joins_it_nor_posts(
+    monkeypatch: pytest.MonkeyPatch, late: str
+) -> None:
+    """data-mcp's shutdown closes a background mint whose POST is not yet written out,
+    and the POST takes a while to unwind. A call of the same request made meanwhile
+    refuses `mint_not_sent`, retryable, at once: a background call does not answer
+    `joined` and a foreground call does not wait on the closing POST, and neither
+    posts."""
+    apis = _ApisUnwindsWhenClosed()
+    joined = asyncio.Event()
+    joined_outcome = get_data_mint._joined_outcome
+
+    async def joining(*args: Any, **kwargs: Any) -> Any:
+        joined.set()
+        apis.unwind.set()
+        return await joined_outcome(*args, **kwargs)
+
+    monkeypatch.setattr(get_data_mint, "_joined_outcome", joining)
+    answered: list[tuple[ToolResult | httpx2.Response, bool]] = []
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+
+        def call(*, admission: Admission, on_sent: Callable[[], None] | None = None) -> Any:
+            return get_data_mint._post_mint(
+                upstream,
+                _REQUEST_BODY,
+                spec_id="spec",
+                settings=_settings(),
+                deadline=CallDeadline.after(_DIRECT_DEADLINE_S),
+                admission=admission,
+                on_sent=on_sent,
+            )
+
+        def background(on_sent: Callable[[], None]) -> Any:
+            return call(admission="background", on_sent=on_sent)
+
+        async def made_while_unwinding() -> None:
+            await apis.unwinding.wait()
+            if late == "background":
+                answer = await get_data_mint.posted_in_background(background, spec_id="spec")
+            else:
+                answer = await call(admission=None)
+            answered.append((answer, apis.unwind.is_set()))
+            apis.unwind.set()
+
+        async with data_mcp_lifespan(mcp):
+            first = asyncio.create_task(
+                get_data_mint.posted_in_background(background, spec_id="spec")
+            )
+            await apis.posted.wait()
+            second = asyncio.create_task(made_while_unwinding())
+        await asyncio.gather(first, second)
+
+    ((answer, unwound_before),) = answered
+    assert isinstance(answer, ToolResult), answer
+    refusal = answer.structured_content or {}
+    assert refusal.get("code") == "service_unavailable", refusal
+    assert refusal["retry_mode"] == "retry_after_delay"
+    assert "elapsed_s" not in refusal["fix"]
+    assert (joined.is_set(), unwound_before) == (False, False)
+    assert apis.posts == 1
 
 
 @pytest.mark.parametrize("how", ["deadline", "cancelled"])
@@ -1241,7 +1624,7 @@ async def test_shutdown_closes_a_background_post_apis_has_not_answered() -> None
     await _background_call(apis, _StubStore(stored), answer=False)
 
     assert not apis.answered
-    assert not get_data_mint._background_mints
+    assert not _background_mints()
 
 
 @pytest.mark.parametrize("supplied", [False, True], ids=["client", "supplied"])
@@ -3380,7 +3763,7 @@ async def test_a_direct_call_takes_its_deadline_from_settings(
     """An override between the 165s default and the 170s cap takes effect."""
     clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
-    monkeypatch.setattr(get_data_tool, "Settings", lambda: Settings(get_data_deadline_s=168.0))
+    settings.set(Settings(get_data_deadline_s=168.0))
     stored = _stored_definition()
     expires_at: list[float] = []
 
@@ -3408,7 +3791,7 @@ async def test_entity_resolution_past_its_share_of_the_deadline_refuses_before_m
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A 50.05s deadline leaves pre-mint work 0.05s before the 50s it must keep."""
-    monkeypatch.setattr(get_data_tool, "Settings", lambda: Settings(get_data_deadline_s=50.05))
+    settings.set(Settings(get_data_deadline_s=50.05))
     stored = _stored_definition()
     paths: list[str] = []
 

@@ -25,7 +25,7 @@ BLOCKING_WARNING_CODES = frozenset({"role_text_not_recognised", "time_text_not_p
 
 # Of `BLOCKING_WARNING_CODES`, the ones under which Search dropped only the
 # question's years. A pin is honoured only over the requirement's own period,
-# through a copy over it (`harness.plan.state.plan_slots.windowed_pins`) or an identity already
+# through a copy over it (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) or an identity already
 # over it (`harness.plan.state.plan_slots.retrieves_period`), so the dropped years never reach
 # a retrieval and these block no pin (`answers_narrower`).
 WINDOW_ONLY_WARNING_CODES = frozenset({"time_text_not_parsed"})
@@ -126,7 +126,7 @@ def pin_warnings(
     `harness.plan.model.requirements.aligned_entry`) reads that compile's codes (`recorded`,
     `harness.plan.state.standing.compile_warnings`). Any other pin reads the search part it
     was shown from (`PinSource.warnings` in `shown`, the
-    `harness.plan.state.plan_slots.pin_sources`), else those of every compile of `compiled`
+    `harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), else those of every compile of `compiled`
     Search answered as `pin`. A dataset shown from a search of its own is
     judged by that search, whatever compile shares its spec_id. A compile
     `recorded` holds no codes for was held before they were recorded, and is

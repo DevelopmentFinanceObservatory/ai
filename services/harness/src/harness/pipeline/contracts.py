@@ -162,7 +162,7 @@ class HarnessCode(StrEnum):
 
 # The retry mode of a harness code whose refusal can be acted on. Every other
 # code is `do_not_retry`, since the same call meets the same refusal.
-_RETRY_MODES: Mapping[HarnessCode, RetryMode] = {
+_RETRY_MODES: Mapping[str, RetryMode] = {
     HarnessCode.TOOL_ARGUMENTS_INVALID: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.SELECT_INVALID: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.SHOW_OVER_CAP: RetryMode.CORRECT_AND_RETRY,
@@ -176,14 +176,14 @@ _RETRY_MODES: Mapping[HarnessCode, RetryMode] = {
 }
 
 
-def harness_retry_mode(code: HarnessCode) -> RetryMode:
+def harness_retry_mode(code: HarnessCode | str) -> RetryMode:
     """The retry mode a failure the harness mints under `code` states."""
     return _RETRY_MODES.get(code, RetryMode.DO_NOT_RETRY)
 
 
 def harness_refusal(
     *,
-    code: HarnessCode,
+    code: HarnessCode | str,
     message: str,
     fix: Mapping[str, Any] | None = None,
     retry_mode: RetryMode | None = None,
@@ -192,9 +192,10 @@ def harness_refusal(
     `origin: harness`, with the `fix` given and the retry mode of its code.
     `retry_mode` states another mode than the code's own, for a refusal whose
     message names a corrected call the harness accepts, which is
-    `correct_and_retry`."""
+    `correct_and_retry`. `code` is a `HarnessCode`, or the text of a code a service
+    gave, such as `internal_error`."""
     return {
-        "code": code.value,
+        "code": str(code),
         "retry_mode": (retry_mode or harness_retry_mode(code)).value,
         "fix": dict(fix) if fix is not None else None,
         "origin": REFUSAL_ORIGIN_HARNESS,

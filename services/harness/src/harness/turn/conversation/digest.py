@@ -459,7 +459,7 @@ def turn_component_entry(
     window: Any,
     runs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One `conversation.turn_components` entry, `window` included only when
+    """One `conversation.turn.components` entry, `window` included only when
     the digest entry resolved one (the `time` of `_digest_shows`), and the
     card's partial and projected runs (`runs`, `card_runs`) where it states any.
     `land_component`'s docstring says what reads it back."""

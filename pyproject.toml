@@ -317,7 +317,7 @@ containers = ["harness.turn.conversation"]
 layers = [
     "store",
     "state",
-    "digest",
+    "draft | digest",
     "approval | pending | usage",
 ]
 exhaustive = true

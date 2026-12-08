@@ -48,8 +48,8 @@ from harness.plan.state.held_plan import load_plan, save_decision_pick
 from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     DECISION_PICK_STATE_KEY,
+    WINDOWED_PINS_SLOT,
     current_recorded_identity,
-    windowed_pins,
 )
 from harness.plan.terms.records import GroupBy, Period, RankAmong, RankDirection, Reduction
 from harness.turn.conversation.digest import turn_identities
@@ -1369,7 +1369,7 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
             tool_context=ctx,
         )
         assert card["outcome"] == Outcome.OK.value, card
-        (copy,) = windowed_pins(ctx.state).values()
+        (copy,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
         shown = load_plan(ctx.state)
         assert shown is not None
         settled_year = next(d for d in shown.decisions if d.slot == "year")

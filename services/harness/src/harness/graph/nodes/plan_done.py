@@ -31,34 +31,32 @@ from harness.pipeline.execution.outcomes import Remedy, StepRecord, remedy
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.text import authored_text
 from harness.plan.state.plan_slots import (
-    SessionState,
+    ASK_BREAKDOWNS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
+    WINDOWED_PINS_SLOT,
     aligned_pins,
     aligned_stated_pins,
-    load_ask_breakdowns,
-    load_asks,
-    load_asks_across_years,
-    windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, plan_step_ref, register_frames
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_ALIGNED_SERVED_KEY,
-    ORCHESTRATOR_AMENDMENTS_KEY,
-    ORCHESTRATOR_CALLS_KEY,
-    ORCHESTRATOR_GIVEN_BACK_ASKS_KEY,
-    ORCHESTRATOR_KEPT_ASKS_KEY,
+    ORCHESTRATOR_ALIGNED_SERVED_SLOT,
+    ORCHESTRATOR_AMENDMENTS_SLOT,
+    ORCHESTRATOR_CALLS_SLOT,
+    ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT,
+    ORCHESTRATOR_KEPT_ASKS_SLOT,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
-    ORCHESTRATOR_PLAN_RECORDS_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_READINGS_KEY,
-    ORCHESTRATOR_REPLANNED_STOP_KEY,
-    ORCHESTRATOR_RETRY_NOTE_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    ORCHESTRATOR_UNAVAILABLE_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_PLAN_RECORDS_SLOT,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_READINGS_SLOT,
+    ORCHESTRATOR_REPLANNED_STOP_SLOT,
+    ORCHESTRATOR_RETRY_NOTE_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
+    ORCHESTRATOR_UNAVAILABLE_SLOT,
 )
 from harness.turn.slots.searches import conversation_readings, readable_plan
 from harness.turn.slots.units import record_user_priced
@@ -165,12 +163,12 @@ def _give_plan_back(ctx: NodeCtx[GraphEvent]) -> bool:
     (`harness.pipeline.execution.outcomes.remedy`). Answers whether it gave the
     call back, and the turn's second call answers no. The workflow's own replan
     cap is untouched."""
-    calls = dict(ctx.state.get(ORCHESTRATOR_CALLS_KEY) or {})
+    calls = dict(ORCHESTRATOR_CALLS_SLOT.read(ctx.state))
     if calls.get("plan_given_back"):
         return False
     calls["plan"] = 0
     calls["plan_given_back"] = True
-    ctx.state[ORCHESTRATOR_CALLS_KEY] = calls
+    ORCHESTRATOR_CALLS_SLOT.write(ctx.state, calls)
     return True
 
 
@@ -237,8 +235,8 @@ def _after_stop(
     """
     past = remedy(failed)
     if past is Remedy.REPLAN and _give_plan_back(ctx):
-        ctx.state[ORCHESTRATOR_RETRY_NOTE_KEY] = _retry_note(plan, failed)
-        ctx.state[ORCHESTRATOR_GIVEN_BACK_ASKS_KEY] = _stopped_asks(ctx.state, plan)
+        ORCHESTRATOR_RETRY_NOTE_SLOT.write(ctx.state, _retry_note(plan, failed))
+        ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT.write(ctx.state, _stopped_asks(ctx.state, plan))
         return " A brief that avoids the failure may be planned once more.", True
     advice = _user_remedy(failed)
     sentence = _user_cause(failed) if advice else _user_sentence(failed)
@@ -267,14 +265,14 @@ def _stopped_asks(state: SessionState, plan: Plan | None) -> dict[str, Any]:
     `PendingPlan` states them: `plan`'s asks without those the user's
     amendment removed, numbered afresh, with the parties and the years each
     kept ask was put to. With no plan to read, or one that records no asks,
-    the asks the plan call stated (`load_asks`)."""
+    the asks the plan call stated (`ASKS_SLOT`)."""
     if plan is None or not plan.asks:
         return {
-            "asks": list(load_asks(state)),
+            "asks": list(ASKS_SLOT.read(state)),
             "ask_breakdowns": [
-                breakdown.model_dump(mode="json") for breakdown in load_ask_breakdowns(state)
+                breakdown.model_dump(mode="json") for breakdown in ASK_BREAKDOWNS_SLOT.read(state)
             ],
-            "asks_across_years": list(load_asks_across_years(state)),
+            "asks_across_years": list(ASKS_ACROSS_YEARS_SLOT.read(state)),
         }
     kept = [number for number in range(len(plan.asks)) if number not in plan.dropped_asks]
     renumbered = {number: index for index, number in enumerate(kept)}
@@ -773,8 +771,8 @@ def record_plan(
     planner prices answer, are decided `user` in the unit the plan holds
     them to (`harness.turn.slots.units.record_user_priced`).
     """
-    readings = dict(stored_mapping(state, ORCHESTRATOR_READINGS_KEY))
-    unavailable = dict(state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {})
+    readings = dict(ORCHESTRATOR_READINGS_SLOT.read(state))
+    unavailable = dict(ORCHESTRATOR_UNAVAILABLE_SLOT.read(state))
     for row in steps_.step_rows(plan):
         args = cast("dict[str, Any]", row["args"])
         if args.get("spec_id") and args.get("stat_vars"):
@@ -788,26 +786,31 @@ def record_plan(
                 unavailable[str(step.args["spec_id"])] = str(
                     authored_report(failed, plan).get("message") or ""
                 )
-    state[ORCHESTRATOR_READINGS_KEY] = readings
-    state[ORCHESTRATOR_UNAVAILABLE_KEY] = unavailable
+    ORCHESTRATOR_READINGS_SLOT.write(state, readings)
+    ORCHESTRATOR_UNAVAILABLE_SLOT.write(state, unavailable)
     plan_record = PlanRecord.from_plan(
         plan,
         # A source an earlier turn's search returned is a searched one too,
         # and keeps its block in that turn's record.
         searched={
-            *stored_mapping(state, ORCHESTRATOR_SPECS_KEY),
-            *stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("spec_ids", []),
+            *ORCHESTRATOR_SPECS_SLOT.read(state),
+            *ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("spec_ids", []),
         },
         failed_steps=frozenset(stopped.values()),
         run_id=run_id,
-        windowed_from={copy.spec_id: copy.windowed_from for copy in windowed_pins(state).values()},
+        windowed_from={
+            copy.spec_id: copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(state).values()
+        },
         aligned_from=aligned_stated_pins(state),
         aligned_bases=_aligned_bases(state),
     )
-    state[ORCHESTRATOR_PLAN_RECORDS_KEY] = [
-        *stored_sequence(state, ORCHESTRATOR_PLAN_RECORDS_KEY),
-        plan_record.model_dump(mode="json"),
-    ]
+    ORCHESTRATOR_PLAN_RECORDS_SLOT.write(
+        state,
+        [
+            *ORCHESTRATOR_PLAN_RECORDS_SLOT.read(state),
+            plan_record.model_dump(mode="json"),
+        ],
+    )
     # What the plan holds to the user's prices is the user's decision.
     record_user_priced(state, plan)
     return plan_record
@@ -825,7 +828,7 @@ def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
     words = {
         reading.get("spec_id"): reading.get("text") for reading in conversation_readings(state)
     }
-    served = state.get(ORCHESTRATOR_ALIGNED_SERVED_KEY) or {}
+    served = ORCHESTRATOR_ALIGNED_SERVED_SLOT.read(state)
     bases: dict[str, AlignedBasis] = {}
     for pin in aligned_pins(state):
         block = pin.block
@@ -905,16 +908,16 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         # `execute` writes the kept asks when a run of this plan call stops,
         # and `plan_start` clears them, so a mapping here, even an empty one,
         # says a run of this call stopped.
-        stopped_kept: dict[str, Any] | None = ctx.state.get(ORCHESTRATOR_KEPT_ASKS_KEY)
+        stopped_kept: dict[str, Any] | None = ORCHESTRATOR_KEPT_ASKS_SLOT.read(ctx.state)
         kept = stopped_kept or {}
-        ctx.state[ORCHESTRATOR_KEPT_ASKS_KEY] = None
-        replanned_stop: Mapping[str, Any] | None = ctx.state.get(ORCHESTRATOR_REPLANNED_STOP_KEY)
-        ctx.state[ORCHESTRATOR_REPLANNED_STOP_KEY] = None
+        ORCHESTRATOR_KEPT_ASKS_SLOT.write(ctx.state, None)
+        replanned_stop: Mapping[str, Any] | None = ORCHESTRATOR_REPLANNED_STOP_SLOT.read(ctx.state)
+        ORCHESTRATOR_REPLANNED_STOP_SLOT.write(ctx.state, None)
         # The user's words for each amendment of this plan call's plan, which
         # the agent reads nowhere else.
         amendments = (
             {"amendments": list(words)}
-            if (words := ctx.state.get(ORCHESTRATOR_AMENDMENTS_KEY))
+            if (words := ORCHESTRATOR_AMENDMENTS_SLOT.read(ctx.state))
             else {}
         )
         hand_back = HandBack(
@@ -989,7 +992,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             removed = set(stopped_plan.dropped_asks) if stopped_plan is not None else set()
             numbers = sorted({*map(int, kept), *removed})
             if numbers:
-                brief_asks = load_asks(ctx.state)
+                brief_asks = ASKS_SLOT.read(ctx.state)
                 entries: list[dict[str, Any]] = []
                 for number in numbers:
                     if number in removed:

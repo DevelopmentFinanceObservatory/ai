@@ -25,7 +25,7 @@ wait on a 202 operation without a manifest. `service_unavailable` comes from
 `from_upstream_error` (apis' own `service_unavailable` code, or a
 transport error), `mint_unanswered` (a mint POST sent that got no response),
 `mint_not_sent` (a mint POST that failed before it was sent) and
-`mint_joined_unanswered` (a joined mint POST that got none), an
+`mint_rejoinable` (a mint POST still open that another call waits on), an
 unreachable definition store (`search` and `get_data`), `get_data`'s refusals
 for work the call deadline left no time for, or for a mint the mint ledger
 (`data_mcp.get_data.ledger`) has no slot for (`mint_still_running`, `mint_slots_full`),
@@ -51,8 +51,10 @@ from common.mcp.refusal import (
     MINTED_FRAME,
     SERVICE_FAILURE,
     SPEC_NOT_REGISTERED,
+    RefusalEnvelope,
     RetryMode,
     detail_sentence,
+    is_upstream_error_without_wait,
 )
 from common.mcp.refusal_result import refusal_result
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S
@@ -129,16 +131,10 @@ class ToolRefusal:
 
     @property
     def retry_mode(self) -> RetryMode:
-        if self.code is ToolErrorCode.UPSTREAM_ERROR and self.retry_after_s is None:
-            # `RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`,
-            # which fits the six other `upstream_error` instances -- every
-            # one of them has a numeric wait. This one doesn't: an unmapped
-            # code upstream itself marked non-retryable, or a 2xx response
-            # this service couldn't use, carries no delay to name, and
-            # `upstream_error`'s own message already says a repeat is
-            # unlikely to succeed unmodified. Reading `retry_after_delay`
-            # off the table here would contradict that message with the one
-            # field a model actually acts on.
+        if is_upstream_error_without_wait(self.code, self.retry_after_s):
+            # `RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`, which fits
+            # the six other `upstream_error` instances: every one of them has a
+            # numeric wait.
             return RetryMode.DO_NOT_RETRY
         if self.code is ToolErrorCode.DEFAULT_FACET_UNDEFINED:
             # apis' `retryable` says whether the same request might succeed
@@ -150,6 +146,17 @@ class ToolRefusal:
                 return RetryMode.CORRECT_AND_RETRY
             return RetryMode.DO_NOT_RETRY
         return RETRY_MODE_BY_CODE[self.code]
+
+    def envelope(self) -> RefusalEnvelope:
+        """This refusal's envelope: everything but `trace_id` and `capability_version`."""
+        return RefusalEnvelope(
+            code=self.code.value,
+            retry_mode=self.retry_mode,
+            message=self.message,
+            fix=self.fix,
+            retry_after_s=self.retry_after_s,
+            upstream_code=self.upstream_code,
+        )
 
     @classmethod
     def facet_not_available(
@@ -935,6 +942,8 @@ class ToolRefusal:
         # written out: a refused or timed-out connection, a pool timeout, or a call
         # cancelled first. dfo-apis received nothing, so no build started, the mint
         # ledger frees the call's slot at once, and a repeat after a short wait is safe.
+        # Also raised by `_post_mint` and `posted_in_background` for a call made once
+        # the process lifecycle's gate has shut, which sends and joins no POST.
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=(
@@ -949,7 +958,7 @@ class ToolRefusal:
         )
 
     @classmethod
-    def mint_joined_unanswered(
+    def mint_rejoinable(
         cls,
         *,
         spec_id: str,
@@ -958,21 +967,22 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `get_data._joined_outcome` for a foreground call that joined an open
-        # POST of the same request, when the call's own deadline ended before that POST
-        # answered or when that POST was cancelled after it was sent. The POST is another
-        # call's, and apis may still be running its mint. This server instance does not
-        # refuse a repeat call: it joins the POST if it is still open, and otherwise
-        # finds the frame the mint built or sends the request again.
+        # Raised by `get_data.mint._OpenPost.left_unanswered` for a call, the POST's
+        # sender or one that joined it, whose own deadline ended while the mint POST of
+        # the same request stays open because another call waits on it, and by
+        # `_post_mint` for an outside call refused a seat among the calls joining one.
+        # This server instance does not refuse a repeat call: it joins the POST while it
+        # runs, and once it has ended finds the frame the mint built or meets the ledger.
         # `waited_s` is how long this call waited on the POST.
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=(
-                f"A mint for {spec_id!r} with this scope, sent by an earlier call, may still "
-                f"be running: this call waited {waited_s:.0f}s for its answer. Calling "
-                "get_data again with the same spec_id and scope after the wait joins that "
-                "mint if it is still open; otherwise it finds the frame the mint built, or "
-                f"sends the request again. Retry after {retry_after_s:.1f}s."
+                f"The mint for {spec_id!r} with this scope is still running: this call "
+                f"waited {waited_s:.0f}s for its answer, and another call waiting on it "
+                "keeps it open. Calling get_data again with the same spec_id and scope "
+                "joins it while it runs; once it has ended, a repeat finds the frame it "
+                "built or says how long to wait before the request can run again. Retry "
+                f"after {retry_after_s:.1f}s."
             ),
             fix={"service": "dfo-apis", "spec_id": spec_id, "waited_s": round(waited_s, 1)},
             retry_after_s=retry_after_s,
@@ -1288,16 +1298,14 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
             content sees an ordinary refusal envelope whether or not a
             preamble was rendered into `content`.
 
-    `content` is `common.mcp.refusal.refusal_text`: `refusal.message`, then a blank
-    line, then `code`, `retry_mode`, `fix` and `retry_after_s` when set as one
-    line of compact JSON, so a client that renders only `content` still sees
-    them. `upstream_code` and `capability_version` stay in `structured_content`
-    alone: they serve a human or a log line reading the raw payload, not a
-    model deciding whether and how to retry. `structured_content` carries
-    `upstream_code`, `retry_after_s` and `capability_version` only when set. `trace_id`, the upstream's own
-    trace id for the refused call, is logged and left out of the result.
+    `content` is `common.mcp.refusal.refusal_text`: `refusal.message` alone, which
+    states in words what the fix holds. `structured_content` is `refusal.envelope()`'s
+    fields, with `upstream_code`, `retry_after_s` and `capability_version` only when
+    set. `trace_id`, the upstream's own trace id for the refused call, is logged and
+    left out of the result.
 
-    `meta` is `common.mcp.refusal.refusal_meta` of `code` and `upstream_code`.
+    `meta` is the envelope under `REFUSAL_META_KEY`, as
+    `common.mcp.refusal_result.refusal_result` writes it.
     """
     if refusal.trace_id:
         logger.warning(
@@ -1306,17 +1314,11 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
             refusal.upstream_code,
             refusal.trace_id,
         )
+    # `structured_content` carries `refusal.message` too: a caller that reads it alone
+    # (`harness.pipeline.execution.classify.parse_tool_failure`, reading the raw MCP
+    # payload) needs the prose a reader of `content` gets, preamble aside.
     return refusal_result(
-        code=refusal.code.value,
-        retry_mode=refusal.retry_mode,
-        # `structured_content` carries `refusal.message` too: a caller that
-        # reads it alone (`harness.pipeline.execution.classify.parse_tool_failure`, reading
-        # the raw MCP payload) needs the prose a reader of `content` gets,
-        # preamble aside.
-        message=refusal.message,
-        fix=refusal.fix,
-        retry_after_s=refusal.retry_after_s,
-        upstream_code=refusal.upstream_code,
+        refusal.envelope(),
         preamble=preamble,
         structured_extra=(
             {}

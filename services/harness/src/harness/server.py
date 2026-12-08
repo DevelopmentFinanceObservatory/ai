@@ -14,6 +14,8 @@ import asyncpg
 import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
 from common.service.auth import apply_gate
+from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
+from common.service.lifecycle import LIFECYCLE
 from common.service.logging import configure_logging
 from common.telemetry.tracing import backend as telemetry_backend
 from common.telemetry.tracing import init_telemetry
@@ -58,6 +60,7 @@ from harness.studio.edit.generative import GeminiEdit
 from harness.studio.refresh import build_live_refresh, create_live_refresh_router
 from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
+from harness.studio.stream.stream import SHUTDOWN_WAIT_S
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.store.live import (
@@ -297,6 +300,7 @@ def log_place_options() -> None:
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     configure_logging()
+    LIFECYCLE.open()
     # Runs at startup, so an instance that can't reach its database, or whose
     # tables are behind this release's migrations, fails its startup probe.
     # Every studio route needs the conversation tables. `create_app` refuses
@@ -307,7 +311,10 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     )
     log_place_options()
     yield
-    # Early mints still running are cancelled first, while the child servers
+    # The process's gate shuts first: from here no entry starts or joins shared work,
+    # and every wait below ends by the shutdown's deadline (`LIFECYCLE.deadline`).
+    LIFECYCLE.shut()
+    # Early mints still running are cancelled next, while the child servers
     # they call in process are still up. apis finishes any mint already posted. No closing
     # write reads a mint, and cancelling them ends at once every owner's wait
     # for its stream's mints (`harness.pipeline.early_mint.EarlyMints.settle`), so the
@@ -321,9 +328,16 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # server stops waiting for their responses, and the event loop's teardown
     # would cancel an owner mid-write (`harness.studio.stream.stream.LiveOwners`).
     try:
-        await app.state.studio.owners.wait()
+        left_s = LIFECYCLE.deadline() - asyncio.get_running_loop().time()
+        await app.state.studio.owners.wait(timeout=max(min(SHUTDOWN_WAIT_S, left_s), 0))
     except Exception:
         logger.exception("failed to wait for the studio stream owners during shutdown")
+    # Every task kept past its caller ends before anything it calls through closes:
+    # the harness's, and the child servers' mint POSTs and statistics fetches.
+    try:
+        await LIFECYCLE.close()
+    except Exception:
+        logger.exception("failed to end the kept work during shutdown")
     try:
         await app.state.live_refresh.aclose()
     except Exception:
@@ -388,11 +402,13 @@ def create_app(
     # and every turn begins under this one reading (`StudioRunner.history`).
     history = HistorySettings()
     model_name = resolved_model_name(resolved_settings.model_name)
+    # Read once, for the model check here and the planner `build_planner` builds.
+    agent_settings = AgentSettings()
     # Every agent's texts were written for one model (`harness.agents.models.surface`), so
     # another refuses startup.
     check_studio_models(
         model_name=resolved_settings.model_name,
-        planner_model_name=AgentSettings().planner_model_name,
+        planner_model_name=agent_settings.planner_model_name,
     )
 
     # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
@@ -406,9 +422,16 @@ def create_app(
     #
     # The refresh is built first, since the combined server replays a rolling frame
     # through it when a chart draws other series than the frame's latest period was
-    # taken over, as the studio stack does below.
+    # taken over, as the studio stack does below. The refresh builds both surfaces'
+    # rolling cards; the process lifecycle ends their work before its `aclose` closes
+    # the clients the work calls through.
     live_refresh = build_live_refresh(settings=resolved_settings)
-    combined_mcp = build_combined_mcp(settings=resolved_settings, card_replay=live_refresh.replay)
+    combined_mcp = build_combined_mcp(
+        settings=resolved_settings,
+        rolling_cards=live_refresh.rolling_cards(
+            surface=MCP_SURFACE, max_replays=resolved_settings.live_refresh_max_in_flight
+        ),
+    )
     for gated in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
             gated,
@@ -496,7 +519,7 @@ def create_app(
         settings=resolved_settings,
         provenance=provenance,
         card_lineages=store,
-        card_replay=live_refresh.replay,
+        rolling_cards=live_refresh.rolling_cards(surface=STUDIO_SURFACE),
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.
@@ -565,6 +588,7 @@ def create_app(
             planner=handing_back_planner_failures(
                 build_planner(
                     settings=resolved_settings,
+                    agent_settings=agent_settings,
                     surface=tool_surface,
                     stated_scope=stated_scope,
                 )
@@ -656,10 +680,21 @@ def create_app(
 
 # Seconds `uvicorn` waits for open responses after SIGTERM before it cancels
 # them, which makes each stream's owner cut its turn and write its close.
-# Cloud Run sends SIGKILL 10 s after SIGTERM, and the lifespan shutdown starts
-# only once the drain ends: 1 s drain + up to `SHUTDOWN_WAIT_S` (7 s) for the
-# owners' closing writes + about 0.5 s to close the engines = 8.5 s, which
-# leaves 1.5 s of margin.
+# Cloud Run sends SIGKILL 10 s after SIGTERM. uvicorn 0.55 sees the signal at its
+# next 0.1 s tick, gives connections 0.1 s to take the shutdown, waits up to this
+# 1 s for open responses, then cancels the rest and starts the lifespan shutdown in
+# the same step: 1.2 s at most. `_lifespan` exits first and shuts the process's gate,
+# and every wait from there ends by `SHUTDOWN_BUDGET_S` (7.5 s,
+# `common.service.lifecycle`) later: the early mints' unwinding, the owners' closing
+# writes (at most `SHUTDOWN_WAIT_S`, 7 s, of it), the kept work `LIFECYCLE.close`
+# ends, the chart worker's stop in presentation-mcp's lifespan, and each GCS store's
+# wait for its worker threads in data-mcp's and analysis-mcp's. That is 8.7 s. The
+# closes no deadline bounds (each client, store client and database engine, and the
+# chart worker's kill) share the 1.3 s left. After the lifespan, `asyncio.run`'s
+# teardown joins every worker thread still running: a decode `RowClaim.hold_through`
+# leaves running (`asyncio.to_thread`), and a GCS store call its close stopped waiting
+# for. Such a thread writes nothing, and Cloud Run's SIGKILL at 10 s ends the
+# process if it runs that long.
 GRACEFUL_SHUTDOWN_S = 1
 
 

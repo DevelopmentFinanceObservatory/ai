@@ -17,7 +17,12 @@ from harness.agents.planner.submit.alignment.pins import Realignment
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, planner_axes
-from harness.plan.state.plan_slots import PinSource, SessionState, aligned_pins, save_pin_sources
+from harness.plan.state.plan_slots import (
+    PIN_SOURCES_SLOT,
+    PinSource,
+    aligned_pins,
+)
+from harness.plan.state.slot import SessionState
 
 from ....support.agents.basis_alignment import (
     TOTAL,
@@ -76,7 +81,7 @@ async def test_a_whole_whose_sets_cannot_be_read_is_refused_unposted(
     surface = WholeCompiles()
     state = cast(SessionState, {})
     block = _with_groups(us_2023_block("health"), {role: group})
-    save_pin_sources(state, {block["spec_id"]: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {block["spec_id"]: PinSource(block=block, settled=True)})
 
     read = await planner_source_reads.compile_whole(
         cast(ToolSurface, surface),
@@ -137,7 +142,7 @@ async def test_a_basis_compile_whose_sets_cannot_be_read_is_refused_unposted(
         basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
         {"origin": group},
     )
-    save_pin_sources(state, {TOTAL: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {TOTAL: PinSource(block=block, settled=True)})
 
     read = await planner_source_reads.compile_on_basis(
         cast(ToolSurface, surface),
@@ -220,7 +225,7 @@ async def test_a_whole_reads_as_the_planners_only_where_it_holds_the_parts_optio
     part = _with_region(us_2023_block("health"), "region:members_and_residuals")
     part[PLANNER_AXES_BLOCK_KEY] = ["region", "sector"]
     state = cast(SessionState, {})
-    save_pin_sources(state, {part["spec_id"]: PinSource(block=part, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {part["spec_id"]: PinSource(block=part, settled=True)})
 
     read = await planner_source_reads.compile_whole(
         cast(ToolSurface, _RegionWhole(part)),

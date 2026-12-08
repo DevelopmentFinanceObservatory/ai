@@ -919,7 +919,7 @@ async def test_jev_waits_at_most_what_the_deadline_leaves(
     # on to `JEV_EXCHANGE_LIMIT_S`, so a connection it opens stays pooled.
     timeouts: list[dict[str, float]] = []
     waits: list[float] = []
-    answer_within = jev_._answer_within
+    answer_within = jev_.wait_within
 
     async def waiting(exchange: Any, wait: float) -> dict[str, float]:
         waits.append(wait)
@@ -929,7 +929,7 @@ async def test_jev_waits_at_most_what_the_deadline_leaves(
         timeouts.append(request.extensions["timeout"])
         return scored({})(json.loads(request.content))
 
-    monkeypatch.setattr(jev_, "_answer_within", waiting)
+    monkeypatch.setattr(jev_, "wait_within", waiting)
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
     await next_line(
         MOVES,

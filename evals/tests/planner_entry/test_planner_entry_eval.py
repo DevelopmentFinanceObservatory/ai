@@ -45,7 +45,6 @@ from evals.planner_entry import record as recorder
 from evals.planner_entry import recordings as recordings_
 from evals.planner_entry.recordings import CASES_DIR, EVAL_DIR
 from google.genai import Client, types
-from harness.agents.models.settings import agent_thinking_config
 from harness.agents.planner import carried
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.draft.model import Readings
@@ -1701,7 +1700,7 @@ def test_a_run_at_another_planner_thinking_level_is_another_experiment(
     monkeypatch: pytest.MonkeyPatch, hydrogen_studio: None
 ) -> None:
     def digest(level: ThinkingLevelName) -> str:
-        monkeypatch.setattr(run, "AGENT_THINKING_CONFIG", agent_thinking_config(level))
+        monkeypatch.setenv("PLANNER_THINKING_LEVEL", level)
         return run.experiment("baseline", model="m", revision="r", run_timeout=300.0)
 
     assert digest("LOW") != digest("HIGH")
@@ -1952,7 +1951,6 @@ def test_a_read_resubmitted_on_other_years_reads_the_block_it_came_from(
     plan = SimpleNamespace(workflow=SimpleNamespace(sources=sources))
     monkeypatch.setattr(house_policy, "load_plan", lambda state: plan)
     monkeypatch.setattr(house_policy, "held_sources", lambda state: {})
-    monkeypatch.setattr(house_policy, "windowed_pins", lambda state: {})
 
     found = house_policy.plan_sources({}, ["spec_years", "spec_other"], {"spec_searched": searched})
 

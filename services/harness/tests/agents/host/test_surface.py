@@ -39,7 +39,7 @@ def _adapter(
     calls answered by `scripted`."""
     return PlannerAdapter(
         settings=Settings(),
-        agent_settings=agent_settings,
+        agent_settings=agent_settings if agent_settings is not None else AgentSettings(),
         surface=surface if surface is not None else FixtureSurface(schemas=[]),
         client=scripted.client,
     )
@@ -79,7 +79,9 @@ async def test_the_served_translation_resolves_through_the_graph_and_reads_the_n
 
     monkeypatch.setattr(translator_tool, "build_translator_core", spy)
 
-    build_planner(settings=Settings(), surface=FixtureSurface(schemas=[]))
+    build_planner(
+        settings=Settings(), agent_settings=AgentSettings(), surface=FixtureSurface(schemas=[])
+    )
 
     assert built["resolve_entities"] is definitions.graph_resolve
     assert built["anchor_read"] is core.read_within_entry

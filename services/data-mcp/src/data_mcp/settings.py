@@ -6,7 +6,7 @@ import os
 from typing import Self
 from urllib.parse import urlsplit
 
-from common.service.settings import FrameServiceSettings, blank_is_unset
+from common.service.settings import FrameServiceSettings, SettingsAccessor, blank_is_unset
 from pydantic import Field, SecretStr, field_validator, model_validator
 
 from data_mcp.definitions.caching import DEFAULT_MAX_ENTRIES
@@ -229,3 +229,7 @@ class Settings(FrameServiceSettings):
                 "origin, which refuses callers without an ID token."
             )
         return self
+
+
+# This process's `Settings`, read from the environment on the first call.
+settings = SettingsAccessor(Settings)

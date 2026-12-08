@@ -10,6 +10,7 @@ import pytest
 from common.mcp import refusal as refusal_module
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import (
+    RefusalEnvelope,
     RetryMode,
     detail_sentence,
     internal_error_message,
@@ -94,10 +95,12 @@ def test_detail_sentence_capitalises_all_but_an_identifier(detail: str, sentence
 
 def test_refusal_result_carries_the_message_as_text_and_the_envelope_in_meta() -> None:
     result = refusal_result(
-        code="op_spec_invalid",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-        message="m",
-        fix={"k": 1},
+        RefusalEnvelope(
+            code="op_spec_invalid",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message="m",
+            fix={"k": 1},
+        )
     )
 
     assert result.is_error is True
@@ -121,12 +124,14 @@ def test_refusal_result_adds_the_wait_the_upstream_code_and_the_preamble_from_it
     None
 ):
     result = refusal_result(
-        code="upstream_error",
-        retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        message="m",
-        fix={},
-        retry_after_s=2.5,
-        upstream_code="u_1",
+        RefusalEnvelope(
+            code="upstream_error",
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
+            message="m",
+            fix={},
+            retry_after_s=2.5,
+            upstream_code="u_1",
+        ),
         preamble="Resolved two of three.",
         structured_extra={"capability_version": "v2"},
     )
@@ -156,11 +161,13 @@ def test_refusal_result_adds_the_wait_the_upstream_code_and_the_preamble_from_it
 
 def test_refusal_result_adds_meta_extra_to_the_refusal_entry() -> None:
     result = refusal_result(
-        code="over_ceiling",
-        retry_mode=RetryMode.DO_NOT_RETRY,
-        message="m",
-        fix={},
-        upstream_code="u_1",
+        RefusalEnvelope(
+            code="over_ceiling",
+            retry_mode=RetryMode.DO_NOT_RETRY,
+            message="m",
+            fix={},
+            upstream_code="u_1",
+        ),
         meta_extra={"detail": "d", "limit_name": "MAX"},
     )
 
@@ -180,11 +187,13 @@ def test_refusal_result_structured_content_replaces_the_envelope_but_not_the_tex
     view = {"kind": "view", "n": 1}
 
     result = refusal_result(
-        code="over_ceiling",
-        retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        message="m",
-        fix={},
-        retry_after_s=4.0,
+        RefusalEnvelope(
+            code="over_ceiling",
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
+            message="m",
+            fix={},
+            retry_after_s=4.0,
+        ),
         structured_content=view,
     )
 
@@ -196,10 +205,7 @@ def test_refusal_result_structured_content_replaces_the_envelope_but_not_the_tex
 def test_refusal_result_refuses_both_structured_content_and_structured_extra() -> None:
     with pytest.raises(ValueError, match="structured_content or structured_extra"):
         refusal_result(
-            code="c",
-            retry_mode=RetryMode.DO_NOT_RETRY,
-            message="m",
-            fix={},
+            RefusalEnvelope(code="c", retry_mode=RetryMode.DO_NOT_RETRY, message="m", fix={}),
             structured_content={},
             structured_extra={},
         )
@@ -475,10 +481,7 @@ def test_render_validation_errors_up_to_the_cap_names_each() -> None:
 def test_refusal_result_refuses_a_structured_extra_that_overwrites_the_envelope(key: str) -> None:
     with pytest.raises(ValueError, match="structured_extra"):
         refusal_result(
-            code="c",
-            retry_mode=RetryMode.DO_NOT_RETRY,
-            message="m",
-            fix={},
+            RefusalEnvelope(code="c", retry_mode=RetryMode.DO_NOT_RETRY, message="m", fix={}),
             structured_extra={key: "other"},
         )
 
@@ -487,10 +490,7 @@ def test_refusal_result_refuses_a_structured_extra_that_overwrites_the_envelope(
 def test_refusal_result_refuses_a_meta_extra_that_overwrites_the_envelope(key: str) -> None:
     with pytest.raises(ValueError, match="meta_extra"):
         refusal_result(
-            code="c",
-            retry_mode=RetryMode.DO_NOT_RETRY,
-            message="m",
-            fix={},
+            RefusalEnvelope(code="c", retry_mode=RetryMode.DO_NOT_RETRY, message="m", fix={}),
             meta_extra={key: "other"},
         )
 

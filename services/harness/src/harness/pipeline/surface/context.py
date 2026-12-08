@@ -130,7 +130,7 @@ def note_model_usage(
         logger.warning("recording a model call's usage failed", exc_info=True)
 
 
-# The user's words for the current turn as `ConversationState.turn_user_words`
+# The user's words for the current turn as `TurnDraft.user_words`
 # holds them, amendments and answers included and plan-card switches left
 # out; `None` outside a Studio turn.
 current_user_message: ContextVar[str | None] = ContextVar("studio_user_message", default=None)

@@ -10,6 +10,7 @@ from typing import Any
 from evals.planner_entry import recordings
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card.display import decision_option_id
 from harness.graph.nodes.planning import plan_start, planner_node
@@ -17,7 +18,7 @@ from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import Plan
 from harness.plan.state.plan_slots import (
-    alignments,
+    ALIGNMENTS_SLOT,
     current_earlier_blocks,
     current_recorded_identity,
     windowed_origins,
@@ -71,6 +72,7 @@ class _Turn:
         self.model = validate.ScriptedModel(script)
         self.adapter = adapter(
             settings=Settings(),
+            agent_settings=AgentSettings(),
             surface=surface.tools,
             translate=build_translate(
                 surface=translation,
@@ -84,7 +86,7 @@ class _Turn:
     @contextlib.contextmanager
     def _conversation(self) -> Iterator[None]:
         conversation = ConversationState(conversation_id=self.ctx.key.conversation_id)
-        conversation.turn_specs = dict(self.state.get(ORCHESTRATOR_SPECS_KEY) or {})
+        conversation.turn.specs = dict(self.state.get(ORCHESTRATOR_SPECS_KEY) or {})
         identities = current_recorded_identity.set(conversation.recorded_identity)
         blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:
@@ -188,7 +190,7 @@ def _pick_input(turn: _Turn, plan: Plan, slot: str, chosen: str) -> dict[str, An
         choice_id=switch["choice_id"],
         option_id=switch["option_id"],
         to_origin=windowed_origins(turn.state),
-        alignments=alignments(turn.state),
+        alignments=ALIGNMENTS_SLOT.read(turn.state),
     )
     assert pick is not None
     return {

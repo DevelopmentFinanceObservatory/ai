@@ -63,7 +63,7 @@ from harness.cards.charts.revise import (
 from harness.cards.charts.rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.pipeline.contracts import HarnessCode
 from harness.tools import charts
-from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 from presentation_mcp.assembler.contract import ChartLimits
 from testkit.harness.chart_limits import LIMITS
 
@@ -90,7 +90,7 @@ async def _studio_decision(
         held = await held_frame(s, row.frame)
         studio, _ = requests(row, held)
         chart = charts.Chart.model_validate({"frame": held.frame, **studio})
-        frame = stored_mapping(s.call.state, ORCHESTRATOR_FRAMES_KEY)[held.frame]
+        frame = ORCHESTRATOR_FRAMES_SLOT.read(s.call.state)[held.frame]
         select = json.loads(chart.select_json)
         decided = await charts._decided(
             chart,

@@ -83,6 +83,9 @@ class RunnerClient:
 
 
 def _default_client() -> RunnerClient:
+    # Read when the client is built, so the client and the settings it holds share one
+    # lifecycle: after `runner_holder.set(None)`, the next build sees the environment in
+    # force then, whatever `analysis_mcp.settings.settings` has cached.
     settings = Settings()
     principal = settings.dfo_caller_principal
     return RunnerClient(

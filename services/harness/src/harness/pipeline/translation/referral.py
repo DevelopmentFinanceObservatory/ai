@@ -86,12 +86,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from enum import StrEnum
+from typing import Final
 
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState, Slot
 from harness.plan.terms.parties import flow_side, party_role
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
@@ -108,6 +109,7 @@ logger = logging.getLogger(__name__)
 # The session-state slot holding the last `Referral`. One key, since only the
 # most recent referral is ever pending -- a new one replaces it.
 REFERRAL_STATE_KEY = "translator:referral"
+REFERRAL_SLOT: Final[Slot[str | None]] = Slot(REFERRAL_STATE_KEY)
 
 
 class ReferralKind(StrEnum):
@@ -535,7 +537,7 @@ class Referral(StrictModel):
 
 def save_referral(state: SessionState, referral: Referral) -> None:
     """Record `referral` as the session's pending referral."""
-    state[REFERRAL_STATE_KEY] = referral.model_dump_json()
+    REFERRAL_SLOT.write(state, referral.model_dump_json())
 
 
 def load_referral(state: SessionState) -> Referral | None:
@@ -547,7 +549,7 @@ def load_referral(state: SessionState) -> Referral | None:
     pinned from it: the plan is translated again and discovery refers it
     back with what Search answers now.
     """
-    raw = state.get(REFERRAL_STATE_KEY)
+    raw = REFERRAL_SLOT.read(state)
     if not raw:
         return None
     try:
@@ -559,4 +561,4 @@ def load_referral(state: SessionState) -> Referral | None:
 
 def clear_referral(state: SessionState) -> None:
     """Remove the session's pending referral, if one is recorded."""
-    state[REFERRAL_STATE_KEY] = None
+    REFERRAL_SLOT.write(state, None)

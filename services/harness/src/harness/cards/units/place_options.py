@@ -53,6 +53,8 @@ from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.service.caller import shared_work_context
+from common.service.flight import FlightClosedError, SingleFlight
+from common.service.lifecycle import LIFECYCLE
 from dfo_analysis_engine.place_type import PLACE_ROLE
 
 logger = logging.getLogger(__name__)
@@ -85,7 +87,8 @@ class PlaceOptionsReader(Protocol):
 
 
 class PlacesUnavailableError(Exception):
-    """Search's options door failed or missed `PLACE_OPTIONS_DEADLINE_S`."""
+    """Search's options door failed or missed `PLACE_OPTIONS_DEADLINE_S`, or the
+    reader had closed."""
 
 
 class PlacesNotServedError(PlacesUnavailableError):
@@ -139,57 +142,54 @@ class ApisPlaceOptions:
         self._kept: dict[
             tuple[str, str], tuple[float, tuple[tuple[tuple[str, str], ...], bool]]
         ] = {}
-        # The lookup running for each key, which every read of the key awaits.
-        self._running: dict[
-            tuple[str, str], asyncio.Task[tuple[tuple[tuple[str, str], ...], bool]]
-        ] = {}
+        # The lookup running for each key, which every read of the key awaits. A lookup
+        # leaves it in the step that ends it, before any callback runs, so a read
+        # arriving after it ends, however it ended, starts a lookup of its own.
+        self._running: SingleFlight[tuple[str, str], tuple[tuple[tuple[str, str], ...], bool]] = (
+            SingleFlight(on_failure=None)
+        )
 
     async def __call__(
         self, *, identity: Mapping[str, Any], role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
+        """The places `role` can change to for `identity`, and whether more were listed.
+
+        Raises:
+            PlacesUnavailableError: The process lifecycle's gate is shut, checked before
+                any kept answer is read, or the lookup failed or was ended.
+            PlacesNotServedError: apis serves no options door.
+        """
+        if not LIFECYCLE.admitting:
+            logger.warning("places not read: role=%s: the place reader is closed", role)
+            raise PlacesUnavailableError(role)
         key = (json.dumps(identity, sort_keys=True, default=str), role)
         kept = self._kept.get(key)
         if kept is not None and self._clock() < kept[0]:
             return kept[1]
         if not self.offering():
             raise PlacesNotServedError(role)
-        running = self._running.get(key)
-        if running is None:
-            # Reads of every conversation join the lookup, so it holds nothing of the
-            # read that started it (`common.service.caller.shared_work_context`).
-            running = asyncio.create_task(
-                self._lookup(key, identity=identity, role=role),
-                context=shared_work_context(surface=None),
-            )
-            self._running[key] = running
-            running.add_done_callback(self._landed)
-        # A read that gives up, at its deadline say, leaves the lookup to the
-        # reads still waiting on it.
-        return await asyncio.shield(running)
-
-    @staticmethod
-    def _landed(done: asyncio.Task[tuple[tuple[tuple[str, str], ...], bool]]) -> None:
-        """Read the failure of `done`, a lookup that ended, so one no read
-        waits on any longer is not reported as never retrieved."""
-        if not done.cancelled():
-            done.exception()
-
-    async def _lookup(
-        self, key: tuple[str, str], *, identity: Mapping[str, Any], role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        """Read `role`'s places of `identity` from apis and keep them under
-        `key`. The lookup leaves `_running` in the step that ends it, before
-        any callback runs, so a read arriving after it ends, however it
-        ended, starts a lookup of its own."""
+        # Reads of every conversation join the lookup, so it holds nothing of the
+        # read that started it (`common.service.caller.shared_work_context`). A read
+        # that gives up, at its deadline say, leaves the lookup to the reads still
+        # waiting on it, and a failure no read waits on any longer is read as it ends,
+        # so it is not reported as never retrieved.
         try:
-            return await self._read(key, identity=identity, role=role)
-        finally:
-            if self._running.get(key) is asyncio.current_task():
-                del self._running[key]
+            return await self._running.join(
+                key,
+                lambda: self._read(key, identity=identity, role=role),
+                context=lambda: shared_work_context(surface=None),
+            )
+        except FlightClosedError:
+            # The gate shut, and the client closes next: no lookup starts, and one the
+            # shutdown ended under this read gives no places.
+            logger.warning("places not read: role=%s: the place reader is closed", role)
+            raise PlacesUnavailableError(role) from None
 
     async def _read(
         self, key: tuple[str, str], *, identity: Mapping[str, Any], role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
+        """Read `role`'s places of `identity` from apis and keep them under
+        `key`."""
         now = self._clock()
         try:
             answer = await self._client.read_entity_options(identity=identity, role=role)
@@ -237,6 +237,9 @@ class ApisPlaceOptions:
         return OPTIONS_DOOR in doors
 
     async def aclose(self) -> None:
+        """Close the client the lookups read through. The process lifecycle's shutdown
+        ends every lookup first, and a read after its gate shut, or one still waiting on
+        a lookup it ended, raises `PlacesUnavailableError`."""
         await self._client.aclose()
 
 
@@ -255,7 +258,8 @@ async def read_role_places(
     Raises:
         PlacesNotServedError: apis serves no options door (`ApisPlaceOptions`).
         PlacesRefusedError: the door refused the identity and role for good.
-        PlacesUnavailableError: the door failed or missed the deadline.
+        PlacesUnavailableError: the door failed or missed the deadline, or the
+            reader had closed.
     """
     started = time.monotonic()
     try:

@@ -33,7 +33,7 @@ from google.genai import types
 
 from harness.agents.planner.call import Step
 from harness.pipeline.results import Outcome
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.plan.texts import PLANNER_ASK
 from harness.turn import transcript
 from harness.turn.store import AgentRecord

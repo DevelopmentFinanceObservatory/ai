@@ -390,7 +390,9 @@ async def run_orchestrator(
             conversation_id=conversation_id,
         ) as run:
             # The spec blocks before the current response, which its calls
-            # may replace (`_written_state`).
+            # may replace (`_written_state`), read as stored with `or {}`:
+            # `ORCHESTRATOR_SPECS_SLOT` loads with `view_of`, which raises on or
+            # wraps a stored value of another type that `or {}` hands on.
             held = dict(deps.state.get(ORCHESTRATOR_SPECS_KEY) or {})
             # Whether the response at hand is the turn's first and makes
             # one `remove_cards` call alone (`_lone_removal`).
@@ -587,7 +589,7 @@ def _written_state(deps: OrchestratorDeps, held: Mapping[str, Any]) -> dict[str,
     blocks. A block the calls wrote (one that is not the object `held`, the
     blocks before the response, holds under its id) is copied deep, and the
     rest are shared. A writer replaces a block whole
-    (`harness.turn.slots.keys.stored_mapping`), so a shared block stays as the
+    (`harness.plan.state.slot.view_of`), so a shared block stays as the
     event read it."""
     written: dict[str, Any] = {}
     for key in deps.view.written:

@@ -2414,7 +2414,7 @@ async def test_every_ending_this_route_reaches_holds_on_the_real_store(
     assert (lease is None) is end.saved
     stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
-    assert stored.turn_recorded is (recorded is not None)
+    assert stored.turn.recorded is (recorded is not None)
     if recorded is not None:
         assert stored.turns[-1].get("error", "done") == recorded
 
@@ -2447,7 +2447,7 @@ async def test_a_declined_plan_whose_client_left_before_the_first_chunk_is_recor
 
     stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
-    assert stored.turn_recorded
+    assert stored.turn.recorded
     assert "error" not in stored.turns[-1]
     assert stored.segment is None
 
@@ -2483,7 +2483,7 @@ async def test_an_edit_card_stopped_and_left_before_its_next_renewal_is_recorded
     assert _ending_frame(frames) is None
     stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
-    assert stored.turn_recorded
+    assert stored.turn.recorded
     assert stored.turns[-1]["error"] == "cancelled"
     assert stored.segment is None
     assert not await StudioStore(shared_engine()).stop_live(PRINCIPAL, CONVERSATION)
@@ -2583,7 +2583,7 @@ async def _crashed_first_segment(app: FastAPI) -> None:
     store = app.state.studio.store
     live = await store.create(PRINCIPAL, CONVERSATION)
     live.begin_turn()
-    live.turn_user_message = "q"
+    live.turn.user_message = "q"
     segment_id = store.claim_segment(PRINCIPAL, CONVERSATION)
     await store.save(PRINCIPAL, CONVERSATION)
     await store.drop_lease(PRINCIPAL, CONVERSATION, segment_id)
@@ -4079,8 +4079,8 @@ async def test_an_identical_retry_after_the_turn_paused_again_streams_the_later_
     assert stored is not None and list(stored.pending) == [cursor.pause.interrupt_id]
     assert frame_events(answered)[-1] == "done"
     line = "\n(then: commits)" if planned else "\n(then: reading B"
-    assert stored.turn_user_message.count(line) == 1
-    assert stored.turn_user_words.count(line) == 1
+    assert stored.turn.user_message.count(line) == 1
+    assert stored.turn.user_words.count(line) == 1
     closed = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert closed is not None
     assert closed.turns[-1]["user"].count(line) == 1
@@ -4870,14 +4870,14 @@ async def test_a_cancel_on_a_lapsed_lease_fences_out_the_stream_still_running_un
         )
     assert cancel.status_code == 204
 
-    state_a.turn_final_text = "written after the Stop"
+    state_a.turn.final_text = "written after the Stop"
     assert await store_a.close_segment(PRINCIPAL, CONVERSATION, segment_id) is SegmentClose.LOST
     reloaded = await StudioStore(
         shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None
     assert reloaded.segment is None
-    assert reloaded.turn_final_text == ""
+    assert reloaded.turn.final_text == ""
 
 
 def _reading(checkpoint: int) -> dict[str, Any]:
@@ -4918,7 +4918,7 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
     state_a = await store_a.create(PRINCIPAL, CONVERSATION)
     segment_a = store_a.claim_segment(PRINCIPAL, CONVERSATION)
     state_a.begin_turn()
-    state_a.turn_user_message = "aid to Kenya"
+    state_a.turn.user_message = "aid to Kenya"
     await store_a.save(PRINCIPAL, CONVERSATION)
     left = await turns.open_turn(
         PRINCIPAL,
@@ -4950,9 +4950,9 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
                     lineage=None,
                 )
                 last["checkpoint"] = checkpoint
-                state_a.turn_final_text = f"written by A at {checkpoint}"
+                state_a.turn.final_text = f"written by A at {checkpoint}"
                 await store_a.save(PRINCIPAL, CONVERSATION)
-                last["text"] = state_a.turn_final_text
+                last["text"] = state_a.turn.final_text
             except (SegmentLost, ConversationStale, CursorStale):
                 return
 
@@ -5648,7 +5648,7 @@ async def test_a_composition_edit_leaves_the_instance_s_live_state_alone() -> No
     async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
         live = store.current(PRINCIPAL, CONVERSATION)
-        live.turn_user_message = "claimed, not yet saved"
+        live.turn.user_message = "claimed, not yet saved"
         response = await client.post(
             "/api/studio/composition",
             json=mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
@@ -5657,7 +5657,7 @@ async def test_a_composition_edit_leaves_the_instance_s_live_state_alone() -> No
 
     assert response.status_code == 200, response.text
     assert store.current(PRINCIPAL, CONVERSATION) is live
-    assert live.turn_user_message == "claimed, not yet saved"
+    assert live.turn.user_message == "claimed, not yet saved"
     assert live.composition.blocks[0].pinned is True
 
 
@@ -9428,7 +9428,7 @@ async def test_a_planner_decision_switch_is_checked_as_a_scope_switch_and_resume
     ]
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     assert conversation.approvals == []
-    assert conversation.turn_user_message.endswith("(then: use the top 10 donors)")
+    assert conversation.turn.user_message.endswith("(then: use the top 10 donors)")
 
 
 # The row of a unit question's whole unit a plan card shows
@@ -9524,7 +9524,7 @@ async def test_a_unit_row_switch_takes_any_unit_its_offer_holds_and_hands_it_on(
     ] * len(cases)
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     assert conversation.approvals == []
-    assert conversation.turn_user_message.endswith(f"(then: {line})")
+    assert conversation.turn.user_message.endswith(f"(then: {line})")
 
 
 @pytest.mark.parametrize(
@@ -9685,7 +9685,7 @@ async def test_a_switch_approves_nothing_and_the_plan_is_offered_again() -> None
     assert again["interrupt_id"] != plan["interrupt_id"]
     assert again["revision"] == plan["revision"]
     assert again["switch_failed"]["reason"] == "That choice is no longer on the plan."
-    assert conversation.turn_user_message.endswith("(then: count health and population)")
+    assert conversation.turn.user_message.endswith("(then: count health and population)")
 
 
 class _StopsTaken:
@@ -10757,7 +10757,7 @@ async def test_a_closing_write_that_fails_under_a_stop_leaves_the_stop_for_the_n
     assert frame_of(frames, "error")["error"]["error"] == "transient_unavailable"
     assert live
     assert statuses == ["paused"]
-    assert not stored.turn_recorded
+    assert not stored.turn.recorded
     assert not stored.pending
     assert frame_events(after)[-1] == "done"
     assert await _turn_statuses() == ["cancelled", "done"]
@@ -11044,7 +11044,7 @@ async def test_an_amendment_drops_the_labels_the_turns_switches_kept() -> None:
     async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
-        conversation.turn_choice_baseline = {_CHOICE_ID: "health (CRS 120)"}
+        conversation.turn.choice_baseline = {_CHOICE_ID: "health (CRS 120)"}
         await app.state.studio.store.save(PRINCIPAL, CONVERSATION)
         await stream_frames(
             client,
@@ -11052,7 +11052,7 @@ async def test_an_amendment_drops_the_labels_the_turns_switches_kept() -> None:
             interrupt_body(plan["interrupt_id"], "amend", "use commitments"),
         )
 
-    assert conversation.turn_choice_baseline == {}
+    assert conversation.turn.choice_baseline == {}
 
 
 async def test_a_switch_leaves_its_label_out_of_the_words_later_searches_send() -> None:
@@ -11688,7 +11688,7 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
         pin, envelope = _switched_answer(scope)
         moved["spec_id"] = pin
         moved["scope"] = envelope["parts"][0]["spec"]["resolved"]["scope_choices"]
-        conversation.turn_readings = [*conversation.turn_readings, moved]
+        conversation.turn.readings = [*conversation.turn.readings, moved]
         await app.state.studio.store.save(PRINCIPAL, CONVERSATION)
         refused = await client.post("/api/studio/turn", json=chip_body(chip), headers=AUTH)
 
@@ -12522,7 +12522,7 @@ async def test_an_edit_says_the_held_line_only_when_it_changes_what_the_card_rea
 
 async def test_a_recreated_edit_cards_resolved_window_reaches_the_turn_record() -> None:
     """The rebuilt card's own resolved span (`fact_summary.window`) rides
-    its `turn_components` entry into `conversation.turns`, the same way
+    its `turn.components` entry into `conversation.turns`, the same way
     `land_component` attaches `window` off the digest entry's `time`, so a
     card last touched through the Edit Card route still feeds
     `ConversationState.anaphor_window`."""
@@ -13162,7 +13162,7 @@ async def test_a_heartbeat_that_cannot_renew_ends_the_stream_once_its_clock_pass
     assert frame_events(frames)[-1] == "error"
     assert frame_of(frames, "error")["error"]["error"] == "transient_unavailable"
     assert "done" not in frame_events(frames)
-    assert state.turn_recorded is False  # the turn stays as stored for a retry
+    assert state.turn.recorded is False  # the turn stays as stored for a retry
 
 
 async def test_cancel_from_another_instance_stops_the_live_stream_within_a_heartbeat(
@@ -13437,7 +13437,7 @@ async def test_a_turn_whose_body_never_starts_leaves_no_lock_or_lease() -> None:
     assert not any(message.get("body") for message in sent)
     assert not store.lock_for(PRINCIPAL, CONVERSATION).locked()
     stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
-    assert stored is not None and stored.segment is None and not stored.turn_recorded
+    assert stored is not None and stored.segment is None and not stored.turn.recorded
     async with app_client(build_app(plain_text_part("Again."))) as client:
         again = await stream_frames(client, "/api/studio/turn", studio_turn_body("again"))
     assert frame_of(again, "done")
@@ -13526,7 +13526,7 @@ async def test_a_card_fenced_out_by_a_takeover_ends_the_turn_as_transient(
     )
     stored = await store.load(PRINCIPAL, CONVERSATION)
     assert stored is not None
-    assert not stored.turn_recorded
+    assert not stored.turn.recorded
     assert not [r for r in caplog.records if "studio turn failed" in r.getMessage()]
 
 
@@ -13570,7 +13570,7 @@ async def test_an_edited_card_fenced_out_by_a_takeover_ends_the_turn_as_transien
     assert (error["error"], error["retry"]) == ("transient_unavailable", "retry_after_delay")
     stored = await store.load(PRINCIPAL, CONVERSATION)
     assert stored is not None
-    assert not stored.turn_recorded
+    assert not stored.turn.recorded
     assert not [r for r in caplog.records if "studio edit turn failed" in r.getMessage()]
 
 
@@ -14062,7 +14062,7 @@ async def test_a_turn_session_is_seeded_with_earlier_readings_and_no_block(
     reading = SearchReading(text="aid", status="definite", spec_id=spec_id).model_dump(mode="json")
     conversation = await store.create(PRINCIPAL, CONVERSATION)
     conversation.turn_index = 1
-    conversation.turn_recorded = True
+    conversation.turn.recorded = True
     conversation.turns = [
         {
             "user": "q1",
@@ -14098,9 +14098,9 @@ def test_the_turn_keeps_the_plan_records_readings_and_spec_blocks_its_events_wri
 
     keep_turn_records(conversation, delta)
 
-    assert conversation.turn_plans == [{"plan": 1}]
-    assert conversation.turn_readings == [{"reading": 1}]
-    assert conversation.turn_specs == {"spec_a": {"spec_id": "spec_a"}}
+    assert conversation.turn.plans == [{"plan": 1}]
+    assert conversation.turn.readings == [{"reading": 1}]
+    assert conversation.turn.specs == {"spec_a": {"spec_id": "spec_a"}}
 
 
 @pytest.mark.parametrize("closer", ["cancel", "next_turn"])
@@ -14578,7 +14578,7 @@ async def test_a_stop_whose_segment_was_taken_over_writes_no_cancelled_line(
     assert outcomes == []
     stored = await _other_store().load(PRINCIPAL, CONVERSATION)
     assert stored is not None
-    assert (stored.turns, stored.turn_recorded) == ([], False)
+    assert (stored.turns, stored.turn.recorded) == ([], False)
     assert stored.segment is not None and stored.segment.id == "seg_elsewhere"
 
 
@@ -14658,7 +14658,7 @@ async def test_a_rejected_turn_that_recorded_no_caller_logs_the_conversations_ca
         plan = frame_of(frames, "plan.proposed")
         conversation = store.current(PRINCIPAL, CONVERSATION)
         assert conversation is not None
-        conversation.turn_usage = TurnUsage(trace_id=conversation.trace_id)
+        conversation.turn.usage = TurnUsage(trace_id=conversation.trace_id)
         await store.save(PRINCIPAL, CONVERSATION)
         # The in-process transport runs each route in this task's context, so
         # `/turn` left its conversation set here. A request reaching another
@@ -15076,7 +15076,7 @@ async def test_an_interrupts_claim_save_carries_the_identity_a_turn_recorded_no_
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         plan = frame_of(first, "plan.proposed")
         live = store.current(PRINCIPAL, CONVERSATION)
-        assert live is not None and live.turn_usage.account is None
+        assert live is not None and live.turn.usage.account is None
         real_save = store.save
 
         async def save_then_reload(*args: Any, **kwargs: Any) -> bool:
@@ -15084,7 +15084,7 @@ async def test_an_interrupts_claim_save_carries_the_identity_a_turn_recorded_no_
             wrote = await real_save(*args, **kwargs)
             reloaded = await _other_store().load(PRINCIPAL, CONVERSATION)
             assert reloaded is not None
-            seen.append((reloaded.turn_usage.account, reloaded.segment is not None))
+            seen.append((reloaded.turn.usage.account, reloaded.segment is not None))
             return wrote
 
         store.save = save_then_reload  # type: ignore[method-assign]
@@ -15136,7 +15136,7 @@ async def test_a_stopped_turn_logs_the_specs_its_unwind_noted(
     ]
     stored = await _other_store().load(PRINCIPAL, CONVERSATION)
     assert stored is not None
-    assert stored.turn_recorded
+    assert stored.turn.recorded
     (record,) = stored.turns
     assert (record["error"], record["usage"]["fetched_specs"]) == ("cancelled", ["spec_unwound"])
 
@@ -15183,11 +15183,11 @@ def test_a_spec_use_heard_after_the_conversation_moved_to_another_turn_is_droppe
     note = _spec_use_sink(store, PRINCIPAL, CONVERSATION, conversation.trace_id)  # type: ignore[arg-type]
 
     note("fetched", "spec_a")
-    assert conversation.turn_usage.fetched_specs == ["spec_a"]
+    assert conversation.turn.usage.fetched_specs == ["spec_a"]
     conversation.begin_turn()
     note("fetched", "spec_b")
 
-    assert conversation.turn_usage.fetched_specs == []
+    assert conversation.turn.usage.fetched_specs == []
 
 
 def test_a_spec_use_heard_after_the_turn_is_recorded_is_dropped() -> None:
@@ -15200,8 +15200,8 @@ def test_a_spec_use_heard_after_the_turn_is_recorded_is_dropped() -> None:
     note("fetched", "spec_late")
     note("drawn", "spec_late")
 
-    assert conversation.turn_usage.fetched_specs == []
-    assert conversation.turn_usage.drawn_specs == []
+    assert conversation.turn.usage.fetched_specs == []
+    assert conversation.turn.usage.drawn_specs == []
 
 
 # --- the user's licence to read projected years across turns -------------------

@@ -12,6 +12,8 @@ from typing import Any
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.mcp.refusal import RetryMode, internal_error_message
 from common.reading.lists import joined
+from common.service.flight import wait_within
+from common.service.lifecycle import LIFECYCLE
 from mcp import MCPError
 
 from harness.cards.charts import limits as model_facing_limits
@@ -58,7 +60,7 @@ from harness.cards.units.card import CARD_UNIT_KEY, ConversationBlocks, UnitCard
 from harness.cards.units.changes import card_changes, kept_card, kept_window
 from harness.cards.units.moves import ChangeMove, UnitMove
 from harness.db.best_effort import bounded_read
-from harness.pipeline.contracts import REFUSAL_ORIGIN_HARNESS, HarnessCode, harness_refusal
+from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError, transient
 from harness.studio.edit.reads import CHART_TYPES, NO_DATA
@@ -463,8 +465,7 @@ class _EditReader:
             raise KindsUnread(f"{what} of {dict(self.pair)}: no time left before the writes")
         task = asyncio.ensure_future(read)
         try:
-            async with asyncio.timeout(left):
-                return await asyncio.shield(task)
+            return await wait_within(task, left)
         except TimeoutError:
             if not task.done() or task.cancelled():
                 _run_on(task)
@@ -488,8 +489,11 @@ class _EditReader:
 
 def _run_on(task: asyncio.Task[Any]) -> None:
     """Hold `task`, a kinds read the edit stopped waiting for, in `_ABANDONED_READS`
-    until it ends, and log how a failed one ended, which no waiter logs."""
+    until it ends, and log how a failed one ended, which no waiter logs. The process
+    lifecycle keeps it too, so the shutdown ends it before the clients it reads
+    through close."""
     _ABANDONED_READS.add(task)
+    LIFECYCLE.keep(task)
     task.add_done_callback(_kinds_read_ended)
 
 
@@ -1085,13 +1089,9 @@ async def described(recorder: RecordingExecutor, frame_ref: Mapping[str, Any]) -
         if not isinstance(exc, (MCPError, ToolSurfaceUnavailableError)):
             raise
         logger.warning("card edit: describing %s failed for good", dict(frame_ref), exc_info=True)
-        refusal = {
-            "code": "internal_error",
-            "retry_mode": RetryMode.DO_NOT_RETRY.value,
-            "fix": None,
-            "origin": REFUSAL_ORIGIN_HARNESS,
-            "message": internal_error_message(subject="describe_frame"),
-        }
+        refusal = harness_refusal(
+            code="internal_error", message=internal_error_message(subject="describe_frame")
+        )
         return {"outcome": "refusal", "refusal": refusal}
 
 
@@ -1134,7 +1134,7 @@ def revised_card(
     a card the canvas no longer shows. `cut` says whether the edit cut the card to
     its largest members, None to keep the card's own (`harness.cards.units.card.encoded`)."""
     held = UnitCard.from_json((conversation.components.get(component_id) or {}).get(CARD_UNIT_KEY))
-    blocks = ConversationBlocks(conversation.turn_specs, conversation.turns)
+    blocks = ConversationBlocks(conversation.turn.specs, conversation.turns)
     drawn = unit_card(component, lineage, blocks, total=held.total if held is not None else None)
     if drawn is None:
         return _RevisedOffers(card=None, changes=None)
@@ -1173,7 +1173,7 @@ def record_revision(
     if title:
         entry["title"] = title
     conversation.components[component_id] = entry
-    conversation.turn_components.append(
+    conversation.turn.components.append(
         turn_component_entry(
             component_id=component_id,
             type=entry.get("type"),

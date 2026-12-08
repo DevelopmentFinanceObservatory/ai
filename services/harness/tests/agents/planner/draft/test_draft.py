@@ -69,10 +69,10 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
 )
 from harness.turn.slots.searches import conversation_readings, store_search
 from pydantic import TypeAdapter
@@ -2580,13 +2580,13 @@ def _per_lookup(
     for the latest year."""
     raws = conversation_readings(state)
     parsed = [SearchReading.model_validate(raw) for raw in raws]
-    prior = parsed[: len(stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", ()))]
+    prior = parsed[: len(ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("readings", ()))]
     turn = parsed[len(prior) :]
     blocks = state.get(ORCHESTRATOR_SPECS_KEY) or {}
     searched = {i for r in turn for i in named_spec_ids(r)} | set(blocks)
     earlier = {i for r in prior for i in named_spec_ids(r)} - searched
     warnings = {
-        **stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("warnings", {}),
+        **ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("warnings", {}),
         **(state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {}),
     }
     settled = [r for r in parsed if r.status in SETTLED_STATUSES]

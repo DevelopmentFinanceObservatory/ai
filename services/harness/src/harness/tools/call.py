@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 
 # The key of the answer of an `ask_user` or `plan` call that recorded its
 # action (`harness.tools.build`). The orchestrator defers such a call:
