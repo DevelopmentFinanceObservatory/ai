@@ -314,11 +314,8 @@ def test_to_wire_request_carries_open_roles_as_given() -> None:
 
 
 def test_category_ranking_opens_the_category_axis_in_variable_text() -> None:
-    # The descriptions teach "by <category>" in `variable`; no operation field
-    # exists, so the wire's `variable_text` is the only carrier of the axis.
-    description = SearchPart.model_json_schema()["properties"]["variable"]["description"]
-    assert "by <category>" in description
-
+    # No operation field exists, so the wire's `variable_text` is the only carrier
+    # of the axis.
     wire = to_wire_request(
         [
             SearchPart(

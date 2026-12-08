@@ -791,21 +791,24 @@ _MONEY = rf"[-+]?(?:US\$)?{_NUMBER}(?:\s*(?:thousand|million|billion|trillion))?
 # label before the last colon must hold an "=" or a year, which leaves out echoes
 # such as "  rows: 0".
 _VALUE = rf"^\s+.*(?:=|\b\d{{4}}\b)[^:]*:\s*{_NUMBER}(?:\s*\[[^\]]*\]|\s*\([^)]*\))?\s*$"
-# The result lines each verb's digest states, in both wordings the digests have
-# had. Before dfo-ai #476 they printed raw numbers: growth and change_over a
-# percentage after the entity ("...(country/DEU): +49.3% (value 0.49...)"); rank
-# and top_n a "#1" entity and its value ("#1 ...(country/DEU): 135701510000
-# [...]"); share_of and share_of_total a period's quotient ("2019: 14543970000 /
-# 60367070000 = 24.093%"); compare a period's two sides and delta ("2019: 145 ->
-# 269 (delta 124)"). Since then they print scaled money ("2019: US$60.4 billion",
-# "1. Germany: US$135.7 billion (46.5%)", "2019: 24.0%, US$14.5 billion of
-# US$60.4 billion", "first US$12.4 billion in 2019 (Germany ...)").
+# The result lines each verb's digest states, in either of two wordings. In raw
+# numbers: growth and change_over a percentage after the entity ("...(country/DEU):
+# +49.3% (value 0.49...)"); rank and top_n a "#1" entity and its value ("#1
+# ...(country/DEU): 135701510000 [...]"); share_of and share_of_total a period's
+# quotient ("2019: 14543970000 / 60367070000 = 24.093%"); compare a period's two
+# sides and delta ("2019: 145 -> 269 (delta 124)"). In scaled money: "2019: US$60.4
+# billion", "1. Germany: US$135.7 billion (46.5%)", "2019: 24.0%, US$14.5 billion
+# of US$60.4 billion", "first US$12.4 billion in 2019 (Germany ...)". The surface
+# of the release under test may print either.
 _SHARE_OLD = rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*/\s*{_NUMBER}\s*=\s*{_NUMBER}%"
 _SHARE_NEW = rf"^\s+\d{{4}}\S*:\s*{_NUMBER}%,\s*{_MONEY} of {_MONEY}"
 _PERCENT = rf"^\s+\S[^:]*:\s*{_NUMBER}%"
 _RANK_OLD = rf"^\s+#\d+\s[^:]*:\s*{_NUMBER}\b"
 _RANK_NEW = rf"^\s+\d+\.\s[^:]*:\s*{_MONEY}"
 _PERIOD_NEW = rf"^\s+\d{{4}}:\s*{_MONEY}\s*$"
+# A kept row in scaled money: "  Germany, 2019: US$26.9 billion". The figure ends the
+# line, so an echo such as "  Periods 2019 to 2022: 0 rows kept" states none.
+_KEPT_NEW = rf"^\s+.*(?:=|\b\d{{4}}\b)[^:]*:\s*{_MONEY}\s*$"
 # A list cut to its 20 largest entries prints one series line in place of its
 # entries: "first US$313 (1990), latest ..." or "first 43.196% (1990), latest ...".
 _CUT_SERIES = rf"^.*\bfirst\s+{_MONEY}%?\s+\(\d{{4}}\),\s+latest\s"
@@ -816,7 +819,7 @@ FIGURE_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
         "change_over": (_PERCENT,),
         "aggregate": (_VALUE, _PERIOD_NEW, _CUT_SERIES),
         "total_by": (_VALUE, _PERIOD_NEW, _CUT_SERIES),
-        "filter": (_VALUE, rf"^\s+.*(?:=|\b\d{{4}}\b)[^:]*:\s*{_MONEY}"),
+        "filter": (_VALUE, _KEPT_NEW),
         "rank": (_RANK_OLD, _RANK_NEW),
         "top_n": (_RANK_OLD, _RANK_NEW),
         "share_of": (_SHARE_OLD, _SHARE_NEW, _CUT_SERIES),
@@ -831,6 +834,9 @@ FIGURE_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
 # A series line states four points, each a value and its year: "first US$60.4
 # billion (2019)" or "first US$12.4 billion in 2019".
 SERIES_POINTS = ("first", "latest", "lowest", "highest")
+# A list of 20 periods or fewer prints whole, with the same series line, so a long
+# series must also count more than 20 sums: "33 sums, by period." in the cut form.
+LONG_SERIES_SUMS = 21
 
 
 def _figure_lines(verb: str, text: str) -> list[str]:
@@ -846,6 +852,17 @@ def missing_series_points(text: str) -> list[str]:
         for point in SERIES_POINTS
         if not re.search(rf"\b{point}\s+{_MONEY}\s*(?:\(\d{{4}}\)|in\s+\d{{4}})", text)
     ]
+
+
+def long_series_fault(text: str) -> str | None:
+    """Why `text` is no long series' digest: a point of SERIES_POINTS without a value
+    and a year, or no count of LONG_SERIES_SUMS sums or more. None when it is one."""
+    if missing := missing_series_points(text):
+        return f"no value and year for {', '.join(missing)}"
+    counts = [int(count.replace(",", "")) for count in re.findall(r"\b(\d[\d,]*) sums\b", text)]
+    if not any(count >= LONG_SERIES_SUMS for count in counts):
+        return f"no count of {LONG_SERIES_SUMS} sums or more"
+    return None
 
 
 class Flow:
@@ -986,17 +1003,21 @@ async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
             result, error = await _attempt(flow, verb, args)
         outcomes.append(_verb_outcome(verb, via, result, error, start))
 
-    await _long_series(flow, outcomes, tools, via)
+    await _long_series(flow, outcomes, offered, via)
 
 
-async def _long_series(
-    flow: Flow, outcomes: list[Outcome], tools: dict[str, Any], via: str
-) -> None:
-    """A per-period sum over more than 20 years must state its first, latest, lowest and highest."""
+async def _long_series(flow: Flow, outcomes: list[Outcome], offered: list[str], via: str) -> None:
+    """A per-period sum over more than 20 years must state its first, latest, lowest and
+    highest, and count its sums, by `total_by`, else by `aggregate` where the surface
+    does not offer `total_by`."""
+    verb = next((verb for verb in ("total_by", "aggregate") if verb in offered), None)
+    if verb is None:
+        detail = "the surface offers neither total_by nor aggregate"
+        outcomes.append(Outcome("total_by (long)", False, via, detail))
+        return
     frame_ref = await _load_frame(flow, outcomes, LONG_SEARCH_PART, suffix=" (long)")
     if frame_ref is None:
         return
-    verb = "total_by" if via == "run_steps" or "total_by" in tools else "aggregate"
     args = {"frame_ref": frame_ref, **VERB_ARGS[verb]}
     start = time.monotonic()
     if via == "run_steps":
@@ -1011,13 +1032,12 @@ async def _long_series(
         outcomes.append(Outcome(call, False, via, detail, _ms(start)))
         return
     text = _text(result)
-    missing = missing_series_points(text)
-    if missing:
-        detail = f"no value and year for {', '.join(missing)}: {_head(text)}"
+    if (fault := long_series_fault(text)) is not None:
+        detail = f"{fault}: {_head(text)}"
         outcomes.append(Outcome(call, False, via, detail, _ms(start)))
         return
     outcomes.append(
-        Outcome(call, True, via, "first, latest, lowest and highest stated", _ms(start))
+        Outcome(call, True, via, "first, latest, lowest, highest and count stated", _ms(start))
     )
 
 

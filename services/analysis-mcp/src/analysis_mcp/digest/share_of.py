@@ -116,17 +116,24 @@ def _series_text(points: SeriesPoints[PeriodShare], *, label: str | None = None)
 def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
     """One sentence for a single share; else a heading and one line per period when the
     list is whole; else, when the list is cut, the series its stated points read
-    (`_series_text`) and the count; else the first and the latest share and the
+    (`_series_text`), the first and the latest part and whole, and the count; else the first and the latest share and the
     count."""
     shares = result.period_shares
     whole = _whole_words(result)
     listed = list(shares.shown)
     points = unkeyed_points(result.series_points)
     if not shares.complete and points is not None and points.count > 1:
-        span = span_text(points.first.time_period, points.latest.time_period)
+        first, latest = points.first, points.latest
+        texts = _share_texts([first, latest], result)
+        ends = []
+        for label, share in (("first", first), ("latest", latest)):
+            _, part_text, whole_text = texts[share.numerator_value, share.denominator_value]
+            ends.append(f"{label} {share.time_period}: {part_text} of {whole_text}")
+        span = span_text(first.time_period, latest.time_period)
         return [
             f"{part}'s share of {whole}:",
             f"  {_series_text(points)}",
+            f"  {'; '.join(ends)}",
             f"  {counted(shares.count, ('share', 'shares'))} in all, {span}. chart draws them.",
         ]
     if shares.count == 1 and listed:

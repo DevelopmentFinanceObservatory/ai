@@ -110,7 +110,7 @@
     },
     {
       "id": "share_of_capped_25_periods",
-      "digest_chars": 226
+      "digest_chars": 292
     },
     {
       "id": "share_of_single_period",
@@ -358,11 +358,11 @@
     },
     {
       "id": "vector_share_of_unkeyed",
-      "digest_chars": 287
+      "digest_chars": 355
     },
     {
       "id": "vector_share_of_unkeyed_long",
-      "digest_chars": 292
+      "digest_chars": 358
     },
     {
       "id": "vector_sum_of",

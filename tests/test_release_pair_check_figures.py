@@ -1,6 +1,6 @@
 """`deploy/release_pair_check.py`'s figure matcher over digest texts recorded from the
-analysis tools: each verb's result lines in the wording before dfo-ai #476 (raw numbers)
-and in the current one (scaled money), and the series line a long frame must carry."""
+analysis tools: each verb's result lines in either wording the matcher accepts (raw
+numbers or scaled money), and the series line and count a long frame must carry."""
 
 from __future__ import annotations
 
@@ -150,9 +150,17 @@ def test_a_digest_states_its_figures_in_either_wording(verb: str, text: str, cou
     assert len(pair_check._figure_lines(verb, text)) == count
 
 
-@pytest.mark.parametrize("verb", ["aggregate", "rank", "share_of", "compare", "filter"])
-def test_an_echo_without_a_figure_states_none(verb: str) -> None:
-    text = "[s1]\nrows: 0\nFrame: spec_id=ops_0, content_version=ocv_0\nNext: total_by\n"
+@pytest.mark.parametrize(
+    ("verb", "text"),
+    [
+        *(
+            (verb, "[s1]\nrows: 0\nFrame: spec_id=ops_0, content_version=ocv_0\nNext: total_by\n")
+            for verb in ["aggregate", "rank", "share_of", "compare", "filter"]
+        ),
+        ("filter", "  Periods 2019 to 2022: 0 rows kept\n"),
+    ],
+)
+def test_an_echo_without_a_figure_states_none(verb: str, text: str) -> None:
     assert pair_check._figure_lines(verb, text) == []
 
 
@@ -161,6 +169,22 @@ _SERIES_LINE = (
     "lowest US$3.3 billion (1990), highest US$15.1 billion (2019); change +US$10.9 billion "
     "(+330.3%).\n33 sums, by period.\n"
 )
+
+
+_SHORT_SERIES = (
+    "Sum by period, 2003 to 2022: first US$3.3 billion (2003), latest US$14.2 billion (2022), "
+    "lowest US$3.3 billion (2003), highest US$15.1 billion (2019); change +US$10.9 billion "
+    "(+330.3%).\nThe 20 sums:\n  2003: US$3.3 billion\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "faulty"),
+    [(_SERIES_LINE, False), (_SHORT_SERIES, True), (_SERIES_LINE.replace("33 sums", "33"), True)],
+    ids=["cut-33-sums", "whole-20-sums", "no-count"],
+)
+def test_a_long_series_needs_more_than_20_sums(text: str, faulty: bool) -> None:
+    assert (pair_check.long_series_fault(text) is not None) == faulty
 
 
 @pytest.mark.parametrize(

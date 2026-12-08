@@ -3537,14 +3537,16 @@ def test_a_per_period_rankings_head_names_what_it_ranks(
 
 
 def test_an_unkeyed_share_list_cut_to_its_ends_counts_them_under_the_list() -> None:
-    """The sentence counting a cut share list sits under its series line, so an answer
-    warning cannot come between them."""
+    """A cut share list keeps its first and latest part and whole under its series
+    line, and the sentence counting it sits under them, so an answer warning cannot
+    come between them."""
     [case] = [case for case in VECTOR_CASES if case.id == "vector_share_of_unkeyed"]
 
     lines = case.render(**case.kwargs).splitlines()
 
     assert lines[1].startswith("  first ")
-    assert lines[2].startswith("  40 shares in all, 1990 to 2029.")
+    assert lines[2] == "  first 1990: US$1.00 of US$1,000; latest 2029: US$1.00 of US$1,000"
+    assert lines[3].startswith("  40 shares in all, 1990 to 2029.")
 
 
 def test_a_join_digest_states_its_count_and_its_dropped_keys_once() -> None:
