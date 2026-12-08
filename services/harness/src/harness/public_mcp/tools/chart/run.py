@@ -2,7 +2,9 @@
 
 A recipe names one presentation-mcp member type, one to one (`MEMBER`): `trend` is a
 `line_chart`, `ranked_bar` a `bar_chart`, `headline` a `stat_card` and `table` a
-`table`. A create reads the frame's dimensions through `describe_frame`, binds the
+`table`. A create with no recipe draws a frame of one period and several series as a
+`ranked_bar` and any other as a `trend` (`_default_recipe`). A create reads the frame's
+dimensions through `describe_frame`, binds the
 dimension drawn as series (`bind`), and passes it and the call's `show` to Studio's
 compiler (`harness.cards.charts.intent.decide`, `_drawn`), which binds them into the select
 (`harness.cards.charts.intent.bound_select`: a compare the chart draws whole is listed whole) and
@@ -791,7 +793,7 @@ async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _
     if (refused := await _frame_refused(frame, run)) is not None:
         return refused
     view = await _held_view(frame, run)
-    recipe = arguments.get("recipe") or DEFAULT_RECIPE
+    recipe = arguments.get("recipe") or _default_recipe(view)
     drawn = await _drawn(
         view,
         recipe=recipe,
@@ -802,6 +804,14 @@ async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _
         run=run,
     )
     return await _write_new(drawn, recipe=recipe, run=run)
+
+
+def _default_recipe(view: FrameView) -> str:
+    """The recipe a create with none draws `view` in: `ranked_bar` for a frame of one
+    period and more than one series, as a ranking is, else `DEFAULT_RECIPE`."""
+    one_period = view.coverage is not None and view.coverage[0] == view.coverage[1]
+    several = (view.series_count or 0) > 1 or bool(view.plural_dims())
+    return "ranked_bar" if one_period and several else DEFAULT_RECIPE
 
 
 async def _held_view(frame: Mapping[str, str], run: _Run) -> FrameView:

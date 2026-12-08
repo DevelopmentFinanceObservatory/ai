@@ -408,12 +408,19 @@ class _Replay:
 # Creating
 
 
-async def test_a_ranked_bar_draws_every_member_of_a_ranked_result() -> None:
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        pytest.param({"recipe": "ranked_bar"}, id="named"),
+        # A frame of one period and several series draws as a ranking with no recipe.
+        pytest.param({}, id="by-default"),
+    ],
+)
+async def test_a_ranked_bar_draws_every_member_of_a_ranked_result(recipe: dict[str, str]) -> None:
     replay = _Replay()
 
     result = await run_chart(
-        {"frame_ref": TOP_FIVE, "recipe": "ranked_bar", "title": "Top five donors to Ethiopia"},
-        replay,
+        {"frame_ref": TOP_FIVE, "title": "Top five donors to Ethiopia"} | recipe, replay
     )
 
     assert result.ok, result.text
