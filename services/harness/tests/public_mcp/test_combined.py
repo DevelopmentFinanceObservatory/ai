@@ -1228,7 +1228,11 @@ async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
         paths.append(request.url.path)
         return httpx2.Response(404, json={})
 
-    part = {"variable": "aid", "operations": [{"verb": "rank", "phrase": "top 5"}]}
+    part = {
+        "variable": "aid",
+        "operations": [{"verb": "rank", "phrase": "top 5"}],
+        "jane_doe_passport": 1,
+    }
 
     async with running_lifespan(app):
         client_holder.set_client(
@@ -1246,7 +1250,7 @@ async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
     envelope = envelope_of(result)
     assert (envelope["code"], envelope["retry_mode"]) == ("request_invalid", "correct_and_retry")
     assert envelope["fix"]["tool"] == "search"
-    assert envelope["fix"]["problems"] == ["parts.0.operations: Extra inputs are not permitted"]
+    assert "parts.0.operations: Extra inputs are not permitted" in envelope["fix"]["problems"]
     assert "/api/search/resolve" not in paths
     (span,) = [
         span
@@ -1259,7 +1263,7 @@ async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
     assert span.attributes is not None
     assert {k: v for k, v in span.attributes.items() if k.startswith("dfo.search.")} == {
         "dfo.search.argument_keys": ("parts",),
-        "dfo.search.part_keys": ("operations,variable",),
+        "dfo.search.part_keys": ("?,operations,variable",),
         "dfo.search.operation_verbs": ("rank",),
         "dfo.search.operation_overs": ("none",),
     }
@@ -3151,7 +3155,7 @@ async def test_a_search_calls_span_records_the_argument_names_and_operation_verb
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
     """The recording happens before any validation and keeps names only. A value outside
-    the verb and `over` vocabularies is `other`, and a key that is no identifier is `?`."""
+    the verb and `over` vocabularies is `other`, and a key the tool does not declare is `?`, never its name."""
     limits = _probe_limits()
     parent = _probe_parent(limits)
     parent.mount(_SEARCH_PROBE)
@@ -3164,7 +3168,7 @@ async def test_a_search_calls_span_records_the_argument_names_and_operation_verb
             {"verb": "invented"},
             {"verb": "growth", "over": "free text"},
         ],
-        "not an identifier": 1,
+        "jane_doe_passport": 1,
     }
 
     async with (
@@ -3186,6 +3190,7 @@ async def test_a_search_calls_span_records_the_argument_names_and_operation_verb
         {k: v for k, v in attributes.items() if k.startswith("dfo.search.")}
         for attributes in recorded
     ]
+    assert "jane_doe_passport" not in json.dumps(recorded, default=str)
     assert keyed == [
         {
             "dfo.search.argument_keys": ("parts",),

@@ -40,7 +40,7 @@ from common.reading import breakdown_labels
 from common.service.row_budget import RowBudget
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.refusals.codes import ToolErrorCode
-from data_mcp.search.tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
+from data_mcp.search.tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.upstream.errors import UpstreamError
@@ -118,6 +118,7 @@ from harness.studio.clients.summaries import presentation_refusal_outcome
 from harness.studio.edit.decide import record_revision
 from harness.studio.translate.recording import RecordingExecutor, current_segment
 from harness.studio.translate.translator import Translator
+from harness.tools import arguments as arguments_
 from harness.tools import budgets
 from harness.tools import charts as charts_
 from harness.tools import texts as texts_
@@ -10724,3 +10725,22 @@ async def test_a_describe_refusal_names_the_part_not_its_series() -> None:
 
     assert found["frames_unavailable"] == [f"{_US_TOTAL_ID} not held."]
     assert search.posted[0]["spec_id"] not in json.dumps(found)
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["orchestrator:text_offered", "orchestrator:text_searched"],
+)
+def test_a_retry_key_stored_with_operations_matches_the_part_without_them(key: str) -> None:
+    """A turn paused before `operations` left the part holds keys dumped from parts that
+    carried them, and the part the caller sends now still matches."""
+    part = SearchPart(variable="Aid")
+    stored = json.dumps({"variable": "aid", "operations": [{"verb": "rank"}]}, sort_keys=True)
+    state: dict[str, Any] = {key: [stored, arguments_._TEXT_SEARCH_RAN, "not json"]}
+
+    if key == "orchestrator:text_offered":
+        assert arguments_.text_offered(state, part)
+    else:
+        readings = [{"status": "no_data", "variable": "aid"}]
+        arguments_.offer_text_retries(state, [part], readings, tied=True)
+        assert "retry_with_text" not in readings[0]

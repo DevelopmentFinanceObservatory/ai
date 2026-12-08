@@ -3,6 +3,7 @@ lines."""
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import re
@@ -14,6 +15,8 @@ from common.service.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current
 from common.service.logging import JSON_FIELDS
 from common.telemetry.tracing import EventLevel, RequestSpan, current_trace_id, use_request_span
 from common.telemetry.uri_redaction import loggable_uri
+from data_mcp.search.tool import SearchPart
+from data_mcp.search.tool import search as search_tool
 from fastmcp.apps import UI_EXTENSION_ID
 from fastmcp.resources.base import Resource, ResourceResult
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -211,20 +214,29 @@ _OPERATION_VERBS = frozenset(
     {"rank", "aggregate", "growth", "share_of", "explain", "forecast", "report"}
 )
 _OPERATION_OVERS = frozenset({"place", "origin", "destination", "category", "year"})
-# An argument name is recorded as sent. Any other key is recorded as `?`.
-_KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
+# An argument name is recorded as sent only when the `search` tool declares it: its
+# top-level arguments and the fields of a `SearchPart`, plus the retired `operations`
+# a caller may still send. Any other key is recorded as `?`, since a caller can name a
+# key after a private identifier.
+_SEARCH_KEY_NAMES = frozenset(
+    {
+        *inspect.signature(search_tool).parameters,
+        *SearchPart.model_fields,
+        "operations",
+    }
+)
 _MAX_KEYS = 16
 _MAX_PARTS = 6
 _MAX_OPERATIONS = 8
 
 
 def _key_names(value: Any) -> list[str]:
-    """The sorted names of the first `_MAX_KEYS` keys of `value`, a name that is no
-    identifier as `?`. An empty list when `value` is no object."""
+    """The sorted names of the first `_MAX_KEYS` keys of `value`, a name the `search`
+    tool does not declare as `?`. An empty list when `value` is no object."""
     if not isinstance(value, dict):
         return []
     keys = [
-        k if isinstance(k, str) and _KEY_NAME.fullmatch(k) else "?" for k in list(value)[:_MAX_KEYS]
+        k if isinstance(k, str) and k in _SEARCH_KEY_NAMES else "?" for k in list(value)[:_MAX_KEYS]
     ]
     return sorted(keys)
 
@@ -252,7 +264,7 @@ def _record_search_arguments(span: RequestSpan, arguments: Any) -> None:
     joined by `,`, or its JSON type when it is no object). When parts carry
     `operations`, `dfo.search.operation_verbs` and `dfo.search.operation_overs` hold
     each operation's verb and `over`, `none` where `over` is absent or null. Names are
-    recorded only as identifiers, and verbs and `over` values only from the closed
+    recorded only when the `search` tool declares them, and verbs and `over` values only from the closed
     sets above. The record is capped at 6 parts, 16 keys per object and 8
     operations per part. Never raises."""
     try:

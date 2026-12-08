@@ -177,10 +177,32 @@ def _part_key(part: SearchPart) -> str:
     return json.dumps(dumped, sort_keys=True)
 
 
+def _without_operations(key: Any) -> Any:
+    """A stored part `key` without the `operations` a part carried before search
+    dropped them, dumped as `_part_key` dumps. A `key` that is no JSON object
+    (`_TEXT_SEARCH_RAN`, anything unparsable) comes back as it is."""
+    if not isinstance(key, str):
+        return key
+    try:
+        loaded = json.loads(key)
+    except ValueError:
+        return key
+    if not isinstance(loaded, dict):
+        return key
+    loaded.pop("operations", None)
+    return json.dumps(loaded, sort_keys=True)
+
+
+def _stored_keys(slot: Slot[tuple[Any, ...], Sequence[Any]], state: SessionState) -> list[Any]:
+    """The keys of `slot` as `_part_key` writes them now, so a key stored by a turn
+    that began before `operations` left the part still matches."""
+    return list(dict.fromkeys(_without_operations(key) for key in slot.read(state)))
+
+
 def record_text_searched(state: SessionState, parts: Sequence[SearchPart]) -> None:
     """Record in the turn's `_TEXT_SEARCHED_KEY` that a `text` search ran, and
     for `parts`, the one part it was sent with or none."""
-    searched = list(_TEXT_SEARCHED_SLOT.read(state))
+    searched = _stored_keys(_TEXT_SEARCHED_SLOT, state)
     added = [_part_key(part) for part in parts]
     if _TEXT_SEARCH_RAN not in searched:
         added.append(_TEXT_SEARCH_RAN)
@@ -189,7 +211,7 @@ def record_text_searched(state: SessionState, parts: Sequence[SearchPart]) -> No
 
 def text_offered(state: SessionState, part: SearchPart) -> bool:
     """Whether this turn offered `part` a `text` search (`_TEXT_OFFERED_KEY`)."""
-    return _part_key(part) in (_TEXT_OFFERED_SLOT.read(state))
+    return _part_key(part) in _stored_keys(_TEXT_OFFERED_SLOT, state)
 
 
 def offer_text_retries(
@@ -210,7 +232,7 @@ def offer_text_retries(
     that reason this turn, so the parsed repair comes first. The parts offered
     one are recorded (`_TEXT_OFFERED_KEY`): the reading's own part when tied,
     else every part the search sent, since none is known to be its part."""
-    searched = set(_TEXT_SEARCHED_SLOT.read(state))
+    searched = set(_stored_keys(_TEXT_SEARCHED_SLOT, state))
     untied_and_searched = not tied and _TEXT_SEARCH_RAN in searched
     keys = [_part_key(part) for part in parts] if tied else None
     due = list(_REFUSED_ONCE_SLOT.read(state))
@@ -234,7 +256,7 @@ def offer_text_retries(
             state, [*due, *(repair for repair in refused if repair not in due)]
         )
     if offered:
-        held = list(_TEXT_OFFERED_SLOT.read(state))
+        held = _stored_keys(_TEXT_OFFERED_SLOT, state)
         _TEXT_OFFERED_SLOT.write(
             state,
             [
