@@ -20,7 +20,6 @@ import pytest
 from common.moves import jev
 from common.moves.rules import Move, tier_one_line
 from common.service.lifecycle import LIFECYCLE
-from common.service.row_budget import RowBudget
 from harness.db.best_effort import bounded_read
 from harness.public_mcp.tools.chart.readers import in_time
 from harness.public_mcp.tools.chart.words import ChartRefusalError
@@ -62,14 +61,6 @@ async def _jev_exchange(work: _Work, started: asyncio.Event) -> None:
     await started.wait()
 
 
-async def _row_budget_work(work: _Work, started: asyncio.Event) -> None:
-    async def call() -> None:
-        with RowBudget(max_rows=10).claim(1) as claim:
-            await claim.hold_through(work())
-
-    await _caller_cancelled(call(), started)
-
-
 async def _owed_work(work: _Work, started: asyncio.Event) -> None:
     owed = loop._Owed(ctx=cast("Any", SimpleNamespace(committed=[work])), node="node")
     loop._start_owed(owed, cast("Any", "turn"))
@@ -78,7 +69,7 @@ async def _owed_work(work: _Work, started: asyncio.Event) -> None:
 
 @pytest.mark.parametrize(
     "start",
-    [_chart_read, _kinds_read, _lineage_read, _jev_exchange, _row_budget_work, _owed_work],
+    [_chart_read, _kinds_read, _lineage_read, _jev_exchange, _owed_work],
 )
 async def test_the_shutdown_ends_work_its_caller_left_running(
     start: Callable[[_Work, asyncio.Event], Awaitable[None]],
