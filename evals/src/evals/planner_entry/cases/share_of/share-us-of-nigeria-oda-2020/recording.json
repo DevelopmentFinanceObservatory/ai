@@ -1,27 +1,26 @@
 {
   "answers": [
-    "0d12ae616f0c84c0",
+    "1b41b09bf1c33bf0",
+    "2a2b9387d8078e6f",
     "3ca5933c1dfe18ff",
+    "41f4a42766ed094c",
     "57ad93637e58295b",
-    "71ff0d33caecb458",
-    "89226df12e7ba677",
-    "9099e045960c63ae",
-    "9905105bc937afea",
-    "b076e9ccad77d481"
+    "9e0b597efb2f320f",
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-02T10:52:43+00:00",
+  "recorded_at": "2026-12-08T09:40:28+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "bfc7131534179624c97386d8f5b6a843b46df6c6",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 9083,
-            "jev_output_tokens": 1909,
+            "jev_input_tokens": 8725,
+            "jev_output_tokens": 1751,
             "output_tokens": 0
           },
           "timed_out": false,
@@ -29,73 +28,73 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0
+              "interpret_parts": 1,
+              "sources": 55
             },
-            "total": 2523
+            "total": 2277
           },
-          "trace_id": "eeee8f645d2e4c53bb4b19232c96de4f",
-          "warnings": []
+          "trace_id": "1b3a9b624c9d47998f9516ef3e3e01e9",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Net"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC2A",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "origin",
+                  "destination"
+                ],
+                "noted_words": [
+                  "oda"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [],
+              "window": "named"
+            },
             "assumptions": [],
-            "dataset_options": [
-              {
-                "dataset": {
-                  "label": "OECD Creditor Reporting System (CRS)",
-                  "ref": "provenance/OECDCreditorReportingSystem"
-                },
-                "input": {
-                  "entries": [
-                    {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "to",
-                            "text": "Nigeria"
-                          },
-                          {
-                            "role_text": "from",
-                            "text": "United States"
-                          }
-                        ],
-                        "operations": [
-                          {
-                            "over": "origin",
-                            "phrase": "share of ODA to Nigeria in 2020 came from the United States",
-                            "verb": "share_of"
-                          }
-                        ],
-                        "sources": [
-                          {
-                            "polarity": "include",
-                            "ref": "provenance/OECDCreditorReportingSystem",
-                            "text": "OECD Creditor Reporting System (CRS)"
-                          }
-                        ],
-                        "time_text": "2020",
-                        "variable_text": "ODA"
-                      }
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
-                },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2020
-                ]
-              }
-            ],
-            "departures": [
-              {
-                "asked": "share of ODA to Nigeria in 2020 came from the United States",
-                "code": "operation_not_applied",
-                "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
-              }
-            ],
+            "departures": [],
             "entity_refs": [
               {
                 "refs": [
@@ -110,13 +109,119 @@
                 "text": "United States"
               }
             ],
-            "operations": [
-              {
-                "over": "origin",
-                "phrase": "share of ODA to Nigeria in 2020 came from the United States",
-                "verb": "share_of"
-              }
-            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Net"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC2A",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "origin",
+                    "destination"
+                  ],
+                  "noted_words": [
+                    "oda"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [],
+                "window": "named"
+              },
+              "assumptions": [],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/NGA"
+                  ],
+                  "origin": [
+                    "country/USA"
+                  ]
+                },
+                "facets": {
+                  "provenance": {
+                    "ref": "provenance/ONEDAC2aBilateral",
+                    "state": "value"
+                  }
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2020,
+                  "kind": "range",
+                  "start_year": 2020
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Net",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "ODA"
+            },
+            "operations": [],
             "restatement": {
               "entities": [
                 {
@@ -128,17 +233,264 @@
                   "text": "United States"
                 }
               ],
-              "operations": [
-                {
-                  "over": "origin",
-                  "phrase": "share of ODA to Nigeria in 2020 came from the United States",
-                  "verb": "share_of"
-                }
-              ],
+              "operations": [],
               "sources": [],
               "time_text": "2020",
               "variable_text": "ODA"
             },
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "net disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/NGA"
+                          ],
+                          "origin": [
+                            "country/USA"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2020,
+                          "kind": "range",
+                          "start_year": 2020
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "origin",
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/NGA"
+                            ],
+                            "origin": [
+                              "country/USA"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2020,
+                            "kind": "range",
+                            "start_year": 2020
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_1a7122a7c97bdef9c960082515b9e5fd",
+                          "spec_55d3ac4550efc8fd6d91820dd06ef11c"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "variable_text": "ODA"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 89,
+                "status": "offered",
+                "years": {
+                  "first": 2020,
+                  "last": 2020
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "measure_label": "net disbursements (bilateral flows)",
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2020,
+                  "last": 2020
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "reason": "no_data",
+                "status": "greyed"
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -217,7 +569,7 @@
                     "start_year": 2020
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -944,7 +1296,7 @@
                     },
                     {
                       "axis": "how",
-                      "label": "dac type of finance",
+                      "label": "DAC type of finance",
                       "property": {
                         "label": "DAC type of finance",
                         "ref": "dacTypeOfFinance"
@@ -1084,7 +1436,7 @@
                     },
                     "key": {
                       "axis": "how",
-                      "label": "dac type of finance",
+                      "label": "DAC type of finance",
                       "property": {
                         "label": "DAC type of finance",
                         "ref": "dacTypeOfFinance"
@@ -1148,7 +1500,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -1256,7 +1608,7 @@
                       "binding_kind": "unbound",
                       "key": {
                         "axis": "how",
-                        "label": "dac type of finance",
+                        "label": "DAC type of finance",
                         "property": {
                           "label": "DAC type of finance",
                           "ref": "dacTypeOfFinance"
@@ -3267,36 +3619,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 29,
-                "bind": 488,
+                "answer": 21,
+                "bind": 439,
                 "composite_plans": 1,
-                "dataset_offers": 131,
-                "materialise": 51,
-                "options": 33,
-                "phase_bind": 142,
+                "jev_bind": 111,
+                "materialise": 34,
+                "options": 43,
+                "phase_bind": 137,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 223,
-                "phase_place_bindings": 537,
+                "phase_materialise": 4,
+                "phase_outcome": 241,
+                "phase_place_bindings": 700,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
+                "phase_resolve_places": 0,
                 "phase_settle": 7,
                 "phase_unit_hold_shape": 0,
-                "recall": 158,
-                "shape": 710,
+                "recall": 3,
+                "shape": 525,
                 "shape_admission": 3,
                 "shape_arcs": 1,
                 "shape_denominators": 0,
-                "shape_groups": 236,
-                "shape_labels": 0,
-                "shape_probe": 105,
+                "shape_groups": 157,
+                "shape_labels": 1,
+                "shape_probe": 96,
                 "shape_probe_coverage": 7,
-                "shape_quantity": 94,
-                "shape_rank": 189
+                "shape_quantity": 0,
+                "shape_rank": 180
               },
-              "total": 2516
+              "total": 2267
             },
             "variable_text": "ODA",
             "warnings": []
@@ -3306,7 +3658,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "United States' net disbursements (bilateral flows) to Nigeria for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a. You asked for a share. This shows the amounts behind it, because Search does not compute shares.",
+        "rendered_sentence": "United States' net disbursements (bilateral flows) to Nigeria for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -3497,22 +3849,6 @@
             "segment": "byline",
             "states": [],
             "text": "."
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": " "
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
           }
         ],
         "skills": {
@@ -3537,13 +3873,6 @@
               "text": "United States"
             }
           ],
-          "operations": [
-            {
-              "over": "origin",
-              "phrase": "share of ODA to Nigeria in 2020 came from the United States",
-              "verb": "share_of"
-            }
-          ],
           "time": "2020",
           "variable": "ODA"
         }
@@ -3554,11 +3883,11 @@
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "bfc7131534179624c97386d8f5b6a843b46df6c6",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 8734,
+            "jev_input_tokens": 8719,
             "jev_output_tokens": 1751,
             "output_tokens": 0
           },
@@ -3567,60 +3896,79 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 1
+              "interpret_parts": 0,
+              "sources": 69
             },
-            "total": 4198
+            "total": 2485
           },
-          "trace_id": "1deed2dcd50e474ca3399d6cd7328427",
-          "warnings": []
+          "trace_id": "f3dc93b571ea4afea9da28fed36ca165",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Net"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC2A",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "destination"
+                ],
+                "noted_words": [
+                  "oda"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [],
+              "window": "named"
+            },
             "assumptions": [],
-            "dataset_options": [
+            "departures": [
               {
-                "dataset": {
-                  "label": "OECD Creditor Reporting System (CRS)",
-                  "ref": "provenance/OECDCreditorReportingSystem"
-                },
-                "input": {
-                  "entries": [
-                    {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "recipient",
-                            "text": "Nigeria"
-                          }
-                        ],
-                        "open_roles": [
-                          "donor"
-                        ],
-                        "operations": [],
-                        "sources": [
-                          {
-                            "polarity": "include",
-                            "ref": "provenance/OECDCreditorReportingSystem",
-                            "text": "OECD Creditor Reporting System (CRS)"
-                          }
-                        ],
-                        "time_text": "2020 to 2020",
-                        "variable_text": "ODA"
-                      }
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
-                },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2020
-                ]
+                "binding_ref": "origin:",
+                "code": "official_donors_read",
+                "shown": "OECD DAC2a",
+                "text": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance."
               }
             ],
-            "departures": [],
             "entity_refs": [
               {
                 "refs": [
@@ -3629,6 +3977,117 @@
                 "text": "Nigeria"
               }
             ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Net"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC2A",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "destination"
+                  ],
+                  "noted_words": [
+                    "oda"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [],
+                "window": "named"
+              },
+              "assumptions": [],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/NGA"
+                  ]
+                },
+                "facets": {
+                  "provenance": {
+                    "ref": "provenance/ONEDAC2aBilateral",
+                    "state": "value"
+                  }
+                },
+                "identity_version": "spec1",
+                "open_roles": [
+                  "origin"
+                ],
+                "requested_window": {
+                  "end_year": 2020,
+                  "kind": "range",
+                  "start_year": 2020
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Net",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "ODA"
+            },
             "operations": [],
             "restatement": {
               "entities": [
@@ -3645,6 +4104,258 @@
               "time_text": "2020 to 2020",
               "variable_text": "ODA"
             },
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "net disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/NGA"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "open_roles": [
+                          "origin"
+                        ],
+                        "requested_window": {
+                          "end_year": 2020,
+                          "kind": "range",
+                          "start_year": 2020
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/NGA"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "open_roles": [
+                            "origin"
+                          ],
+                          "requested_window": {
+                            "end_year": 2020,
+                            "kind": "range",
+                            "start_year": 2020
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_2ddc84749056833a68119877152141b2",
+                          "spec_59202117e073ba8de549b0eff4858c8e"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "variable_text": "ODA"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 999,
+                "status": "offered",
+                "years": {
+                  "first": 2020,
+                  "last": 2020
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "measure_label": "net disbursements (bilateral flows)",
+                "series": 66,
+                "status": "offered",
+                "years": {
+                  "first": 2020,
+                  "last": 2020
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "reason": "no_data",
+                "status": "greyed"
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -3728,20 +4439,20 @@
                     }
                   ],
                   "kind": "exact",
-                  "observation_count": 85,
+                  "observation_count": 66,
                   "window": {
                     "end_year": 2020,
                     "start_year": 2020
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
                   },
-                  "rows": 85,
+                  "rows": 66,
                   "rows_exact": false,
-                  "series": 85,
+                  "series": 66,
                   "window": {
                     "end_year": 2020,
                     "start_year": 2020
@@ -3832,23 +4543,23 @@
                     "end_year": 2020,
                     "start_year": 2020
                   },
-                  "observations": 85,
+                  "observations": 66,
                   "recent_years": [
                     {
-                      "observations": 85,
+                      "observations": 66,
                       "role_counts": {
-                        "financingProvider": 85,
+                        "financingProvider": 66,
                         "financingRecipient": 1
                       },
-                      "series": 85,
+                      "series": 66,
                       "year": 2020
                     }
                   ],
                   "role_counts": {
-                    "financingProvider": 85,
+                    "financingProvider": 66,
                     "financingRecipient": 1
                   },
-                  "series": 85,
+                  "series": 66,
                   "year": 2020,
                   "year_named": true
                 },
@@ -3912,11 +4623,11 @@
                   }
                 ],
                 "published_tables": "OECD DAC2a",
-                "rendered_sentence": "Net disbursements (bilateral flows) to Nigeria from 70 providers for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a.",
+                "rendered_sentence": "Net disbursements (bilateral flows) to Nigeria from 53 providers for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a.",
                 "role_axis_facts": [
                   {
                     "holds_multilaterals": true,
-                    "member_count": 70,
+                    "member_count": 53,
                     "members_available": true,
                     "role": "origin"
                   }
@@ -4236,7 +4947,7 @@
                     "states": [
                       "origin:"
                     ],
-                    "text": "70 providers"
+                    "text": "53 providers"
                   },
                   {
                     "entity_refs": [],
@@ -4408,7 +5119,7 @@
                     },
                     {
                       "axis": "how",
-                      "label": "dac type of finance",
+                      "label": "DAC type of finance",
                       "property": {
                         "label": "DAC type of finance",
                         "ref": "dacTypeOfFinance"
@@ -4464,7 +5175,7 @@
                         "member_count": 1,
                         "parent": "DAC2aAidType206",
                         "relation": "child",
-                        "served_rows": 22,
+                        "served_rows": 20,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -4490,25 +5201,12 @@
                       {
                         "member_count": 1,
                         "relation": "root",
-                        "served_rows": 85,
+                        "served_rows": 66,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
                             "label": "official development assistance excluding debt relief",
                             "ref": "DAC2aAidType250"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 1,
-                        "relation": "root",
-                        "served_rows": 2,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "debt relief",
-                            "ref": "DAC2aAidType255"
                           },
                           "value_kind": "enum_value"
                         }
@@ -4588,7 +5286,7 @@
                     },
                     "key": {
                       "axis": "how",
-                      "label": "dac type of finance",
+                      "label": "DAC type of finance",
                       "property": {
                         "label": "DAC type of finance",
                         "ref": "dacTypeOfFinance"
@@ -4652,7 +5350,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -4756,7 +5454,7 @@
                       "binding_kind": "unbound",
                       "key": {
                         "axis": "how",
-                        "label": "dac type of finance",
+                        "label": "DAC type of finance",
                         "property": {
                           "label": "DAC type of finance",
                           "ref": "dacTypeOfFinance"
@@ -6766,42 +7464,42 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 71,
-                "bind": 1346,
+                "answer": 61,
+                "bind": 398,
                 "composite_plans": 1,
-                "dataset_offers": 158,
-                "materialise": 48,
-                "options": 28,
-                "phase_bind": 244,
+                "jev_bind": 100,
+                "materialise": 52,
+                "options": 26,
+                "phase_bind": 140,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 301,
-                "phase_place_bindings": 584,
+                "phase_materialise": 12,
+                "phase_outcome": 278,
+                "phase_place_bindings": 936,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 16,
+                "phase_settle": 19,
                 "phase_unit_hold_shape": 0,
-                "recall": 178,
-                "shape": 1213,
-                "shape_admission": 5,
-                "shape_arcs": 2,
-                "shape_denominators": 1,
-                "shape_groups": 329,
+                "recall": 3,
+                "shape": 449,
+                "shape_admission": 2,
+                "shape_arcs": 1,
+                "shape_denominators": 0,
+                "shape_groups": 169,
                 "shape_labels": 0,
-                "shape_probe": 199,
-                "shape_probe_coverage": 27,
-                "shape_quantity": 76,
-                "shape_rank": 478
+                "shape_probe": 3,
+                "shape_probe_coverage": 2,
+                "shape_quantity": 1,
+                "shape_rank": 185
               },
-              "total": 4192
+              "total": 2476
             },
             "variable_text": "ODA",
             "warnings": [
               {
                 "code": "role_scope_defaulted",
-                "message": "No provider was named, so the answer covers all 70 providers with data to Nigeria.",
+                "message": "No provider was named, so the answer covers all 53 providers with data to Nigeria.",
                 "params": {
                   "axis": "origin"
                 },
@@ -6809,7 +7507,7 @@
               },
               {
                 "code": "whole_total_available",
-                "message": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
+                "message": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors differs from it.",
                 "params": {
                   "total": "DACOfficialDonors",
                   "total_label": "official donors (DAC)",
@@ -6825,7 +7523,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "Net disbursements (bilateral flows) to Nigeria from 70 providers for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a.",
+        "rendered_sentence": "Net disbursements (bilateral flows) to Nigeria from 53 providers for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -6883,7 +7581,7 @@
             "states": [
               "origin:"
             ],
-            "text": "70 providers"
+            "text": "53 providers"
           },
           {
             "entity_refs": [],
@@ -7006,6 +7704,22 @@
             "segment": "byline",
             "states": [],
             "text": "."
+          },
+          {
+            "entity_refs": [],
+            "kind": "text",
+            "part_index": 0,
+            "segment": "departure",
+            "states": [],
+            "text": " "
+          },
+          {
+            "entity_refs": [],
+            "kind": "text",
+            "part_index": 0,
+            "segment": "departure",
+            "states": [],
+            "text": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance."
           }
         ],
         "skills": {

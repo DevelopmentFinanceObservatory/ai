@@ -1,33 +1,33 @@
 {
   "answers": [
-    "0abcb2d58760f62e",
-    "0d12ae616f0c84c0",
-    "126a8424a6bedeae",
-    "2c1e88578225acbd",
-    "31400373af93dad2",
+    "05d24e6ddcd48a83",
+    "109f8777e471875e",
+    "15375848c191ea59",
+    "1b41b09bf1c33bf0",
+    "2a2b9387d8078e6f",
+    "35ac4713001f0723",
     "3b71200e828c32a5",
     "3d05660b98f8bf29",
+    "41f4a42766ed094c",
+    "43244b826909c4ee",
+    "67316bef772cdd60",
     "6b497e6fcb7fac49",
+    "75abe6b9e928f332",
+    "78b78a052f4488fa",
     "80742f9d596ef17e",
     "884f92f98fb82d0c",
     "886429d8cec5f6b7",
-    "89226df12e7ba677",
-    "9099e045960c63ae",
     "9583eff3204c57c9",
-    "9c4941a145521a2b",
-    "ad18f73e4fb2e6c2",
-    "b076e9ccad77d481",
-    "b6f8736081b6fbf3",
     "bd18dc0c3f206b5d",
-    "c32d712ca05bdef1",
+    "bf07a6bbadc69fac",
     "cadc87a00fdded72",
     "d921f57d3917dd5c",
-    "e0930a36f4f3c055",
     "ebd96baa5c74930d",
-    "f5d8796b4abe2da9"
+    "f83771d6adb9fe1d",
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-06T10:00:40+00:00",
+  "recorded_at": "2026-12-08T09:40:09+00:00",
   "schema": 2,
   "searches": [
     {
@@ -37,26 +37,32 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "e1867c0b165701c1788df2fb786202b49e158143",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 6470,
-            "jev_output_tokens": 1656,
+            "jev_input_tokens": 6420,
+            "jev_output_tokens": 1631,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "confirm_pins": 1,
+              "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 0,
               "sources": 0
             },
-            "total": 7744
+            "total": 6958
           },
-          "trace_id": "933ad3e2d8b2469ab7c18279e7235e2c",
-          "warnings": []
+          "trace_id": "d7c5512701dd4b77ab06b6317a3bed49",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
@@ -64,9 +70,9 @@
             "assumptions": [],
             "departures": [
               {
-                "asked": "share of G7 aid to all developing countries",
-                "code": "operation_not_applied",
-                "text": "You asked for a share. Search does not compute shares."
+                "asked": "Africa",
+                "code": "measure_not_applied",
+                "text": "You asked for \"Africa\". This check left it out."
               },
               {
                 "binding_ref": "how:crsTypeOfFlow",
@@ -91,12 +97,7 @@
             ],
             "entry": {
               "entry_kind": "placeholder",
-              "operations": [
-                {
-                  "phrase": "share of G7 aid to all developing countries",
-                  "verb": "share_of"
-                }
-              ],
+              "operations": [],
               "reason": "denominator_not_available",
               "restatement": {
                 "entities": [
@@ -104,12 +105,7 @@
                     "text": "G7"
                   }
                 ],
-                "operations": [
-                  {
-                    "phrase": "share of G7 aid to all developing countries",
-                    "verb": "share_of"
-                  }
-                ],
+                "operations": [],
                 "sources": [],
                 "time_text": "1970 to 2024",
                 "variable_text": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid"
@@ -121,6 +117,11 @@
                   "code": "retrieval_score_weak",
                   "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
                   "severity": "info"
+                },
+                {
+                  "code": "query_qualifier_dropped",
+                  "message": "The requested qualifier \"Africa\" was not applied.",
+                  "severity": "degraded"
                 },
                 {
                   "code": "skills_not_matchable",
@@ -787,12 +788,23 @@
                     "sums_components": true
                   },
                   "trace": {
-                    "capability_version": "cap_6773718278470751",
+                    "capability_version": "cap_ee19a69ce9555d4d",
                     "default_reading": {
                       "applied": true,
                       "removed_stat_vars": []
                     },
-                    "query_qualifiers": [],
+                    "query_qualifiers": [
+                      {
+                        "disposition": "no_vocabulary",
+                        "end": 13,
+                        "evidence": "uncovered",
+                        "held_by": [],
+                        "named": [],
+                        "selected": [],
+                        "start": 7,
+                        "text": "Africa"
+                      }
+                    ],
                     "requested_window": {
                       "end_year": 2024,
                       "start_year": 1970
@@ -988,25 +1000,15 @@
               "source_terms": [],
               "unbound_qualifiers": []
             },
-            "operations": [
-              {
-                "phrase": "share of G7 aid to all developing countries",
-                "verb": "share_of"
-              }
-            ],
-            "rendered_sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. You asked for a share. Search does not compute shares. This check covered only ODA and gross.",
+            "operations": [],
+            "rendered_sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. You asked for \"Africa\". This check left it out. This check covered only ODA and gross.",
             "restatement": {
               "entities": [
                 {
                   "text": "G7"
                 }
               ],
-              "operations": [
-                {
-                  "phrase": "share of G7 aid to all developing countries",
-                  "verb": "share_of"
-                }
-              ],
+              "operations": [],
               "sources": [],
               "time_text": "1970 to 2024",
               "variable_text": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid"
@@ -1094,7 +1096,7 @@
                 "kind": "text",
                 "segment": "departure",
                 "states": [],
-                "text": "You asked for a share. Search does not compute shares."
+                "text": "You asked for \"Africa\". This check left it out."
               },
               {
                 "entity_refs": [],
@@ -1114,31 +1116,31 @@
             "status": "no_data",
             "timing_ms": {
               "by_step": {
-                "bind": 8,
-                "jev_bind": 119,
-                "phase_bind": 6,
+                "bind": 11,
+                "jev_bind": 81,
+                "phase_bind": 7,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 6326,
-                "phase_place_bindings": 72,
+                "phase_materialise": 5873,
+                "phase_place_bindings": 103,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 306,
+                "phase_resolve_places": 2,
+                "phase_settle": 505,
                 "phase_unit_hold_shape": 0,
-                "recall": 590,
-                "shape": 309,
-                "shape_admission": 1,
+                "recall": 6,
+                "shape": 351,
+                "shape_admission": 2,
                 "shape_arcs": 2,
-                "shape_availability": 1,
+                "shape_availability": 0,
                 "shape_denominators": 1,
-                "shape_groups": 99,
+                "shape_groups": 176,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 110,
-                "shape_rank": 37
+                "shape_quantity": 117,
+                "shape_rank": 18
               },
-              "total": 7736
+              "total": 6939
             },
             "variable_text": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",
             "warnings": [
@@ -1146,6 +1148,11 @@
                 "code": "retrieval_score_weak",
                 "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
                 "severity": "info"
+              },
+              {
+                "code": "query_qualifier_dropped",
+                "message": "The requested qualifier \"Africa\" was not applied.",
+                "severity": "degraded"
               },
               {
                 "code": "skills_not_matchable",
@@ -1159,7 +1166,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. You asked for a share. Search does not compute shares. This check covered only ODA and gross.",
+        "rendered_sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. You asked for \"Africa\". This check left it out. This check covered only ODA and gross.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -1256,7 +1263,7 @@
             "part_index": 0,
             "segment": "departure",
             "states": [],
-            "text": "You asked for a share. Search does not compute shares."
+            "text": "You asked for \"Africa\". This check left it out."
           },
           {
             "entity_refs": [],
@@ -1298,12 +1305,6 @@
               "text": "G7"
             }
           ],
-          "operations": [
-            {
-              "phrase": "share of G7 aid to all developing countries",
-              "verb": "share_of"
-            }
-          ],
           "time": "1970 to 2024",
           "variable": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid"
         }
@@ -1318,7 +1319,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "e1867c0b165701c1788df2fb786202b49e158143",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -1330,15 +1331,21 @@
           "timing_ms": {
             "by_step": {
               "confirm_pins": 0,
-              "coverage": 0,
+              "coverage": 1,
               "interpret_parts": 1,
               "resolve_entities": 0,
-              "sources": 115
+              "sources": 295
             },
-            "total": 1644
+            "total": 2442
           },
-          "trace_id": "3e40c24cfeca4681a02fa4c4a0296a2d",
-          "warnings": []
+          "trace_id": "d8c058b61df14bf5b97a307a774a1d44",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
@@ -1375,6 +1382,19 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Africa (DAC)": {
+                    "reading": "total",
+                    "ref": "africa",
+                    "total": "DACAfrica"
+                  },
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Africa (DAC)": "Africa",
                   "Group of Seven": "G7"
@@ -1464,6 +1484,19 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Africa (DAC)": {
+                      "reading": "total",
+                      "ref": "africa",
+                      "total": "DACAfrica"
+                    },
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Africa (DAC)": "Africa",
                     "Group of Seven": "G7"
@@ -1859,6 +1892,19 @@
                           ],
                           "question": {
                             "dataset": "provenance/OECDDAC2A",
+                            "entity_readings": {
+                              "Africa (DAC)": {
+                                "reading": "total",
+                                "ref": "africa",
+                                "total": "DACAfrica"
+                              },
+                              "Group of Seven": {
+                                "group_id": "GroupOfSeven",
+                                "reading": "node",
+                                "ref": "GroupOfSeven",
+                                "total": "GroupOfSeven"
+                              }
+                            },
                             "entity_words": {
                               "Africa (DAC)": "Africa",
                               "Group of Seven": "G7"
@@ -2083,6 +2129,19 @@
                         ],
                         "question": {
                           "dataset": "provenance/OECDDAC2A",
+                          "entity_readings": {
+                            "Africa (DAC)": {
+                              "reading": "total",
+                              "ref": "africa",
+                              "total": "DACAfrica"
+                            },
+                            "Group of Seven": {
+                              "group_id": "GroupOfSeven",
+                              "reading": "node",
+                              "ref": "GroupOfSeven",
+                              "total": "GroupOfSeven"
+                            }
+                          },
                           "entity_words": {
                             "Africa (DAC)": "Africa",
                             "Group of Seven": "G7"
@@ -2285,6 +2344,14 @@
                         ],
                         "question": {
                           "dataset": "provenance/OECDDAC2A",
+                          "entity_readings": {
+                            "Group of Seven": {
+                              "group_id": "GroupOfSeven",
+                              "reading": "node",
+                              "ref": "GroupOfSeven",
+                              "total": "GroupOfSeven"
+                            }
+                          },
                           "entity_words": {
                             "Group of Seven": "G7",
                             "developing countries (DAC)": "developing countries"
@@ -2428,6 +2495,14 @@
                         ],
                         "question": {
                           "dataset": "provenance/OECDDAC2A",
+                          "entity_readings": {
+                            "Group of Seven": {
+                              "group_id": "GroupOfSeven",
+                              "reading": "node",
+                              "ref": "GroupOfSeven",
+                              "total": "GroupOfSeven"
+                            }
+                          },
                           "entity_words": {
                             "Group of Seven": "G7",
                             "developing countries (DAC)": "developing countries"
@@ -3712,7 +3787,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -5850,36 +5925,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 16,
-                "bind": 13,
-                "composite_plans": 229,
-                "jev_bind": 131,
-                "materialise": 52,
-                "options": 73,
-                "phase_bind": 62,
+                "answer": 30,
+                "bind": 24,
+                "composite_plans": 359,
+                "jev_bind": 75,
+                "materialise": 100,
+                "options": 93,
+                "phase_bind": 42,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 108,
-                "phase_place_bindings": 3,
+                "phase_materialise": 6,
+                "phase_outcome": 193,
+                "phase_place_bindings": 13,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 4,
-                "phase_settle": 4,
+                "phase_resolve_places": 1,
+                "phase_settle": 20,
                 "phase_unit_hold_shape": 0,
-                "recall": 7,
-                "shape": 177,
-                "shape_admission": 8,
+                "recall": 613,
+                "shape": 233,
+                "shape_admission": 17,
                 "shape_arcs": 2,
                 "shape_availability": 1,
-                "shape_denominators": 1,
-                "shape_groups": 143,
+                "shape_denominators": 26,
+                "shape_groups": 107,
                 "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 13
+                "shape_quantity": 6,
+                "shape_rank": 50
               },
-              "total": 884
+              "total": 1802
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -5923,6 +5998,19 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Africa (DAC)": {
+                    "reading": "total",
+                    "ref": "africa",
+                    "total": "DACAfrica"
+                  },
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Africa (DAC)": "Africa",
                   "Group of Seven": "G7"
@@ -6017,6 +6105,19 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Africa (DAC)": {
+                      "reading": "total",
+                      "ref": "africa",
+                      "total": "DACAfrica"
+                    },
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Africa (DAC)": "Africa",
                     "Group of Seven": "G7"
@@ -6913,7 +7014,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -9031,42 +9132,47 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2024,
+                  "gaps_known": true,
+                  "start_year": 1975
+                }
               },
               "spec_id": "spec_238e89f1fc26359f8e98fae729384bf4"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 37,
-                "bind": 9,
-                "jev_bind": 154,
-                "materialise": 112,
-                "options": 12,
-                "phase_bind": 92,
+                "answer": 17,
+                "bind": 13,
+                "jev_bind": 115,
+                "materialise": 116,
+                "options": 7,
+                "phase_bind": 113,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 180,
-                "phase_place_bindings": 89,
+                "phase_materialise": 5,
+                "phase_outcome": 86,
+                "phase_place_bindings": 126,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 4,
-                "phase_settle": 14,
+                "phase_settle": 23,
                 "phase_unit_hold_shape": 0,
-                "recall": 666,
-                "shape": 102,
+                "recall": 1443,
+                "shape": 69,
                 "shape_admission": 2,
-                "shape_arcs": 1,
-                "shape_availability": 25,
+                "shape_arcs": 2,
+                "shape_availability": 1,
                 "shape_denominators": 1,
-                "shape_groups": 5,
+                "shape_groups": 9,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 3,
-                "shape_rank": 61
+                "shape_quantity": 0,
+                "shape_rank": 48
               },
-              "total": 1475
+              "total": 2137
             },
             "variable_text": "imputed multilateral ODA",
             "warnings": []
@@ -9104,6 +9210,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7",
                   "developing countries (DAC)": "developing countries"
@@ -9182,6 +9296,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7",
                     "developing countries (DAC)": "developing countries"
@@ -10495,7 +10617,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -12633,36 +12755,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 142,
-                "bind": 10,
-                "composite_plans": 233,
-                "jev_bind": 107,
-                "materialise": 219,
-                "options": 90,
-                "phase_bind": 30,
+                "answer": 27,
+                "bind": 12,
+                "composite_plans": 364,
+                "jev_bind": 86,
+                "materialise": 168,
+                "options": 146,
+                "phase_bind": 38,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 149,
-                "phase_place_bindings": 28,
+                "phase_materialise": 6,
+                "phase_outcome": 221,
+                "phase_place_bindings": 3,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 35,
-                "phase_settle": 4,
+                "phase_resolve_places": 1,
+                "phase_settle": 6,
                 "phase_unit_hold_shape": 0,
-                "recall": 10,
-                "shape": 304,
-                "shape_admission": 3,
+                "recall": 723,
+                "shape": 203,
+                "shape_admission": 70,
                 "shape_arcs": 1,
                 "shape_availability": 0,
                 "shape_denominators": 1,
-                "shape_groups": 90,
+                "shape_groups": 107,
                 "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 170,
-                "shape_rank": 10
+                "shape_quantity": 0,
+                "shape_rank": 7
               },
-              "total": 1365
+              "total": 2005
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -12706,6 +12828,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7",
                   "developing countries (DAC)": "developing countries"
@@ -12797,6 +12927,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7",
                     "developing countries (DAC)": "developing countries"
@@ -13628,7 +13766,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -15746,42 +15884,47 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2024,
+                  "gaps_known": true,
+                  "start_year": 1975
+                }
               },
               "spec_id": "spec_238e89f1fc26359f8e98fae729384bf4"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 18,
-                "bind": 10,
-                "jev_bind": 165,
-                "materialise": 183,
+                "answer": 27,
+                "bind": 13,
+                "jev_bind": 98,
+                "materialise": 18,
                 "options": 6,
-                "phase_bind": 19,
+                "phase_bind": 57,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 105,
-                "phase_place_bindings": 20,
+                "phase_materialise": 6,
+                "phase_outcome": 51,
+                "phase_place_bindings": 11,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 12,
-                "phase_settle": 7,
+                "phase_resolve_places": 0,
+                "phase_settle": 62,
                 "phase_unit_hold_shape": 0,
-                "recall": 870,
-                "shape": 56,
-                "shape_admission": 1,
+                "recall": 1741,
+                "shape": 163,
+                "shape_admission": 48,
                 "shape_arcs": 1,
-                "shape_availability": 3,
-                "shape_denominators": 1,
-                "shape_groups": 5,
+                "shape_availability": 43,
+                "shape_denominators": 2,
+                "shape_groups": 7,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 40
+                "shape_quantity": 6,
+                "shape_rank": 45
               },
-              "total": 1476
+              "total": 2253
             },
             "variable_text": "imputed multilateral ODA",
             "warnings": [
@@ -16248,7 +16391,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "e1867c0b165701c1788df2fb786202b49e158143",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -16261,14 +16404,20 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 1,
-              "resolve_entities": 120,
-              "sources": 38
+              "interpret_parts": 0,
+              "resolve_entities": 948,
+              "sources": 33
             },
-            "total": 819
+            "total": 6560
           },
-          "trace_id": "6e2d0fa60dd04a1a87a2530e62cb05c3",
-          "warnings": []
+          "trace_id": "ee7a90f83c784feea8d10dce4e07a8a0",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
@@ -16305,6 +16454,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7",
                   "developing countries (DAC)": "developing countries, total"
@@ -16388,6 +16545,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7",
                     "developing countries (DAC)": "developing countries, total"
@@ -16659,7 +16824,7 @@
                     "start_year": 1970
                   }
                 },
-                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -17193,21 +17358,7 @@
                     },
                     "spec_id": "spec_39cbc53ea8b15dd75e7a7e63c3cf5173"
                   },
-                  "dropped_entries": [
-                    {
-                      "cause": "entry_on_axis",
-                      "code": "carried_choice_not_applied",
-                      "entry": {
-                        "axis": "measure_basis",
-                        "option_id": "measure_basis:net",
-                        "origin": {
-                          "choice_id": "spec_90e38569bc35ac9e483d94b8706e0e3e:measure_basis",
-                          "kind": "choice"
-                        },
-                        "provenance": "carried"
-                      }
-                    }
-                  ],
+                  "dropped_entries": [],
                   "entries": [
                     {
                       "axis": "measure_basis",
@@ -17702,7 +17853,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -19832,36 +19983,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 24,
-                "bind": 12,
-                "composite_plans": 88,
-                "jev_bind": 77,
-                "materialise": 78,
-                "options": 103,
-                "phase_bind": 31,
+                "answer": 92,
+                "bind": 204,
+                "composite_plans": 133,
+                "jev_bind": 699,
+                "materialise": 856,
+                "options": 181,
+                "phase_bind": 52,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 63,
-                "phase_place_bindings": 4,
+                "phase_materialise": 5,
+                "phase_outcome": 163,
+                "phase_place_bindings": 198,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 4,
+                "phase_resolve_places": 86,
+                "phase_settle": 16,
                 "phase_unit_hold_shape": 0,
-                "recall": 6,
-                "shape": 195,
-                "shape_admission": 6,
+                "recall": 725,
+                "shape": 1850,
+                "shape_admission": 726,
                 "shape_arcs": 1,
-                "shape_availability": 17,
-                "shape_denominators": 13,
-                "shape_groups": 94,
+                "shape_availability": 66,
+                "shape_denominators": 106,
+                "shape_groups": 233,
                 "shape_labels": 1,
                 "shape_probe": 0,
                 "shape_quantity": 1,
-                "shape_rank": 36
+                "shape_rank": 74
               },
-              "total": 690
+              "total": 5261
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -19905,6 +20056,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7",
                   "developing countries (DAC)": "developing countries, total"
@@ -19993,6 +20152,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7",
                     "developing countries (DAC)": "developing countries, total"
@@ -20214,7 +20381,7 @@
                     "start_year": 1975
                   }
                 },
-                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -20806,7 +20973,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -22916,42 +23083,47 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2024,
+                  "gaps_known": true,
+                  "start_year": 1975
+                }
               },
               "spec_id": "spec_54797ef87002fbccaa71410cf35afdb3"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 31,
-                "bind": 8,
-                "jev_bind": 128,
-                "materialise": 36,
-                "options": 9,
-                "phase_bind": 10,
+                "answer": 232,
+                "bind": 117,
+                "jev_bind": 821,
+                "materialise": 287,
+                "options": 46,
+                "phase_bind": 27,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 76,
-                "phase_place_bindings": 13,
+                "phase_materialise": 7,
+                "phase_outcome": 133,
+                "phase_place_bindings": 359,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 10,
+                "phase_resolve_places": 86,
+                "phase_settle": 53,
                 "phase_unit_hold_shape": 0,
-                "recall": 6,
-                "shape": 178,
-                "shape_admission": 2,
-                "shape_arcs": 1,
-                "shape_availability": 37,
-                "shape_denominators": 4,
-                "shape_groups": 101,
+                "recall": 723,
+                "shape": 1787,
+                "shape_admission": 1335,
+                "shape_arcs": 3,
+                "shape_availability": 78,
+                "shape_denominators": 68,
+                "shape_groups": 238,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 11
+                "shape_quantity": 2,
+                "shape_rank": 39
               },
-              "total": 509
+              "total": 4678
             },
             "variable_text": "imputed multilateral ODA",
             "warnings": []
@@ -23394,7 +23566,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "e1867c0b165701c1788df2fb786202b49e158143",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -23407,13 +23579,19 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 1,
-              "sources": 83
+              "interpret_parts": 0,
+              "sources": 532
             },
-            "total": 642
+            "total": 1809
           },
-          "trace_id": "1dab0191024b421698a3597f41a561cf",
-          "warnings": []
+          "trace_id": "b37d0b288fb24891a03f620e838e3c2b",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
@@ -23450,6 +23628,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7",
                   "developing countries (DAC)": "all developing countries"
@@ -23541,6 +23727,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7",
                     "developing countries (DAC)": "all developing countries"
@@ -23812,7 +24006,7 @@
                     "start_year": 1975
                   }
                 },
-                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -24919,7 +25113,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -27049,36 +27243,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 14,
-                "bind": 8,
-                "composite_plans": 193,
-                "jev_bind": 89,
-                "materialise": 39,
-                "options": 39,
-                "phase_bind": 30,
+                "answer": 19,
+                "bind": 14,
+                "composite_plans": 805,
+                "jev_bind": 93,
+                "materialise": 50,
+                "options": 138,
+                "phase_bind": 36,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 86,
-                "phase_place_bindings": 3,
+                "phase_materialise": 6,
+                "phase_outcome": 506,
+                "phase_place_bindings": 4,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 4,
+                "phase_resolve_places": 0,
                 "phase_settle": 5,
                 "phase_unit_hold_shape": 0,
                 "recall": 3,
-                "shape": 118,
+                "shape": 106,
                 "shape_admission": 2,
                 "shape_arcs": 1,
-                "shape_availability": 1,
-                "shape_denominators": 0,
-                "shape_groups": 52,
+                "shape_availability": 0,
+                "shape_denominators": 1,
+                "shape_groups": 80,
                 "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 47,
-                "shape_rank": 10
+                "shape_quantity": 0,
+                "shape_rank": 8
               },
-              "total": 635
+              "total": 1786
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -27092,7 +27286,8 @@
         ],
         "query_echo": {
           "entry_path": "parsed",
-          "extract_skipped": true
+          "extract_skipped": true,
+          "raw_query": "G7 net ODA to all developing countries"
         },
         "rendered_sentence": "Net disbursements including imputed multilateral ODA to developing countries (DAC) from Group of Seven for official development assistance, 1975 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years.",
         "schema_version": 1,
@@ -27357,27 +27552,33 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "e1867c0b165701c1788df2fb786202b49e158143",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 9775,
-            "jev_output_tokens": 1782,
+            "jev_input_tokens": 12192,
+            "jev_output_tokens": 2282,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
               "confirm_pins": 0,
-              "coverage": 1,
-              "interpret_parts": 1,
-              "resolve_entities": 0,
-              "sources": 188
+              "coverage": 0,
+              "interpret_parts": 0,
+              "resolve_entities": 126,
+              "sources": 305
             },
-            "total": 725
+            "total": 1628
           },
-          "trace_id": "2aa6084078f14563a1c4509bd32e75da",
-          "warnings": []
+          "trace_id": "7dce348b22414d17a4fb58696c4f2560",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
@@ -27414,6 +27615,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7",
                   "all recipients (DAC)": "Total Recipients"
@@ -27497,6 +27706,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7",
                     "all recipients (DAC)": "Total Recipients"
@@ -27782,7 +27999,7 @@
                     "start_year": 1970
                   }
                 },
-                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -28315,19 +28532,6 @@
                   },
                   "dropped_entries": [
                     {
-                      "cause": "entry_on_axis",
-                      "code": "carried_choice_not_applied",
-                      "entry": {
-                        "axis": "measure_basis",
-                        "option_id": "measure_basis:net",
-                        "origin": {
-                          "choice_id": "spec_39cbc53ea8b15dd75e7a7e63c3cf5173:measure_basis",
-                          "kind": "choice"
-                        },
-                        "provenance": "carried"
-                      }
-                    },
-                    {
                       "cause": "imputed_coverage",
                       "code": "carried_choice_not_applied",
                       "entry": {
@@ -28834,7 +29038,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -30957,42 +31161,47 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2024,
+                  "gaps_known": true,
+                  "start_year": 1960
+                }
               },
               "spec_id": "spec_4dc2b90db247e95743787c4c75c59eb6"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 15,
-                "bind": 10,
-                "jev_bind": 77,
-                "materialise": 33,
-                "options": 63,
-                "phase_bind": 31,
+                "answer": 156,
+                "bind": 36,
+                "jev_bind": 182,
+                "materialise": 230,
+                "options": 27,
+                "phase_bind": 176,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 42,
-                "phase_place_bindings": 51,
+                "phase_materialise": 5,
+                "phase_outcome": 38,
+                "phase_place_bindings": 44,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 4,
+                "phase_resolve_places": 1,
+                "phase_settle": 11,
                 "phase_unit_hold_shape": 0,
-                "recall": 8,
-                "shape": 268,
-                "shape_admission": 3,
-                "shape_arcs": 1,
-                "shape_availability": 4,
-                "shape_denominators": 3,
-                "shape_groups": 214,
-                "shape_labels": 1,
+                "recall": 181,
+                "shape": 322,
+                "shape_admission": 56,
+                "shape_arcs": 158,
+                "shape_availability": 25,
+                "shape_denominators": 1,
+                "shape_groups": 57,
+                "shape_labels": 2,
                 "shape_probe": 0,
-                "shape_quantity": 1,
-                "shape_rank": 36
+                "shape_quantity": 0,
+                "shape_rank": 16
               },
-              "total": 606
+              "total": 1410
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -31021,7 +31230,7 @@
             "entry": {
               "entry_kind": "placeholder",
               "operations": [],
-              "reason": "qualifier_not_bound",
+              "reason": "entity_role_not_admitted",
               "restatement": {
                 "entities": [
                   {
@@ -31048,6 +31257,11 @@
               "variable_text": "net ODA",
               "warnings": [
                 {
+                  "code": "retrieval_score_weak",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                  "severity": "info"
+                },
+                {
                   "code": "skills_not_matchable",
                   "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
                   "severity": "warn"
@@ -31057,29 +31271,18 @@
             "no_data": {
               "ambiguous_entities": [],
               "ambiguous_sources": [],
-              "category": "absent",
-              "entity_terms": [],
-              "message": "No series for this query comes from OECD DAC2A.",
+              "category": "unresolved",
+              "entity_terms": [
+                "World"
+              ],
+              "message": "\"net ODA\" data is not reported for \"World\".",
               "options": [],
-              "reason": "qualifier_not_bound",
+              "reason": "entity_role_not_admitted",
               "source_terms": [],
-              "unbound_qualifiers": [
-                {
-                  "disposition": "unbound",
-                  "held_by": [],
-                  "named": [
-                    {
-                      "label": "OECD DAC2A",
-                      "ref": "provenance/OECDDAC2A"
-                    }
-                  ],
-                  "selected": [],
-                  "text": "OECD DAC2A"
-                }
-              ]
+              "unbound_qualifiers": []
             },
             "operations": [],
-            "rendered_sentence": "No series for this query comes from OECD DAC2A.",
+            "rendered_sentence": "\"net ODA\" data is not reported for \"World\".",
             "restatement": {
               "entities": [
                 {
@@ -31108,28 +31311,41 @@
                 "kind": "text",
                 "segment": "heading",
                 "states": [],
-                "text": "No series for this query comes from OECD DAC2A."
+                "text": "\"net ODA\" data is not reported for \"World\"."
               }
             ],
             "status": "no_data",
             "timing_ms": {
               "by_step": {
+                "bind": 13,
+                "jev_bind": 119,
+                "phase_bind": 44,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 1,
+                "phase_derive_shapes": 0,
+                "phase_place_bindings": 7,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "recall": 8,
-                "shape": 265,
-                "shape_admission": 48,
+                "phase_resolve_places": 19,
+                "phase_settle": 3,
+                "recall": 459,
+                "shape": 337,
+                "shape_admission": 6,
                 "shape_arcs": 1,
-                "shape_groups": 158,
+                "shape_denominators": 19,
+                "shape_groups": 98,
                 "shape_labels": 1,
-                "shape_probe": 0
+                "shape_probe": 0,
+                "shape_quantity": 7,
+                "shape_rank": 29
               },
-              "total": 275
+              "total": 1001
             },
             "variable_text": "net ODA",
             "warnings": [
+              {
+                "code": "retrieval_score_weak",
+                "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                "severity": "info"
+              },
               {
                 "code": "skills_not_matchable",
                 "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
@@ -31170,6 +31386,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC1",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7"
                 },
@@ -31238,6 +31462,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC1",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7"
                   },
@@ -31403,6 +31635,14 @@
                         ],
                         "question": {
                           "dataset": "provenance/OECDDAC2A",
+                          "entity_readings": {
+                            "Group of Seven": {
+                              "group_id": "GroupOfSeven",
+                              "reading": "node",
+                              "ref": "GroupOfSeven",
+                              "total": "GroupOfSeven"
+                            }
+                          },
                           "entity_words": {
                             "Group of Seven": "G7",
                             "all recipients (DAC)": "Total Recipients"
@@ -31521,7 +31761,7 @@
                     {
                       "entry_kind": "placeholder",
                       "operations": [],
-                      "reason": "qualifier_not_bound",
+                      "reason": "entity_role_not_admitted",
                       "restatement": {
                         "entities": [
                           {
@@ -31547,6 +31787,11 @@
                       "status": "no_data",
                       "variable_text": "net ODA",
                       "warnings": [
+                        {
+                          "code": "retrieval_score_weak",
+                          "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                          "severity": "info"
+                        },
                         {
                           "code": "skills_not_matchable",
                           "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
@@ -31665,6 +31910,14 @@
                           ],
                           "question": {
                             "dataset": "provenance/OECDDAC1",
+                            "entity_readings": {
+                              "Group of Seven": {
+                                "group_id": "GroupOfSeven",
+                                "reading": "node",
+                                "ref": "GroupOfSeven",
+                                "total": "GroupOfSeven"
+                              }
+                            },
                             "entity_words": {
                               "Group of Seven": "G7"
                             },
@@ -31843,6 +32096,14 @@
                         ],
                         "question": {
                           "dataset": "provenance/OECDDAC2A",
+                          "entity_readings": {
+                            "Group of Seven": {
+                              "group_id": "GroupOfSeven",
+                              "reading": "node",
+                              "ref": "GroupOfSeven",
+                              "total": "GroupOfSeven"
+                            }
+                          },
                           "entity_words": {
                             "Group of Seven": "G7",
                             "all recipients (DAC)": "Total Recipients"
@@ -31961,7 +32222,7 @@
                     {
                       "entry_kind": "placeholder",
                       "operations": [],
-                      "reason": "qualifier_not_bound",
+                      "reason": "entity_role_not_admitted",
                       "restatement": {
                         "entities": [
                           {
@@ -31987,6 +32248,11 @@
                       "status": "no_data",
                       "variable_text": "net ODA",
                       "warnings": [
+                        {
+                          "code": "retrieval_score_weak",
+                          "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                          "severity": "info"
+                        },
                         {
                           "code": "skills_not_matchable",
                           "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
@@ -32103,6 +32369,14 @@
                           ],
                           "question": {
                             "dataset": "provenance/OECDDAC1",
+                            "entity_readings": {
+                              "Group of Seven": {
+                                "group_id": "GroupOfSeven",
+                                "reading": "node",
+                                "ref": "GroupOfSeven",
+                                "total": "GroupOfSeven"
+                              }
+                            },
                             "entity_words": {
                               "Group of Seven": "G7"
                             },
@@ -32336,7 +32610,7 @@
                     "start_year": 1970
                   }
                 },
-                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -33354,7 +33628,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -35468,42 +35742,47 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2025,
+                  "gaps_known": true,
+                  "start_year": 1960
+                }
               },
               "spec_id": "spec_83b533b617eac833c2baa877335d11d3"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 42,
-                "bind": 15,
-                "jev_bind": 72,
-                "materialise": 43,
-                "options": 15,
-                "phase_bind": 27,
+                "answer": 100,
+                "bind": 11,
+                "jev_bind": 95,
+                "materialise": 12,
+                "options": 17,
+                "phase_bind": 75,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
                 "phase_materialise": 8,
-                "phase_outcome": 33,
-                "phase_place_bindings": 10,
+                "phase_outcome": 40,
+                "phase_place_bindings": 19,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 35,
+                "phase_resolve_places": 2,
+                "phase_settle": 13,
                 "phase_unit_hold_shape": 0,
-                "recall": 7,
-                "shape": 406,
-                "shape_admission": 6,
+                "recall": 690,
+                "shape": 407,
+                "shape_admission": 40,
                 "shape_arcs": 1,
-                "shape_availability": 3,
-                "shape_denominators": 37,
-                "shape_groups": 194,
+                "shape_availability": 5,
+                "shape_denominators": 31,
+                "shape_groups": 155,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 127,
-                "shape_rank": 13
+                "shape_quantity": 100,
+                "shape_rank": 43
               },
-              "total": 714
+              "total": 1489
             },
             "variable_text": "official development assistance",
             "warnings": [
@@ -35519,7 +35798,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "Answered 2 of 3 parts. Net disbursements to all recipients (DAC) from Group of Seven for official development assistance, 1970 to 2024. Current US dollars \u00b7 OECD DAC2a. No series for this query comes from OECD DAC2A. Net disbursements from Group of Seven for official development assistance, 1970 to 2024. Current US dollars \u00b7 OECD DAC1.",
+        "rendered_sentence": "Answered 2 of 3 parts. Net disbursements to all recipients (DAC) from Group of Seven for official development assistance, 1970 to 2024. Current US dollars \u00b7 OECD DAC2a. \"net ODA\" data is not reported for \"World\". Net disbursements from Group of Seven for official development assistance, 1970 to 2024. Current US dollars \u00b7 OECD DAC1.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -35739,7 +36018,7 @@
             "part_index": 1,
             "segment": "heading",
             "states": [],
-            "text": "No series for this query comes from OECD DAC2A."
+            "text": "\"net ODA\" data is not reported for \"World\"."
           },
           {
             "entity_refs": [],
@@ -36029,7 +36308,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "e1867c0b165701c1788df2fb786202b49e158143",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -36044,12 +36323,18 @@
               "coverage": 0,
               "interpret_parts": 0,
               "resolve_entities": 1,
-              "sources": 113
+              "sources": 86
             },
-            "total": 1068
+            "total": 2862
           },
-          "trace_id": "dca58de93a0f46f9af4b81fb1bb2d3af",
-          "warnings": []
+          "trace_id": "0e80c7aa299f42009736db57b176a82a",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
@@ -36086,6 +36371,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7"
                 },
@@ -36154,6 +36447,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7"
                   },
@@ -36397,6 +36698,14 @@
                           ],
                           "question": {
                             "dataset": "provenance/OECDDAC2A",
+                            "entity_readings": {
+                              "Group of Seven": {
+                                "group_id": "GroupOfSeven",
+                                "reading": "node",
+                                "ref": "GroupOfSeven",
+                                "total": "GroupOfSeven"
+                              }
+                            },
                             "entity_words": {
                               "Group of Seven": "G7"
                             },
@@ -36542,6 +36851,14 @@
                         ],
                         "question": {
                           "dataset": "provenance/OECDDAC2A",
+                          "entity_readings": {
+                            "Group of Seven": {
+                              "group_id": "GroupOfSeven",
+                              "reading": "node",
+                              "ref": "GroupOfSeven",
+                              "total": "GroupOfSeven"
+                            }
+                          },
                           "entity_words": {
                             "Group of Seven": "G7"
                           },
@@ -36760,6 +37077,14 @@
                           ],
                           "question": {
                             "dataset": "provenance/OECDDAC2A",
+                            "entity_readings": {
+                              "Group of Seven": {
+                                "group_id": "GroupOfSeven",
+                                "reading": "node",
+                                "ref": "GroupOfSeven",
+                                "total": "GroupOfSeven"
+                              }
+                            },
                             "entity_words": {
                               "Group of Seven": "G7"
                             },
@@ -36905,6 +37230,14 @@
                         ],
                         "question": {
                           "dataset": "provenance/OECDDAC2A",
+                          "entity_readings": {
+                            "Group of Seven": {
+                              "group_id": "GroupOfSeven",
+                              "reading": "node",
+                              "ref": "GroupOfSeven",
+                              "total": "GroupOfSeven"
+                            }
+                          },
                           "entity_words": {
                             "Group of Seven": "G7"
                           },
@@ -37122,7 +37455,7 @@
                     "start_year": 1970
                   }
                 },
-                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -37660,19 +37993,6 @@
                         },
                         "provenance": "carried"
                       }
-                    },
-                    {
-                      "cause": "entry_on_axis",
-                      "code": "carried_choice_not_applied",
-                      "entry": {
-                        "axis": "measure_basis",
-                        "option_id": "measure_basis:net",
-                        "origin": {
-                          "choice_id": "spec_83b533b617eac833c2baa877335d11d3:measure_basis",
-                          "kind": "choice"
-                        },
-                        "provenance": "carried"
-                      }
                     }
                   ],
                   "entries": [
@@ -38162,7 +38482,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -40287,35 +40607,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 14,
-                "bind": 95,
-                "composite_plans": 92,
-                "jev_bind": 102,
-                "materialise": 116,
-                "options": 69,
-                "phase_bind": 53,
+                "answer": 683,
+                "bind": 11,
+                "composite_plans": 195,
+                "jev_bind": 208,
+                "materialise": 808,
+                "options": 163,
+                "phase_bind": 84,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
                 "phase_materialise": 4,
-                "phase_outcome": 49,
-                "phase_place_bindings": 34,
+                "phase_outcome": 116,
+                "phase_place_bindings": 3,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 11,
+                "phase_resolve_places": 1,
+                "phase_settle": 9,
                 "phase_unit_hold_shape": 0,
                 "recall": 6,
-                "shape": 411,
-                "shape_admission": 119,
+                "shape": 410,
+                "shape_admission": 9,
                 "shape_arcs": 1,
-                "shape_denominators": 0,
-                "shape_groups": 218,
-                "shape_labels": 3,
+                "shape_denominators": 170,
+                "shape_groups": 109,
+                "shape_labels": 1,
                 "shape_probe": 0,
                 "shape_quantity": 0,
-                "shape_rank": 66
+                "shape_rank": 31
               },
-              "total": 1056
+              "total": 2701
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -40359,6 +40679,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC2A",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7"
                 },
@@ -40439,6 +40767,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC2A",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7"
                   },
@@ -40647,7 +40983,7 @@
                     "start_year": 1975
                   }
                 },
-                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -42737,7 +43073,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -44838,42 +45174,47 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2024,
+                  "gaps_known": true,
+                  "start_year": 1975
+                }
               },
               "spec_id": "spec_f0029c472f70963f60589effd8d2ad94"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 63,
+                "answer": 526,
                 "bind": 8,
-                "jev_bind": 172,
-                "materialise": 46,
-                "options": 10,
-                "phase_bind": 69,
+                "jev_bind": 239,
+                "materialise": 369,
+                "options": 71,
+                "phase_bind": 98,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 3,
-                "phase_outcome": 75,
-                "phase_place_bindings": 41,
+                "phase_materialise": 4,
+                "phase_outcome": 661,
+                "phase_place_bindings": 202,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 11,
+                "phase_resolve_places": 0,
+                "phase_settle": 33,
                 "phase_unit_hold_shape": 0,
-                "recall": 5,
-                "shape": 261,
-                "shape_admission": 7,
-                "shape_arcs": 1,
+                "recall": 512,
+                "shape": 126,
+                "shape_admission": 3,
+                "shape_arcs": 2,
                 "shape_availability": 1,
                 "shape_denominators": 0,
-                "shape_groups": 162,
+                "shape_groups": 77,
                 "shape_labels": 0,
                 "shape_probe": 0,
                 "shape_quantity": 1,
-                "shape_rank": 38
+                "shape_rank": 35
               },
-              "total": 765
+              "total": 2849
             },
             "variable_text": "imputed multilateral ODA",
             "warnings": [
@@ -45356,7 +45697,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "e1867c0b165701c1788df2fb786202b49e158143",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -45370,12 +45711,18 @@
               "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 0,
-              "sources": 273
+              "sources": 1110
             },
-            "total": 420
+            "total": 1680
           },
-          "trace_id": "c214036dfd204ab39f32c591777fe0c4",
-          "warnings": []
+          "trace_id": "8422bbf3ab7241d498dc8d466156f32f",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
@@ -45412,6 +45759,14 @@
               ],
               "question": {
                 "dataset": "provenance/OECDDAC1",
+                "entity_readings": {
+                  "Group of Seven": {
+                    "group_id": "GroupOfSeven",
+                    "reading": "node",
+                    "ref": "GroupOfSeven",
+                    "total": "GroupOfSeven"
+                  }
+                },
                 "entity_words": {
                   "Group of Seven": "G7"
                 },
@@ -45422,6 +45777,19 @@
                 ],
                 "noted_words": [
                   "official development assistance"
+                ],
+                "stated_scope": [
+                  {
+                    "axis": "provider",
+                    "option_id": "provider:inclusive",
+                    "origin": {
+                      "end": 130,
+                      "kind": "text",
+                      "start": 100,
+                      "text": "including imputed multilateral"
+                    },
+                    "provenance": "explicit"
+                  }
                 ],
                 "whole_named": [],
                 "whole_sides": []
@@ -45480,6 +45848,14 @@
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC1",
+                  "entity_readings": {
+                    "Group of Seven": {
+                      "group_id": "GroupOfSeven",
+                      "reading": "node",
+                      "ref": "GroupOfSeven",
+                      "total": "GroupOfSeven"
+                    }
+                  },
                   "entity_words": {
                     "Group of Seven": "G7"
                   },
@@ -45490,6 +45866,19 @@
                   ],
                   "noted_words": [
                     "official development assistance"
+                  ],
+                  "stated_scope": [
+                    {
+                      "axis": "provider",
+                      "option_id": "provider:inclusive",
+                      "origin": {
+                        "end": 130,
+                        "kind": "text",
+                        "start": 100,
+                        "text": "including imputed multilateral"
+                      },
+                      "provenance": "explicit"
+                    }
                   ],
                   "whole_named": [],
                   "whole_sides": []
@@ -45723,6 +46112,14 @@
                           ],
                           "question": {
                             "dataset": "provenance/OECDDAC1",
+                            "entity_readings": {
+                              "Group of Seven": {
+                                "group_id": "GroupOfSeven",
+                                "reading": "node",
+                                "ref": "GroupOfSeven",
+                                "total": "GroupOfSeven"
+                              }
+                            },
                             "entity_words": {
                               "Group of Seven": "G7"
                             },
@@ -45733,6 +46130,19 @@
                             ],
                             "noted_words": [
                               "official development assistance"
+                            ],
+                            "stated_scope": [
+                              {
+                                "axis": "provider",
+                                "option_id": "provider:inclusive",
+                                "origin": {
+                                  "end": 130,
+                                  "kind": "text",
+                                  "start": 100,
+                                  "text": "including imputed multilateral"
+                                },
+                                "provenance": "explicit"
+                              }
                             ],
                             "whole_named": [],
                             "whole_sides": []
@@ -45977,6 +46387,14 @@
                           ],
                           "question": {
                             "dataset": "provenance/OECDDAC1",
+                            "entity_readings": {
+                              "Group of Seven": {
+                                "group_id": "GroupOfSeven",
+                                "reading": "node",
+                                "ref": "GroupOfSeven",
+                                "total": "GroupOfSeven"
+                              }
+                            },
                             "entity_words": {
                               "Group of Seven": "G7"
                             },
@@ -45987,6 +46405,19 @@
                             ],
                             "noted_words": [
                               "official development assistance"
+                            ],
+                            "stated_scope": [
+                              {
+                                "axis": "provider",
+                                "option_id": "provider:inclusive",
+                                "origin": {
+                                  "end": 130,
+                                  "kind": "text",
+                                  "start": 100,
+                                  "text": "including imputed multilateral"
+                                },
+                                "provenance": "explicit"
+                              }
                             ],
                             "whole_named": [],
                             "whole_sides": []
@@ -46210,7 +46641,7 @@
                     "start_year": 1970
                   }
                 },
-                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -47243,7 +47674,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_6773718278470751",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -49357,42 +49788,47 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2025,
+                  "gaps_known": true,
+                  "start_year": 1960
+                }
               },
               "spec_id": "spec_83b533b617eac833c2baa877335d11d3"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 13,
-                "bind": 12,
-                "jev_bind": 111,
-                "materialise": 13,
-                "options": 16,
-                "phase_bind": 34,
+                "answer": 20,
+                "bind": 16,
+                "jev_bind": 69,
+                "materialise": 16,
+                "options": 532,
+                "phase_bind": 52,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 8,
-                "phase_outcome": 31,
-                "phase_place_bindings": 6,
+                "phase_materialise": 11,
+                "phase_outcome": 288,
+                "phase_place_bindings": 27,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 7,
+                "phase_resolve_places": 1,
+                "phase_settle": 20,
                 "phase_unit_hold_shape": 0,
-                "recall": 3,
-                "shape": 158,
+                "recall": 363,
+                "shape": 248,
                 "shape_admission": 2,
-                "shape_arcs": 1,
-                "shape_availability": 0,
-                "shape_denominators": 0,
-                "shape_groups": 76,
+                "shape_arcs": 2,
+                "shape_availability": 4,
+                "shape_denominators": 1,
+                "shape_groups": 147,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 63,
-                "shape_rank": 12
+                "shape_quantity": 64,
+                "shape_rank": 22
               },
-              "total": 412
+              "total": 1664
             },
             "variable_text": "official development assistance",
             "warnings": [
@@ -49400,6 +49836,18 @@
                 "code": "retrieval_score_weak",
                 "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
                 "severity": "info"
+              },
+              {
+                "code": "stated_choice_not_applied",
+                "message": "The question asks for bilateral plus imputed multilateral on the provider axis, but this answer counts bilateral plus core contributions to multilaterals: the dataset already counts core contributions to multilaterals, which that scope would count twice.",
+                "params": {
+                  "axis": "provider",
+                  "cause": "contributions_counted",
+                  "served": "provider:contributions",
+                  "stated": "provider:inclusive"
+                },
+                "severity": "info",
+                "spec_id": "spec_83b533b617eac833c2baa877335d11d3"
               }
             ]
           }
@@ -49615,8 +50063,8 @@
   "task": "share-g7-africa-of-g7-developing-inclusive",
   "translation": {
     "answers": [
-      "651a4a2afa279271",
-      "930138430981ec22"
+      "0b393eb06735848e",
+      "3b308609d0d65968"
     ],
     "resolved": {}
   }

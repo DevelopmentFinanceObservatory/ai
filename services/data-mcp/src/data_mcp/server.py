@@ -181,14 +181,6 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
                 "a flow side the ask lists member by member, as a role word, e.g. "
                 "['creditor'] for 'by creditor'."
             ),
-            "parts.operations": (
-                "what the question asks to compute, in the user's order, e.g. a rank for 'top 5'."
-            ),
-            "parts.operations.over": (
-                "origin for givers, destination for receivers, category for a breakdown "
-                "such as sectors."
-            ),
-            "parts.operations.target_year": "the year a forecast projects to.",
             "parts.sources": (
                 "publishers or datasets the user names, with exclude for one to leave out."
             ),

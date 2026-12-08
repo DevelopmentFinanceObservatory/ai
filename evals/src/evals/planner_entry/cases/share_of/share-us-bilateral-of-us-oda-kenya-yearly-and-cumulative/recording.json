@@ -1,28 +1,28 @@
 {
   "answers": [
-    "0abcb2d58760f62e",
-    "0d12ae616f0c84c0",
+    "1b41b09bf1c33bf0",
+    "2a2b9387d8078e6f",
+    "35ac4713001f0723",
     "38390ba50b76ea2f",
-    "4e68d1c9676b7ea1",
+    "41f4a42766ed094c",
     "65b55e8a38744e65",
-    "89226df12e7ba677",
-    "9099e045960c63ae",
-    "9c4941a145521a2b",
-    "b076e9ccad77d481"
+    "75abe6b9e928f332",
+    "ceae3279ea58acf4",
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-02T10:52:38+00:00",
+  "recorded_at": "2026-12-08T09:40:16+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "bfc7131534179624c97386d8f5b6a843b46df6c6",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 6425,
-            "jev_output_tokens": 1269,
+            "jev_input_tokens": 7844,
+            "jev_output_tokens": 1458,
             "output_tokens": 0
           },
           "timed_out": false,
@@ -30,58 +30,495 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0,
-              "resolve_entities": 599
+              "interpret_parts": 1,
+              "resolve_entities": 0,
+              "sources": 260
             },
-            "total": 7049
+            "total": 1859
           },
-          "trace_id": "b20c21b88f134dc7ab35d0b577a77a2d",
-          "warnings": []
+          "trace_id": "820ca0599bae433c89e96d02cb6ce12d",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
           {
-            "assumptions": [],
-            "dataset_options": [
-              {
-                "dataset": {
-                  "label": "OECD Creditor Reporting System (CRS)",
-                  "ref": "provenance/OECDCreditorReportingSystem"
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
                 },
-                "input": {
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Net"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC2A",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "origin",
+                  "destination"
+                ],
+                "noted_words": [
+                  "oda"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                  "on": "part",
+                  "severity": "info"
+                }
+              ],
+              "window": "named"
+            },
+            "assumptions": [],
+            "departures": [],
+            "entity_refs": [
+              {
+                "refs": [
+                  "country/USA"
+                ],
+                "text": "United States"
+              },
+              {
+                "refs": [
+                  "country/KEN"
+                ],
+                "text": "Kenya"
+              }
+            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Net"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC2A",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "origin",
+                    "destination"
+                  ],
+                  "noted_words": [
+                    "oda"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "on": "part",
+                    "severity": "info"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/KEN"
+                  ],
+                  "origin": [
+                    "country/USA"
+                  ]
+                },
+                "facets": {
+                  "provenance": {
+                    "ref": "provenance/ONEDAC2aBilateral",
+                    "state": "value"
+                  }
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2023,
+                  "kind": "range",
+                  "start_year": 2015
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Net",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "bilateral ODA"
+            },
+            "operations": [],
+            "restatement": {
+              "entities": [
+                {
+                  "role_text": "from",
+                  "text": "United States"
+                },
+                {
+                  "role_text": "to",
+                  "text": "Kenya"
+                }
+              ],
+              "operations": [],
+              "sources": [],
+              "time_text": "2015 to 2023",
+              "variable_text": "bilateral ODA"
+            },
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "net disbursements",
+                "request": {
                   "entries": [
                     {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/KEN"
+                          ],
+                          "origin": [
+                            "country/USA"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2023,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
                           {
-                            "role_text": "from",
-                            "text": "United States"
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
                           },
                           {
-                            "role_text": "to",
-                            "text": "Kenya"
-                          }
-                        ],
-                        "operations": [
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
                           {
-                            "over": "destination",
-                            "phrase": "share of total US ODA",
-                            "verb": "share_of"
-                          }
-                        ],
-                        "sources": [
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
                           {
-                            "polarity": "include",
-                            "ref": "provenance/OECDCreditorReportingSystem",
-                            "text": "OECD Creditor Reporting System (CRS)"
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
                           }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "origin",
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/KEN"
+                            ],
+                            "origin": [
+                              "country/USA"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2023,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_27e89c3bdbb8cb4c7e10dbef1f4e6c65",
+                          "spec_5e8297e6463113fcc13d2508bb1ff10a"
                         ],
-                        "time_text": "2015 to 2023",
-                        "variable_text": "bilateral ODA"
-                      }
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "variable_text": "bilateral ODA"
                     },
                     {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Net"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC1",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "origin"
+                          ],
+                          "noted_words": [
+                            "oda"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_12e1f5a4bbc3e99a190aeb51fa26f1c9",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
                       "assumptions": [],
                       "entry_kind": "identity",
                       "identity": {
@@ -145,71 +582,58 @@
                   ],
                   "kind": "dataset_resubmit"
                 },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2015,
-                  2016,
-                  2017,
-                  2018,
-                  2019,
-                  2020,
-                  2021,
-                  2022,
-                  2023
-                ]
-              }
-            ],
-            "departures": [
-              {
-                "asked": "share of total US ODA",
-                "code": "operation_not_applied",
-                "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
-              }
-            ],
-            "entity_refs": [
-              {
-                "refs": [
-                  "country/USA"
-                ],
-                "text": "United States"
+                "series": 78,
+                "status": "offered",
+                "years": {
+                  "first": 2015,
+                  "last": 2023
+                }
               },
               {
-                "refs": [
-                  "country/KEN"
-                ],
-                "text": "Kenya"
-              }
-            ],
-            "operations": [
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
               {
-                "over": "destination",
-                "phrase": "share of total US ODA",
-                "verb": "share_of"
+                "current": true,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "measure_label": "net disbursements (bilateral flows)",
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2015,
+                  "last": 2023
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "reason": "no_data",
+                "status": "greyed"
               }
             ],
-            "restatement": {
-              "entities": [
-                {
-                  "role_text": "from",
-                  "text": "United States"
-                },
-                {
-                  "role_text": "to",
-                  "text": "Kenya"
-                }
-              ],
-              "operations": [
-                {
-                  "over": "destination",
-                  "phrase": "share of total US ODA",
-                  "verb": "share_of"
-                }
-              ],
-              "sources": [],
-              "time_text": "2015 to 2023",
-              "variable_text": "bilateral ODA"
-            },
             "spec": {
               "definition": {
                 "identity": {
@@ -288,7 +712,7 @@
                     "start_year": 2015
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -1276,7 +1700,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -3401,35 +3825,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 65,
-                "bind": 91,
-                "composite_plans": 2,
-                "dataset_offers": 382,
-                "materialise": 331,
-                "options": 215,
-                "phase_bind": 28,
+                "answer": 34,
+                "bind": 15,
+                "composite_plans": 1,
+                "jev_bind": 129,
+                "materialise": 197,
+                "options": 306,
+                "phase_bind": 35,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 373,
-                "phase_place_bindings": 6,
+                "phase_materialise": 6,
+                "phase_outcome": 162,
+                "phase_place_bindings": 1,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 23,
+                "phase_settle": 16,
                 "phase_unit_hold_shape": 0,
-                "recall": 531,
-                "shape": 1660,
-                "shape_admission": 645,
+                "recall": 332,
+                "shape": 609,
+                "shape_admission": 19,
                 "shape_arcs": 2,
-                "shape_denominators": 2,
-                "shape_groups": 28,
+                "shape_denominators": 0,
+                "shape_groups": 10,
                 "shape_labels": 0,
-                "shape_probe": 190,
-                "shape_quantity": 376,
-                "shape_rank": 45
+                "shape_probe": 165,
+                "shape_quantity": 1,
+                "shape_rank": 21
               },
-              "total": 3712
+              "total": 1843
             },
             "variable_text": "bilateral ODA",
             "warnings": [
@@ -3441,239 +3865,62 @@
             ]
           },
           {
-            "assumptions": [],
-            "dataset_options": [
-              {
-                "dataset": {
-                  "label": "OECD Creditor Reporting System (CRS)",
-                  "ref": "provenance/OECDCreditorReportingSystem"
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
                 },
-                "input": {
-                  "entries": [
-                    {
-                      "assumptions": [],
-                      "entry_kind": "identity",
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/KEN"
-                          ],
-                          "origin": [
-                            "country/USA"
-                          ]
-                        },
-                        "facets": {
-                          "provenance": {
-                            "ref": "provenance/ONEDAC2aBilateral",
-                            "state": "value"
-                          }
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2023,
-                          "kind": "range",
-                          "start_year": 2015
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "ref": "DAC2aAidType206",
-                              "state": "value"
-                            },
-                            "property": "dac2aAidType"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "dacTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Net",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "operations": [
-                        {
-                          "over": "destination",
-                          "phrase": "share of total US ODA",
-                          "verb": "share_of"
-                        }
-                      ],
-                      "variable_text": "bilateral ODA"
-                    },
-                    {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "from",
-                            "text": "United States"
-                          }
-                        ],
-                        "operations": [],
-                        "sources": [
-                          {
-                            "polarity": "include",
-                            "ref": "provenance/OECDCreditorReportingSystem",
-                            "text": "OECD Creditor Reporting System (CRS)"
-                          }
-                        ],
-                        "time_text": "2015 to 2023",
-                        "variable_text": "total ODA"
-                      }
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
                 },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2015,
-                  2016,
-                  2017,
-                  2018,
-                  2019,
-                  2020,
-                  2021,
-                  2022,
-                  2023
-                ]
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Net"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC1",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "origin"
+                ],
+                "noted_words": [
+                  "oda"
+                ],
+                "whole_named": [],
+                "whole_sides": []
               },
-              {
-                "dataset": {
-                  "label": "OECD DAC2a",
-                  "ref": "provenance/OECDDAC2A"
-                },
-                "input": {
-                  "entries": [
-                    {
-                      "assumptions": [],
-                      "entry_kind": "identity",
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/KEN"
-                          ],
-                          "origin": [
-                            "country/USA"
-                          ]
-                        },
-                        "facets": {
-                          "provenance": {
-                            "ref": "provenance/ONEDAC2aBilateral",
-                            "state": "value"
-                          }
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2023,
-                          "kind": "range",
-                          "start_year": 2015
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "ref": "DAC2aAidType206",
-                              "state": "value"
-                            },
-                            "property": "dac2aAidType"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "dacTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Net",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "operations": [
-                        {
-                          "over": "destination",
-                          "phrase": "share of total US ODA",
-                          "verb": "share_of"
-                        }
-                      ],
-                      "variable_text": "bilateral ODA"
-                    },
-                    {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "from",
-                            "text": "United States"
-                          }
-                        ],
-                        "operations": [],
-                        "sources": [
-                          {
-                            "polarity": "include",
-                            "ref": "provenance/OECDDAC2A",
-                            "text": "OECD DAC2a"
-                          }
-                        ],
-                        "time_text": "2015 to 2023",
-                        "variable_text": "total ODA"
-                      }
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
-                },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2015,
-                  2016,
-                  2017,
-                  2018,
-                  2019,
-                  2020,
-                  2021,
-                  2022,
-                  2023
-                ]
-              }
-            ],
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "measure": "measure_12e1f5a4bbc3e99a190aeb51fa26f1c9",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                  "on": "part",
+                  "severity": "info"
+                }
+              ],
+              "window": "named"
+            },
+            "assumptions": [],
             "departures": [],
             "entity_refs": [
               {
@@ -3683,6 +3930,122 @@
                 "text": "United States"
               }
             ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Net"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC1",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "origin"
+                  ],
+                  "noted_words": [
+                    "oda"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "measure": "measure_12e1f5a4bbc3e99a190aeb51fa26f1c9",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "on": "part",
+                    "severity": "info"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "origin": [
+                    "country/USA"
+                  ]
+                },
+                "facets": {
+                  "provenance": {
+                    "ref": "provenance/ONEOECDHeadlineODA",
+                    "state": "value"
+                  }
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2023,
+                  "kind": "range",
+                  "start_year": 2015
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC1AidType1010",
+                      "state": "value"
+                    },
+                    "property": "dac1AidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Net",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "total ODA"
+            },
             "operations": [],
             "restatement": {
               "entities": [
@@ -3696,6 +4059,695 @@
               "time_text": "2015 to 2023",
               "variable_text": "total ODA"
             },
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "net disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Net"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2A",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "origin",
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "oda"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/KEN"
+                          ],
+                          "origin": [
+                            "country/USA"
+                          ]
+                        },
+                        "facets": {
+                          "provenance": {
+                            "ref": "provenance/ONEDAC2aBilateral",
+                            "state": "value"
+                          }
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2023,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2aAidType206",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "variable_text": "bilateral ODA"
+                    },
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "origin": [
+                            "country/USA"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2023,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC1",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "origin"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_12e1f5a4bbc3e99a190aeb51fa26f1c9",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "identity": {
+                          "entities": {
+                            "origin": [
+                              "country/USA"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEOECDHeadlineODA",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2023,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC1AidType1010",
+                                "state": "value"
+                              },
+                              "property": "dac1AidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_6898ef53554522955eed10b7d5779d6d",
+                          "spec_d0efd98ed8f7a20f188feec8892a1099",
+                          "spec_f24e766a2686114198764c02f23cb4cb"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC1",
+                            "ref": "provenance/OECDDAC1"
+                          }
+                        ]
+                      },
+                      "variable_text": "total ODA"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 5208,
+                "status": "offered",
+                "years": {
+                  "first": 2015,
+                  "last": 2023
+                }
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "measure_label": "OECD headline ODA",
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2015,
+                  "last": 2023
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "measure_label": "net disbursements (bilateral flows)",
+                "request": {
+                  "entries": [
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Net"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2A",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "origin",
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "oda"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/KEN"
+                          ],
+                          "origin": [
+                            "country/USA"
+                          ]
+                        },
+                        "facets": {
+                          "provenance": {
+                            "ref": "provenance/ONEDAC2aBilateral",
+                            "state": "value"
+                          }
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2023,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2aAidType206",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "variable_text": "bilateral ODA"
+                    },
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "origin": [
+                            "country/USA"
+                          ]
+                        },
+                        "facets": {
+                          "provenance": {
+                            "ref": "provenance/ONEDAC2aBilateral",
+                            "state": "value"
+                          }
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2023,
+                          "kind": "range",
+                          "start_year": 2015
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2aAidType206",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC1",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "origin"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_12e1f5a4bbc3e99a190aeb51fa26f1c9",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "identity": {
+                          "entities": {
+                            "origin": [
+                              "country/USA"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEOECDHeadlineODA",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2023,
+                            "kind": "range",
+                            "start_year": 2015
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC1AidType1010",
+                                "state": "value"
+                              },
+                              "property": "dac1AidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_6898ef53554522955eed10b7d5779d6d",
+                          "spec_d0efd98ed8f7a20f188feec8892a1099",
+                          "spec_f24e766a2686114198764c02f23cb4cb"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC1",
+                            "ref": "provenance/OECDDAC1"
+                          }
+                        ]
+                      },
+                      "variable_text": "total ODA"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2015,
+                  "last": 2023
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "reason": "no_data",
+                "status": "greyed"
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -3771,7 +4823,7 @@
                     "start_year": 2015
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -4787,7 +5839,7 @@
                   "splices_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -6902,36 +7954,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 89,
-                "bind": 282,
-                "composite_plans": 2408,
-                "dataset_offers": 266,
-                "materialise": 203,
-                "options": 337,
-                "phase_bind": 19,
+                "answer": 18,
+                "bind": 20,
+                "composite_plans": 457,
+                "jev_bind": 147,
+                "materialise": 14,
+                "options": 80,
+                "phase_bind": 26,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 11,
-                "phase_outcome": 705,
-                "phase_place_bindings": 3,
+                "phase_materialise": 10,
+                "phase_outcome": 148,
+                "phase_place_bindings": 23,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 54,
+                "phase_resolve_places": 0,
+                "phase_settle": 10,
                 "phase_unit_hold_shape": 0,
-                "recall": 529,
-                "shape": 1519,
-                "shape_admission": 4,
-                "shape_arcs": 129,
-                "shape_denominators": 7,
-                "shape_groups": 156,
-                "shape_labels": 13,
-                "shape_probe": 906,
-                "shape_probe_coverage": 330,
-                "shape_quantity": 101,
-                "shape_rank": 149
+                "recall": 7,
+                "shape": 813,
+                "shape_admission": 3,
+                "shape_arcs": 1,
+                "shape_denominators": 1,
+                "shape_groups": 197,
+                "shape_labels": 16,
+                "shape_probe": 120,
+                "shape_probe_coverage": 12,
+                "shape_quantity": 68,
+                "shape_rank": 304
               },
-              "total": 6426
+              "total": 1773
             },
             "variable_text": "total ODA",
             "warnings": [
@@ -6947,7 +7999,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "United States' net disbursements (bilateral flows) to Kenya for official development assistance, 2015 to 2023. Current US dollars \u00b7 OECD DAC2a. You asked for a share. This shows the amounts behind it, because Search does not compute shares. United States' OECD headline ODA for official development assistance, 2015 to 2023. Current US dollars \u00b7 OECD DAC1.",
+        "rendered_sentence": "United States' net disbursements (bilateral flows) to Kenya for official development assistance, 2015 to 2023. Current US dollars \u00b7 OECD DAC2a. United States' OECD headline ODA for official development assistance, 2015 to 2023. Current US dollars \u00b7 OECD DAC1.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -7146,22 +8198,6 @@
             "segment": "byline",
             "states": [],
             "text": "."
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": " "
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
           },
           {
             "entity_refs": [],
@@ -7383,13 +8419,6 @@
               "text": "Kenya"
             }
           ],
-          "operations": [
-            {
-              "over": "destination",
-              "phrase": "share of total US ODA",
-              "verb": "share_of"
-            }
-          ],
           "time": "2015 to 2023",
           "variable": "bilateral ODA"
         },
@@ -7411,8 +8440,8 @@
   "task": "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative",
   "translation": {
     "answers": [
-      "7268a0935b5a3d82",
-      "f903e82bb7513ba8"
+      "4b6687e5177d45db",
+      "71f9be333bd2a9f6"
     ],
     "resolved": {}
   }

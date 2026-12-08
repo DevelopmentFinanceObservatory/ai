@@ -502,6 +502,11 @@ async def _search_role_on_the_part(tools: dict[str, Any], ctx: Any) -> dict[str,
     return await tools["search"](ctx, [part])
 
 
+async def _search_operations_on_the_part(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
+    part = {"variable": "aid", "operations": [{"verb": "rank", "phrase": "top 5 donors"}]}
+    return await tools["search"](ctx, [part])
+
+
 async def _search_string_parts(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
     return await tools["search"](ctx, ["France's total gross ODA"])
 
@@ -554,6 +559,13 @@ async def _recall_unknown_part(tools: dict[str, Any], ctx: Any) -> dict[str, Any
     ("call", "tool", "budget", "loc", "error_type"),
     [
         (_search_role_on_the_part, "search", "search", "parts.0.role", "extra_forbidden"),
+        (
+            _search_operations_on_the_part,
+            "search",
+            "search",
+            "parts.0.operations",
+            "extra_forbidden",
+        ),
         (_search_string_parts, "search", "search", "parts.0", "model_type"),
         (_search_too_many_entities, "search", "search", "parts.0.entities", "too_long"),
         (
@@ -7474,64 +7486,6 @@ async def test_plan_takes_a_party_the_search_held_open_that_an_ask_totals_across
         asks=["Total debt service"],
         ask_breakdowns=[AskBreakdown(ask=0, over=over)],
     )
-
-
-_US_SHARE_OF_KENYA = {
-    "variable": "ODA",
-    "entities": [{"text": "Kenya", "role": "to"}, {"text": "United States", "role": "from"}],
-    "operations": [
-        {"verb": "share_of", "phrase": "share from the United States", "over": "origin"}
-    ],
-}
-
-
-_EACH_DONORS_SHARE_OF_KENYA = {
-    **_US_SHARE_OF_KENYA,
-    "entities": [{"text": "Kenya", "role": "to"}],
-    "open_roles": ["donor"],
-}
-
-
-@pytest.mark.parametrize(
-    ("part", "ask", "taken"),
-    [
-        pytest.param(_US_SHARE_OF_KENYA, "US share of ODA to Kenya", False, id="no-party"),
-        pytest.param(
-            _US_SHARE_OF_KENYA,
-            {"text": "US share of ODA to Kenya", "by": ["donor"]},
-            False,
-            id="named-member-by",
-        ),
-        pytest.param(
-            _US_SHARE_OF_KENYA,
-            {"text": "US share of ODA to Kenya", "over": ["donor"]},
-            True,
-            id="named-member-over",
-        ),
-        pytest.param(
-            _EACH_DONORS_SHARE_OF_KENYA,
-            {"text": "each donor's share", "by": ["donor"]},
-            True,
-            id="held-open-by",
-        ),
-    ],
-)
-async def test_plan_holds_a_share_searchs_side_to_an_ask_totalling_across_it(
-    part: dict[str, Any], ask: str | dict[str, Any], taken: bool
-):
-    # The whole of a share over origin spans every donor, so the ask the
-    # share answers totals across them, which the plan then holds it to. A
-    # search holding donors open lists each, so `by` answers it too.
-    tools, ctx = await _searched(part)
-
-    recorded = tools["plan"]("brief", [ask], ctx)
-
-    if taken:
-        assert recorded[HANDED_OFF] == "plan"
-        return
-    assert recorded["invalid"] == [
-        {"loc": "asks", "type": "share_whole_unstated", "party": "donor/creditor/exporter"}
-    ]
 
 
 @pytest.mark.parametrize("by", ["creditor", "donor"], ids=["one-word", "two-words-for-one-side"])

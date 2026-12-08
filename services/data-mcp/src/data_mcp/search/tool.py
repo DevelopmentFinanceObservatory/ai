@@ -17,9 +17,8 @@ the answer lives in `data_mcp.search.digest`; the shared upstream client lives i
 from __future__ import annotations
 
 import logging
-import unicodedata
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Self
 
 from common.mcp.meta_keys import (
     SEARCH_CONTEXT_META_KEY,
@@ -37,7 +36,6 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
-    field_validator,
     model_validator,
 )
 
@@ -70,13 +68,6 @@ _MAX_SOURCE_TEXT_CHARS = 120
 _MAX_SOURCE_REF_CHARS = 200
 MAX_RAW_QUERY_CHARS = 2000
 _MAX_CARRIED_ENTRIES = 16
-_MAX_PART_OPERATIONS = 8
-_MAX_OPERATION_PHRASE_CHARS = 200
-_MAX_FORECAST_TARGET_YEAR = 2200
-
-# Control characters (newlines among them) and the Unicode line and paragraph
-# separators, which the door refuses in an operation's phrase.
-_LINE_BREAKING_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
 
 # The wall-clock budget for one call to the Search API's resolve route, retries
 # included. It sits above `Settings.upstream_read_timeout_s` (50 s, itself above
@@ -157,58 +148,6 @@ class SearchEntity(BaseModel):
         return self
 
 
-class SearchOperation(BaseModel):
-    """One computation the question asks for over a part's data. Search does not
-    perform it; it opens the axis the operation runs over, so the part returns
-    every value the operation needs."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    verb: Literal["rank", "aggregate", "growth", "share_of", "explain", "forecast", "report"] = (
-        Field(description="what the question asks to compute")
-    )
-    phrase: str = Field(
-        min_length=1,
-        max_length=_MAX_OPERATION_PHRASE_CHARS,
-        description=(
-            "the user's wording for it, on one line, e.g. 'top 5 creditors'. With "
-            "`share_of`, `variable` names the share's numerator measure alone, without "
-            "the share wording (e.g. 'bilateral ODA')"
-        ),
-    )
-    over: Literal["place", "origin", "destination", "category", "year"] | None = Field(
-        default=None,
-        description=(
-            "the axis it runs across: 'origin' for givers (donors, creditors), 'destination' "
-            "for receivers, 'place' for countries, 'category' for a breakdown such as "
-            "sectors, 'year' for time; leave it out when the verb names none"
-        ),
-    )
-    target_year: int | None = Field(
-        default=None,
-        ge=1000,
-        le=_MAX_FORECAST_TARGET_YEAR,
-        description="the year a forecast projects to; set only on a forecast",
-    )
-
-    @field_validator("phrase")
-    @classmethod
-    def _phrase_is_one_line(cls, phrase: str) -> str:
-        if any(unicodedata.category(char) in _LINE_BREAKING_CATEGORIES for char in phrase):
-            raise ValueError(
-                "phrase must not contain control characters, newlines or line separators"
-            )
-        if not phrase.strip():
-            raise ValueError("phrase must not be blank")
-        return phrase
-
-    @model_validator(mode="after")
-    def _target_year_only_on_a_forecast(self) -> Self:
-        if self.target_year is not None and self.verb != "forecast":
-            raise ValueError("target_year is set only on a forecast")
-        return self
-
-
 class SearchSource(BaseModel):
     """One publisher or dataset the user named for a part, to read from or to leave out."""
 
@@ -283,8 +222,8 @@ class SearchPart(BaseModel):
                 "a flow side the ask lists member by member, as a role word, e.g. ['creditor'] "
                 "for 'which creditors' or 'by creditor'; use only for an origin or destination "
                 "side of a flow, never a side one of the entities names. A total across a side "
-                "sends none, runs no operation over it, and names the population the user asked "
-                "for as an entity: 'all donors' covers official and private donors, and a donor "
+                "sends none and names the population the user asked for as an entity: "
+                "'all donors' covers official and private donors, and a donor "
                 "side left unnamed on DAC2a covers official donors only. For a named population, "
                 "search binds the source's published total. Where the source publishes none, "
                 "search says so and returns the members, whose sum is "
@@ -292,17 +231,6 @@ class SearchPart(BaseModel):
                 "donors' on the CRS, search finds no data"
             ),
         )
-    )
-    operations: list[SearchOperation] | None = Field(
-        default=None,
-        min_length=1,
-        max_length=_MAX_PART_OPERATIONS,
-        description=(
-            "what the question asks to compute over this part's data, in the user's order, "
-            "e.g. a rank for 'top 5'; a rank over place, category or year has no flow role, "
-            "while origin is a giving side and destination is a receiving side; leave it out "
-            "when the question asks for none"
-        ),
     )
     sources: list[SearchSource] | None = Field(
         default=None,
@@ -407,10 +335,6 @@ def _wire_part(part: SearchPart) -> dict[str, Any]:
         wire["unit_text"] = part.unit
     if part.open_roles is not None:
         wire["open_roles"] = part.open_roles
-    if part.operations is not None:
-        wire["operations"] = [
-            operation.model_dump(exclude_none=True) for operation in part.operations
-        ]
     if part.sources is not None:
         wire["sources"] = [
             {
@@ -653,12 +577,8 @@ async def search(
     population, search binds the source's published total. Where the source
     publishes none, search says so and returns the members, whose sum is the
     total. Where the source holds no series of that
-    total, such as "official donors" on the CRS, search finds no data. A
-    published total stands in only where no operation runs over its side:
-    any operation whose `over` is `origin` or `destination`, `aggregate`
-    included, opens that flow side and keeps its members, so a
-    total leaves `over` off that side. Keep `open_roles` when the user
-    explicitly asks to break down that side. Search lists "official donors"
+    total, such as "official donors" on the CRS, search finds no data.
+    Search lists "official donors"
     member by member only where the dataset holds no private donors, and
     otherwise refuses `entity_role_not_admitted`: open the donor side, read it
     with get_data and its party columns, and keep the rows whose
@@ -666,18 +586,11 @@ async def search(
     `financingProvider_party_class` is `official`.
     "Who are Kenya's top 5 creditors?" is `{"variable": "external debt",
     "entities": [{"text": "Kenya", "role": "debtor"}], "open_roles":
-    ["creditor"], "operations": [{"verb": "rank",
-    "phrase": "top 5 creditors", "over": "origin"}]}`. With `share_of`, `variable`
-    names the share's numerator measure alone, without the share wording (e.g.
-    'bilateral ODA'). A rank over place,
-    category or year has no flow side. A worldwide country
-    ranking is a rank `over` "place" with no entity. A donor or creditor
-    ranking uses `origin`; a recipient or debtor ranking uses `destination`.
-    A flow role may contain countries and organisations, so opening it does
-    not restrict the entity type. A scoped country ranking keeps its scope:
-    "top 5 African countries" keeps
-    `{"text": "Africa", "members": true}`, and an explicitly named country
-    stays an entity, independently of the ranking axis. Do not add "World" as
+    ["creditor"]}`. A flow role may contain countries and organisations, so
+    opening it does not restrict the entity type. A ranking among a set's
+    members keeps the set: "top 5 African countries" keeps `{"text":
+    "Africa", "members": true}`, and a country the user names stays an
+    entity. Do not add "World" as
     a stand-in for an open population; retain it when the user asks for the
     World total.
     A `role_text_not_recognised` or `time_text_not_parsed` warning in the

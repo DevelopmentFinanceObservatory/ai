@@ -309,8 +309,9 @@ def check_wholes_span_their_totals(
     The check is open where `over` is empty: an ask the orchestrator handed
     with no party totalled across is not checked, which is right for a
     share by measure, as health ODA within all ODA to one donor and
-    recipient. The orchestrator states `over` for the side a search's
-    `share_of` operation runs over (`harness.tools.asks.breakdowns_missing`).
+    recipient. The orchestrator's `plan` call is refused until each party a
+    search held open is named in the `by` or `over` of some ask
+    (`harness.tools.asks.breakdowns_missing`).
     An ask listing a party in `by` is answered by an output keeping it
     (`_check_asks_keep_their_parties`), which an unkeyed share does not.
 

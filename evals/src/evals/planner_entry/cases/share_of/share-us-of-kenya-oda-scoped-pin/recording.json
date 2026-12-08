@@ -1,26 +1,26 @@
 {
   "answers": [
-    "0d12ae616f0c84c0",
+    "1737295d5606e530",
+    "1b41b09bf1c33bf0",
+    "2a2b9387d8078e6f",
     "38390ba50b76ea2f",
-    "51f78fe3183a4462",
-    "89226df12e7ba677",
-    "9099e045960c63ae",
-    "b076e9ccad77d481",
-    "f3e9788e8387eccb"
+    "41f4a42766ed094c",
+    "8431afb0fdcf886a",
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-04T09:45:34+00:00",
+  "recorded_at": "2026-12-08T09:40:22+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "54f8e6c20d91a80f1325b77a950f1cae491a022d",
+          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 9047,
-            "jev_output_tokens": 1909,
+            "jev_input_tokens": 8725,
+            "jev_output_tokens": 1751,
             "output_tokens": 0
           },
           "timed_out": false,
@@ -29,12 +29,18 @@
               "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 0,
-              "sources": 66
+              "sources": 61
             },
-            "total": 2432
+            "total": 2638
           },
-          "trace_id": "4b0ebec4d3b848199b56a722ca3ed82d",
-          "warnings": []
+          "trace_id": "947eae1d24e643f88acf6fa50b17ed0f",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
@@ -88,225 +94,7 @@
               "window": "named"
             },
             "assumptions": [],
-            "dataset_options": [
-              {
-                "dataset": {
-                  "label": "OECD Creditor Reporting System (CRS)",
-                  "ref": "provenance/OECDCreditorReportingSystem"
-                },
-                "input": {
-                  "entries": [
-                    {
-                      "entry_kind": "identity",
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/KEN"
-                          ],
-                          "origin": [
-                            "country/USA"
-                          ]
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2022,
-                          "kind": "range",
-                          "start_year": 2022
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsCooperationModality"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsPurpose"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSTypeOfFlow10",
-                              "state": "value"
-                            },
-                            "property": "crsTypeOfFlow"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Net",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "operations": [
-                        {
-                          "over": "origin",
-                          "phrase": "share of ODA to Kenya did the United States provide",
-                          "verb": "share_of"
-                        }
-                      ],
-                      "origin": {
-                        "asked": {
-                          "excluded_datasets": [],
-                          "exclusions": [],
-                          "measure": [
-                            {
-                              "axis": "populationType",
-                              "kind": "elected",
-                              "value": "FinancialFlow"
-                            },
-                            {
-                              "axis": "measuredProperty",
-                              "kind": "elected",
-                              "value": "amount"
-                            },
-                            {
-                              "axis": "measurementQualifier",
-                              "kind": "elected",
-                              "value": "Nominal"
-                            },
-                            {
-                              "axis": "financialFlowType",
-                              "kind": "elected",
-                              "value": "Disbursement"
-                            },
-                            {
-                              "axis": "nettingBasis",
-                              "kind": "elected",
-                              "value": "Net"
-                            }
-                          ],
-                          "question": {
-                            "dataset": "provenance/OECDDAC2A",
-                            "entity_words": {},
-                            "members_in_words": false,
-                            "named_sets": [],
-                            "named_sides": [
-                              "origin",
-                              "destination"
-                            ],
-                            "noted_words": [
-                              "oda"
-                            ],
-                            "whole_named": [],
-                            "whole_sides": []
-                          },
-                          "warnings": [],
-                          "window": "named"
-                        },
-                        "assumptions": [],
-                        "identity": {
-                          "entities": {
-                            "destination": [
-                              "country/KEN"
-                            ],
-                            "origin": [
-                              "country/USA"
-                            ]
-                          },
-                          "facets": {
-                            "provenance": {
-                              "ref": "provenance/ONEDAC2aBilateral",
-                              "state": "value"
-                            }
-                          },
-                          "identity_version": "spec1",
-                          "requested_window": {
-                            "end_year": 2022,
-                            "kind": "range",
-                            "start_year": 2022
-                          },
-                          "shape": {
-                            "kind": "statvar_schema",
-                            "measured_property": "amount",
-                            "measurement_qualifier": "Nominal",
-                            "population_type": "FinancialFlow",
-                            "stat_type": "measuredValue"
-                          },
-                          "slots": [
-                            {
-                              "binding": {
-                                "ref": "DAC2aAidType206",
-                                "state": "value"
-                              },
-                              "property": "dac2aAidType"
-                            },
-                            {
-                              "binding": {
-                                "state": "unbound"
-                              },
-                              "property": "dacTypeOfFinance"
-                            },
-                            {
-                              "binding": {
-                                "ref": "Disbursement",
-                                "state": "value"
-                              },
-                              "property": "financialFlowType"
-                            },
-                            {
-                              "binding": {
-                                "ref": "Net",
-                                "state": "value"
-                              },
-                              "property": "nettingBasis"
-                            }
-                          ]
-                        },
-                        "offers": [
-                          "spec_af871397932dba3c913a88e5e9023efd",
-                          "spec_7169fabdb0e89213905d5a2677dd7a2a"
-                        ],
-                        "publishers": [
-                          {
-                            "label": "OECD DAC2A",
-                            "ref": "provenance/OECDDAC2A"
-                          }
-                        ]
-                      },
-                      "variable_text": "ODA"
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
-                },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2022
-                ]
-              }
-            ],
-            "departures": [
-              {
-                "asked": "share of ODA to Kenya did the United States provide",
-                "code": "operation_not_applied",
-                "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
-              }
-            ],
+            "departures": [],
             "entity_refs": [
               {
                 "refs": [
@@ -430,22 +218,10 @@
                   }
                 ]
               },
-              "operations": [
-                {
-                  "over": "origin",
-                  "phrase": "share of ODA to Kenya did the United States provide",
-                  "verb": "share_of"
-                }
-              ],
+              "operations": [],
               "variable_text": "ODA"
             },
-            "operations": [
-              {
-                "over": "origin",
-                "phrase": "share of ODA to Kenya did the United States provide",
-                "verb": "share_of"
-              }
-            ],
+            "operations": [],
             "restatement": {
               "entities": [
                 {
@@ -457,13 +233,7 @@
                   "text": "United States"
                 }
               ],
-              "operations": [
-                {
-                  "over": "origin",
-                  "phrase": "share of ODA to Kenya did the United States provide",
-                  "verb": "share_of"
-                }
-              ],
+              "operations": [],
               "sources": [],
               "time_text": "2022",
               "variable_text": "ODA"
@@ -544,13 +314,7 @@
                           }
                         ]
                       },
-                      "operations": [
-                        {
-                          "over": "origin",
-                          "phrase": "share of ODA to Kenya did the United States provide",
-                          "verb": "share_of"
-                        }
-                      ],
+                      "operations": [],
                       "origin": {
                         "asked": {
                           "excluded_datasets": [],
@@ -805,7 +569,7 @@
                     "start_year": 2022
                   }
                 },
-                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -1532,7 +1296,7 @@
                     },
                     {
                       "axis": "how",
-                      "label": "dac type of finance",
+                      "label": "DAC type of finance",
                       "property": {
                         "label": "DAC type of finance",
                         "ref": "dacTypeOfFinance"
@@ -1699,7 +1463,7 @@
                     },
                     "key": {
                       "axis": "how",
-                      "label": "dac type of finance",
+                      "label": "DAC type of finance",
                       "property": {
                         "label": "DAC type of finance",
                         "ref": "dacTypeOfFinance"
@@ -1763,7 +1527,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_1331d31bedfeae92",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -1871,7 +1635,7 @@
                       "binding_kind": "unbound",
                       "key": {
                         "axis": "how",
-                        "label": "dac type of finance",
+                        "label": "DAC type of finance",
                         "property": {
                           "label": "DAC type of finance",
                           "ref": "dacTypeOfFinance"
@@ -3871,35 +3635,35 @@
             "timing_ms": {
               "by_step": {
                 "answer": 20,
-                "bind": 389,
-                "composite_plans": 0,
-                "jev_bind": 124,
-                "materialise": 59,
-                "options": 30,
-                "phase_bind": 166,
+                "bind": 467,
+                "composite_plans": 1,
+                "jev_bind": 165,
+                "materialise": 33,
+                "options": 44,
+                "phase_bind": 612,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
                 "phase_materialise": 4,
-                "phase_outcome": 255,
-                "phase_place_bindings": 721,
+                "phase_outcome": 220,
+                "phase_place_bindings": 371,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 13,
+                "phase_settle": 11,
                 "phase_unit_hold_shape": 0,
                 "recall": 4,
-                "shape": 635,
-                "shape_admission": 4,
+                "shape": 677,
+                "shape_admission": 5,
                 "shape_arcs": 1,
                 "shape_denominators": 0,
-                "shape_groups": 162,
+                "shape_groups": 178,
                 "shape_labels": 1,
-                "shape_probe": 167,
-                "shape_probe_coverage": 8,
+                "shape_probe": 132,
+                "shape_probe_coverage": 7,
                 "shape_quantity": 1,
-                "shape_rank": 199
+                "shape_rank": 258
               },
-              "total": 2420
+              "total": 2629
             },
             "variable_text": "ODA",
             "warnings": []
@@ -3909,7 +3673,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "United States' net disbursements (bilateral flows) to Kenya for official development assistance in 2022. Current US dollars \u00b7 OECD DAC2a. You asked for a share. This shows the amounts behind it, because Search does not compute shares.",
+        "rendered_sentence": "United States' net disbursements (bilateral flows) to Kenya for official development assistance in 2022. Current US dollars \u00b7 OECD DAC2a.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -4100,22 +3864,6 @@
             "segment": "byline",
             "states": [],
             "text": "."
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": " "
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
           }
         ],
         "skills": {
@@ -4138,13 +3886,6 @@
             {
               "role": "from",
               "text": "United States"
-            }
-          ],
-          "operations": [
-            {
-              "over": "origin",
-              "phrase": "share of ODA to Kenya did the United States provide",
-              "verb": "share_of"
             }
           ],
           "time": "2022",

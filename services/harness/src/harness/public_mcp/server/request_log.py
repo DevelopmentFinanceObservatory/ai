@@ -64,6 +64,12 @@ class RequestLog(Middleware):
     the log line writes it; a resource read's has a fixed name, since a
     `dfo://artifact` URI is a bearer credential.
 
+    A `search` call's span also records which argument names it sent, before any
+    validation, so a refused call is recorded too. The attributes are
+    `dfo.search.argument_keys`, `dfo.search.part_keys` for a list of `parts`, and,
+    where parts carry `operations`, `dfo.search.operation_verbs` and
+    `dfo.search.operation_overs` (`_record_search_arguments`).
+
     The outcome is `ok`, the refusal's code, or the name of the exception the
     call raised. A refusal's code is the one every mounted service writes in
     the result's `_meta` under `REFUSAL_META_KEY` (`common.mcp.refusal.refusal_meta`),
@@ -101,6 +107,8 @@ class RequestLog(Middleware):
         name = _loggable_tool_name(context.message.name)
         subject = f"tool={name}"
         with use_request_span(f"combined mcp tools/call {name}") as span:
+            if context.message.name == "search":
+                _record_search_arguments(span, context.message.arguments)
             try:
                 result = await call_next(context)
             except Exception as exc:
@@ -195,6 +203,84 @@ def _record_refusal(span: RequestSpan, result: ToolResult) -> str:
         status_message=f"{outcome}: {upstream_code}" if upstream_code else outcome,
     )
     return outcome
+
+
+# The verbs and `over` axes a search operation carried. Any other value a caller sends is
+# recorded as `other`, since the span must not hold caller text.
+_OPERATION_VERBS = frozenset(
+    {"rank", "aggregate", "growth", "share_of", "explain", "forecast", "report"}
+)
+_OPERATION_OVERS = frozenset({"place", "origin", "destination", "category", "year"})
+# An argument name is recorded as sent. Any other key is recorded as `?`.
+_KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
+_MAX_KEYS = 16
+_MAX_PARTS = 6
+_MAX_OPERATIONS = 8
+
+
+def _key_names(value: Any) -> list[str]:
+    """The sorted names of the first `_MAX_KEYS` keys of `value`, a name that is no
+    identifier as `?`. An empty list when `value` is no object."""
+    if not isinstance(value, dict):
+        return []
+    keys = [
+        k if isinstance(k, str) and _KEY_NAME.fullmatch(k) else "?" for k in list(value)[:_MAX_KEYS]
+    ]
+    return sorted(keys)
+
+
+def _json_type(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int | float):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    return "array" if isinstance(value, list) else "object"
+
+
+def _closed(value: Any, allowed: frozenset[str]) -> str:
+    return value if isinstance(value, str) and value in allowed else "other"
+
+
+def _record_search_arguments(span: RequestSpan, arguments: Any) -> None:
+    """Record on `span` which argument names a `search` call sent, before any
+    validation, so a refused call is recorded too: `dfo.search.argument_keys`, and for
+    a list of `parts`, `dfo.search.part_keys` (one entry per part, its sorted keys
+    joined by `,`, or its JSON type when it is no object). When parts carry
+    `operations`, `dfo.search.operation_verbs` and `dfo.search.operation_overs` hold
+    each operation's verb and `over`, `none` where `over` is absent or null. Names are
+    recorded only as identifiers, and verbs and `over` values only from the closed
+    sets above. The record is capped at 6 parts, 16 keys per object and 8
+    operations per part. Never raises."""
+    try:
+        attributes: dict[str, Any] = {"dfo.search.argument_keys": tuple(_key_names(arguments))}
+        parts = arguments.get("parts") if isinstance(arguments, dict) else None
+        if isinstance(parts, list):
+            parts = parts[:_MAX_PARTS]
+            attributes["dfo.search.part_keys"] = tuple(
+                ",".join(_key_names(part)) if isinstance(part, dict) else _json_type(part)
+                for part in parts
+            )
+            verbs: list[str] = []
+            overs: list[str] = []
+            for part in parts:
+                operations = part.get("operations") if isinstance(part, dict) else None
+                if not isinstance(operations, list):
+                    continue
+                for operation in operations[:_MAX_OPERATIONS]:
+                    fields = operation if isinstance(operation, dict) else {}
+                    verbs.append(_closed(fields.get("verb"), _OPERATION_VERBS))
+                    over = fields.get("over")
+                    overs.append("none" if over is None else _closed(over, _OPERATION_OVERS))
+            if verbs:
+                attributes["dfo.search.operation_verbs"] = tuple(verbs)
+                attributes["dfo.search.operation_overs"] = tuple(overs)
+        span.set_attributes(attributes)
+    except Exception:
+        logger.debug("failed to record a search call's argument names -- continuing", exc_info=True)
 
 
 # The longest client-supplied string a log line carries, and the most mime types.
