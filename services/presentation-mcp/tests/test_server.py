@@ -50,6 +50,7 @@ from common.mcp import refusal as refusal_module
 from common.mcp.declaration import declared_schema
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, internal_error_message, refusal_text
 from common.service.caller import CALLER_HEADER, supplied_caller
+from common.service.lifecycle import LIFECYCLE
 from common.service.supplied_call import supplying_call
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
@@ -2958,3 +2959,28 @@ def test_refusal_result_renders_each_branch(
     assert result.content[0].text == text
     assert result.structured_content == structured
     assert result.meta == {REFUSAL_META_KEY: {"code": refusal.error, **meta}}
+
+
+async def test_the_lifespan_ends_kept_work_while_its_release_is_still_admitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Work kept past its caller unwinds in the lifespan's shutdown before the holder is
+    put back, so a read of the admitted release as it unwinds still answers."""
+    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
+    seen: list[object] = []
+
+    async def kept_read() -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            try:
+                seen.append(admitted_release().catalog_version)
+            except RuntimeError as exc:
+                seen.append(exc)
+            raise
+
+    async with Client(mcp):
+        LIFECYCLE.keep(asyncio.create_task(kept_read()))
+        await asyncio.sleep(0)
+
+    assert seen == [RELEASE["catalog_version"]]
