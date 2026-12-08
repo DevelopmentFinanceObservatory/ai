@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from typing import Any, get_args
 
 import pytest
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from evals.planner_entry import (
     decide,
     entry,
@@ -45,7 +45,6 @@ from evals.planner_entry import record as recorder
 from evals.planner_entry import recordings as recordings_
 from evals.planner_entry.recordings import CASES_DIR, EVAL_DIR
 from google.genai import Client, types
-from harness.agents.models.settings import agent_thinking_config
 from harness.agents.planner import carried
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.draft.model import Readings
@@ -1310,7 +1309,7 @@ def test_an_unmarked_ask_digests_as_it_did_before_asks_carried_the_mark() -> Non
     # The pinned digest is the one `inputs_digest` gives this task over this recording
     # when no ask is marked.
     assert entry.inputs_digest(task, recording) == (
-        "2320097975b175e97b05d2ee4b02beae2efd8756134cdfb0f2e323706a09e147"
+        "d4f01784ce5112739243b6d950e192d726db4c0abddf55318745337e08e59d7e"
     )
     assert entry.inputs_digest(marked, recording) != entry.inputs_digest(task, recording)
 
@@ -1701,7 +1700,7 @@ def test_a_run_at_another_planner_thinking_level_is_another_experiment(
     monkeypatch: pytest.MonkeyPatch, hydrogen_studio: None
 ) -> None:
     def digest(level: ThinkingLevelName) -> str:
-        monkeypatch.setattr(run, "AGENT_THINKING_CONFIG", agent_thinking_config(level))
+        monkeypatch.setenv("PLANNER_THINKING_LEVEL", level)
         return run.experiment("baseline", model="m", revision="r", run_timeout=300.0)
 
     assert digest("LOW") != digest("HIGH")
@@ -1952,7 +1951,6 @@ def test_a_read_resubmitted_on_other_years_reads_the_block_it_came_from(
     plan = SimpleNamespace(workflow=SimpleNamespace(sources=sources))
     monkeypatch.setattr(house_policy, "load_plan", lambda state: plan)
     monkeypatch.setattr(house_policy, "held_sources", lambda state: {})
-    monkeypatch.setattr(house_policy, "windowed_pins", lambda state: {})
 
     found = house_policy.plan_sources({}, ["spec_years", "spec_other"], {"spec_searched": searched})
 

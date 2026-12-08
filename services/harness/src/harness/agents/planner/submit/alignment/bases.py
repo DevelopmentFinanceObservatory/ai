@@ -75,10 +75,10 @@ from harness.plan.state.plan_slots import (
     AlignedPin,
     PinSource,
     PinVerdict,
-    SessionState,
     WindowedPin,
     dataset_of,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import Breakdown, StatVarReading
 from harness.plan.terms.workflow import SelectedSource
 

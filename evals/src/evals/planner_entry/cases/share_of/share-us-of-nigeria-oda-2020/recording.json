@@ -3547,9 +3547,7 @@
           "time": "2020",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -7032,9 +7030,7 @@
           "time": "2020 to 2020",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-us-of-nigeria-oda-2020",

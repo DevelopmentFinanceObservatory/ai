@@ -4240,9 +4240,7 @@
           "time": "2022",
           "variable": "gross disbursements"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-top-ida-recipients-2022",

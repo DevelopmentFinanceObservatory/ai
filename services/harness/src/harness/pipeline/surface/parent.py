@@ -272,6 +272,9 @@ class ParentSurface:
         default_call_timeout_s: The deadline of an op `call_timeouts` leaves out.
         list_timeout_s: The deadline of reading one server's tools.
         caller: The caller and turn each call is made for.
+        request_meta: The `_meta` each call sends beside the turn's session, read at
+            the call, such as how a verb's digest prints its lists
+            (`common.mcp.meta_keys.DIGEST_LISTS_META_KEY`).
     """
 
     def __init__(
@@ -283,6 +286,7 @@ class ParentSurface:
         default_call_timeout_s: float = DEFAULT_CALL_TIMEOUT_S,
         list_timeout_s: float = DEFAULT_LIST_TIMEOUT_S,
         caller: Callable[[], CallerTurn] = _no_caller,
+        request_meta: Callable[[], Mapping[str, Any]] | None = None,
     ) -> None:
         self._servers = {server.name: server for server in servers}
         self._executors = {server.name: executor(server) for server in servers}
@@ -290,6 +294,7 @@ class ParentSurface:
         self._default_call_timeout_s = default_call_timeout_s
         self._list_timeout_s = list_timeout_s
         self._caller = caller
+        self._request_meta = request_meta
         # The latest listing, or `None` before one.
         self._listing: Listing | None = None
 
@@ -378,7 +383,10 @@ class ParentSurface:
                 arguments=arguments,
                 timeout_s=self._call_timeouts.get(op, self._default_call_timeout_s),
                 caller=self._caller,
-                meta=turn_call_meta(),
+                meta={
+                    **turn_call_meta(),
+                    **(self._request_meta() if self._request_meta is not None else {}),
+                },
                 on_progress=on_progress,
             )
         except ChildCallError as exc:

@@ -6179,9 +6179,7 @@
           "time": "2015 to 2021",
           "variable": "imputed multilateral ODA"
         }
-      ],
-      "question": "What was Japan's total ODA to Indonesia in each year from 2015 to 2021, counting both its bilateral aid and its imputed share of multilateral aid?",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -9432,9 +9430,7 @@
           "time": "2015 to 2021",
           "variable": "official development assistance"
         }
-      ],
-      "question": "Japan's official development assistance to Indonesia, 2015 to 2021",
-      "raw_text": false
+      ]
     }
   ],
   "task": "sum-bilateral-plus-imputed-japan-indonesia",

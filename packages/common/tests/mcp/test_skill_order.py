@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from common.mcp.skills import ordered_skill_ids
+from common.mcp.skills import ordered_skill_ids, skill_ids_named_by
 
 
 def _spec(*skill_ids: str) -> dict[str, Any]:
@@ -56,6 +56,16 @@ def test_ids_no_rendered_spec_names_follow_in_id_order() -> None:
     }
 
     assert ordered_skill_ids(envelope) == ["zeta", "alpha", "beta"]
+
+
+def test_the_ids_some_specs_name_skip_the_rest_and_ids_the_map_lacks() -> None:
+    specs = [_spec("malaria", "oda"), _spec("absent", "oda", "deflators")]
+
+    assert skill_ids_named_by(specs, _skills("deflators", "oda", "malaria", "unnamed")) == [
+        "malaria",
+        "oda",
+        "deflators",
+    ]
 
 
 def test_a_spec_id_the_map_lacks_is_skipped() -> None:

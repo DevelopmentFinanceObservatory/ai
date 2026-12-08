@@ -85,7 +85,7 @@ if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
 # refusal's `fix.accepted` lists. `get_data`'s `place_types` is the harness's
 # and the public schema hides it (`server.PUBLIC_SHAPES`).
 TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
-    "search": ("parts", "raw_query"),
+    "search": ("parts",),
     "get_data": ("spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"),
     "describe": ("ids",),
     "get_skill": ("skill_id", "path", "offset", "digest"),

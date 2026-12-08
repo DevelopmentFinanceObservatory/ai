@@ -20,9 +20,12 @@ from common.apis.dcid import ENTITY_DCID_MARKER
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
-from common.mcp.refusal import render_validation_errors_without_input
+from common.mcp.meta_keys import FRAME_REF_META_KEY
+from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
+from common.mcp.warning_audience import withheld_codes
 from common.moves.rules import FrameFacts, moves_meta, moves_taker
 from common.reading.breakdown_labels import (
+    BREAKDOWN_COLUMN_PREFIX,
     LABELS_READ_DEADLINE_S,
     CellLabels,
     entity_role_columns,
@@ -30,10 +33,11 @@ from common.reading.breakdown_labels import (
 )
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
+from common.service.lifecycle import LIFECYCLE
 from common.service.logging import JSON_FIELDS
 from fastmcp.exceptions import ResourceError
 from fastmcp.tools import ToolResult
-from mcp.types import ResourceLink, TextContent
+from mcp.types import TextContent
 from pydantic import ValidationError
 
 from data_mcp.definitions.holder import get_store
@@ -69,29 +73,30 @@ from data_mcp.get_data.admission import (
     declined_in_background,
 )
 from data_mcp.get_data.digest import (
+    STATISTICS_SERIES_CAP,
     BreakdownLevel,
-    OperationPollNote,
     labelled_warnings,
     render_dcids,
+    stat_vars_with_rows,
     statistics_needs_fetch,
     summed_family,
     warning_refs,
 )
 from data_mcp.get_data.ledger import HeldMint, MintLedger
 from data_mcp.get_data.manifest import (
-    ArtifactEntry,
     DefinitionModel,
     Manifest,
     SeriesStatisticsModel,
     WarningModel,
+    party_totals_left_out,
     strip_manifest,
 )
 from data_mcp.get_data.models import Breakdown
-from data_mcp.get_data.statistics_digest import render_get_data_digest
+from data_mcp.get_data.statistics_digest import render_get_data_digest, summarised
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import facet_issues_from
-from data_mcp.settings import Settings
+from data_mcp.settings import Settings, settings
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import DEADLINE_RETRY_AFTER_S, current_call_budget
@@ -159,19 +164,26 @@ type _MintOutcome = httpx2.Response | ToolRefusal | UpstreamError
 
 @dataclass(eq=False)
 class _OpenPost:
-    """One mint POST still open (`_post_mint`): the task that sends it, the future set
-    when it ends, to its outcome, to `None` when it was never written out, or cancelled
-    when it was written out and ended without one, and how many calls wait on it.
+    """One mint POST still open (`_post_mint`): the task that sends it, whether its
+    body was written out, its ledger slot, when it started, whether its sender's budget
+    waits out apis' synchronous mint, and how many calls wait on it. Every call that
+    waits on it reads how it ended from `task` itself, which is done before its done
+    callback (`_post_ended`) runs.
 
     The POST runs in a task of its own, under its own bound (`_send_mint`), so the call
     that sent it and the calls that joined it wait on it alike, each until its own
     deadline. It runs while any of them waits, and the last to stop waiting closes it,
-    so a POST no call waits on ends when its sender stops waiting, as it did when it
-    ran inside that call. apis runs on a mint whose client went away (`_send_mint`).
+    so a POST no call waits on ends when its sender stops waiting. apis runs on a
+    mint whose client went away (`_send_mint`).
+    A call that stops waiting before the POST answers, sender or joiner alike, refuses
+    by the POST's state at that moment (`left_unanswered`).
     """
 
     task: asyncio.Task[_MintOutcome]
-    ended: asyncio.Future[_MintOutcome | None]
+    written: _WrittenOut
+    held: HeldMint | None
+    started_at: float
+    waits_out_sync_mint: bool
     waiting: int = 0
 
     async def wait(self, timeout_s: float) -> None:
@@ -179,17 +191,56 @@ class _OpenPost:
         other call waits on it."""
         self.waiting += 1
         try:
-            await asyncio.wait({self.ended}, timeout=max(timeout_s, 0.0))
+            await asyncio.wait({self.task}, timeout=max(timeout_s, 0.0))
         finally:
             self.waiting -= 1
             if self.waiting == 0 and not self.task.done():
                 self.task.cancel()
                 await asyncio.wait({self.task})
 
+    def left_unanswered(self, *, spec_id: str, waited_s: float, now: float) -> ToolRefusal:
+        """The refusal of a call that stopped waiting `waited_s` before the POST
+        answered, by the POST's state at `now`.
+
+        A POST still open, since another call waits on it, refuses `mint_rejoinable`:
+        a repeat call joins it. One closed before its body was written out refuses
+        `mint_not_sent`, since apis started nothing. One closed after refuses
+        `mint_unanswered`, since apis may still be running it, for the window its
+        ledger slot holds the request.
+        """
+        if not self.task.done():
+            return ToolRefusal.mint_rejoinable(
+                spec_id=spec_id, waited_s=waited_s, retry_after_s=DEADLINE_RETRY_AFTER_S
+            )
+        if not self.written.sent:
+            return ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+        return ToolRefusal.mint_unanswered(
+            spec_id=spec_id,
+            elapsed_s=now - self.started_at,
+            retry_after_s=_unanswered_retry_after_s(self.held, now=now),
+            waits_out_sync_mint=self.waits_out_sync_mint,
+        )
+
+
+def _unanswered_retry_after_s(held: HeldMint | None, *, now: float) -> float:
+    """The wait a call that got no answer to a written POST is told: what is left at
+    `now` of the window its ledger slot `held` holds the request for, and never less
+    than `DEADLINE_RETRY_AFTER_S`, which is all a POST the ledger does not count, or one
+    whose window has ended, is told."""
+    if held is None:
+        return DEADLINE_RETRY_AFTER_S
+    return max(held.expires_at - now, DEADLINE_RETRY_AFTER_S)
+
 
 # Each mint POST still open, under its caller class and request key (`_post_mint`).
 # Per process. Only the POST that added an entry removes it, when it ends.
 _open_mint_posts: dict[tuple[bool, str], _OpenPost] = {}
+
+
+def _not_sent_at_shutdown(spec_id: str) -> ToolRefusal:
+    """The refusal of a mint call made once the process lifecycle's gate has shut: no
+    POST is sent or joined, so apis started nothing (`mint_not_sent`)."""
+    return ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
 
 
 def _open_post_for(request_key: str, *, joins_outside: bool) -> _OpenPost | None:
@@ -318,52 +369,6 @@ async def _persist_definition(
     return True
 
 
-def _artifact_title(artifact: ArtifactEntry) -> str:
-    """A link title that names the artifact's content once, from its `rendering`."""
-    rendering = artifact.rendering
-    if statistics := rendering.get("statistics"):
-        return f"{statistics} statistics artifact"
-    if file_format := rendering.get("format"):
-        return f"{file_format} artifact"
-    return "artifact"
-
-
-def _artifact_resource_links(manifest: Manifest) -> list[ResourceLink]:
-    """One `ResourceLink` per artifact on `manifest`, from its own `resource_uri`.
-
-    A model reads the link to pull the artifact's download URL when it needs
-    one, so neither the result nor the manifest in structured content carries
-    one. One link
-    per artifact on the narrowed manifest (`_narrowed_to_rendering`): the
-    requested rendering and its statistics.
-    """
-    links = []
-    for artifact in manifest.artifacts:
-        if artifact.resource_uri is None:
-            # Unreachable via `strip_manifest`: `Manifest._attach_artifact_resource_uris`
-            # always derives and sets this field once validation succeeds.
-            raise AssertionError("artifact.resource_uri is unset after strip_manifest")
-        links.append(
-            ResourceLink(
-                type="resource_link",
-                uri=artifact.resource_uri,
-                # Stable and unique within one manifest, unlike `title`.
-                name=artifact.artifact_digest,
-                title=_artifact_title(artifact),
-                description=(
-                    f"Read for the download URL ({artifact.bytes} bytes). "
-                    "The URL does not expire; a GET on it redirects to the bytes."
-                ),
-                # The media type of the JSON document this link resolves to,
-                # not the artifact's own `media_type`.
-                mime_type="application/json",
-                # `size` would mean the resource JSON's own byte count, not
-                # the artifact's `bytes`, so it stays unset.
-            )
-        )
-    return links
-
-
 async def _fetch_statistics_for_digest(
     manifest: Manifest, *, deadline: CallDeadline
 ) -> tuple[list[SeriesStatisticsModel] | None, bool]:
@@ -430,26 +435,54 @@ async def _fetch_statistics_for_digest(
     return series_stats, False
 
 
-async def _fetch_warning_labels(manifest: Manifest, *, deadline: CallDeadline) -> dict[str, str]:
-    """ref -> name for the refs `manifest`'s warnings name (`warning_refs`), read in one
-    `data_mcp.upstream.nodes.describe_nodes` call, for `labelled_warnings`.
+def _label_refs(manifest: Manifest) -> list[str]:
+    """The refs the digest names by label, once each: those `manifest`'s warnings name
+    (`warning_refs`), the identity's entities, the group totals apis left out of the
+    frame (`party_totals_left_out`), and, when the frame holds several StatVars with rows
+    and no more than the digest lists, each StatVar."""
+    refs = list(warning_refs(manifest.warnings))
+    # A trace in another shape is refused when the digest renders; here it labels nothing.
+    with contextlib.suppress(ValidationError):
+        refs.extend(
+            ref for entry in party_totals_left_out(manifest.trace) for ref in entry.entities
+        )
+    entities = manifest.definition.identity.get("entities")
+    if isinstance(entities, Mapping):
+        refs.extend(
+            ref
+            for dcids in entities.values()
+            if isinstance(dcids, list)
+            for ref in dcids
+            if isinstance(ref, str)
+        )
+    stat_vars = stat_vars_with_rows(manifest.trace)
+    if 1 < len(stat_vars) <= STATISTICS_SERIES_CAP:
+        refs.extend(stat_vars)
+    return list(dict.fromkeys(refs))
 
-    The read must end with `_STATISTICS_RESERVE_S` of `deadline` still left. A failed or
-    late read is logged and labels nothing, and a ref the graph does not hold or names
+
+async def _fetch_labels(manifest: Manifest, *, deadline: CallDeadline) -> dict[str, str]:
+    """ref -> name for the refs the digest names (`_label_refs`), read in one
+    `data_mcp.upstream.nodes.describe_nodes` call, for the digest and `labelled_warnings`.
+
+    The read waits at most `LABELS_READ_DEADLINE_S`, so a slow graph cannot hold a
+    finished mint, and must end with `_STATISTICS_RESERVE_S` of `deadline` still left.
+    A failed or late read is logged and labels nothing, and a ref the graph does not hold or names
     nothing gets no label, so the digest names those refs bare.
     """
-    refs = warning_refs(manifest.warnings)
+    refs = _label_refs(manifest)
     if not refs:
         return {}
     dcids = {ref: ref.removeprefix(ENTITY_DCID_MARKER) for ref in refs}
     try:
-        async with asyncio.timeout(deadline.reserving(_STATISTICS_RESERVE_S).remaining()):
-            outcomes = await node_lookup.describe_nodes(list(dcids.values()))
+        wait = min(LABELS_READ_DEADLINE_S, deadline.reserving(_STATISTICS_RESERVE_S).remaining())
+        async with asyncio.timeout(wait):
+            outcomes = await node_lookup.describe_nodes(list(dict.fromkeys(dcids.values())))
     except (UpstreamError, ValueError, TimeoutError) as exc:
         # `ValueError` covers a body off the wire models (`pydantic.ValidationError`)
         # and one answering other dcids than were asked.
         logger.warning(
-            "get_data: could not label the warning refs of %s/%s: %s",
+            "get_data: could not label the refs of %s/%s: %s",
             manifest.definition.spec_id,
             manifest.content_version,
             exc,
@@ -464,19 +497,29 @@ async def _fetch_warning_labels(manifest: Manifest, *, deadline: CallDeadline) -
 
 
 async def _fetch_cell_labels(
-    series_stats: Sequence[SeriesStatisticsModel] | None, *, deadline: CallDeadline
+    series_stats: Sequence[SeriesStatisticsModel] | None,
+    *,
+    known: Mapping[str, str] | None = None,
+    deadline: CallDeadline,
 ) -> CellLabels:
     """The labels of the cells `series_stats` name: the breakdown cells (`stat_var_<axis>`
     entities), and the place and party cells of their role columns
     (`common.reading.breakdown_labels.entity_role_columns`), read through
     `data_mcp.upstream.nodes.describe_nodes` (`common.reading.breakdown_labels.label_cells`).
+    A place or party cell whose ref `known` already labels (`_fetch_labels`) is not
+    read again; the digest names it from `known`.
 
     The read waits at most `LABELS_READ_DEADLINE_S` and must end with
     `_LABELS_RENDER_FLOOR_S` of `deadline` still left. A failed or late batch is logged
     and labels none of its cells, so the digest names them by their values.
     """
+    known = known or {}
     cells = [
-        (entity.role, entity.ref) for series in series_stats or () for entity in series.entities
+        (entity.role, entity.ref)
+        for series in series_stats or ()
+        for entity in series.entities
+        if entity.role.startswith(BREAKDOWN_COLUMN_PREFIX)
+        or not {entity.ref, f"{ENTITY_DCID_MARKER}{entity.ref}"} & known.keys()
     ]
 
     async def read_nodes(dcids: list[str]) -> list[dict[str, Any]]:
@@ -513,7 +556,7 @@ def _mint_json_or_refusal(response: httpx2.Response) -> dict[str, Any] | ToolRes
         # subclasses and neither subclasses the other, so catching `ValueError` covers both.
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the mint response body could not be parsed as JSON: {exc}"
+                detail=unparsed_detail("mint response body", exc)
             )
         )
 
@@ -526,7 +569,7 @@ async def _mint_payload_or_refusal(
     deadline: CallDeadline,
     on_poll: OnPoll | None = None,
     raise_upstream_error: bool = False,
-) -> tuple[dict[str, Any], OperationPollNote | None] | ToolResult:
+) -> dict[str, Any] | ToolResult:
     """The mint route's manifest payload, resolving a 202 operation to completion first.
 
     The mint POST answers 200 with the manifest directly for a request within
@@ -546,16 +589,14 @@ async def _mint_payload_or_refusal(
             an ordinary 200 mint, which never polls at all.
 
     Returns:
-        `(manifest_payload, operation_poll_note)` on success -- `operation_poll_note`
-        is `None` for an ordinary 200 mint, and set for a mint that had to be polled,
-        for `_finish_mint_response` to forward into the digest. A refusal
-        `ToolResult` for a non-JSON body or an unresolved/failed operation.
+        The manifest payload on success, or a refusal `ToolResult` for a non-JSON body
+        or an unresolved/failed operation.
     """
     payload = _mint_json_or_refusal(response)
     if isinstance(payload, ToolResult):
         return payload
     if response.status_code != 202:
-        return payload, None
+        return payload
     resolved = await resolve_operation_response(
         client=client,
         submit_payload=payload,
@@ -566,11 +607,7 @@ async def _mint_payload_or_refusal(
     )
     if isinstance(resolved, ToolResult):
         return resolved
-    return resolved.manifest_payload, OperationPollNote(
-        operation_id=resolved.operation_id,
-        poll_attempts=resolved.poll_attempts,
-        elapsed_s=resolved.elapsed_s,
-    )
+    return resolved.manifest_payload
 
 
 async def _finish_mint_response(
@@ -584,7 +621,6 @@ async def _finish_mint_response(
     settings: Settings,
     deadline: CallDeadline,
     asked_for_kinds: bool = False,
-    operation_poll: OperationPollNote | None = None,
     breakdown: BreakdownLevel | None = None,
 ) -> ToolResult:
     """Turn a mint route's manifest payload into the tool's result, or a refusal.
@@ -639,16 +675,15 @@ async def _finish_mint_response(
             `upstream_response_unusable` a frame holding a flow party role column without
             its kind column: a flow frame without kinds would serve every party total
             beside its parties.
-        operation_poll: Set when `payload` was resolved from a 202 operation rather
-            than an ordinary 200 mint. Forwarded to the digest renderer.
         breakdown: The code system and level this mint summed within, forwarded to
             the digest renderer.
 
     Returns:
         A successful `ToolResult`, or a refusal `ToolResult` when the response cannot
         be turned into one. The successful result's text is the digest, and its `_meta`
-        names the frame's moves when the frame registered (`_moves_meta`), which the
-        combined server renders as the digest's `Next:` line. Its structured content is the
+        names the frame's pair under `FRAME_REF_META_KEY`, from which the combined server
+        writes the digest's frame line, and the frame's moves when the frame registered
+        (`_moves_meta`), which it renders as the digest's `Next:` line. Its structured content is the
         stripped manifest with the frame's reference as `frame_ref`, the frame's
         `role_keys` and `stat_var_count` whenever `materialise_and_register` read or
         parsed the frame, and `summed_stat_var_count` and `summed_stat_var_label`
@@ -659,8 +694,7 @@ async def _finish_mint_response(
     except ValidationError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail="the mint response did not match the manifest shape this service "
-                f"expects: {render_validation_errors_without_input(exc, Manifest)}"
+                detail=shape_mismatch_detail("mint response", exc, Manifest)
             )
         )
     options = resolved_options(options, manifest=manifest)
@@ -696,14 +730,14 @@ async def _finish_mint_response(
     # apis' pair, not `frame_ref`, keys the description: a frame minted with
     # `options.columns`, `options.groupby` or `options.without_party_totals` is held
     # under a pair of its own that apis never stored.
-    (series_stats, statistics_fetch_failed), description, warning_labels = await asyncio.gather(
+    (series_stats, statistics_fetch_failed), description, labels = await asyncio.gather(
         _fetch_statistics_for_digest(manifest, deadline=deadline),
         fetch_version_description(
             spec_id=manifest.definition.spec_id,
             content_version=manifest.content_version,
             deadline=deadline.reserving(_STATISTICS_RESERVE_S),
         ),
-        _fetch_warning_labels(manifest, deadline=deadline),
+        _fetch_labels(manifest, deadline=deadline),
     )
     summed = summed_family(
         manifest,
@@ -713,19 +747,20 @@ async def _finish_mint_response(
     )
     # The digest and the returned manifest carry the same labelled warning messages.
     manifest = manifest.model_copy(
-        update={"warnings": labelled_warnings(manifest.warnings, warning_labels)}
+        update={"warnings": labelled_warnings(manifest.warnings, labels)}
     )
+    if withheld := withheld_codes(manifest.warnings):
+        logger.info("get_data: warnings withheld from the model: %s", ", ".join(withheld))
     render = functools.partial(
         render_get_data_digest,
         manifest=manifest,
-        frame_ref=frame_ref,
-        entity_labels=entity_labels,
+        # This call's own resolution names an entity as the caller asked for it.
+        entity_labels={**labels, **entity_labels},
         dropped_roles=dropped_roles,
         remint_persist_failed=remint_persist_failed,
         degraded_frame=outcome if outcome.status == "degraded" else None,
         series_stats=series_stats,
         statistics_fetch_failed=statistics_fetch_failed,
-        operation_poll=operation_poll,
         breakdown=breakdown,
         description=description,
         summed=summed,
@@ -743,10 +778,15 @@ async def _finish_mint_response(
         if taker is not None:
             with contextlib.suppress(ValueError):
                 label_free = render()
-        meta = _moves_meta(manifest, frame_ref, digest=label_free)
+        meta = _moves_meta(
+            manifest,
+            frame_ref,
+            digest=label_free,
+            summarised=summarised(manifest, series_stats, fetch_failed=statistics_fetch_failed),
+        )
         if taker is not None and meta is not None and label_free is not None:
             await taker.take(meta)
-    cell_labels = await _fetch_cell_labels(series_stats, deadline=deadline)
+    cell_labels = await _fetch_cell_labels(series_stats, known=labels, deadline=deadline)
     if label_free is not None and not cell_labels.labels:
         # No cell was labelled, so the label-free render is the digest.
         content = label_free
@@ -754,7 +794,11 @@ async def _finish_mint_response(
         try:
             content = render(cell_labels=cell_labels)
         except ValueError as exc:
-            return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
+            return to_tool_result(
+                ToolRefusal.upstream_response_unusable(
+                    detail=shape_mismatch_detail("mint response", exc)
+                )
+            )
     # The harness reads the stripped manifest and the frame's role keys and StatVar
     # count from structured content. The combined server drops structured content from
     # a successful result, so the digest must stand alone for an outside model.
@@ -779,17 +823,20 @@ async def _finish_mint_response(
     # (`harness.cards.units.card.unit_card`).
     structured_content["entity_labels"] = dict(entity_labels)
     return ToolResult(
-        # The digest text stays first, so `text_of(result)` -- which reads
-        # `content[0]` -- keeps working; the resource links follow it.
-        content=[TextContent(type="text", text=content), *_artifact_resource_links(manifest)],
+        # The digest is the one block: the public parent ends it with the frame line. The
+        # artifacts reach a caller through `export_data`, and in-process readers through
+        # each artifact's `resource_uri` in structured content.
+        content=[TextContent(type="text", text=content)],
         structured_content=structured_content,
         is_error=False,
-        meta=meta,
+        # The pair the public parent writes the digest's frame line from
+        # (`harness.public_mcp.server.middleware.shape_result`).
+        meta={**(meta or {}), FRAME_REF_META_KEY: frame_ref.model_dump(mode="json")},
     )
 
 
 def _moves_meta(
-    manifest: Manifest, frame_ref: FrameRef, *, digest: str | None
+    manifest: Manifest, frame_ref: FrameRef, *, digest: str | None, summarised: bool = False
 ) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the registered frame held under `frame_ref`
     (`common.moves.rules.moves_meta`), which the combined server renders as the digest's
@@ -798,7 +845,8 @@ def _moves_meta(
     frame (`Manifest.move_facts`). apis states the facts of each file it links, and a
     mint response lists the file of the rendering it resolved, so they describe the
     rendering this call read, which a pair derived for `options.columns`,
-    `options.groupby` or `without_party_totals` names.
+    `options.groupby` or `without_party_totals` names. `summarised` says the digest lists
+    every series' figures (`FrameFacts.summarised`).
 
     The moves are advice on a call that already succeeded, so a fault while building
     them gives no entry and one `NEXT_LINE_FAILED` warning, and the call answers as it
@@ -806,7 +854,10 @@ def _moves_meta(
     try:
         return moves_meta(
             FrameFacts(
-                frame_ref=frame_ref, rows=manifest.coverage.rows, move_facts=manifest.move_facts
+                frame_ref=frame_ref,
+                rows=manifest.coverage.rows,
+                move_facts=manifest.move_facts,
+                summarised=summarised,
             ),
             digest=digest,
         )
@@ -897,7 +948,7 @@ async def _post_mint(
     `UpstreamError` it raised, which is raised here. An outside call that joins counts
     among the calls waiting for a mint slot (`MintLedger.joining`), since it holds one of
     the combined server's in-flight slots as they do, and refuses
-    `mint_joined_unanswered` at once when `settings.external_mint_waiters` calls wait. When that POST was never
+    `mint_rejoinable` at once when `settings.external_mint_waiters` calls wait. When that POST was never
     written out (`on_sent`), or apis declined it as a background mint, apis started
     nothing, and the call posts its own. The harness posts a card's mints
     in the background before the user approves it (`harness.pipeline.early_mint`), and the run
@@ -906,14 +957,23 @@ async def _post_mint(
     An outside call takes its slot in `_mint_ledger` first (`_admit_external_mint`),
     waiting for one when every slot is held, and registers its POST only once admitted,
     so no other call joins a POST that may never be sent. A POST of the same request
-    that opens during the wait ends the wait, and the call joins it.
+    that opens during the wait ends the wait, and the call joins it. So does the gate
+    shutting, seen when the wait next wakes, and the call refuses `mint_not_sent`.
 
     The POST runs in a task of its own (`_OpenPost`) with the call's context, so apis
     sees the caller that sent it, and this call waits on it like any call that joins
-    it: until what `deadline` leaves before `post_mint_reserve_s`, the end its POST
-    had when it ran inside the call. A POST still open then refuses `mint_unanswered`,
-    or `mint_not_sent` when its body's write had not begun, as a POST cut at that
-    moment did (`_send_mint`), and runs on while another call waits on it.
+    it: until what `deadline` leaves before `post_mint_reserve_s`. A POST that has
+    not answered by then refuses by its state as the call leaves
+    (`_OpenPost.left_unanswered`): `mint_rejoinable` while another call waits on it
+    and it runs on, else `mint_unanswered`, or `mint_not_sent` when its body's write
+    had not begun, the refusal `_send_mint` gives a POST cut before its write.
+
+    Once the process lifecycle's gate has shut (`common.service.lifecycle.LIFECYCLE`),
+    the upstream client closes after the drain, so the call neither joins an open POST
+    nor sends one: it refuses `mint_not_sent`, as the sender of a POST closed unwritten
+    does. The gate is read before every lookup of an open POST and again once the call
+    holds its slot, before it registers its own; the lifecycle keeps the POST's task,
+    so its shutdown ends it.
 
     Every POST is held open per process, in `_open_mint_posts`, from before it is
     sent until it ends, answered, failed or cancelled, and only that POST removes
@@ -931,7 +991,12 @@ async def _post_mint(
     # was never sent waits only what is left of it.
     slot_wait_ends = deadline.clock() + _MINT_SLOT_WAIT_S
     while True:
-        while (open_post := _open_post_for(request_key, joins_outside=joins_outside)) is not None:
+        # The gate is read before every lookup: a POST joined here may end unwritten
+        # under the drain while another of the request stays open, which this call must
+        # not join.
+        while LIFECYCLE.admitting and (
+            (open_post := _open_post_for(request_key, joins_outside=joins_outside)) is not None
+        ):
             if admission is not None:
                 return background_result(spec_id=spec_id, outcome="joined")
             seat = (
@@ -942,7 +1007,7 @@ async def _post_mint(
             with seat as seated:
                 if not seated:
                     return to_tool_result(
-                        ToolRefusal.mint_joined_unanswered(
+                        ToolRefusal.mint_rejoinable(
                             spec_id=spec_id, waited_s=0.0, retry_after_s=DEADLINE_RETRY_AFTER_S
                         )
                     )
@@ -951,6 +1016,9 @@ async def _post_mint(
                 raise joined
             if joined is not None:
                 return to_tool_result(joined) if isinstance(joined, ToolRefusal) else joined
+        if not LIFECYCLE.admitting:
+            held = _not_sent_at_shutdown(spec_id)
+            break
         held = await _admit_external_mint(
             request_key=request_key,
             spec_id=spec_id,
@@ -958,6 +1026,13 @@ async def _post_mint(
             deadline=deadline,
             slot_wait_ends=slot_wait_ends,
         )
+        if not LIFECYCLE.admitting:
+            # The gate shut while this call waited for a slot, which ended the wait
+            # without one, and a POST sent now would outlive the drain.
+            if isinstance(held, HeldMint):
+                _mint_ledger.release(held)
+            held = _not_sent_at_shutdown(spec_id)
+            break
         if _open_post_for(request_key, joins_outside=joins_outside) is None:
             break
         # A POST of this request opened while the call waited for a slot: join it.
@@ -983,31 +1058,25 @@ async def _post_mint(
         except UpstreamError as exc:
             return exc
 
-    started_at = deadline.clock()
+    budget = current_call_budget()
     post = _OpenPost(
-        task=asyncio.create_task(send(), context=contextvars.copy_context()),
-        ended=asyncio.get_running_loop().create_future(),
+        task=LIFECYCLE.keep(asyncio.create_task(send(), context=contextvars.copy_context())),
+        written=written,
+        held=held,
+        started_at=deadline.clock(),
+        waits_out_sync_mint=budget.waits_out_sync_mint,
     )
     post.task.add_done_callback(
-        functools.partial(_post_ended, post_key=post_key, post=post, written=written, held=held)
+        functools.partial(_post_ended, post_key=post_key, written=written, held=held)
     )
     _open_mint_posts[post_key] = post
     _mint_ledger.wake_waiters()
-    budget = current_call_budget()
     await post.wait(deadline.reserving(budget.post_mint_reserve_s).remaining())
     if not post.task.done() or post.task.cancelled():
         now = deadline.clock()
-        refusal = (
-            ToolRefusal.mint_unanswered(
-                spec_id=spec_id,
-                elapsed_s=now - started_at,
-                retry_after_s=DEADLINE_RETRY_AFTER_S if held is None else held.expires_at - now,
-                waits_out_sync_mint=budget.waits_out_sync_mint,
-            )
-            if written.sent
-            else ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+        return to_tool_result(
+            post.left_unanswered(spec_id=spec_id, waited_s=now - post.started_at, now=now)
         )
-        return to_tool_result(refusal)
     sent = post.task.result()
     if isinstance(sent, UpstreamError):
         raise sent
@@ -1018,25 +1087,18 @@ def _post_ended(
     task: asyncio.Task[_MintOutcome],
     *,
     post_key: tuple[bool, str],
-    post: _OpenPost,
     written: _WrittenOut,
     held: HeldMint | None,
 ) -> None:
-    """Remove the ended POST `post` from `_open_mint_posts` and settle its `ended`.
+    """Remove the ended POST `task` sends from `_open_mint_posts`.
 
     `held` is freed again when nothing was sent: `_send_mint` frees it on every such
     path, but a POST closed before its task first ran never reached `_send_mint`, and
     `MintLedger.release` leaves a freed slot alone.
     """
     del _open_mint_posts[post_key]
-    if not written.sent:
-        if held is not None:
-            _mint_ledger.release(held)
-        post.ended.set_result(None)
-    elif task.cancelled() or task.exception() is not None:
-        post.ended.cancel()
-    else:
-        post.ended.set_result(task.result())
+    if not written.sent and held is not None:
+        _mint_ledger.release(held)
 
 
 async def _joined_outcome(
@@ -1049,27 +1111,28 @@ async def _joined_outcome(
     once it holds its ledger slot (`_post_mint`), so no ledger refusal reaches a joiner.
 
     The call waits while `deadline` leaves more than `post_mint_reserve_s`, the most
-    its own POST could have waited (`_OpenPost.wait`). A POST still open then, or one
-    that ended cancelled after it was sent, refuses `mint_joined_unanswered`: apis may
-    still be running it, and a repeat call joins it again or finds the frame it built.
+    its own POST could have waited (`_OpenPost.wait`). A POST that has not answered by
+    then, or one that ended cancelled after it was sent, refuses by its state as the
+    call leaves (`_OpenPost.left_unanswered`): `mint_rejoinable` while another call
+    waits on it, and `mint_unanswered` for the ledger's window once this call, its last
+    waiter, closed it after its write, as its sender would.
     """
     budget = current_call_budget()
     joined_at = deadline.clock()
     await open_post.wait(deadline.reserving(budget.post_mint_reserve_s).remaining())
-    ended = open_post.ended
-    if ended.done() and not ended.cancelled():
-        outcome = ended.result()
+    task = open_post.task
+    if task.done() and not open_post.written.sent:
+        return None
+    if task.done() and not task.cancelled() and task.exception() is None:
+        outcome = task.result()
         if (
             isinstance(outcome, UpstreamError)
             and outcome.extensions.get(CONSTRAINT_ID_KEY) == BACKGROUND_DECLINED
         ):
             return None
         return outcome
-    return ToolRefusal.mint_joined_unanswered(
-        spec_id=spec_id,
-        waited_s=deadline.clock() - joined_at,
-        retry_after_s=DEADLINE_RETRY_AFTER_S,
-    )
+    now = deadline.clock()
+    return open_post.left_unanswered(spec_id=spec_id, waited_s=now - joined_at, now=now)
 
 
 class _WrittenOut:
@@ -1152,7 +1215,11 @@ async def _admit_external_mint(
             ),
         ),
         clock=deadline.clock,
-        join_open=lambda: _open_post_for(request_key, joins_outside=True) is not None,
+        # A shut gate ends the wait without a slot, before the open POSTs are read, and
+        # `_post_mint` then refuses `mint_not_sent`.
+        join_open=lambda: (
+            not LIFECYCLE.admitting or _open_post_for(request_key, joins_outside=True) is not None
+        ),
     )
 
 
@@ -1193,7 +1260,8 @@ async def _send_mint(
       on it): apis does not cancel a mint whose client went away,
       so `held` is marked ended (`MintLedger.post_ended`) and stays held until apis
       would have stopped running the mint, and an `UpstreamTransportError` refuses
-      `mint_unanswered` with the time left in that window.
+      `mint_unanswered` with the time left in that window, at least
+      `DEADLINE_RETRY_AFTER_S`.
     - Answered, by a frame or by an error: `held` is freed.
 
     Not retried: a timed-out mint upstream refuses cancellation, so a second POST
@@ -1238,7 +1306,7 @@ async def _send_mint(
         return ToolRefusal.mint_unanswered(
             spec_id=spec_id,
             elapsed_s=now - started_at,
-            retry_after_s=DEADLINE_RETRY_AFTER_S if held is None else held.expires_at - now,
+            retry_after_s=_unanswered_retry_after_s(held, now=now),
             waits_out_sync_mint=budget.waits_out_sync_mint,
         )
     except UpstreamError:
@@ -1405,7 +1473,7 @@ async def attempt_mint(
         return minted(to_tool_result(refusal))
     if isinstance(resolved, ToolResult):
         return minted(resolved)
-    payload, operation_poll = resolved
+    payload = resolved
     return await _finish_mint_response(
         payload,
         requested_spec_id=spec_id,
@@ -1416,7 +1484,6 @@ async def attempt_mint(
         settings=settings,
         deadline=deadline,
         asked_for_kinds=place_types or without_party_totals,
-        operation_poll=operation_poll,
         breakdown=(
             None
             if breakdown is None
@@ -1438,7 +1505,7 @@ class RootMint:
 
 
 async def mint_recorded_root(
-    record: MintRecord, *, deadline: CallDeadline, settings: Settings | None = None
+    record: MintRecord, *, deadline: CallDeadline
 ) -> RootMint | QueuedOperation | ToolResult:
     """Mint the dataset `record` names again, with the `options` and `scope` it
     records, sent as recorded, and register the current frame of that rendering in
@@ -1468,7 +1535,6 @@ async def mint_recorded_root(
     Args:
         record: The mint record of the root to mint again.
         deadline: Bounds every step, as a `get_data` call's deadline does.
-        settings: This service's settings, read from the environment when `None`.
 
     Returns:
         A `RootMint` once the store holds the frame. A `QueuedOperation` for a mint
@@ -1476,10 +1542,10 @@ async def mint_recorded_root(
         which is `service_unavailable` with a wait when the mint succeeded and the
         frame could not be fetched or stored inside `deadline`.
     """
-    settings = settings or Settings()
+    config = settings()
     client = get_client()
     minted_response = await _mint_recorded_response(
-        client, record, settings=settings, deadline=deadline
+        client, record, settings=config, deadline=deadline
     )
     if isinstance(minted_response, ToolResult):
         return minted_response
@@ -1491,14 +1557,13 @@ async def mint_recorded_root(
     except ValidationError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail="the mint response did not match the manifest shape this service "
-                f"expects: {render_validation_errors_without_input(exc, Manifest)}"
+                detail=shape_mismatch_detail("mint response", exc, Manifest)
             )
         )
 
     outcome = await materialise_and_register(
         manifest=_narrowed_to_rendering(manifest, options=options),
-        settings=settings,
+        settings=config,
         writer=current_writer(),
         options=options,
         scope=record.scope,
@@ -1599,6 +1664,10 @@ async def _manifest_payload_without_waiting(
     return resolved.manifest_payload if isinstance(resolved, ResolvedOperation) else resolved
 
 
+# The most places a refusal names one by one (`_places_named`).
+_NAMED_PLACES_CAP = 8
+
+
 def _places_named(refs: Sequence[str], entity_labels: Mapping[str, str]) -> str:
     """`refs` for a refusal message, each named by its label, the rest only counted.
 
@@ -1609,13 +1678,11 @@ def _places_named(refs: Sequence[str], entity_labels: Mapping[str, str]) -> str:
     unnamed = len(refs) - len(named)
     if not unnamed:
         return render_dcids(named, {})
+    if not named or len(refs) > _NAMED_PLACES_CAP:
+        # Past the cap, or with no label to show, the places are counted, never sampled.
+        return f"{len(refs)} {'place' if len(refs) == 1 else 'places'}"
     noun = "place" if unnamed == 1 else "places"
-    return f"{render_dcids(named, {})} and {unnamed} more {noun}" if named else f"{unnamed} {noun}"
-
-
-# The background mints whose POST is still open, so none is collected mid-flight
-# and `aclose_background_mints` can close them at shutdown.
-_background_mints: set[asyncio.Task[ToolResult]] = set()
+    return f"{render_dcids(named, {})} and {unnamed} more {noun}"
 
 
 async def posted_in_background(
@@ -1623,14 +1690,22 @@ async def posted_in_background(
 ) -> ToolResult:
     """Run `mint` as a task of its own and answer once its POST is written out,
     with `background_result` outcome `"posted"`, or once it ends, with its result,
-    whichever comes first.
+    whichever comes first. A mint that ends cancelled, as the process's shutdown ends
+    one, answers `"posted"` when its POST was written out, else refuses
+    `mint_not_sent`, retryable, since apis received nothing. Once the process
+    lifecycle's gate has shut (`common.service.lifecycle.LIFECYCLE`) it starts no mint
+    and refuses `mint_not_sent` at once.
 
     The task keeps the POST open until apis answers: apis runs the mint on CPU
-    that Cloud Run allocates only while the request is open.
+    that Cloud Run allocates only while the request is open. The lifecycle keeps the
+    task, so nothing collects it mid-flight and the shutdown ends it.
     """
+    if not LIFECYCLE.admitting:
+        return to_tool_result(_not_sent_at_shutdown(spec_id))
     sent = asyncio.Event()
-    task = asyncio.create_task(mint(on_sent=sent.set))
-    _background_mints.add(task)
+    task = LIFECYCLE.keep(
+        asyncio.create_task(mint(on_sent=sent.set), name=f"background mint of {spec_id}")
+    )
     task.add_done_callback(
         functools.partial(
             _background_mint_done,
@@ -1644,18 +1719,22 @@ async def posted_in_background(
         await asyncio.wait({task, sent_wait}, return_when=asyncio.FIRST_COMPLETED)
     finally:
         sent_wait.cancel()
-    if task.done():
-        return task.result()
-    return background_result(spec_id=spec_id, outcome="posted")
+    # A cancellation of the caller's own task raises out of the wait above, so a
+    # `task` that ended cancelled was cancelled by something else: the shutdown.
+    if not task.done() or (task.cancelled() and sent.is_set()):
+        return background_result(spec_id=spec_id, outcome="posted")
+    if task.cancelled():
+        refusal = ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+        return to_tool_result(refusal)
+    return task.result()
 
 
 def _background_mint_done(
     task: asyncio.Task[ToolResult], *, spec_id: str, caller: str, started: float
 ) -> None:
-    """Forget `task` and log how apis answered its POST (`declined` when apis had
-    no room for it, else the outcome or refusal code), with the caller and the
-    seconds since the call started, so the line joins the caller's own."""
-    _background_mints.discard(task)
+    """Log how apis answered `task`'s POST (`declined` when apis had no room for it,
+    else the outcome or refusal code), with the caller and the seconds since the call
+    started, so the line joins the caller's own."""
     if task.cancelled():
         outcome = "cancelled"
     elif (exc := task.exception()) is not None:
@@ -1669,12 +1748,3 @@ def _background_mint_done(
         outcome,
         time.monotonic() - started,
     )
-
-
-async def aclose_background_mints() -> None:
-    """Close every background mint POST still open, at shutdown. apis runs on
-    any mint it admitted."""
-    tasks = list(_background_mints)
-    for task in tasks:
-        task.cancel()
-    await asyncio.gather(*tasks, return_exceptions=True)

@@ -3250,9 +3250,7 @@
           "time": "2023 to 2025",
           "variable": "ODA"
         }
-      ],
-      "question": "Show the decline in German ODA from 2023 to 2025",
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-decline-german-oda",

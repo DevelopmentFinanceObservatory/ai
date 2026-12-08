@@ -43,9 +43,11 @@ from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.errors.refusal import to_tool_result as analysis_result
 from analysis_mcp.runner.client import RUNNER_CODES, refusal_for
-from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
+from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, REFUSAL_META_KEY, STEPS_META_KEY
+from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.service.call_limit import CallDeadline, use_call_deadline
+from common.service.lifecycle import LIFECYCLE
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.refusals.refusal import to_tool_result as data_result
@@ -78,6 +80,7 @@ from harness.public_mcp.ops.executor import (
     verb_handler,
 )
 from harness.public_mcp.ops.refusals import (
+    DIRECT_VERBS,
     OP_ROWS,
     PUBLIC_REFUSALS,
     RESERVED,
@@ -92,7 +95,7 @@ from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool, describe_ref
 from harness.public_mcp.tools.steps.macros import macro_handlers
-from harness.public_mcp.tools.steps.run import STEPS_META_KEY, run_steps
+from harness.public_mcp.tools.steps.run import run_steps
 from harness.public_mcp.tools.steps.validate import schema_problems
 from harness.settings import Settings
 from mcp.types import TextContent
@@ -101,6 +104,7 @@ from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 
 from ...support.public_mcp.public_mcp_macros import stated_move_facts
 from ...support.public_mcp.public_mcp_server import recorded_release_platform
+from ...support.public_mcp.refusal_leaves import unstated
 
 # The platform routes presentation-mcp calls, as the code registry names them.
 _PRESENTATION_ENDPOINTS = frozenset(
@@ -224,8 +228,10 @@ async def test_a_verb_carries_its_rows_data_of_each_recorded_runner_refusal() ->
         code = (child.structured_content or {})["code"]
         public_fix = (served.refusal or {})["fix"]
         data = PUBLIC_REFUSALS[(op, code)].data
+        # A place type column and its types cross as the levels they name, in nouns.
+        worded = {"column", "types"} if "place_levels" in public_fix else set()
         for key in data:
-            if key in child_fix:
+            if key in child_fix and key not in worded:
                 assert public_fix[key] == child_fix[key], (verb, key)
         left_out.setdefault(code, set()).update(set(child_fix) - set(data))
 
@@ -365,7 +371,7 @@ async def test_no_public_refusal_names_a_tool_mcp_does_not_list() -> None:
     named = {
         (tool, code): found
         for (tool, code), message in {
-            **{key: row.message for key, row in {**PUBLIC_REFUSALS, **OP_ROWS}.items()},
+            **{key: row.template for key, row in {**PUBLIC_REFUSALS, **OP_ROWS}.items()},
             ("", ""): UNMAPPED,
         }.items()
         if (found := names.findall(message))
@@ -373,19 +379,230 @@ async def test_no_public_refusal_names_a_tool_mcp_does_not_list() -> None:
     assert named == {}
 
 
-def test_a_row_carries_data_exactly_when_its_message_says_fix_lists_it() -> None:
+@pytest.mark.parametrize("mode", [None, *RetryMode])
+def test_a_worded_row_leaves_no_placeholder(mode: RetryMode | None) -> None:
+    """Every row read through `Row.worded`, the one reader of its template, fills each
+    placeholder in every retry mode, so no `{retry}` reaches a model."""
+    rows = {**PUBLIC_REFUSALS, **OP_ROWS}
+
+    assert {
+        key: worded
+        for key, row in rows.items()
+        if re.search(r"\{\w+\}", worded := row.worded(name="rank", mode=mode, wait=3.0))
+    } == {}
+
+
+def test_a_row_carries_only_child_keys_and_its_message_never_points_at_fix() -> None:
     """A row's data keys are the child's, never the keys a public tool writes itself,
-    and its message says "fix lists" exactly when it carries any."""
+    and no message sends a caller to `fix`, which `/mcp` shows no model."""
     rows = {**PUBLIC_REFUSALS, **OP_ROWS}.items()
 
     assert {key: row.data for key, row in rows if set(row.data) & RESERVED} == {}
-    assert [key for key, row in rows if ("fix lists" in row.message) != bool(row.data)] == []
+    assert [key for key, row in rows if re.search(r"\bfix\b", row.template)] == []
     assert {code for (_, code), row in rows if row.data} >= {
         "unit_heterogeneous",
         "entity_ambiguous",
         "node_not_held",
         "coverage_insufficient",
     }
+
+
+# A value of each data key some row carries, in the shape its child writes it, each leaf
+# distinct so that a leaf found in the message was written from this key.
+_UNIT_EUR = {"currency": "EUR", "prices": "constant", "base_year": 2020, "deflation_basis": "donor"}
+_DATA_SAMPLES: dict[str, Any] = {
+    "left_members": ["country/LFA", "country/LFB"],
+    "left_member_count": 17,
+    "right_members": ["country/RTA"],
+    "right_member_count": 1,
+    "candidates": [
+        {
+            "dcid": "country/COD",
+            "label": "Congo DR",
+            "type": "Country",
+            "entity": "dcid:country/COD",
+        },
+        {"dcid": "crsPurpose/51010", "label": "General budget support"},
+    ],
+    "candidate_count": 9,
+    "truncated": True,
+    "dcids": ["dcid:NoNodeOne", "dcid:NoNodeTwo"],
+    "spec_id": "spec_samplespec",
+    "content_version": "cv_sampleversion",
+    "options": ["groupby", "price_basis"],
+    "distinct_stat_vars": ["dcid:OdaGrants", "dcid:OdaLoans"],
+    "columns": ["reporter"],
+    "available": ["financingProvider", "financingRecipient"],
+    "retry_without": "place_level",
+    "units": [_UNIT_EUR, "dcid:USDollar"],
+    "pinned_unit": {"currency": "GBP", "prices": "current"},
+    "axis": "measurementMethod",
+    "values": ["OECD_DAC2A", "OECD_CRS"],
+    "realised_coverage_fraction": 0.3333333333333333,
+    "floor": 0.5,
+    "skipped_cell_count": 6,
+    "breakdown_columns": ["stat_var_crsPurpose"],
+    "allow_sparse_breakdowns": True,
+    "window_start": "2015",
+    "window_end": "2022",
+    "entity_count": 11,
+    "missing_start": 8,
+    "missing_end": 2,
+    "suggested_window": ["2017", "2021"],
+    "suggested_window_entities": 7,
+    "left": {
+        "currency": "USD",
+        "prices": "constant",
+        "base_year": 2024,
+        "deflation_basis": "donor",
+    },
+    "right": {"currency": "JPY", "prices": "current"},
+    "operation": "quotient",
+    "numerator": {"currency": "CAD", "prices": "current"},
+    "denominator": "dcid:SquareKilometer",
+    "unit": {"numerator": "dcid:USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
+    "place_levels": ["countries", "the world"],
+    "column": "financingProvider_party_kind",
+    "types": ["party", "total"],
+    "filters": [
+        {"column": "financingProvider_is_whole", "values": ["true"]},
+        {"column": "financingProvider_party_kind", "values": ["party", "residual"]},
+    ],
+    "member_kinds": ["party", "official"],
+    "place_level": "Country",
+    "whole_total": "DACCountries",
+    "whole_class": "public",
+    "member_count": 31,
+    "example_members": ["country/USA", "country/FRA"],
+    "value": "GBS",
+    "period": "2024",
+    "component_id": "cmp_01SAMPLECOMPONENT0000000000",
+    "write_token": "cmw_sampletokensampletoken",
+    "end_year": 2019,
+}
+
+
+def _unstated(envelope: Mapping[str, Any]) -> list[tuple[str, Any]]:
+    return unstated(envelope["message"], envelope["fix"])
+
+
+def _envelope(
+    child_tool: str,
+    code: str,
+    *,
+    name: str,
+    mode: RetryMode = RetryMode.CORRECT_AND_RETRY,
+    retry_after_s: float | None = None,
+) -> dict[str, Any]:
+    """The refusal `name` answers a refusal `code` of `child_tool` with, the child's
+    `fix` holding a sample of each key its row names and an argument, stamped as the
+    boundary stamps it. The child refuses in `mode`, waiting `retry_after_s`."""
+    row = PUBLIC_REFUSALS[(child_tool, code)]
+    child = ChildRefusal(
+        tool=child_tool,
+        code=code,
+        retry_mode=mode,
+        retry_after_s=retry_after_s,
+        upstream_code=None,
+        data=MappingProxyType({key: _DATA_SAMPLES[key] for key in row.data}),
+        argument=None,
+    )
+    envelope = public_envelope(child, name=name, argument="frame_ref")
+    return stamped(envelope, kind="op", name=name, accepted=["frame_ref"])
+
+
+@pytest.mark.parametrize(("child_tool", "code"), sorted(PUBLIC_REFUSALS))
+def test_a_public_refusal_states_every_value_its_fix_holds(child_tool: str, code: str) -> None:
+    """A model reads a public refusal's message alone, so the message states each value
+    of its `fix` but the tool's own name and arguments."""
+    envelope = _envelope(child_tool, code, name=child_tool)
+
+    assert _unstated(envelope) == []
+    assert "argument" in envelope["fix"]
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [RetryMode.RETRY_AFTER_DELAY, RetryMode.CORRECT_AND_RETRY, RetryMode.DO_NOT_RETRY],
+)
+@pytest.mark.parametrize(("child_tool", "code"), sorted(PUBLIC_REFUSALS))
+def test_a_public_refusal_that_keeps_a_wait_states_it_in_seconds(
+    child_tool: str, code: str, mode: RetryMode
+) -> None:
+    """`/mcp` shows no model the envelope's `retry_after_s`, so a refusal that keeps a
+    child's wait states it in its message; a wait is kept only where the refusal asks
+    the caller to wait and repeat."""
+    envelope = _envelope(child_tool, code, name=child_tool, mode=mode, retry_after_s=16.2)
+
+    waits = envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY
+    assert ("retry_after_s" in envelope) is waits
+
+    assert ("17 seconds" in envelope["message"]) is ("retry_after_s" in envelope)
+
+
+@pytest.mark.parametrize(("child_tool", "code"), sorted(PUBLIC_REFUSALS))
+def test_a_public_refusal_with_a_zero_wait_states_no_wait(child_tool: str, code: str) -> None:
+    """A child that asks for no wait (`Retry-After: 0`) gets no "Wait 0 seconds" or
+    "Wait 1 second" sentence."""
+    envelope = _envelope(
+        child_tool, code, name=child_tool, mode=RetryMode.RETRY_AFTER_DELAY, retry_after_s=0.0
+    )
+
+    assert re.search(r"\b\d+ seconds?\b", envelope["message"]) is None, envelope["message"]
+
+
+@pytest.mark.parametrize(
+    "child_tool", sorted(tool for tool, code in PUBLIC_REFUSALS if code == "allowance_exhausted")
+)
+def test_a_spent_allowance_names_its_reset_and_asks_for_no_repeat(child_tool: str) -> None:
+    """dfo-apis waits until the next UTC midnight, hours away, so the refusal names the
+    reset and does not ask the caller to repeat after a wait."""
+    envelope = _envelope(
+        child_tool,
+        "allowance_exhausted",
+        name=child_tool,
+        mode=RetryMode.RETRY_AFTER_DELAY,
+        retry_after_s=52_200.0,
+    )
+
+    assert envelope["retry_mode"] == RetryMode.DO_NOT_RETRY
+    assert "retry_after_s" not in envelope
+    assert "resets at midnight UTC" in envelope["message"]
+    assert "Wait" not in envelope["message"]
+
+
+# Each op's own row a child refusal is served as, with that child: a verb whose row of the
+# code names an argument the op does not take (`row_of`).
+_SERVED_OP_ROWS = sorted(
+    (op, code, verb)
+    for op, code in OP_ROWS
+    for verb in VERBS
+    if (row := PUBLIC_REFUSALS.get((verb, code))) is not None
+    and not OP_ARGUMENTS[op].issuperset(row.arguments)
+)
+
+
+@pytest.mark.parametrize(
+    ("op", "code", "child_tool"),
+    [
+        pytest.param(op, code, verb, id=f"{op}-{code}")
+        for op, code, verb in {
+            (op, code): (op, code, verb) for op, code, verb in _SERVED_OP_ROWS
+        }.values()
+    ],
+)
+def test_an_ops_own_refusal_states_every_value_its_fix_holds(
+    op: str, code: str, child_tool: str
+) -> None:
+    """The same for an op's own row (`OP_ROWS`), served for a child row naming an argument
+    the op does not take; a macro names the verb to call directly (`fix.verb`) too."""
+    assert row_of(child_tool, code, name=op) is OP_ROWS[(op, code)]
+
+    envelope = _envelope(child_tool, code, name=op)
+
+    assert _unstated(envelope) == []
+    if op in DIRECT_VERBS:
+        assert re.search(rf"\b{DIRECT_VERBS[op]}\b", envelope["message"])
 
 
 @pytest.fixture
@@ -395,6 +612,9 @@ async def catalogue(monkeypatch: pytest.MonkeyPatch) -> Catalogue:
     monkeypatch.setattr(presentation_mcp_server, "PlatformAssembler", recorded_release_platform())
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token="t"))):
         read = await read_catalogue(CHILDREN, shape=public_tool)
+    # The server's lifespan closed the process lifecycle as it ended, which cancels any
+    # work kept after it. The tests run the ops in a process whose lifecycle is open.
+    LIFECYCLE.open()
     assert set(read.child_schemas) == {*DATA_TOOLS, *PRESENTATION_TOOLS}
     return read
 
@@ -426,7 +646,9 @@ async def test_describe_of_a_mixed_list_refuses_the_ids_dfo_does_not_hold(
 
     refusal = result.refusal or {}
     assert (result.code, refusal["fix"]) == ("node_not_held", {"dcids": ["country/XXX"]})
-    assert refusal["message"].endswith("Call describe again without them.")
+    assert refusal["message"].endswith(
+        "Call describe again without them. DFO holds nothing under country/XXX."
+    )
     wire = as_tool_result(result, tool=DESCRIBE, accepted=list(DESCRIBE_SCHEMA["properties"]))
     assert "Kenya" not in json.dumps(_wire(wire))
     assert executor.calls == ["describe"]
@@ -437,11 +659,13 @@ def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
     `structuredContent`; the refusal is read from its envelope line and `_meta`."""
     view = {"view": "notice", "text": "The request was refused: use write_component."}
     refused = refusal_result(
-        code="edit_conflict",
-        retry_mode=RetryMode.REFRESH_THEN_RETRY,
-        message="The select names no donor; call write_component again.",
-        fix={"pointer": "/intent/select"},
-        upstream_code="revision_stale",
+        RefusalEnvelope(
+            code="edit_conflict",
+            retry_mode=RetryMode.REFRESH_THEN_RETRY,
+            message="The select names no donor; call write_component again.",
+            fix={"pointer": "/intent/select"},
+            upstream_code="revision_stale",
+        ),
         structured_content=view,
     )
 
@@ -493,17 +717,19 @@ def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
     refused = op_result(
         "rank",
         refusal_result(
-            code="unit_heterogeneous",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message="Call describe_frame for the units.",
-            fix={
-                "tool": "rank",
-                "detail": "call describe_frame first",
-                "units": units,
-                "pinned_unit": "CurrencyUSD",
-                "disambiguation": {"candidates": [{"id": "CurrencyUSD", "label": "US dollar"}]},
-                "next_step": "describe_frame",
-            },
+            RefusalEnvelope(
+                code="unit_heterogeneous",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="Call describe_frame for the units.",
+                fix={
+                    "tool": "rank",
+                    "detail": "call describe_frame first",
+                    "units": units,
+                    "pinned_unit": "CurrencyUSD",
+                    "disambiguation": {"candidates": [{"id": "CurrencyUSD", "label": "US dollar"}]},
+                    "next_step": "describe_frame",
+                },
+            )
         ),
     )
 
@@ -512,11 +738,12 @@ def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
     assert (served.refusal or {})["fix"] == {"units": units, "pinned_unit": "CurrencyUSD"}
 
 
-def test_a_list_the_child_does_not_cap_crosses_capped_beside_its_count() -> None:
-    """`place_levels_mixed` names the members pooled beside a whole total, a list
-    analysis-mcp passes on uncapped; the public refusal keeps the row's cap of them and
-    the count of all."""
-    members = [f"country/C{index:02d}" for index in range(40)]
+@pytest.mark.parametrize("count", [pytest.param(3, id="whole"), pytest.param(40, id="cut")])
+def test_a_list_of_members_crosses_whole_or_as_its_count_alone(count: int) -> None:
+    """`place_levels_mixed` names the members pooled beside a whole total. The public
+    refusal names every one of a list it can name whole, and of a longer list the
+    count alone, so no message names part of a list."""
+    members = [f"country/C{index:02d}" for index in range(count)]
     refused = AnalysisRefusal.place_levels_mixed(
         column="financingProvider_party_kind",
         types=["party", "total"],
@@ -527,10 +754,92 @@ def test_a_list_the_child_does_not_cap_crosses_capped_beside_its_count() -> None
 
     served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
 
-    fix = (served.refusal or {})["fix"]
-    cap = dict(PUBLIC_REFUSALS[("rank", "place_levels_mixed")].capped)["example_members"]
-    assert (fix["example_members"], fix["member_count"]) == (members[:cap], 40)
-    assert cap < len(members)
+    refusal = served.refusal or {}
+    whole = count == 3
+    assert refusal["fix"]["member_count"] == count
+    assert refusal["fix"].get("example_members") == (members if whole else None)
+    assert all(member in refusal["message"] for member in members) is whole
+    assert "country/C00" in refusal["message"] or f"{count} parties" in refusal["message"]
+
+
+def test_places_at_several_levels_are_named_by_plain_nouns() -> None:
+    """A rank over every place reads its levels in nouns and the level to keep, and
+    names neither the type column nor a Data Commons type."""
+    types = [
+        "AdministrativeArea,Country",
+        "AdministrativeArea1,City,Country,SpecialAdministrativeRegion",
+        "AdministrativeArea1,Country",
+        "Country",
+        "Country,Place",
+        "Place",
+        "UNGeoRegion",
+    ]
+    refused = AnalysisRefusal.place_levels_mixed(column="observationAbout_type", types=types)
+
+    served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
+
+    refusal = served.refusal or {}
+    assert refusal["fix"]["place_levels"] == [
+        "countries",
+        "states or provinces",
+        "cities",
+        "UN regions",
+        "the world",
+    ]
+    assert refusal["fix"]["place_level"] == "Country"
+    assert {"column", "types"}.isdisjoint(refusal["fix"])
+    assert "observationAbout_type" not in refusal["message"]
+    assert "UNGeoRegion" not in refusal["message"]
+    assert _unstated(refusal) == []
+
+
+@pytest.mark.parametrize(
+    ("types", "levels", "said"),
+    [
+        pytest.param(
+            ["AdministrativeArea", "Region"],
+            ["administrative areas", "regions"],
+            "The places sit at several levels: administrative areas and regions.",
+            id="types-no-table-names",
+        ),
+        pytest.param(
+            ["UNGeoRegion", "UNGeoRegion,Region"],
+            ["UN regions", "regions"],
+            "The places sit at several levels: UN regions and regions.",
+            id="a-table-noun-beside-a-type-of-its-own",
+        ),
+        pytest.param(
+            ["Country", "SpecialAdministrativeRegion,Region"],
+            ["countries", "regions", "special administrative regions"],
+            "The places sit at several levels: countries, regions, and special "
+            "administrative regions.",
+            id="a-level-beside-types-of-their-own",
+        ),
+        pytest.param(
+            ["ProvisionalNode"],
+            ["World Bank groups"],
+            "The places are all World Bank groups, which share no level.",
+            id="one-type-at-no-level",
+        ),
+    ],
+)
+def test_places_of_types_no_table_names_read_as_plain_nouns_of_their_own(
+    types: list[str], levels: list[str], said: str
+) -> None:
+    """Each place type reads as a noun of its own, so places at several levels never
+    read as one noun, and neither the type column nor a type name reaches the model."""
+    refused = AnalysisRefusal.place_levels_mixed(column="observationAbout_type", types=types)
+
+    served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
+
+    refusal = served.refusal or {}
+    assert refusal["fix"]["place_levels"] == levels
+    assert {"column", "types"}.isdisjoint(refusal["fix"])
+    assert said in refusal["message"]
+    # The level to keep is an argument value; no other type name is printed.
+    names = {name for cell in types for name in cell.split(",")} - {"Country"}
+    assert not any(name in refusal["message"] for name in ("observationAbout_type", *names))
+    assert _unstated(refusal) == []
 
 
 def _ambiguous(count: int | None) -> ToolResult:
@@ -548,10 +857,12 @@ def _ambiguous(count: int | None) -> ToolResult:
             k: v for k, v in envelope["fix"].items() if k not in ("candidate_count", "truncated")
         }
         result = refusal_result(
-            code=envelope["code"],
-            retry_mode=RetryMode(envelope["retry_mode"]),
-            message=envelope["message"],
-            fix=fix,
+            RefusalEnvelope(
+                code=envelope["code"],
+                retry_mode=RetryMode(envelope["retry_mode"]),
+                message=envelope["message"],
+                fix=fix,
+            )
         )
     return result
 
@@ -559,40 +870,138 @@ def _ambiguous(count: int | None) -> ToolResult:
 @pytest.mark.parametrize(
     ("count", "listed", "says"),
     [
-        pytest.param(9, 5, "fix lists 5 of the 9", id="capped"),
-        pytest.param(3, 3, "fix lists all 3", id="whole"),
-        pytest.param(None, 5, "fix lists the first 5", id="count-unknown"),
+        pytest.param(9, 0, "The name matches 9 entities. Narrow it", id="capped"),
+        pytest.param(3, 3, "The name matches 3 entities:", id="whole"),
+        pytest.param(None, 0, "The name matches several entities. Narrow it", id="count-unknown"),
     ],
 )
-def test_an_ambiguous_name_says_how_much_of_the_candidate_list_it_shows(
+def test_an_ambiguous_name_lists_its_candidates_whole_or_counts_them(
     count: int | None, listed: int, says: str
 ) -> None:
-    """data-mcp lists at most five candidates; the refusal says whether that is all of
-    them, and how to narrow the name when it is not."""
+    """data-mcp lists at most five candidates. The refusal names each with the id a call
+    takes when that is all of them, and otherwise their count and how to narrow the name,
+    naming none of them."""
     served = public_refusal(op_result("describe", _ambiguous(count)), name="describe")
 
     refusal = served.refusal or {}
-    assert len(refusal["fix"]["candidates"]) == listed
+    candidates = refusal["fix"].get("candidates", [])
+    assert len(candidates) == listed
     assert refusal["fix"].get("candidate_count") == count
     assert says in refusal["message"]
-    assert ("narrow" in refusal["message"]) is (count != 3)
+    assert all(one["entity"] in refusal["message"] for one in candidates)
+    assert ("Congo" in refusal["message"]) is (listed > 0)
 
 
 def test_a_code_outside_the_table_answers_the_unmapped_message() -> None:
     refused = op_result(
         "rank",
         refusal_result(
-            code="new_runner_code",
-            retry_mode=RetryMode.DO_NOT_RETRY,
-            message="rank refused.",
-            fix={},
+            RefusalEnvelope(
+                code="new_runner_code",
+                retry_mode=RetryMode.DO_NOT_RETRY,
+                message="rank refused.",
+                fix={},
+            )
         ),
     )
 
     served = public_refusal(refused, name="chart")
 
-    assert (served.refusal or {})["message"] == UNMAPPED.replace("{name}", "chart")
+    assert (served.refusal or {})["message"] == (
+        "chart could not complete this call. Repeating the call will not help."
+    )
     assert served.code == "new_runner_code"
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("share_of_total", "The part is in US dollars (USD). The whole is in euros"),
+        ("compare", "The left frame is in US dollars (USD). The right frame is in"),
+    ],
+)
+def test_a_unit_mismatch_names_each_side_as_the_op_calls_it(name: str, said: str) -> None:
+    """A share's sides are its part and whole; any other two-frame op's are its left
+    and right frames."""
+    child = ChildRefusal(
+        tool="share_of" if name == "share_of_total" else name,
+        code="cross_frame_unit_mismatch",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        retry_after_s=None,
+        upstream_code=None,
+        data={"left": "USD", "right": "EUR"},
+        argument=None,
+    )
+
+    message = public_envelope(child, name=name)["message"]
+
+    assert said in message
+    assert ("left frame" in message) is (name != "share_of_total")
+
+
+@pytest.mark.parametrize(
+    ("code", "mode", "retry_after_s", "said"),
+    [
+        pytest.param(
+            "new_runner_code",
+            RetryMode.RETRY_AFTER_DELAY,
+            12.0,
+            "rank could not complete this call. Wait 12 seconds, then repeat the call.",
+            id="unmapped-wait",
+        ),
+        pytest.param(
+            "new_runner_code",
+            RetryMode.RETRY_AFTER_DELAY,
+            1.0,
+            "rank could not complete this call. Wait 1 second, then repeat the call.",
+            id="unmapped-one-second",
+        ),
+        pytest.param(
+            "new_runner_code",
+            RetryMode.RETRY_AFTER_DELAY,
+            12.3457,
+            "rank could not complete this call. Wait 13 seconds, then repeat the call.",
+            id="unmapped-fractional-wait-rounds-up",
+        ),
+        pytest.param(
+            "new_runner_code",
+            RetryMode.RETRY_AFTER_DELAY,
+            52_200.0,
+            "rank could not complete this call. Wait about 15 hours, then repeat the call.",
+            id="unmapped-long-wait-in-hours",
+        ),
+        pytest.param(
+            "upstream_error",
+            RetryMode.RETRY_AFTER_DELAY,
+            None,
+            "A service rank calls failed or refused the call. Wait a moment, then repeat the call.",
+            id="upstream-wait",
+        ),
+        pytest.param(
+            "upstream_error",
+            RetryMode.DO_NOT_RETRY,
+            None,
+            "A service rank calls failed or refused the call. Repeating the call will not help.",
+            id="upstream-for-good",
+        ),
+    ],
+)
+def test_a_message_that_defers_to_the_retry_mode_states_it_in_words(
+    code: str, mode: RetryMode, retry_after_s: float | None, said: str
+) -> None:
+    """`/mcp` shows no model the envelope's `retry_mode` or `retry_after_s`, so a row that
+    defers to them, and the unmapped message, state them in words."""
+    child = ChildRefusal(
+        tool="rank",
+        code=code,
+        retry_mode=mode,
+        retry_after_s=retry_after_s,
+        upstream_code=None,
+        data={},
+        argument=None,
+    )
+
+    assert public_envelope(child, name="rank")["message"] == said
 
 
 @pytest.mark.parametrize(("code", "logged"), [("request_invalid", True), ("frame_not_held", False)])
@@ -601,7 +1010,11 @@ def test_a_prevalidated_code_from_a_child_is_logged_as_a_seam_gap(
 ) -> None:
     refused = op_result(
         "rank",
-        refusal_result(code=code, retry_mode=RetryMode.CORRECT_AND_RETRY, message="no.", fix={}),
+        refusal_result(
+            RefusalEnvelope(
+                code=code, retry_mode=RetryMode.CORRECT_AND_RETRY, message="no.", fix={}
+            )
+        ),
     )
 
     with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.answers"):
@@ -690,8 +1103,13 @@ _SHAPES = ("envelope", "view", "bare")
 
 
 def _text(value: Any) -> ToolResult:
-    text = value if isinstance(value, str) else json.dumps(value)
-    return ToolResult(content=[TextContent(type="text", text=text)])
+    """A reply of `value`: text alone, or a view sent as JSON text and as
+    `structuredContent`, as `describe_frame` sends it."""
+    if isinstance(value, str):
+        return ToolResult(content=[TextContent(type="text", text=value)])
+    return ToolResult(
+        content=[TextContent(type="text", text=json.dumps(value))], structured_content=value
+    )
 
 
 def _frame_view(values: list[str]) -> ToolResult:
@@ -713,16 +1131,19 @@ def _verb_frame(pair: Mapping[str, str]) -> ToolResult:
     )
 
 
-_STORED = _text(
-    {
-        "component_id": _COMPONENT,
-        "stored_intent": {
-            "type": "line_chart",
-            "frame_ref": _PAIR,
-            "select": {_PROVIDER: _DONORS[:2]},
-            "title": "Before",
-        },
-    }
+_STORED = ToolResult(
+    content=[TextContent(type="text", text="Line chart.")],
+    meta={
+        COMPONENT_REPLY_META_KEY: {
+            "component_id": _COMPONENT,
+            "stored_intent": {
+                "type": "line_chart",
+                "frame_ref": _PAIR,
+                "select": {_PROVIDER: _DONORS[:2]},
+                "title": "Before",
+            },
+        }
+    },
 )
 _WRITTEN = _text(f"Line chart (`{_COMPONENT}`, revision 2).")
 _WHOLE_MARKED = _text(
@@ -833,6 +1254,16 @@ def _describe_tool(ref: Any) -> _Serve:
 
 
 _SHARE_ARGS = {"frame_ref": _PAIR, "part": {"donor": "country/USA"}, "over": "donor"}
+# The part's column, which `resolve_labels` reads before the step runs; it holds the
+# part's value, so no label is read.
+_PART_VALUES = _text({"dimension": "donor", "values": ["country/USA"]})
+# The child refusals a boundary passes on rather than answers, by the index of the call
+# and the code: a label read whose column the frame does not declare reads the role
+# word's column next, and the step runs on (`resolve_labels`).
+_PASSED_ON: dict[str, frozenset[tuple[int, str]]] = {
+    "share_of_total step over a marked whole": frozenset({(0, "binding_invalid")}),
+    "share_of_total step over a whole frame": frozenset({(0, "binding_invalid")}),
+}
 
 # Every boundary a child's refusal reaches a caller of `/mcp` through, with the child
 # calls it sends in order and the answer each gives when it does not refuse.
@@ -855,6 +1286,7 @@ _BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
     ),
     "share_of_total step over a marked whole": (
         (
+            ("describe_frame", _PART_VALUES),
             ("describe_frame", _WHOLE_MARKED),
             ("filter", _verb_frame(_FILTERED)),
             ("describe_frame", _text({"dimension": _PROVIDER, "values": ["DAC"]})),
@@ -863,7 +1295,7 @@ _BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
         _step("share_of_total", _SHARE_ARGS),
     ),
     "share_of_total step over a whole frame": (
-        (("share_of", _verb_frame(_RANKED)),),
+        (("describe_frame", _PART_VALUES), ("share_of", _verb_frame(_RANKED))),
         _step("share_of_total", {**_SHARE_ARGS, "whole_frame_ref": _WHOLE}),
     ),
     "chart tool create": (_CHART_CREATE, _chart_tool(_CREATE_ARGS)),
@@ -929,12 +1361,14 @@ def _child_refusal(
         )
     else:
         refused = refusal_result(
-            code=code,
-            retry_mode=mode,
-            message=f"{noise}.",
-            fix=fix,
-            retry_after_s=retry_after_s,
-            upstream_code="upstream_gone",
+            RefusalEnvelope(
+                code=code,
+                retry_mode=mode,
+                message=f"{noise}.",
+                fix=fix,
+                retry_after_s=retry_after_s,
+                upstream_code="upstream_gone",
+            ),
             preamble=noise if variant else None,
             meta_extra=meta_extra,
             structured_content={"view": "notice", "text": noise} if shape == "view" else None,
@@ -989,6 +1423,8 @@ async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_dat
     for index, (tool, _) in enumerate(calls):
         codes = sorted(code for child, code in PUBLIC_REFUSALS if child == tool)
         for number, code in enumerate([*codes, _UNMAPPED_CODE]):
+            if (index, code) in _PASSED_ON.get(boundary, frozenset()):
+                continue
             for shape in _SHAPES:
                 wires = []
                 for variant in (0, 1):
@@ -1039,10 +1475,12 @@ class _OneRefusing:
         try:
             if tool == "aggregate":
                 refused = refusal_result(
-                    code="frame_not_held",
-                    retry_mode=RetryMode.CORRECT_AND_RETRY,
-                    message="Not held.",
-                    fix={},
+                    RefusalEnvelope(
+                        code="frame_not_held",
+                        retry_mode=RetryMode.CORRECT_AND_RETRY,
+                        message="Not held.",
+                        fix={},
+                    )
                 )
                 return op_result(tool, refused)
             return op_result(tool, _verb_frame(_RANKED))
@@ -1103,7 +1541,7 @@ async def test_a_plan_with_an_unfinished_step_beside_an_ok_one_is_an_error_on_th
     assert wire["structuredContent"]["code"] == code
     assert wire["structuredContent"]["completed"] == {"a": _RANKED}
     assert wire["_meta"][REFUSAL_META_KEY]["code"] == code
-    assert "[a] filter:\ndigest" in wire["content"][0]["text"]
+    assert "\n\n[a]\ndigest\nFrame: " in wire["content"][0]["text"]
     _assert_steps_name_ops_alone(wire)
 
 
@@ -1293,13 +1731,13 @@ def _unnamed_arguments(row: Row, arguments: set[str], takes: frozenset[str]) -> 
     named = {
         word
         for word in arguments - _PLAIN_WORDS
-        if re.search(rf"\b{re.escape(word)}\b", row.message)
+        if re.search(rf"\b{re.escape(word)}\b", row.template)
     }
     return named - takes - set(row.arguments)
 
 
 def test_the_message_scan_finds_an_argument_a_row_does_not_declare() -> None:
-    planted = Row(message="Set rank_by to a column the frame holds.")
+    planted = Row(template="Set rank_by to a column the frame holds.")
 
     assert _unnamed_arguments(planted, {"rank_by", "limit"}, OP_ARGUMENTS["top_n"]) == {"rank_by"}
 

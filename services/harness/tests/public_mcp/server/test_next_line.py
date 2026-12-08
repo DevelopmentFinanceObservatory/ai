@@ -12,9 +12,10 @@ from typing import Any, override
 
 import httpx2
 import pytest
+from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves import jev as jev_
 from common.moves.jev import JevSettings
-from common.moves.rules import MOVES_META_KEY, NEXT_LINE_LOG, FrameMoves, Move, moves_taker
+from common.moves.rules import NEXT_LINE_LOG, FrameMoves, Move, moves_taker
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.logging import JSON_FIELDS
 from fastmcp import Client, FastMCP
@@ -143,7 +144,7 @@ def _asking_jev(monkeypatch: pytest.MonkeyPatch, transport: httpx2.MockTransport
         return client
 
     monkeypatch.setattr(jev_, "_shared_client", shared)
-    monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
+    jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
 
 
 class _Deadline(Middleware):

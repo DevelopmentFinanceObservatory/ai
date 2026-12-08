@@ -61,18 +61,18 @@ def closing_frames(
             if not answered
             else " ".join(
                 loose_match_notes(
-                    conversation.turn_readings,
-                    specs=conversation.turn_specs,
-                    plans=conversation.turn_plans,
+                    conversation.turn.readings,
+                    specs=conversation.turn.specs,
+                    plans=conversation.turn.plans,
                 )
             )
             or None
         )
         basis = (
             basis_line(
-                conversation.turn_readings,
-                specs=conversation.turn_specs,
-                plans=conversation.turn_plans,
+                conversation.turn.readings,
+                specs=conversation.turn.specs,
+                plans=conversation.turn.plans,
             )
             if answered
             else None
@@ -80,7 +80,7 @@ def closing_frames(
         held = (
             held_back_line(
                 conversation.turn_cards_shown(),
-                projection_asked=conversation.turn_projection_asked,
+                projection_asked=conversation.turn.projection_asked,
             )
             if answered
             else None
@@ -93,7 +93,7 @@ def closing_frames(
                 MessageDelta(event="message.delta", seq=conversation.next_seq(), text=closing)
             )
     if final_text:
-        conversation.turn_final_text = final_text
+        conversation.turn.final_text = final_text
         frames.append(
             MessageComplete(
                 event="message.complete",
@@ -107,7 +107,7 @@ def closing_frames(
     chips = (
         [
             ApplyChoiceSuggestion(kind="apply_choice", turn=turn, **chip._asdict())
-            for chip in scope_chips(conversation.turn_readings, specs=conversation.turn_specs)
+            for chip in scope_chips(conversation.turn.readings, specs=conversation.turn.specs)
         ]
         if answered
         else []
@@ -117,7 +117,7 @@ def closing_frames(
         projection_chip(
             conversation.turn_cards_shown(),
             block_of=functools.partial(_block_of, conversation),
-            projection_asked=conversation.turn_projection_asked,
+            projection_asked=conversation.turn.projection_asked,
         )
         if answered
         else None
@@ -153,13 +153,13 @@ def _record_chips(conversation: ConversationState, chips: list[ApplyChoiceSugges
     """Record the turn's chip events in telemetry, each a `scope_choice.*` event.
 
     `applied` or `not_applied` for a turn asked to apply a chip
-    (`ConversationState.turn_applied_choice`), by whether the `seed` node
+    (`TurnDraft.applied_choice`), by whether the `seed` node
     applied it; `kept` or `reversed` when the turn before applied one, by
     whether this turn moved its choice back
     (`harness.cards.records.chips.chip_kept`); and `chips_shown` when the answer
     offers `chips`.
     """
-    asked = conversation.turn_applied_choice
+    asked = conversation.turn.applied_choice
     if asked:
         outcome = "applied" if asked.get("spec_id") else "not_applied"
         logger.info("scope choice %s: choice_id=%s", outcome, asked.get("choice_id"))
@@ -190,7 +190,7 @@ def _record_chip_kept(conversation: ConversationState) -> None:
     applied = turns[-1].get("applied_choice") if turns else None
     if not applied or not applied.get("spec_id"):
         return
-    kept = chip_kept(applied, conversation.turn_readings)
+    kept = chip_kept(applied, conversation.turn.readings)
     outcome = "kept" if kept else "reversed"
     logger.info("scope choice %s: choice_id=%s", outcome, applied.get("choice_id"))
     record_event(
@@ -205,4 +205,4 @@ def _record_chip_kept(conversation: ConversationState) -> None:
 
 def _block_of(conversation: ConversationState, spec_id: str) -> dict[str, Any] | None:
     """The spec block of `spec_id`: this turn's, else an earlier turn's."""
-    return conversation.turn_specs.get(spec_id) or conversation.earlier_block(spec_id)
+    return conversation.turn.specs.get(spec_id) or conversation.earlier_block(spec_id)

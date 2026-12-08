@@ -16,7 +16,9 @@ from harness.tools.asks import (
 from harness.tools.budgets import spend
 from harness.tools.call import OrchestratorCall
 from harness.turn.slots.asks import PendingPlan
-from harness.turn.slots.keys import ORCHESTRATOR_GIVEN_BACK_ASKS_KEY
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT,
+)
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -48,7 +50,7 @@ def build_plan(ctx: ToolContext) -> FunctionType:
         End your turn after calling it; the plan's result comes back as this
         call's result.
         """
-        pinned = call.state.get(ORCHESTRATOR_GIVEN_BACK_ASKS_KEY)
+        pinned = ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT.read(call.state)
         if pinned and pinned.get("asks"):
             # The call `plan_done` gave back after a stop may change the brief
             # only, so the plan keeps the stopped plan's asks in the words the

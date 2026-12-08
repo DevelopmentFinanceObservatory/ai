@@ -5895,9 +5895,7 @@
           "time": "2012 to 2021",
           "variable": "GDP"
         }
-      ],
-      "question": "What was Ghana's external debt service relative to its GDP in each year from 2012 to 2021?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "quotient-debt-service-per-gdp-ghana",

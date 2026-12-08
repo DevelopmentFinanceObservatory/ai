@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.search.digest import render_digest
+from data_mcp.search.digest import _skills_section, render_digest
 from testkit.digest_budget import assert_ids_match, regenerate_baseline_if_requested
 from testkit.net import no_network  # noqa: F401 - autouse effect
 
@@ -48,16 +48,11 @@ _BASELINE_PATH = Path(__file__).resolve().parent.parent / "digest_baseline.json"
 
 _REGENERATE = "just digest-baseline"
 
-# Mirrors the literal truncation line `_render_candidates` appends in digest.py, plus
-# the "\n\n" section separator `render_digest` joins with. Not imported from
-# digest.py: the point of the candidate-sweep regression below is to notice if that
-# literal ever moves, which an import of the same constant would hide.
-_CANDIDATE_TRUNCATION_SUFFIX = "\n\nMore candidates exist than are shown here."
-
-# Mirrors the skills section's overflow line in digest.py, with the "\n" its lines
-# join with, for the same reason.
-_SKILL_OVERFLOW_ONE = "\nand 1 more skill."
-_SKILL_OVERFLOW_SEVEN = "\nand 7 more skills."
+# Mirrors the candidates headers `_render_candidates_part` writes in digest.py, for
+# six shown of six and of twelve. Not imported from digest.py: the point of the
+# candidate-sweep regression below is to notice if either ever moves.
+_SIX_OF_SIX = "6 definitions match."
+_SIX_OF_TWELVE = "12 definitions match; the 6 closest follow."
 
 
 # Measurement -------------------------------------------------------------------
@@ -154,7 +149,9 @@ def test_digest_chars_stay_within_the_status_ceiling(
 def test_average_cost_per_rendered_spec_block_stays_within_the_marginal_budget(
     case_id: str, measurements: dict[str, dict[str, Any]]
 ) -> None:
-    """The more sensitive gate: `digest_chars / rendered_spec_count`.
+    """The more sensitive gate: `digest_chars / rendered_spec_count`, less the skills
+    section, which lists every skill the shown specs name and has its own budget
+    (`test_skills_marginal_cost_stays_under_the_skill_budget`).
 
     A status can have room left under its ceiling while one spec block has quietly
     got fatter; this catches that even when the ceiling wouldn't. The candidate-sweep
@@ -165,7 +162,9 @@ def test_average_cost_per_rendered_spec_block_stays_within_the_marginal_budget(
     budget = BUDGETS[measured["status"]]
     if budget.marginal is None or measured["rendered_spec_count"] == 0:
         pytest.skip(f"{measured['status']!r} carries no marginal budget, or nothing rendered")
-    average_cost = measured["digest_chars"] / measured["rendered_spec_count"]
+    case = next(case for case in CASES if case.id == case_id)
+    skills = len(_skills_section(case.envelope) or "")
+    average_cost = (measured["digest_chars"] - skills) / measured["rendered_spec_count"]
     assert average_cost <= budget.marginal, (
         f"{case_id}: {average_cost:.1f} chars/spec-block exceeds the "
         f"{measured['status']!r} marginal budget of {budget.marginal}. Regenerate the "
@@ -233,12 +232,13 @@ def test_candidate_sweep_marginal_cost_stays_under_the_marginal_budget(
         )
 
 
-def test_candidate_sweep_past_the_cap_costs_exactly_the_truncation_line() -> None:
+def test_candidate_sweep_past_the_cap_costs_exactly_the_longer_header() -> None:
     six = render_digest(next(case for case in CASES if case.id == "candidates_6").envelope)
     twelve = render_digest(next(case for case in CASES if case.id == "candidates_12").envelope)
-    expected = len(six) + len(_CANDIDATE_TRUNCATION_SUFFIX)
+    assert _SIX_OF_SIX in six and _SIX_OF_TWELVE in twelve
+    expected = len(six) - len(_SIX_OF_SIX) + len(_SIX_OF_TWELVE)
     assert len(twelve) == expected, (
-        f"candidates_12 should cost exactly candidates_6 plus the truncation line "
+        f"candidates_12 should cost exactly candidates_6 plus the longer header "
         f"({expected} chars). Regenerate the baseline: {_REGENERATE}"
     )
 
@@ -247,9 +247,9 @@ def test_candidate_sweep_past_twelve_costs_nothing_more() -> None:
     cases_by_id = {case.id: case for case in CASES}
     twelve = render_digest(cases_by_id["candidates_12"].envelope)
     twenty_four = render_digest(cases_by_id["candidates_24"].envelope)
-    assert twelve == twenty_four, (
-        "candidates_24 should render byte-for-byte the same as candidates_12 — the "
-        "cap already bounds what's shown, so a longer offered list past the cap must "
+    assert twelve.replace("12 definitions", "24 definitions") == twenty_four, (
+        "candidates_24 should render as candidates_12 but for its count — the cap "
+        "already bounds what's shown, so a longer offered list past the cap must "
         f"cost nothing more. Regenerate the baseline: {_REGENERATE}"
     )
 
@@ -267,22 +267,13 @@ def test_skills_marginal_cost_stays_under_the_skill_budget(
     )
 
 
-def test_skills_past_the_cap_cost_exactly_the_overflow_line(
-    measurements: dict[str, dict[str, Any]],
-) -> None:
-    five = measurements["candidates_6_skills_5"]["digest_chars"]
-    six = measurements["candidates_6_skills_6"]["digest_chars"]
-    twelve = measurements["candidates_6_skills_12"]["digest_chars"]
-    assert six == five + len(_SKILL_OVERFLOW_ONE), (
-        f"candidates_6_skills_6 should cost exactly candidates_6_skills_5 plus the "
-        f"overflow line ({five + len(_SKILL_OVERFLOW_ONE)} chars), got {six}. "
-        f"Regenerate the baseline: {_REGENERATE}"
-    )
-    assert twelve == five + len(_SKILL_OVERFLOW_SEVEN), (
-        f"candidates_6_skills_12 should cost exactly candidates_6_skills_5 plus the "
-        f"overflow line ({five + len(_SKILL_OVERFLOW_SEVEN)} chars), got {twelve}. "
-        f"Regenerate the baseline: {_REGENERATE}"
-    )
+@pytest.mark.parametrize("count", [5, 6, 12])
+def test_every_skill_the_shown_specs_name_is_listed_with_no_overflow_line(count: int) -> None:
+    case = next(case for case in CASES if case.id == f"candidates_6_skills_{count}")
+    digest = render_digest(case.envelope)
+    section = digest[digest.index("Skills for these results") :]
+    assert section.count("\n- ") == count
+    assert "more skill" not in digest
 
 
 def test_grounding_refs_never_restate_a_rendered_specs_sentence() -> None:

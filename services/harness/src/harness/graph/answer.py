@@ -23,6 +23,7 @@ from functools import partial
 from typing import Any, NamedTuple
 
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.echoed_text import quoted_value
 from common.reading.held_note import held_lines
 from common.reading.lists import joined
 from common.reading.period_note import period_note
@@ -1532,7 +1533,9 @@ def _total_sentence(
     is how the answer combines recipients the question did not name
     (`_totals_across_recipients`), `None` when it does not.
     """
-    sentence = f'the figures for "{name}" are the sum of {count:,} indicators.'
+    sentence = (
+        f"the figures for {quoted_value(name, cap=False)} are the sum of {count:,} indicators."
+    )
     if set_by is ReadingSetBy.RULE:
         sentence = f"By default, {sentence}"
     elif set_by is ResolvedBy.USER:

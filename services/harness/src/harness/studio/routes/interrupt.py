@@ -444,9 +444,9 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
             if body.decision is InterruptDecision.SWITCH and pending.card is not None:
                 # What each choice held before the turn's first switch of
                 # it, which `plan.approved` names as `changed_from`.
-                work.turn_choice_baseline = {
+                work.turn.choice_baseline = {
                     **held_labels(pending.card),
-                    **work.turn_choice_baseline,
+                    **work.turn.choice_baseline,
                 }
             try:
                 await studio.store.save(principal, body.conversation_id, work, alongside=admission)

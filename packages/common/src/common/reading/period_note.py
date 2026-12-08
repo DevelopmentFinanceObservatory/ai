@@ -12,9 +12,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
-_RECENT_SPAN = 3
+from common.reading.role_nouns import role_nouns
 
-_MEMBER_NOUNS = ("member", "members")
+_RECENT_SPAN = 3
 
 
 class _YearCount(NamedTuple):
@@ -145,13 +145,8 @@ def _counted_dimension(dimensions: object, listed: list[_YearCount]) -> _Counted
 
 
 def _nouns(noun: object) -> tuple[str, str]:
-    """The singular and plural a `dimensions` entry's `noun` states, else `_MEMBER_NOUNS`."""
-    if not isinstance(noun, Mapping):
-        return _MEMBER_NOUNS
-    singular, plural = noun.get("singular"), noun.get("plural")
-    if isinstance(singular, str) and singular and isinstance(plural, str) and plural:
-        return singular, plural
-    return _MEMBER_NOUNS
+    """The singular and plural a `dimensions` entry's `noun` states, else "member"."""
+    return role_nouns(None, noun)
 
 
 def _members(count: int, nouns: tuple[str, str]) -> str:

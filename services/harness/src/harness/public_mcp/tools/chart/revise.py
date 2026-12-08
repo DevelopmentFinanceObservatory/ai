@@ -9,10 +9,13 @@ from dataclasses import dataclass
 from typing import Any
 
 import pyarrow as pa
+from common.mcp.echoed_text import quoted_value, truncate_value
+from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
+from common.reading.lists import joined
+from common.reading.periods import span_words
+from common.reading.role_nouns import role_nouns
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
-from mcp.types import TextContent
-from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
 
 from harness.cards.charts.facts import ChangeDropped, ChartIntent, ChartRefusal, ChartRequest
@@ -34,6 +37,7 @@ from harness.public_mcp.tools.chart.words import (
     transient_words,
     unbindable_words,
     unbound_fix,
+    unbound_sentences,
     uncovered_words,
     unread_words,
     unshown_words,
@@ -79,13 +83,13 @@ async def frame_view(
     if not read.ok:
         raise ChildRefusedError(read, argument=argument)
     try:
-        return FrameView.parse(frame, read.text)
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError, IndexError):
+        return FrameView.parse(frame, read.structured_content or {})
+    except (KeyError, TypeError, ValueError, IndexError):
         pass
     raise ChartRefusalError(
         "frame_unreadable",
-        f"The frame {frame.get('spec_id')} could not be read. Pass a frame a get_data or "
-        "analysis result returned.",
+        f"The frame {frame.get('spec_id')}, {frame.get('content_version')} could not be "
+        "read. Pass a frame a get_data or analysis result returned.",
         {"frame_ref": dict(frame)},
     )
 
@@ -98,7 +102,7 @@ def resolve_role(word: str, view: FrameView) -> str:
     columns = [d for d in view.dimensions if not d.endswith(DERIVED_SUFFIXES)]
     raise ChartRefusalError(
         "role_unresolved",
-        f"{word!r} names no column of this frame. Its columns: {', '.join(columns)}.",
+        f"{quoted_value(word)} names no column of this frame. Its columns are {joined(columns)}.",
         {"columns": columns},
     )
 
@@ -137,9 +141,8 @@ def bind(view: FrameView, *, recipe: str, compare: str | None) -> str | None:
     if unbound:
         raise ChartRefusalError(
             "chart_dimension_unbound",
-            "A chart draws one dimension as its series; "
-            + ", ".join(f"{d.name} holds {d.total_count} values" for d in unbound)
-            + ". Narrow it with filter, or chart it as compare.",
+            "A chart draws one dimension as its series. Narrow each other one with filter, "
+            "or chart it as compare. " + unbound_sentences(unbound),
             unbound_fix(unbound),
         )
     return compare
@@ -163,11 +166,21 @@ def check_window(window: Mapping[str, Any] | None) -> None:
             continue
         offset = end.get("offset", 0)
         if not isinstance(offset, int) or isinstance(offset, bool):
+            # Quoted as the caller sent it, a string in quotes (`quoted_value`) and any
+            # other value as JSON, each capped; `fix` holds what the message states.
+            if isinstance(offset, str):
+                sent = quoted_value(offset)
+                stated = sent[1:-1]
+            else:
+                sent = stated = truncate_value(json.dumps(offset))
             raise ChartRefusalError(
                 "window_invalid",
-                f"A window's offset counts whole years back from the latest; {offset!r} is "
+                f"A window's offset counts whole years back from the latest; {sent} is "
                 'not one. Send an integer such as -1, or a year such as "2020".',
-                {"argument": "window", "offset": offset},
+                {
+                    "argument": "window",
+                    "offset": offset if stated in (offset, json.dumps(offset)) else stated,
+                },
             )
 
 
@@ -237,7 +250,6 @@ async def placed_or_fault(
 
 
 def note(
-    request: ChartRequest,
     decided: ChartIntent,
     *,
     compare: str | None,
@@ -245,37 +257,34 @@ def note(
     window_named: bool,
 ) -> str:
     """How a chart's values were chosen, when that is not every value it was asked for:
-    a cut names how many of how many it drew and the period it ranked them at, a bar
-    the period it is drawn at, and a headline whose change was dropped for a value that is
-    not positive says so; any other dropped change is DFO's own default left out, as
-    the caller asked for none. A window left out on a frame of the one `span`
-    (`ChartIntent.window_dropped`) is said after it, only when the call named that window
-    (`window_named`; a revise's stored one is no call's), and the bar's period is stated
-    whenever the card is written with none."""
+    a cut names how many of how many it drew, by the role noun of the dimension it cut
+    (`common.reading.role_nouns.role_nouns`), and the period it ranked them at, and a
+    headline whose change was dropped for a value that is not positive says so; any
+    other dropped change is DFO's own default left out, as the caller asked for none. A
+    window left out on a frame of the one `span` (`ChartIntent.window_dropped`) is said
+    after it, only when the call named that window (`window_named`; a revise's stored
+    one is no call's)."""
     dropped = decided.window_dropped is not None and window_named
     lead = ""
     if decided.cut is not None:
         cut = decided.cut
+        plural = role_nouns(compare)[1]
         lead = (
-            f"Drew the {len(cut.members)} largest of the {cut.holding} {compare} with a "
+            f"It shows the {len(cut.members)} largest of the {cut.holding} {plural} with a "
             f"value in {cut.period}."
         )
     elif decided.change_dropped == "not_positive":
         lead = (
-            "Drew the value with no change: the frame holds no positive value at the "
+            "It shows the value with no change: the data holds no positive value at the "
             "period it would be compared against."
         )
-    elif (
-        decided.members == "every"
-        and request.type == "bar_chart"
-        and compare
-        and decided.period
-        and (request.window is None or decided.window is None)
-    ):
-        lead = f"Drew every {compare} at {decided.period}."
     if not dropped:
         return lead
-    left_out = f"This frame holds the one period {span}, so the window was left out."
+    start, _, end = (span or "").partition("/")
+    left_out = (
+        f"The data holds the one period {span_words(start, end or start)}, so the window "
+        "was left out."
+    )
     return f"{lead} {left_out}".strip()
 
 
@@ -373,37 +382,27 @@ def _window_edit(window: Any) -> Named[dict[str, Any]]:
     return window_of(window) or CLEARED
 
 
+def component_reply(result: OpResult) -> dict[str, Any]:
+    """The payload a `write_component` or `describe_component` reply carries in `_meta`
+    (`COMPONENT_REPLY_META_KEY`), empty for a refusal or a reply carrying none."""
+    reply = (result.meta or {}).get(COMPONENT_REPLY_META_KEY)
+    return dict(reply) if result.ok and isinstance(reply, Mapping) else {}
+
+
 def stored_revision(read: OpResult) -> int | None:
-    """The revision a `describe_component` reply's JSON block names."""
-    for block in read.content:
-        if not isinstance(block, TextContent):
-            continue
-        try:
-            body = json.loads(block.text)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(body, dict) and isinstance(revision := body.get("revision"), int):
-            return revision
-    return None
+    """The revision a `describe_component` reply names."""
+    revision = component_reply(read).get("revision")
+    return revision if isinstance(revision, int) else None
 
 
 def stored_body(read: OpResult) -> dict[str, Any] | None:
-    """The JSON body a `describe_component` reply carries, the block holding the stored
-    intent."""
-    for block in read.content:
-        if not isinstance(block, TextContent):
-            continue
-        try:
-            body = json.loads(block.text)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(body, dict) and isinstance(body.get("stored_intent"), dict):
-            return body
-    return None
+    """The body a `describe_component` reply carries, holding the stored intent."""
+    body = component_reply(read)
+    return body if isinstance(body.get("stored_intent"), dict) else None
 
 
 def stored_intent(read: OpResult) -> dict[str, Any] | None:
-    """The stored intent a `describe_component` reply carries in its JSON block."""
+    """The stored intent a `describe_component` reply carries."""
     body = stored_body(read)
     return body["stored_intent"] if body is not None else None
 
@@ -454,52 +453,66 @@ def require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
         handle.get("component_id"),
         intent.get("frame_ref") if isinstance(intent, Mapping) else None,
     )
-    message = "The platform returned no resolved revision, so the chart was withheld."
-    if handle:
-        message = (
-            "The platform stored the card but returned no resolved revision, so the chart "
-            "was withheld. Revise the stored component with its component_id and "
-            "write_token to draw it; do not create it again."
-        )
-    raise ChartRefusalError(HarnessCode.RESOLVED_REVISION_UNAVAILABLE, message, handle)
+    if "component_id" not in handle:
+        # A token with no component revises nothing.
+        handle = {}
+    raise ChartRefusalError(
+        HarnessCode.RESOLVED_REVISION_UNAVAILABLE, _withheld_message(handle), handle
+    )
+
+
+def require_shown(read: OpResult, component_id: str) -> None:
+    """Refuse the show of a stored chart whose `describe_component` reply carries no
+    resolved revision to draw it from. The call that was refused is the only one that
+    shows a stored chart, so the refusal names none and says repeating it will not help.
+
+    Raises:
+        ChartRefusalError: `resolved_revision_unavailable`, not to be retried.
+    """
+    envelope = (read.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
+    if not read.ok or (isinstance(envelope, dict) and isinstance(envelope.get("component"), dict)):
+        return
+    logger.warning("describe_component returned no resolved revision for %r", component_id)
+    raise ChartRefusalError(
+        HarnessCode.RESOLVED_REVISION_UNAVAILABLE,
+        f"The platform could not resolve the stored chart {component_id}, so it cannot be "
+        "shown, and calling chart again with it will not help.",
+        {"component_id": component_id},
+        retry_mode=RetryMode.DO_NOT_RETRY,
+    )
+
+
+def _withheld_message(handle: Mapping[str, str]) -> str:
+    """The message of a stored card withheld for want of a resolved revision, naming the
+    handles in `handle` that the caller revises it with, since `/mcp` shows a model the
+    message alone. A token is named with the instruction to keep it out of replies, as
+    a create's first line names it (`harness.public_mcp.tools.chart.reply.TOKEN_CLAUSE`)."""
+    withheld = "The platform returned no resolved revision, so the chart was withheld."
+    component_id, token = handle.get("component_id"), handle.get("write_token")
+    if component_id is None:
+        return withheld
+    stored = (
+        "The platform stored the card but returned no resolved revision, so the chart "
+        "was withheld; do not create it again."
+    )
+    if token is None:
+        return f"{stored} Its component_id is {component_id}."
+    return (
+        f"{stored} To draw it, call chart with component_id={component_id} and "
+        f"write_token={token} and nothing else, and keep the token out of replies."
+    )
 
 
 def component_of(written: OpResult) -> dict[str, str] | None:
     """The `{component_id, write_token}` a `write_component` reply names, with the keys it
-    names, `None` for a refusal or a reply naming neither. Each is read from the place
-    presentation-mcp writes it (`presentation_mcp.tools._write_result`): the top level
-    of `structuredContent` when that carries the payload; else the payload's JSON block
-    for the id and the last line of the reply's last text block, the token block, for
-    the token. No other text is read, since a series label can look like either."""
-    if not written.ok:
-        return None
-    structured = written.structured_content or {}
-    component_id = structured.get("component_id")
-    token = structured.get(WRITE_TOKEN_KEY)
-    texts = [block.text for block in written.content if isinstance(block, TextContent)]
-    if component_id is None:
-        for text in texts:
-            try:
-                body = json.loads(text)
-            except ValueError:
-                continue
-            if isinstance(body, dict) and "component_id" in body:
-                component_id = body["component_id"]
-                break
-    if token is None and texts:
-        key, _, value = texts[-1].rsplit("\n", 1)[-1].partition(": ")
-        token = value.strip() if key == WRITE_TOKEN_KEY else None
+    names, `None` for a refusal or a reply naming neither, read from the payload
+    presentation-mcp carries in `_meta` (`component_reply`)."""
+    reply = component_reply(written)
+    component_id = reply.get("component_id")
+    token = reply.get(WRITE_TOKEN_KEY)
     handle = {}
     if isinstance(component_id, str) and COMPONENT_ID_PATTERN.fullmatch(component_id):
         handle["component_id"] = component_id
     if isinstance(token, str) and WRITE_TOKEN_PATTERN.fullmatch(token):
         handle["write_token"] = token
     return handle or None
-
-
-def handles(written: OpResult) -> str:
-    """The component_id and write_token a `write_component` reply names."""
-    if not written.ok:
-        return "the write refused"
-    handle = component_of(written) or {}
-    return ", ".join(f"{key}={value}" for key, value in handle.items()) or "written"

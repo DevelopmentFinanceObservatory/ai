@@ -6,6 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
+from common.mcp.echoed_text import quoted_value
 from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import BaseModel, Field, model_validator
 
@@ -37,11 +38,9 @@ from harness.turn.slots.asks import (
 )
 from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_PENDING_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_PENDING_SLOT,
+    ORCHESTRATOR_SEARCHES_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.units import open_parts, prices_forms
 
@@ -189,7 +188,7 @@ def breakdowns_missing(
     totalled = [role for ask in asks for role in ask.over]
     held: dict[str, str] = {}
     shared: dict[str, str] = {}
-    for stored in stored_sequence(call.state, ORCHESTRATOR_SEARCHES_KEY):
+    for stored in ORCHESTRATOR_SEARCHES_SLOT.read(call.state):
         reading = SearchReading.model_validate(stored)
         if reading.status in SETTLED_STATUSES and reading.spec_id:
             text = reading.text or reading.spec_id
@@ -270,7 +269,7 @@ def _named_spec_ids(call: OrchestratorCall) -> set[str]:
     """Every spec_id this turn's search results named: each part's own and each
     candidate's (`ORCHESTRATOR_SPECS_KEY`), and each other count and other
     prices a part's result offers (`measure_choice`)."""
-    specs = stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     named = set(specs)
     for block in specs.values():
         choice = measure_choice(block or {})
@@ -390,7 +389,7 @@ def pend(call: OrchestratorCall, action: PendingAsk | PendingPlan) -> dict[str, 
             f"This turn is already waiting on {pending.kind}; one hand-off per turn. "
             "End your turn now.",
         )
-    call.state[ORCHESTRATOR_PENDING_KEY] = action.model_dump(mode="json")
+    ORCHESTRATOR_PENDING_SLOT.write(call.state, action.model_dump(mode="json"))
     return {
         "status": "Recorded. End your turn now; the result replaces this record.",
         HANDED_OFF: action.kind,
@@ -415,7 +414,8 @@ def removal_reply(answer: Mapping[str, Any]) -> str | None:
         sentences.append(f"I took {quoted_list([titles[cid] for cid in removed])} off the canvas.")
     if len(kept) == 1:
         sentences.append(
-            f'"{titles[kept[0]]}" is pinned, so it stays. To remove it, choose Unpin from '
+            f"{quoted_value(titles[kept[0]], cap=False)} is pinned, so it stays. "
+            "To remove it, choose Unpin from "
             "Canvas in its menu, then ask again."
         )
     elif kept:
@@ -448,7 +448,7 @@ def build_ask_user(ctx: ToolContext) -> FunctionType:
         parts = open_parts(call.state)
         forms = prices_forms(call.state)
         questions = [prices_question(question, parts, forms) for question in questions]
-        blocks = stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY)
+        blocks = ORCHESTRATOR_SPECS_SLOT.read(call.state)
         refused = _questions_refusal(
             questions,
             _named_spec_ids(call),

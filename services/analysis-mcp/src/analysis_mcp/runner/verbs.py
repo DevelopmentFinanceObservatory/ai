@@ -188,13 +188,6 @@ _REBUILD_LOST_FRAMES_TYPE = Annotated[
 ]
 
 
-# The public tool and `operation` of each verb the public server does not list.
-_PUBLIC_FORMS = {
-    Verb.SUM_OF: 'compare operation="sum"',
-    Verb.QUOTIENT_OF: 'share_of operation="quotient"',
-}
-
-
 def _followable(
     arguments: Arguments,
     refusal: ToolRefusal,
@@ -315,7 +308,6 @@ def _on_runner(op: str) -> Tool:
             follows_tree=arguments[FOLLOWS_TREE],
             rebuild_lost_frames=arguments[REBUILD_LOST_FRAMES],
             refine=refined,
-            heading=_PUBLIC_FORMS.get(op_spec.verb) if arguments[FOLLOWS_TREE] else None,
         )
 
     listed = [*signature.parameters.values()]

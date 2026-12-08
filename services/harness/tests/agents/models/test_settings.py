@@ -2,11 +2,7 @@ from __future__ import annotations
 
 import pytest
 from google.genai import types
-from harness.agents.models.settings import (
-    AGENT_THINKING_CONFIG,
-    AgentSettings,
-    agent_thinking_config,
-)
+from harness.agents.models.settings import AgentSettings, agent_thinking_config
 from testkit.env import clean_env
 
 _FIELDS = ("PLANNER_MODEL_NAME", "PLANNER_THINKING_LEVEL")
@@ -28,8 +24,9 @@ def test_reads_from_env(monkeypatch) -> None:
 
 
 def test_agent_thinking_config_is_low_with_thoughts_on() -> None:
-    assert AGENT_THINKING_CONFIG.thinking_level is types.ThinkingLevel.LOW
-    assert AGENT_THINKING_CONFIG.include_thoughts is True
+    config = agent_thinking_config(AgentSettings().planner_thinking_level)
+    assert config.thinking_level is types.ThinkingLevel.LOW
+    assert config.include_thoughts is True
 
 
 @pytest.mark.parametrize(

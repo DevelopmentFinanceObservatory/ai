@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from common.mcp.echoed_text import quoted_value
 from common.reading.lists import joined
 
 from harness.plan.model.plan import Plan
@@ -317,7 +318,10 @@ def denominator_scope_phrase(
     if scope is DenominatorScope.PER_AXIS:
         return "each divided by its own total"
     if entity is not None:
-        return f'each divided by the total for {entity} in "{step}"'
+        return f"each divided by the total for {entity} in {quoted_value(step, cap=False)}"
     if narrowed_by is not None:
-        return f'each divided by one total of {measure} over the rows "{narrowed_by}" keeps'
+        return (
+            f"each divided by one total of {measure} over the rows "
+            f"{quoted_value(narrowed_by, cap=False)} keeps"
+        )
     return f"each divided by one total of {measure}"

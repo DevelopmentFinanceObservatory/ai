@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.agents.planner.reads import source_reads as planner_source_reads
 from harness.agents.planner.submit.alignment.pins import Unpinned
 from harness.pipeline.surface.tool_surface import ToolCallResult
@@ -23,7 +23,7 @@ from harness.plan.search.scope_choices import (
     StatedDrop,
     measure_changing_drops,
 )
-from harness.plan.state.plan_slots import pin_sources
+from harness.plan.state.plan_slots import PIN_SOURCES_SLOT
 
 _RECORDED = json.loads(
     (
@@ -79,7 +79,7 @@ async def test_both_searches_mark_the_same_axes_for_the_same_part(
     state: dict[str, Any] = {}
     assert read is not None
     assert read(state) is None
-    searched = pin_sources(state)[spec_id].block
+    searched = PIN_SOURCES_SLOT.read(state)[spec_id].block
     found = found_blocks(outcome_from_envelope(envelope))[spec_id]
 
     assert searched.get(PLANNER_AXES_BLOCK_KEY) == found.get(PLANNER_AXES_BLOCK_KEY) == marked

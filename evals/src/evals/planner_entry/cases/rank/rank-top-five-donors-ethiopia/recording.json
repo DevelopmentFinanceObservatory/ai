@@ -3556,9 +3556,7 @@
           "unit": "current US dollars",
           "variable": "net disbursements of official development assistance (ODA)"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-top-five-donors-ethiopia",

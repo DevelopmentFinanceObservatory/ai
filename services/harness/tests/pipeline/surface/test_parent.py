@@ -22,7 +22,7 @@ import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.frames.seed import seed_fixture_store
 from common.materialisation.stores.holder import get_store as get_frame_store
-from common.mcp.refusal import REFUSAL_META_KEY
+from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, REFUSAL_META_KEY
 from common.service.caller import (
     conversation_caller,
     current_caller,
@@ -35,12 +35,13 @@ from common.telemetry.mcp_middleware import (
     OBSERVATION_INPUT,
     OBSERVATION_OUTPUT,
     LangfuseToolIoMiddleware,
+    call_meta,
 )
 from data_mcp import server as data_server
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
-from harness.agents.host.surface import build_studio_surface
+from harness.agents.host.surface import build_studio_surface, digest_lists_meta
 from harness.pipeline.surface.capabilities import call_timeouts
 from harness.pipeline.surface.context import (
     current_caller_turn,
@@ -73,10 +74,12 @@ _ROLLING_ANCHOR = "rak_" + "a" * 32
 
 class _Sent(Middleware):
     """Records each call a child is sent, outermost on the child: its tool, its
-    arguments, the caller and turn it runs for, and the client it names."""
+    arguments, the caller and turn it runs for, and the client it names, and apart the
+    digest lists its request asks for."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any], str | None, str | None, str | None]] = []
+        self.lists: list[object] = []
 
     @override
     async def on_call_tool(
@@ -94,6 +97,7 @@ class _Sent(Middleware):
                 current_mcp_client(),
             )
         )
+        self.lists.append((call_meta() or {}).get(DIGEST_LISTS_META_KEY))
         return await call_next(context)
 
 
@@ -155,12 +159,15 @@ async def test_one_turn_sends_each_child_its_call_for_its_caller_and_turn(
     caller = conversation_caller(_CONVERSATION)
     assert [call[0] for call in sent.calls] == ["aggregate", "growth", "growth", "rank", "get_data"]
     assert {call[2:] for call in sent.calls} == {(caller, _TURN, HARNESS_MCP_CLIENT)}
+    # Each call asks for its digest's lists as counts, so the sum prints no group lines.
+    assert sent.lists == [digest_lists_meta()[DIGEST_LISTS_META_KEY]] * len(sent.calls)
     # The script reaches a computed frame; the rolling call passes the child's schema
     # and refuses on its anchor, which no record holds; and the schema's own refusal
     # is fastmcp's error result, which carries no envelope. A verb no child lists is
     # refused for good before any child is called.
     aggregated, _, rolling, _, unsent = answered
     assert not aggregated.is_error
+    assert not any(line.startswith("  ") for line in aggregated.text.splitlines())
     assert rolling.is_error
     assert (rolling.meta or {})[REFUSAL_META_KEY] == {
         **cast("dict[str, object]", (rolling.meta or {})[REFUSAL_META_KEY]),

@@ -30,6 +30,15 @@ import mcp.types as mt
 import pytest
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import (
+    COMPONENT_REPLY_META_KEY,
+    PERIOD_META_KEY,
+    RESOLVED_PAYLOAD_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SESSION_META_KEY,
+    TAGS_META_KEY,
+    USER_META_KEY,
+)
 from common.mcp.refusal import RetryMode
 from common.reading.period_note import period_note
 from common.service.caller import (
@@ -54,7 +63,6 @@ from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.search import tool as search_tool
 from data_mcp.search.answer import render_answer
-from data_mcp.search.result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
@@ -116,13 +124,7 @@ from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from opentelemetry import context as otel_context
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp import tools
-from presentation_mcp.assembler.contract import (
-    PERIOD_META_KEY,
-    RESOLVED_PAYLOAD_META_KEY,
-    Caller,
-    Ceiling,
-    Refusal,
-)
+from presentation_mcp.assembler.contract import Caller, Ceiling, Refusal
 from pydantic import TypeAdapter, ValidationError
 from testkit.clock import FakeClock, until
 
@@ -143,12 +145,12 @@ def test_a_request_timeout_is_raised_tagged_with_its_tool_name() -> None:
     error = MCPError(code=REQUEST_TIMEOUT, message="Timed out")
 
     with pytest.raises(MCPError) as excinfo:
-        _raise_call_tool_error(error, tool="search", arguments={"raw_query": "kenya oda 2023"})
+        _raise_call_tool_error(error, tool="search", arguments={"parts": [{"variable": "oda"}]})
 
     assert excinfo.value is not error  # re-raised as its own _McpTimeoutError, not mutated in place
     assert excinfo.value.error == error.error
     assert excinfo.value.timeout_tool == "search"  # type: ignore[attr-defined]
-    assert excinfo.value.timeout_key == 'search:{"raw_query":"kenya oda 2023"}'  # type: ignore[attr-defined]
+    assert excinfo.value.timeout_key == 'search:{"parts":[{"variable":"oda"}]}'  # type: ignore[attr-defined]
 
 
 def test_a_request_timeout_is_keyed_by_its_arguments_too() -> None:
@@ -160,11 +162,13 @@ def test_a_request_timeout_is_keyed_by_its_arguments_too() -> None:
     different = MCPError(code=REQUEST_TIMEOUT, message="Timed out")
 
     with pytest.raises(MCPError) as first:
-        _raise_call_tool_error(same_a, tool="search", arguments={"raw_query": "kenya"})
+        _raise_call_tool_error(same_a, tool="search", arguments={"parts": [{"variable": "kenya"}]})
     with pytest.raises(MCPError) as second:
-        _raise_call_tool_error(same_b, tool="search", arguments={"raw_query": "kenya"})
+        _raise_call_tool_error(same_b, tool="search", arguments={"parts": [{"variable": "kenya"}]})
     with pytest.raises(MCPError) as third:
-        _raise_call_tool_error(different, tool="search", arguments={"raw_query": "mali"})
+        _raise_call_tool_error(
+            different, tool="search", arguments={"parts": [{"variable": "mali"}]}
+        )
 
     assert first.value.timeout_key == second.value.timeout_key  # type: ignore[attr-defined]
     assert first.value.timeout_key != third.value.timeout_key  # type: ignore[attr-defined]
@@ -190,49 +194,27 @@ async def test_empty_parts_list_refuses_before_the_search_call(
     resolver = McpResolver(settings=Settings())
 
     with pytest.raises(ResolverError) as excinfo:
-        await resolver(question="how much debt does Kenya service", parts=[])
+        await resolver(parts=[])
 
     assert client.calls == []
     assert excinfo.value.refusal.get("code") == "no_search_parts"
 
 
-@pytest.mark.parametrize(
-    ("call", "arguments"),
-    [
-        (
-            {"question": "ODA to Kenya from all official donors", "parts": [], "raw_text": True},
-            {"raw_query": "ODA to Kenya from all official donors"},
-        ),
-        (
-            {"question": None, "parts": [{"variable": "ODA"}]},
-            {"parts": [{"variable": "ODA"}]},
-        ),
-        (
-            {"question": "ODA to Kenya", "parts": [{"variable": "ODA"}]},
-            {"parts": [{"variable": "ODA"}], "raw_query": "ODA to Kenya"},
-        ),
-    ],
-    ids=["raw-text", "parsed", "parsed-with-its-words"],
-)
-async def test_a_search_sends_its_words_or_its_parts_alone(
+async def test_a_search_sends_its_parts_alone(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    call: dict[str, Any],
-    arguments: dict[str, Any],
 ) -> None:
-    """`raw_text` sends `search` the question alone, so data-mcp reads it
-    through Search's raw-text door instead of refusing for missing parts; a
-    parsed search sends its parts, with its question beside them as the raw
-    query when it has one."""
+    """`search` is sent `parts` and nothing else, so no words ride beside them
+    for Search to echo."""
     client = scripted_presentation_client(
         [SimpleNamespace(is_error=True, structured_content={"code": "stop"}, meta=None)]
     )
     resolver = McpResolver(settings=Settings())
 
     with pytest.raises(ResolverError):
-        await resolver(**call)
+        await resolver(parts=[{"variable": "ODA"}])
 
     assert client.calls == ["search"]
-    assert client.arguments == [arguments]
+    assert client.arguments == [{"parts": [{"variable": "ODA"}]}]
 
 
 async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
@@ -268,7 +250,7 @@ async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
     _serve(monkeypatch, data_mcp)
     resolver = McpResolver(settings=Settings())
     try:
-        digest = await resolver(question=None, parts=[{"variable": "aid"}], context=context)
+        digest = await resolver(parts=[{"variable": "aid"}], context=context)
     finally:
         client_holder.set_client(None)
 
@@ -442,10 +424,24 @@ def _tool_result(body: dict[str, Any], *, meta: dict[str, Any] | None = None) ->
     return SimpleNamespace(is_error=False, structured_content=body, content=[], meta=meta)
 
 
+def _component_result(
+    body: dict[str, Any], *, meta: dict[str, Any] | None = None
+) -> SimpleNamespace:
+    """A `write_component` or `describe_component` result, as presentation-mcp answers
+    one: `body` in `_meta` under `COMPONENT_REPLY_META_KEY` beside `meta`, and no
+    `structuredContent`."""
+    return SimpleNamespace(
+        is_error=False,
+        structured_content=None,
+        content=[],
+        meta={**(meta or {}), COMPONENT_REPLY_META_KEY: body},
+    )
+
+
 def _write_result(envelope: dict[str, Any] | None) -> SimpleNamespace:
-    """A `write_component` result, with the model vocabulary in structured
-    content and the resolved revision (when given) in `_meta`."""
-    return _tool_result(
+    """A `write_component` result, with the payload and the resolved revision (when
+    given) in `_meta`."""
+    return _component_result(
         {"component_id": "cmp_1", "revision": 1, "fact_summary": {}},
         meta=None if envelope is None else {RESOLVED_PAYLOAD_META_KEY: envelope},
     )
@@ -600,7 +596,7 @@ async def test_the_wire_window_is_the_platforms_or_the_periods_the_chart_draws(
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     written = _write_result(envelope_for(frame_ref))
     if platform_window is not None:
-        written.structured_content["fact_summary"] = {"window": platform_window}
+        written.meta[COMPONENT_REPLY_META_KEY]["fact_summary"] = {"window": platform_window}
     scripted_presentation_client([written])
     store = ProvenanceStore()
     store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
@@ -728,21 +724,18 @@ async def test_a_fetch_that_states_no_frame_ref_logs_which_spec_was_read_by_its_
     assert spec_id in warned[0].getMessage()
 
 
-async def test_the_executor_moves_a_creates_write_token_off_the_result(
+async def test_the_executor_reads_a_creates_body_and_write_token_from_meta(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """The token rides beside the component on the outcome, for the
-    recorder to store, and is gone from the result's structured content,
-    its content text and the component."""
+    """presentation-mcp carries a create's payload and its token in `_meta` alone, with
+    no `structuredContent` and only model text in `content`. The token rides beside
+    the component on the outcome, for the recorder to store, and is not in the
+    component or the result's own `_meta`."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     envelope = resolved_revision("line_chart", component_id="cmp_1", frame_ref=frame_ref)
     written = _write_result(envelope)
-    written.structured_content["write_token"] = "cmw_secret"
-    vocabulary = SimpleNamespace(type="text", text='{"component_id":"cmp_1"}')
-    written.content = [
-        vocabulary,
-        SimpleNamespace(type="text", text="Keep this write_token.\nwrite_token: cmw_secret"),
-    ]
+    written.meta[COMPONENT_REPLY_META_KEY]["write_token"] = "cmw_secret"
+    written.content = [SimpleNamespace(type="text", text="Line chart (`cmp_1`, revision 1).")]
     scripted_presentation_client([written])
     store = ProvenanceStore()
     store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
@@ -750,9 +743,10 @@ async def test_the_executor_moves_a_creates_write_token_off_the_result(
 
     result = await executor(tool="write_component", args={"intent": {"type": "line_chart"}})
 
+    assert written.structured_content is None
     assert result["write_token"] == "cmw_secret"
-    assert "write_token" not in written.structured_content
-    assert written.content == [vocabulary]
+    assert "cmw_" not in json.dumps(written.meta)
+    assert result["component"]["component_id"] == "cmp_1"
     assert "cmw_" not in json.dumps(result["component"])
 
 
@@ -822,7 +816,7 @@ async def test_a_revise_is_held_to_the_basis_the_stored_revision_resolved(
     envelope = resolved_revision("stat_card", component_id="cmp_1", frame_ref=frame_ref)
     latest = envelope["component"]["change"]["basis"][1]
     relative = [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
-    stored = _tool_result(
+    stored = _component_result(
         {
             "component_id": "cmp_1",
             "revision": 1,
@@ -857,7 +851,7 @@ async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
     envelope = resolved_revision(
         "stat_card", component_id="cmp_1", frame_ref=frame_ref, title="Aid in 2024"
     )
-    stored = _tool_result(
+    stored = _component_result(
         {
             "component_id": "cmp_1",
             "revision": 1,
@@ -892,7 +886,7 @@ async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolv
         "start": {"anchor": "latest", "offset": -5},
         "end": {"anchor": "latest", "offset": 0},
     }
-    stored = _tool_result(
+    stored = _component_result(
         {
             "component_id": "cmp_1",
             "revision": 1,
@@ -907,7 +901,9 @@ async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolv
         meta={RESOLVED_PAYLOAD_META_KEY: envelope},
     )
     written = _write_result(envelope)
-    written.structured_content["fact_summary"] = {"window": {"start": "2018", "end": "2023"}}
+    written.meta[COMPONENT_REPLY_META_KEY]["fact_summary"] = {
+        "window": {"start": "2018", "end": "2023"}
+    }
     client = scripted_presentation_client([stored, written])
     store = ProvenanceStore()
     store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
@@ -1101,7 +1097,7 @@ def _drawn_on_f() -> ProvenanceStore:
 
 
 def _written_on_f(component_id: str, *, revision: int = 1) -> SimpleNamespace:
-    return _tool_result(
+    return _component_result(
         {"component_id": component_id, "revision": revision, "fact_summary": {}},
         meta={
             RESOLVED_PAYLOAD_META_KEY: resolved_revision(
@@ -1487,7 +1483,7 @@ async def test_a_card_on_a_retrieval_served_under_another_pair_restores_by_eithe
     }
 
     def written(component_id: str) -> SimpleNamespace:
-        return _tool_result(
+        return _component_result(
             {"component_id": component_id, "revision": 1, "fact_summary": {}},
             meta={
                 RESOLVED_PAYLOAD_META_KEY: resolved_revision(
@@ -1571,7 +1567,7 @@ async def test_a_rolling_recreate_on_a_fresh_executor_states_the_first_draws_sou
     written_on = moves[(redraw_frame["spec_id"], redraw_frame["content_version"])]
     scripted_presentation_client(
         [
-            _tool_result(
+            _component_result(
                 {"component_id": component_id, "revision": 1, "fact_summary": {}},
                 meta={
                     RESOLVED_PAYLOAD_META_KEY: resolved_revision(
@@ -2215,7 +2211,7 @@ async def test_the_period_members_reach_the_card_frames_alone(
         meta[PERIOD_META_KEY] = meta_period
     scripted_presentation_client(
         [
-            _tool_result(
+            _component_result(
                 {"component_id": "cmp_1", "revision": 1, "fact_summary": facts, **body_period},
                 meta=meta,
             )
@@ -2604,7 +2600,7 @@ async def test_the_resolver_reads_a_search_envelope_from_meta_whole(
     scripted_presentation_client([_search_success(envelope)])
     resolver = McpResolver(settings=Settings())
 
-    digest = await resolver(question="q", parts=[{"variable": "x"}])
+    digest = await resolver(parts=[{"variable": "x"}])
 
     expected = graph_envelope(envelope)
     expected["spec_block"] = envelope["parts"][0]["spec"]
@@ -2613,40 +2609,18 @@ async def test_the_resolver_reads_a_search_envelope_from_meta_whole(
         summary["candidate_blocks"] = {
             spec["spec_id"]: spec for spec in (part.get("candidates") or {}).get("specs") or []
         }
-    expected["kind"] = envelope.get("kind") or "resolution"
     assert digest == expected
     assert all("spec_block" in summary for summary in digest["part_digests"])
 
 
-async def test_the_resolver_reads_a_catalogue_answers_documents_from_meta(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-) -> None:
-    """The documentation data-mcp read for each source a catalogue answer names
-    reaches the digest beside the source it documents."""
-    census = {
-        "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
-        "label": "Kenya Census",
-        "kind": "dataset",
-    }
-    envelope = {"kind": "catalogue", "scope": {"sources": [census]}}
-    result = _search_success(envelope)
-    result.meta[SEARCH_DOCUMENTS_META_KEY] = {census["ref"]: "# Kenya Census"}
-    scripted_presentation_client([result])
-    resolver = McpResolver(settings=Settings())
-
-    digest = await resolver(question="Kenya Census data", parts=[], raw_text=True)
-
-    assert digest["sources"] == [{**census, "documentation": "# Kenya Census"}]
-
-
-async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(
+async def test_the_resolver_puts_each_parts_block_and_skills_on_the_digest(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
     """A three-part envelope: the definite part's own block rides on its
     digest, a candidates part and a `no_data` part carry none, each carries
     the blocks of the series it offers (a `no_data` part's nearest real
-    series, which `fetch` and a pin read), the envelope's `kind` passes
-    through, and its `skills` map reaches the digest as `graph_envelope`'s
+    series, which `fetch` and a pin read), and the envelope's `skills` map
+    reaches the digest as `graph_envelope`'s
     `{"id", "description"}` list."""
     first = json.loads(
         (_DATA_MCP_FIXTURES / "definitions" / f"{_SEARCH_FIXTURES[0]}.json").read_text()
@@ -2655,7 +2629,10 @@ async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(
     candidates = {
         "variable_text": "GDP",
         "status": "candidates",
-        "candidates": {"specs": [{"spec_id": "spec_" + "c" * 32, "resolved": {}}]},
+        # A skill reaches the digest only where a spec the result shows names it.
+        "candidates": {
+            "specs": [{"spec_id": "spec_" + "c" * 32, "resolved": {"skills": ["oda-measures"]}}]
+        },
     }
     nearest = {"spec_id": "spec_" + "d" * 32, "resolved": {}}
     no_data = {
@@ -2673,7 +2650,7 @@ async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(
     resolver = McpResolver(settings=Settings())
 
     digest = await resolver(
-        question="q", parts=[{"variable": "x"}, {"variable": "GDP"}, {"variable": "net flows"}]
+        parts=[{"variable": "x"}, {"variable": "GDP"}, {"variable": "net flows"}]
     )
 
     assert [part["status"] for part in digest["part_digests"]] == [
@@ -2688,7 +2665,6 @@ async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(
     }
     assert digest["part_digests"][2]["spec_block"] is None
     assert digest["part_digests"][2]["candidate_blocks"] == {nearest["spec_id"]: nearest}
-    assert digest["kind"] == "resolution"
     assert digest["skills"] == [{"id": "oda-measures", "description": "What counts."}]
     assert digest["spec_block"] == definite["spec"]
 
@@ -2706,7 +2682,7 @@ async def test_the_resolver_refuses_a_search_success_that_carries_no_envelope(
     resolver = McpResolver(settings=Settings())
 
     with pytest.raises(ResolverError, match="no envelope"):
-        await resolver(question="q", parts=[{"variable": "x"}])
+        await resolver(parts=[{"variable": "x"}])
 
 
 # --- a `retry_after_delay` refusal is retried on the executor's own policy ---
@@ -3129,7 +3105,7 @@ async def test_a_call_runs_under_its_tools_own_deadline(
 
     if args is None:
         with pytest.raises(ResolverError):
-            await McpResolver(settings=settings)(question="q", parts=[{"variable": "x"}])
+            await McpResolver(settings=settings)(parts=[{"variable": "x"}])
     else:
         await McpExecutor(settings=settings)(tool=tool, args=args)
 
@@ -3239,7 +3215,9 @@ def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
     payload = resolved_revision(
         "line_chart", component_id="cmp_1", revision=revision, frame_ref=_PARITY_FRAME
     )
-    return ToolResult(structured_content=body, meta={RESOLVED_PAYLOAD_META_KEY: payload})
+    return ToolResult(
+        content=[], meta={RESOLVED_PAYLOAD_META_KEY: payload, COMPONENT_REPLY_META_KEY: body}
+    )
 
 
 @contextmanager
@@ -3248,9 +3226,9 @@ def _turn_session() -> Iterator[None]:
     call's `_meta` (`common.telemetry.tracing.turn_call_meta`), as a turn segment on the
     Langfuse backend holds them."""
     meta = {
-        telemetry.SESSION_META_KEY: "sess-1",
-        telemetry.USER_META_KEY: "user-1",
-        telemetry.TAGS_META_KEY: ["studio"],
+        SESSION_META_KEY: "sess-1",
+        USER_META_KEY: "user-1",
+        TAGS_META_KEY: ["studio"],
     }
     token = otel_context.attach(otel_context.set_value(telemetry._turn_call_meta_key(), meta))
     try:
@@ -3309,7 +3287,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
         executor = McpExecutor(settings=settings)
         try:
             with _turn_session():
-                await resolver(question=None, parts=[{"variable": "population"}], context=context)
+                await resolver(parts=[{"variable": "population"}], context=context)
                 fetched = await executor(
                     tool="get_data", args={"spec_id": _PARITY_SPEC}, on_progress=heard.append
                 )
@@ -3500,7 +3478,7 @@ async def _classified_call(
             resolver = McpResolver(settings=settings)
             executor = McpExecutor(settings=settings)
             if child == "data" and kind == "tool-raises":
-                call = partial(resolver, question=None, parts=[{"variable": "aid"}])
+                call = partial(resolver, parts=[{"variable": "aid"}])
             elif child == "data":
                 call = partial(executor, tool="get_data", args={"spec_id": _PARITY_SPEC})
             else:

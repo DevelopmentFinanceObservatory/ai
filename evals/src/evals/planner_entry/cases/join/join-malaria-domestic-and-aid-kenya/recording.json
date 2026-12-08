@@ -4694,9 +4694,7 @@
           ],
           "variable": "domestic spending on malaria"
         }
-      ],
-      "question": "Compare Kenya's domestic spending on malaria with ODA to Kenya for malaria over time",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -8467,9 +8465,7 @@
           ],
           "variable": "malaria control"
         }
-      ],
-      "question": "malaria control aid to Kenya",
-      "raw_text": false
+      ]
     }
   ],
   "task": "join-malaria-domestic-and-aid-kenya",

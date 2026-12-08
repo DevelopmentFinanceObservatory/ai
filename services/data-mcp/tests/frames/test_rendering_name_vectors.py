@@ -85,6 +85,23 @@ def test_get_data_names_each_vectors_frame(vector: dict[str, Any]) -> None:
     assert ref == FrameRef(**vector["frame"])
 
 
+def test_a_manifest_pair_out_of_frame_ref_shape_refuses_without_its_text() -> None:
+    """A spec_id outside `FrameRef`'s pattern refuses with a count of the fields that
+    did not match; the id itself, pydantic's text and its docs link stay out."""
+    vector = _VECTORS[0] | {"spec_id": "not a spec id <script>"}
+    manifest = _manifest(vector)
+
+    outcome = _ref_or_refusal(manifest, options=vector["options"], stamp=None)
+
+    assert not isinstance(outcome, FrameRef)
+    assert outcome.refusal is not None
+    assert outcome.refusal.code == "upstream_error"
+    assert outcome.refusal.fix["detail"] == (
+        "1 field in the mint response did not match the shape this service expects"
+    )
+    assert "<script>" not in outcome.refusal.message
+
+
 @pytest.mark.parametrize("vector", _VECTORS, ids=[vector["name"] for vector in _VECTORS])
 def test_the_lookup_accepts_each_vectors_name(vector: dict[str, Any]) -> None:
     """The answer dfo-apis gives for each vector's frame resolves to the dataset version,

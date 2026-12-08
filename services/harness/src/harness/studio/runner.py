@@ -40,6 +40,7 @@ from harness.studio.translate.translator import (
     SegmentEvent,
     Translator,
 )
+from harness.turn.budget import ModelSwitched, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.conversation.store.turn_lines import write_pause_line
@@ -236,6 +237,9 @@ class SegmentWork:
         self._answer = answer
         self._replay = replay
         self._restored = tuple(restored)
+        # The request's budget, which the route made current before it built
+        # the work (`harness.studio.routes.segment.set_turn_context`).
+        self._budget = current_turn_budget.get()
         self._translator = Translator(
             conversation=conversation,
             recorder=runner.recorder,
@@ -260,7 +264,7 @@ class SegmentWork:
         in process is dropped."""
         self._conversation.renew_now = self._renew_now
         _open_recorders(self._runner)
-        self._conversation.turn_carried = None
+        self._conversation.turn.carried = None
         keep_turn_records(self._conversation, self._cursor.state)
         for approved in self._restored:
             self._conversation.record_approved(approved)
@@ -268,10 +272,14 @@ class SegmentWork:
     async def drive(self, emit: Emit[_MarkedEvent]) -> Segment:
         """Run the segment, emitting each event marked with the calls
         recorded before it (`EventRecords`). A plan step's progress report
-        replaces one of the same step that is waiting."""
+        replaces one of the same step that is waiting. The request's budget
+        emits its switch to the fallback model the same way
+        (`harness.turn.budget.TurnBudget.listener`), from the node's task as
+        the model call opens, so the status line says so before the fallback
+        model answers."""
         runner, marks = self._runner, self._marks
 
-        def recorded(event: GraphEvent | TurnEvent) -> None:
+        def recorded(event: GraphEvent | TurnEvent | ModelSwitched) -> None:
             emit(marks.recorded(event), key=event_key(event))
 
         if self._replay:
@@ -289,6 +297,8 @@ class SegmentWork:
                 )
             )
             return Segment(cursor=self._cursor, outcome=Outcome.PAUSED)
+        if self._budget is not None:
+            self._budget.listener = recorded
         return await run_segment(
             runner.turns,
             runner.store,

@@ -101,8 +101,8 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import windowed_identity
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.check import sets_on_role
@@ -164,21 +164,21 @@ from harness.plan.search.envelope import (
 from harness.plan.search.groups import named_by_part
 from harness.plan.search.scope_choices import mark_searched_axes
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    FOUND_SOURCES_SLOT,
+    PIN_SOURCES_SLOT,
+    PIN_VERDICTS_SLOT,
+    WINDOWED_PINS_SLOT,
     AlignedPin,
     CompileKey,
     PinSource,
     PinVerdict,
-    SessionState,
     WindowedPin,
     aligned_pins,
-    alignments,
-    found_sources,
-    pin_sources,
-    pin_verdicts,
     retrieves_period,
     scope_unread,
-    windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.source_saves import save_searched_sources
 from harness.plan.state.standing import (
     FOUND_BY_BLOCK_KEY,
@@ -465,7 +465,7 @@ async def _recorded_source(
 
     The identity is the copy over the requirement's period that
     `propose_plan` (`harness.agents.planner.tools.propose`) pinned
-    (`harness.plan.state.plan_slots.windowed_pins`), or
+    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`), or
     the one on record for the pin itself (`harness.plan.state.plan_slots.identity_on_record`:
     a search in the conversation, this session's discovery, or the block of
     the pin the planner was shown) when its window is that period, or
@@ -567,7 +567,7 @@ def _named_on_record(
     - the source this session's discovery `log` holds with rows a record for a
       draft other than `revision`, the one being translated, bound
       (`DiscoveryLog.bound_source`);
-    - `found`, `spec_id`'s found block (`harness.plan.state.plan_slots.found_sources`), unless
+    - `found`, `spec_id`'s found block (`harness.plan.state.plan_slots.FOUND_SOURCES_SLOT`), unless
       a search for `revision` wrote its rows (`FOUND_BY_BLOCK_KEY`).
 
     Of those with rows, the one whose rows bind most of `entities`, the
@@ -705,12 +705,12 @@ def _resolve_pin_block(
 ) -> Mapping[str, object] | None:
     """The spec block of the dataset `requirement` pins, when the planner was shown it or admission compiled it, else `None`.
 
-    A requirement admission pinned to a compile (`harness.plan.state.plan_slots.alignments`)
+    A requirement admission pinned to a compile (`harness.plan.state.plan_slots.ALIGNMENTS_SLOT`)
     reads the block Search answered the compile with
     (`harness.plan.state.plan_slots.AlignedPin`). Any other pin is the planner's
     assertion that the dataset answers the
     requirement, so a dataset it was shown this entry
-    (`harness.plan.state.plan_slots.pin_sources`) is reused when `requirement` is the only
+    (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`) is reused when `requirement` is the only
     dataset requirement in `plan` pinning it as its own. With several, nothing tells
     which one the search that returned it was about. `None` too when no
     block was carried forward for it. An earlier
@@ -718,7 +718,7 @@ def _resolve_pin_block(
     The compiler checks the reused source's entities and window against the requirement.
 
     A pin admission moved to a copy over the requirement's period
-    (`harness.plan.state.plan_slots.windowed_pins`) is neither shown nor compiled, so it
+    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) is neither shown nor compiled, so it
     reads `None`, and Search confirms the copy (`_recorded_source`).
     `pin_source` reads neither for a pin that answers a narrower question
     (`narrowed_pin`).
@@ -749,12 +749,12 @@ def _resolve_pin_block(
 class _PinRecords:
     """What session state records of the pins a plan states, each read on first use for one requirement's pin.
 
-    `copies` are `harness.plan.state.plan_slots.windowed_pins`, `alignments`
-    `harness.plan.state.plan_slots.alignments`, `shown` `harness.plan.state.plan_slots.pin_sources`,
+    `copies` are `harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`, `ALIGNMENTS_SLOT`
+    `harness.plan.state.plan_slots.ALIGNMENTS_SLOT`, `shown` `harness.plan.state.plan_slots.PIN_SOURCES_SLOT`,
     `compiled` `harness.plan.state.plan_slots.aligned_pins`, `found`
-    `harness.plan.state.plan_slots.found_sources`, `compile_warnings`
+    `harness.plan.state.plan_slots.FOUND_SOURCES_SLOT`, `compile_warnings`
     `harness.plan.state.standing.compile_warnings`, `verdicts`
-    `harness.plan.state.plan_slots.pin_verdicts`, and `log` the discovery log. A record is parsed
+    `harness.plan.state.plan_slots.PIN_VERDICTS_SLOT`, and `log` the discovery log. A record is parsed
     and validated only when a reader asks for it, and once: a pin that admission's verdict settles
     reads neither the log nor the blocks.
     """
@@ -764,15 +764,15 @@ class _PinRecords:
 
     @cached_property
     def copies(self) -> Mapping[str, WindowedPin]:
-        return windowed_pins(self._state)
+        return WINDOWED_PINS_SLOT.read(self._state)
 
     @cached_property
     def alignments(self) -> Mapping[str, AlignedInput]:
-        return alignments(self._state)
+        return ALIGNMENTS_SLOT.read(self._state)
 
     @cached_property
     def shown(self) -> Mapping[str, PinSource]:
-        return pin_sources(self._state)
+        return PIN_SOURCES_SLOT.read(self._state)
 
     @cached_property
     def compiled(self) -> tuple[AlignedPin, ...]:
@@ -780,7 +780,7 @@ class _PinRecords:
 
     @cached_property
     def found(self) -> Mapping[str, Mapping[str, Any]]:
-        return found_sources(self._state)
+        return FOUND_SOURCES_SLOT.read(self._state)
 
     @cached_property
     def compile_warnings(self) -> Mapping[CompileKey, tuple[str, ...]]:
@@ -788,7 +788,7 @@ class _PinRecords:
 
     @cached_property
     def verdicts(self) -> Mapping[str, PinVerdict]:
-        return pin_verdicts(self._state)
+        return PIN_VERDICTS_SLOT.read(self._state)
 
     @cached_property
     def log(self) -> DiscoveryLog:
@@ -801,7 +801,7 @@ def _narrowed(records: _PinRecords, requirement: DatasetRequirement) -> bool:
     Admission's verdict on the pin stands (`harness.plan.state.plan_slots.PinVerdict`), so
     admission and the translator never disagree on one. The verdict is
     stamped with the requirement's final pin, which may be a copy over the
-    requirement's period (`harness.plan.state.plan_slots.windowed_pins`); one stored before
+    requirement's period (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`); one stored before
     that is stamped with the pin the copy copies. Either reads. A pin
     admission gave no verdict on, as in a plan recorded before verdicts were
     or one whose pin moved since, is judged from the records held now.
@@ -1086,7 +1086,7 @@ def _whole_origin(records: _PinRecords, whole: DatasetRequirement) -> str | None
 
 def _settled_part_pins(records: _PinRecords, plan: Plan, part_id: str) -> set[str]:
     """The pins the part `part_id` of `plan` is settled on: the pin it states, and the
-    pin that one copies over its window (`harness.plan.state.plan_slots.windowed_pins`), the pin a
+    pin that one copies over its window (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`), the pin a
     whole of it is compiled from."""
     part = plan.requirement(part_id)
     if not isinstance(part, DatasetRequirement) or part.source_spec_id is None:

@@ -16,10 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from analysis_mcp.digest import shared
 from common.materialisation.frame_ref import FrameRef
-from data_mcp.get_data import digest as get_data_digest
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from google.genai import types
 from harness.agents.host.events import AgentStatus
 from harness.agents.planner.call import CallSession
@@ -42,8 +39,8 @@ from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOpera
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,
+    ASKS_SLOT,
     ASKS_STATE_KEY,
-    load_asks,
 )
 from harness.studio.translate.recording import RecordingSurface
 from harness.tools.call import HANDED_OFF
@@ -77,7 +74,6 @@ from ..support.graph.plan_path import (
     describes,
 )
 from ..support.graph.plan_turns import approve_answer, plan_nodes
-from ..support.replay_support import RUNNER_EXECUTION_IDENTITY
 
 
 def call(name: str, **args: Any) -> types.Part:
@@ -758,7 +754,7 @@ class _AmendedPlanner(ScriptedPlannerModel):
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         plan = Plan.model_validate((await super().__call__(**kwargs))["plan"])
-        asks = load_asks(kwargs["ctx"].state)
+        asks = ASKS_SLOT.read(kwargs["ctx"].state)
         final = plan.evidence_requirements[-1].id
         plan = plan.model_copy(
             update={
@@ -1224,61 +1220,6 @@ async def test_the_plan_record_and_every_reading_reach_the_agent_past_wide_step_
     assert not [e for e in events if isinstance(e, TurnFailed)]
 
 
-class _NoisySurface(ScriptedSurface):
-    """`ScriptedSurface` whose `get_data` digest holds the plumbing lines data-mcp
-    and analysis-mcp render, each from its producer's own renderer."""
-
-    async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-        result = await super().call_tool(**kwargs)
-        if kwargs["op"] != "get_data":
-            return result
-        text = "\n\n".join(
-            [
-                "Retrieved life expectancy for Kenya.",
-                get_data_digest.frame_reference_line(
-                    FrameRef(spec_id="spec_" + "1" * 32, content_version="cv_" + "1" * 32)
-                ),
-                "Source: World Bank.",
-                get_data_digest.operation_poll_line(
-                    get_data_digest.OperationPollNote(
-                        operation_id="op_123", poll_attempts=2, elapsed_s=31.0
-                    )
-                ),
-                shared.identity_block(
-                    op_spec_hash="ops_" + "1" * 32,
-                    content_version="ocv_" + "1" * 32,
-                    execution_identity=ExecutionIdentity(**RUNNER_EXECUTION_IDENTITY),
-                ),
-                "Coverage 1960-2023.",
-            ]
-        )
-        return result.model_copy(update={"text": text})
-
-
-async def test_step_summaries_reach_the_agent_without_frame_references_or_operation_notes(
-    pg_engine: AsyncEngine,
-):
-    runner, model = orchestrator_runner(
-        pg_engine,
-        call("plan", brief="Kenya's life expectancy", asks=["Kenya's life expectancy"]),
-        text_part("Charted."),
-        planner=ScriptedPlannerModel(),
-        tool_surface=_NoisySurface(),
-        executor=describes,
-    )
-    await open_session(runner)
-
-    approval = single_pause(await run_turn(runner, "Kenya's life expectancy?"))
-    await answer_turn(runner, approve_answer(approval.payload["revision"]))
-
-    after_plan = request_text(model.requests[-1])
-    body = json.loads(after_plan.split("Chart its frames and answer.\n", 1)[1].split("\n", 1)[0])
-    assert (
-        "Retrieved life expectancy for Kenya.\n\nSource: World Bank.\n\nCoverage 1960-2023."
-        in body["step_summaries"]
-    )
-
-
 class TwoAsksPlanner(ScriptedPlannerModel):
     """`ScriptedPlannerModel` whose plan answers the brief's first ask with the
     retrieval and its second with the aggregate that reads it, so the
@@ -1297,7 +1238,7 @@ class TwoAsksPlanner(ScriptedPlannerModel):
         terminal = tuple(step.id for step in plan.workflow.steps)
         plan = plan.model_copy(
             update={
-                "asks": load_asks(kwargs["ctx"].state),
+                "asks": ASKS_SLOT.read(kwargs["ctx"].state),
                 "answered": (
                     AskAnswer(ask=0, outputs=(series,)),
                     AskAnswer(ask=1, outputs=(mean,)),

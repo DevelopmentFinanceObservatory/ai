@@ -43,9 +43,9 @@ planner learns the plan did not change where it failed.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Final, cast
 
 import rfc8785
 from common.canonical import canonical_digest
@@ -70,7 +70,7 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     inputs_of,
 )
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState, Slot, tuple_of
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -125,6 +125,9 @@ class TranslatorCore:
 # planner's current entry. `harness.agents.host.adapter` clears it when an entry
 # starts (`clear_compile_failures`), so an ask-the-user resume keeps it.
 COMPILE_FAILURES_STATE_KEY = "translator:compile_failures"
+COMPILE_FAILURES_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    COMPILE_FAILURES_STATE_KEY, load=tuple_of
+)
 
 
 # --- build_translation: a pure function of the plan, never a fresh choice --
@@ -585,15 +588,15 @@ def _failure_fingerprint(translation: Translation, result: Mapping[str, object])
 
 def clear_compile_failures(state: Any) -> None:
     """Forget the compile-failure fingerprints, as a new planner entry starts."""
-    state[COMPILE_FAILURES_STATE_KEY] = []
+    COMPILE_FAILURES_SLOT.write(state, [])
 
 
 def _seen_before(state: Any, fingerprint: str) -> bool:
     """Whether `fingerprint` failed before in this planner entry, recording it if not."""
-    seen = list(state.get(COMPILE_FAILURES_STATE_KEY) or ())
+    seen = list(COMPILE_FAILURES_SLOT.read(state))
     if fingerprint in seen:
         return True
-    state[COMPILE_FAILURES_STATE_KEY] = [*seen, fingerprint]
+    COMPILE_FAILURES_SLOT.write(state, [*seen, fingerprint])
     return False
 
 

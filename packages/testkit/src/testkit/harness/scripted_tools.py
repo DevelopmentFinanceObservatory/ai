@@ -111,12 +111,9 @@ def scripted_orchestrator(
     return orchestrator_agent(tools)
 
 
-def search_call(*variables: str, text: str | None = None) -> types.Part:
-    """A `search` call with one part per variable; `text` makes it a retry."""
-    args: dict[str, Any] = {"parts": [{"variable": variable} for variable in variables]}
-    if text is not None:
-        args["text"] = text
-    return call_part("search", args)
+def search_call(*variables: str) -> types.Part:
+    """A `search` call with one part per variable."""
+    return call_part("search", {"parts": [{"variable": variable} for variable in variables]})
 
 
 def fetch_call(spec_id: str = SCRIPTED_SPEC, **args: Any) -> types.Part:

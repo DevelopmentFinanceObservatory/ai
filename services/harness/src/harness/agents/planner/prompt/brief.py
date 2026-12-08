@@ -34,14 +34,20 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from common.mcp.echoed_text import quoted_value
+
 from harness.agents.planner.draft.model import Draft, Reading, Readings, wire_form
 from harness.agents.planner.reads.reading_pins import HeldReadings
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import SearchReading
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
-from harness.plan.state.plan_slots import load_ask_breakdowns, load_asks, load_asks_across_years
-from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
+from harness.plan.state.plan_slots import (
+    ASK_BREAKDOWNS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
+)
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
 # The longest a skill's description runs in the brief, as the search digest cuts it.
 SKILL_DESCRIPTION_CHARS = 160
@@ -90,7 +96,7 @@ def render_brief(
     held = held if held is not None else HeldReadings.from_state(state)
     readings, cut = listed_readings(state, referenced=referenced, held=held)
     lowered = Readings.from_state(state, held=held)
-    question = cut_user_text(str(state.get(ORCHESTRATOR_BRIEF_KEY) or ""), MAX_QUESTION_CHARS)
+    question = cut_user_text(str(ORCHESTRATOR_BRIEF_SLOT.read(state) or ""), MAX_QUESTION_CHARS)
     sections = [f"Question: {question}"]
     if asks := _asks(state):
         sections.append(asks)
@@ -108,7 +114,8 @@ def render_brief(
         sections.append(f"The user's change: {cut_user_text(change, MAX_QUESTION_CHARS)}")
     if answered is not None:
         said = cut_user_text(answered[1], MAX_QUESTION_CHARS)
-        sections.append(f'You asked: "{answered[0]}"\nThe user answered: {said}')
+        asked = quoted_value(answered[0], cap=False)
+        sections.append(f"You asked: {asked}\nThe user answered: {said}")
     if problems:
         listed = "\n".join(json.dumps(dict(p), separators=(",", ":")) for p in problems)
         sections.append(f"Problems to fix:\n{listed}")
@@ -147,11 +154,11 @@ def listed_readings(
 
 
 def _asks(state: dict[str, Any]) -> str:
-    asks = load_asks(state)
+    asks = ASKS_SLOT.read(state)
     if not asks:
         return ""
-    breakdowns = {breakdown.ask: breakdown for breakdown in load_ask_breakdowns(state)}
-    across = set(load_asks_across_years(state))
+    breakdowns = {breakdown.ask: breakdown for breakdown in ASK_BREAKDOWNS_SLOT.read(state)}
+    across = set(ASKS_ACROSS_YEARS_SLOT.read(state))
     lines = ["Asks:"]
     for number, text in enumerate(asks):
         marks: list[str] = []
@@ -179,9 +186,12 @@ def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
     if reading.spec_id is None:
         if reading.candidates:
             offered = "; ".join(f"{c.spec_id} ({c.label})" for c in reading.candidates)
-            return f'"{reading.text}": candidates {offered}, for ask_user options'
+            return (
+                f"{quoted_value(str(reading.text), cap=False)}: candidates {offered}, "
+                "for ask_user options"
+            )
         refused = f": {reading.refusal_code}" if reading.refusal_code else ""
-        return f'"{reading.text}": {reading.status}{refused}'
+        return f"{quoted_value(str(reading.text), cap=False)}: {reading.status}{refused}"
     fields = [f"{reading.spec_id}: {reading.sentence or reading.text or ''}"]
     sides = list(lowered.across) if lowered is not None else []
     if lowered is not None and lowered.sector:

@@ -42,10 +42,9 @@ from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entit
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
     PinSource,
-    pin_sources,
-    save_pin_sources,
 )
 from harness.plan.terms.records import Period, Reduction
 from harness.plan.terms.workflow import SelectedSource, Workflow
@@ -141,8 +140,10 @@ async def test_a_gross_total_compared_with_a_net_average_compiles_both_on_gross(
         for r in plan.evidence_requirements
         if isinstance(r, DatasetRequirement)
     ] == [("first", _GROSS["spec_id"]), ("second", _GROSS["spec_id"])]
-    assert pin_sources(ctx.state)[_GROSS["spec_id"]] == PinSource(block=_GROSS, settled=True)
-    assert planner_axes(pin_sources(ctx.state)[_GROSS["spec_id"]].block) == frozenset()
+    assert PIN_SOURCES_SLOT.read(ctx.state)[_GROSS["spec_id"]] == PinSource(
+        block=_GROSS, settled=True
+    )
+    assert planner_axes(PIN_SOURCES_SLOT.read(ctx.state)[_GROSS["spec_id"]].block) == frozenset()
 
     workflow = await _compiled(ctx)
 
@@ -258,7 +259,7 @@ async def test_a_compile_leaves_the_shown_pins_as_the_planner_was_shown_them(
     ctx = _FakeToolContext()
     france = _french_dac1(_US_MULTILATERAL)
     _show_blocks(ctx, _US_TOTAL, france)
-    shown = set(pin_sources(ctx.state))
+    shown = set(PIN_SOURCES_SLOT.read(ctx.state))
 
     result = await _proposing()(
         question="How does US ODA compare with France's multilateral ODA?",
@@ -274,7 +275,7 @@ async def test_a_compile_leaves_the_shown_pins_as_the_planner_was_shown_them(
 
     assert result["outcome"] == Outcome.OK.value, result
     assert dict(_pins(ctx))["second"] == _US_MULTILATERAL["spec_id"]
-    assert set(pin_sources(ctx.state)) == shown
+    assert set(PIN_SOURCES_SLOT.read(ctx.state)) == shown
 
 
 # --- a carried sum re-pinned ----------------------------------------------------------
@@ -310,10 +311,10 @@ def test_propose_plan_reads_a_carried_sum_s_earlier_datasets_off_the_plan_it_ame
     assert first["outcome"] == Outcome.OK.value, first
     other = "provenance/IMFWorldEconomicOutlook"
     other_spec = spec_id_for(canonicalize({**_GHANA_DEBT_IDENTITY, "dataset": "Ghana's flows"}))
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
-            **pin_sources(ctx.state),
+            **PIN_SOURCES_SLOT.read(ctx.state),
             other_spec: PinSource(
                 block={
                     "spec_id": other_spec,

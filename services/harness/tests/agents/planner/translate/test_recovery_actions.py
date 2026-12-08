@@ -22,8 +22,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.answer import render_answer
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from fastmcp import FastMCP
@@ -62,10 +62,10 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
 from harness.plan.state.plan_slots import (
+    PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
     PinSource,
     current_discovery_time_left,
-    save_pin_sources,
 )
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.parties import party_role
@@ -355,9 +355,9 @@ def _every_recipient_server() -> FastMCP:
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Find what data exists for the ask."""
-        del parts, raw_query
+        del parts
         spec = _spec(
             SPEC_EVERY_RECIPIENT,
             "France's gross disbursements to 266 recipients",
@@ -416,7 +416,7 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
         )
     )
     if held_by == "shown":
-        save_pin_sources(context.state, {SPEC_AFRICA: PinSource(block=africa, settled=True)})
+        PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: PinSource(block=africa, settled=True)})
     else:
         # The G7 turn: an earlier proposal, naming Africa and stating no
         # `across`, had the translator find the pin's source itself.
@@ -571,9 +571,8 @@ def _answering_server(spec: dict[str, Any], searched: list[Any]) -> FastMCP:
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Find what data exists for the ask."""
-        del raw_query
         searched.append(parts)
         envelope = _envelope("definite", [], spec=spec)
         return ToolResult(
@@ -632,7 +631,7 @@ async def test_a_pin_leaving_open_a_named_side_keeps_its_closed_sides_on_the_sea
         )
 
     context = context_holding(japan(pin["spec_id"]))
-    save_pin_sources(context.state, {pin["spec_id"]: PinSource(block=pin, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {pin["spec_id"]: PinSource(block=pin, settled=True)})
     searched: list[Any] = []
     core = _core(
         ParentSurface(servers=(_answering_server(answer, searched),), executor=vouched_executor)
@@ -709,7 +708,7 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
         )
 
     context = context_holding(plan(spec_id))
-    save_pin_sources(context.state, {spec_id: PinSource(block=us_everywhere, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {spec_id: PinSource(block=us_everywhere, settled=True)})
     searched: list[Any] = []
     core = _core(
         ParentSurface(servers=(_answering_server(donor_open, searched),), executor=vouched_executor)
@@ -749,9 +748,9 @@ def _donor_open_server() -> FastMCP:
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Find what data exists for the ask."""
-        del parts, raw_query
+        del parts
         envelope = _envelope("definite", [], spec=_KENYA_ODA["donor_open"])
         return ToolResult(
             content="digest",
@@ -848,7 +847,7 @@ async def test_a_pin_closing_the_side_a_reader_reads_per_member_gives_way_to_the
             evidence_requirements=[oda(source_spec_id=dac_total), reader],
         )
     )
-    save_pin_sources(context.state, {dac_total: PinSource(block=pin, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {dac_total: PinSource(block=pin, settled=True)})
     core = _core(ParentSurface(servers=(_donor_open_server(),), executor=vouched_executor))
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
@@ -1004,7 +1003,7 @@ async def test_a_pin_on_the_whole_gives_way_only_where_it_holds_the_numerators_m
         )
 
     context = context_holding(plan(spec_id))
-    save_pin_sources(context.state, {spec_id: PinSource(block=pin, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {spec_id: PinSource(block=pin, settled=True)})
     core = _core(ParentSurface(servers=(_donor_open_server(),), executor=vouched_executor))
 
     result = await core.discover_source(requirement_id="oda", state=context.state)

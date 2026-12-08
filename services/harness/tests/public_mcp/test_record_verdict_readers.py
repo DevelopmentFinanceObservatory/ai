@@ -31,6 +31,7 @@ from common.materialisation.records.record_lookup import (
 )
 from common.materialisation.records.record_verdict import RecordOutcome
 from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
+from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.export import tool as export_data_tool
@@ -172,7 +173,9 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "analysis_rebuild": ("frame_not_held", _CAR),
             "export": None,
             "presentation_send": None,
-            "macros": ("facts_unavailable", _CAR),
+            # A pair nothing names goes to dfo-apis as given, as a verb sends it, and
+            # dfo-apis here holds no frame under it.
+            "macros": ("frame_not_held", _CAR),
             "chart": None,
             "card_window": None,
             # No record names the retrieval to read the kinds from.
@@ -186,7 +189,9 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "analysis_rebuild": ("frame_not_held", _CAR),
             "export": None,
             "presentation_send": None,
-            "macros": ("facts_unavailable", _CAR),
+            # A pair nothing names goes to dfo-apis as given, as a verb sends it, and
+            # dfo-apis here holds no frame under it.
+            "macros": ("frame_not_held", _CAR),
             "chart": None,
             "card_window": None,
             "chart_kinds": _UNCUT,
@@ -334,7 +339,11 @@ class _FirstCallStops:
         if self.stored and tool == "describe_component":
             intent = {"type": "line_chart", "frame_ref": _REF.model_dump(), "select": {}}
             body = {"component_id": "cmp_1", "stored_intent": intent}
-            return OpResult(op=tool, content=[TextContent(type="text", text=json.dumps(body))])
+            return OpResult(
+                op=tool,
+                content=[TextContent(type="text", text="Line chart.")],
+                meta={COMPONENT_REPLY_META_KEY: body},
+            )
         raise _ProceededError(tool)
 
 

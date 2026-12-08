@@ -17,13 +17,16 @@ tool that explains it:
   frame alone, so it is refused, `frame_ref_incomplete`; any other pair, or `spec_` id,
   `request_invalid`.
 - `cmp_...` matching presentation-mcp's component id pattern: its `describe_component`,
-  with `revision` passed on, and `include_projection` `full`, so the reply carries the
-  component's Markdown table. `describe` declares no MCP App view, so `/mcp` drops a
-  result's `structuredContent`: the view shell a read returns there moves to `_meta`
-  under `presentation_mcp.assembler.contract.VIEW_SHELL_META_KEY`, where a view that
-  re-reads its component through `describe` finds it. Any other `cmp_` reference is
-  refused, `request_invalid`.
-- A list, and any other string: data-mcp's `describe` on those graph ids.
+  with `revision` passed on, whose reply names the component and summarises its
+  values. presentation-mcp carries the view shell in `_meta` under
+  `common.mcp.meta_keys.VIEW_SHELL_META_KEY`, where a view that re-reads its
+  component through `describe` finds it. Any other `cmp_` reference is refused,
+  `request_invalid`.
+- A list: data-mcp's `describe` on those graph ids.
+- Any other string: data-mcp's `describe` on that graph id. When it answers with one
+  node of kind `dataset` or `provenance`, whose card holds no documentation, `sources`
+  on the same ref answers in its place. A `sources` refusal is logged and leaves the
+  `describe` answer.
 
 `dimension` and `query` apply to a frame and `revision` to a component; any of them
 beside another form of reference refuses `request_invalid`, naming it in `fix.argument`
@@ -37,7 +40,7 @@ refusal as `describe`'s own (`harness.public_mcp.ops.answers.public_refusal`).
 
 from __future__ import annotations
 
-import dataclasses
+import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, override
@@ -46,7 +49,6 @@ from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
-from presentation_mcp.assembler.contract import VIEW_SHELL_META_KEY
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN
 from pydantic import PrivateAttr
 
@@ -63,6 +65,8 @@ from harness.public_mcp.ops.answers import as_tool_result, public_refusal, refus
 from harness.public_mcp.ops.executor import OpExecutor, OpResult
 from harness.public_mcp.tools.steps.run import argument_problems
 
+logger = logging.getLogger(__name__)
+
 OP_PREFIX = "op:"
 SKILL_PREFIX = "skill:"
 FRAME_PREFIXES = ("spec_", "ops_")
@@ -71,6 +75,8 @@ SOURCES = "sources"
 PROVENANCE_PREFIX = "provenance/"
 DERIVED_PREFIX = "ops_"
 SPEC_PREFIX = "spec_"
+# The graph node kinds whose documentation `sources` reads.
+_DOCUMENTED_KINDS = frozenset({"dataset", "provenance"})
 _SEGMENT = re.compile(r"[.\[]")
 # The public argument each argument of a child call `describe` builds comes from.
 _PUBLIC_ARGUMENT = {
@@ -103,24 +109,41 @@ async def describe_ref(
     schema = catalogue.child_schema(tool)
     if schema is not None and (problems := argument_problems(schema, call)):
         return _refused_call(problems)
-    result = public_refusal(await executor.call(tool, call), name=DESCRIBE)
-    return _with_shell_in_meta(result) if tool == "describe_component" else result
+    answer = await executor.call(tool, call)
+    if tool == "describe" and isinstance(ref, str) and _is_documented_node(answer):
+        answer = await _documentation_or(answer, ref, catalogue=catalogue, executor=executor)
+    return public_refusal(answer, name=DESCRIBE)
 
 
-def _with_shell_in_meta(result: OpResult) -> OpResult:
-    """A component's read with the view shell its `structuredContent` holds moved to
-    `_meta[VIEW_SHELL_META_KEY]`. `describe` declares no view, so `/mcp` drops its
-    `structuredContent`, and a view re-reading its component through `describe` draws
-    the shell from `_meta` (`presentation_mcp.views.theme.renderer_html`)."""
-    shell = result.structured_content
-    if (
-        not result.ok
-        or not isinstance(shell, Mapping)
-        or not isinstance(shell.get("view"), Mapping)
-    ):
-        return result
-    meta = {**(result.meta or {}), VIEW_SHELL_META_KEY: dict(shell)}
-    return dataclasses.replace(result, meta=meta, structured_content=None)
+def _is_documented_node(answer: OpResult) -> bool:
+    """Whether `answer`, the graph `describe` of one id, succeeded with exactly one node
+    of a kind `sources` documents."""
+    if not answer.ok:
+        return False
+    nodes = (answer.structured_content or {}).get("nodes")
+    return (
+        isinstance(nodes, list)
+        and len(nodes) == 1
+        and isinstance(nodes[0], Mapping)
+        and nodes[0].get("kind") in _DOCUMENTED_KINDS
+    )
+
+
+async def _documentation_or(
+    answer: OpResult, ref: str, *, catalogue: Catalogue, executor: OpExecutor
+) -> OpResult:
+    """`sources` on `ref`, or `answer` when that call is refused."""
+    call = {"ref": ref}
+    schema = catalogue.child_schema("sources")
+    if schema is not None and argument_problems(schema, call):
+        return answer
+    documentation = await executor.call("sources", call)
+    if documentation.ok:
+        return documentation
+    logger.warning(
+        "describe: sources refused ref=%s code=%s", truncate_value(ref), documentation.code
+    )
+    return answer
 
 
 def _refused_form(ref: str | list[str] | Mapping[str, Any]) -> OpResult | None:
@@ -236,10 +259,9 @@ def _route(
     if ref == SOURCES or ref.startswith(PROVENANCE_PREFIX):
         return "sources", _given(ref=None if ref == SOURCES else ref)
     if ref.startswith(COMPONENT_PREFIX):
-        return "describe_component", {
-            "component_id": ref,
-            "include_projection": "full",
-        } | _given(revision=arguments.get("revision"))
+        return "describe_component", {"component_id": ref} | _given(
+            revision=arguments.get("revision")
+        )
     return "describe", {"ids": [ref]}
 
 

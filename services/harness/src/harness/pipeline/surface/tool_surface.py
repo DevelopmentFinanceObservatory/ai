@@ -223,7 +223,7 @@ class ToolCallResult(BaseModel):
     `structured_content` is the machine-readable result. `text` is the digest
     the tool renders for a model. `meta` is the result's `_meta`, where a tool
     puts what code reads and a model does not (`search`'s envelope, under
-    `data_mcp.search.result.SEARCH_ENVELOPE_META_KEY`). A refusal arrives with
+    `common.mcp.meta_keys.SEARCH_ENVELOPE_META_KEY`). A refusal arrives with
     `is_error` set and its typed detail in `structured_content`.
     """
 
@@ -399,10 +399,10 @@ def _record_tool_result(
 
 
 # How a tool call that produced no result ended (`record_tool_failure`).
-type ToolFailure = Literal["timeout", "cancelled", "transport_failed", "unrouted_op"]
+type CallFailure = Literal["timeout", "cancelled", "transport_failed", "unrouted_op"]
 
 
-def failure_outcome(exc: BaseException) -> ToolFailure:
+def failure_outcome(exc: BaseException) -> CallFailure:
     """How a `call_tool` that raised `exc` ended: `timeout` for a server timeout,
     a cancel by the step's expired budget (`step_budget`), or a listing read to
     route the call that ran past `list_timeout_s` (`ListingTimeoutError`);
@@ -426,7 +426,7 @@ def record_call_failure(tool: str, exc: BaseException) -> None:
 def record_tool_failure(
     tool: str,
     *,
-    outcome: ToolFailure,
+    outcome: CallFailure,
     background: bool = False,
 ) -> None:
     """Add one `TOOL_RESULT_EVENT` observation for a tool call that produced

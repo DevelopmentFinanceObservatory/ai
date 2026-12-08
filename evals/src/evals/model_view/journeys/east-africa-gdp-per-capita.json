@@ -1,0 +1,88 @@
+{
+  "name": "east-africa-gdp-per-capita",
+  "note": "Three countries over a window: growth per country, a two-country comparison and a chart drawn inside run_steps.",
+  "steps": [
+    {
+      "id": "search",
+      "tool": "search",
+      "args": {
+        "parts": [
+          {
+            "variable": "GDP per capita",
+            "entities": [
+              {
+                "text": "Kenya"
+              },
+              {
+                "text": "Uganda"
+              },
+              {
+                "text": "Tanzania"
+              }
+            ],
+            "time": "2010 to 2023"
+          }
+        ]
+      }
+    },
+    {
+      "id": "data",
+      "tool": "get_data",
+      "args": {
+        "spec_id": "${search.spec_id}",
+        "goal": "GDP per capita in Kenya, Uganda and Tanzania, 2010 to 2023"
+      },
+      "note": "The first spec_id the search digest lists."
+    },
+    {
+      "id": "steps",
+      "tool": "run_steps",
+      "args": {
+        "steps": [
+          {
+            "id": "growth",
+            "op": "growth",
+            "args": {
+              "frame_ref": "${data.frame}",
+              "window_start": "2010",
+              "window_end": "2023",
+              "entity_by": [
+                "observationAbout"
+              ]
+            }
+          },
+          {
+            "id": "gap",
+            "op": "compare",
+            "args": {
+              "frame_ref": "${data.frame}",
+              "left_entity": {
+                "observationAbout": "country/KEN"
+              },
+              "right_entity": {
+                "observationAbout": "country/UGA"
+              }
+            }
+          },
+          {
+            "id": "chart",
+            "op": "chart",
+            "args": {
+              "frame_ref": "${data.frame}",
+              "recipe": "trend",
+              "compare": "observationAbout",
+              "title": "GDP per capita in Kenya, Uganda and Tanzania"
+            }
+          }
+        ],
+        "return": [
+          "growth",
+          "gap",
+          "chart"
+        ],
+        "goal": "How GDP per capita grew in Kenya, Uganda and Tanzania from 2010 to 2023"
+      },
+      "note": "growth rather than change_over, which refuses facts_unavailable on World Development Indicators frames."
+    }
+  ]
+}

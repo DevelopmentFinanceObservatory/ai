@@ -33,6 +33,7 @@ from typing import Any
 
 from google.genai import types
 from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.agents.planner.prompt.declaration import PLAN_NAME
 from harness.agents.planner.session import ANSWERS, RESPONSE
@@ -43,11 +44,11 @@ from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSurface
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.state.plan_slots import (
-    SessionState,
-    load_ask_breakdowns,
-    load_asks,
-    load_asks_across_years,
+    ASK_BREAKDOWNS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
 from harness.turn import transcript
@@ -222,6 +223,7 @@ def served_planner(
     surface = surface if surface is not None else FixtureSurface(schemas=[])
     return PlannerAdapter(
         settings=Settings(),
+        agent_settings=AgentSettings(),
         surface=surface,
         translate=translate if translate is not None else build_translate(surface=surface),
         stated_scope=stated_scope,
@@ -318,8 +320,8 @@ class RefusingPlanner:
         state = kwargs["ctx"].state
         self.questions.append(kwargs["question"])
         self.readings.append(kwargs.get("readings"))
-        self.asks.append(load_asks(state))
-        self.breakdowns.append(load_ask_breakdowns(state))
-        self.across_years.append(load_asks_across_years(state))
+        self.asks.append(ASKS_SLOT.read(state))
+        self.breakdowns.append(ASK_BREAKDOWNS_SLOT.read(state))
+        self.across_years.append(ASKS_ACROSS_YEARS_SLOT.read(state))
         last = {"last_refusal": self.last_refusal} if self.last_refusal else {}
         return {"refused": {"text": "the planner ran out of rounds", "final": self.final, **last}}

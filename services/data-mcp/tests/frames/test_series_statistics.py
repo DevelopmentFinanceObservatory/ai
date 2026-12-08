@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import random
+import warnings
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
@@ -27,11 +28,13 @@ from common.service.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
+from common.service.lifecycle import LIFECYCLE
 from data_mcp.frames import series_statistics
 from data_mcp.frames.series_statistics import (
     SERIES_STATISTICS_ARROW_SCHEMA,
     SERIES_STATISTICS_SCHEMA,
     SeriesStatisticsSchemaError,
+    _FlightKey,
     _read_bounded,
     _series_count,
     _TableKey,
@@ -45,6 +48,8 @@ from data_mcp.frames.series_statistics import (
     series_statistics_table,
 )
 from data_mcp.get_data.manifest import Manifest, strip_manifest
+from data_mcp.server import _lifespan as data_mcp_lifespan
+from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp.exceptions import ResourceError
 from fastmcp.server.http import set_http_request
@@ -645,6 +650,59 @@ async def test_fetch_series_statistics_past_its_deadline_starts_no_fetch() -> No
         assert series_statistics._TABLES._flights == {}
 
 
+async def test_a_read_after_the_fetches_closed_starts_none_until_the_lifespan_starts_again() -> (
+    None
+):
+    """The process lifecycle closes at shutdown, before the upstream client closes. A
+    read after it starts no fetch and raises `TimeoutError`, which every reader takes
+    as statistics it could not read; once data-mcp's lifespan starts again, a read
+    fetches."""
+    data = _parquet_bytes([_row(stat_var="dcid:VarA")])
+    gets: list[str] = []
+
+    def get_handler(_request: httpx2.Request) -> httpx2.Response:
+        gets.append("get")
+        return httpx2.Response(200, content=data)
+
+    await LIFECYCLE.close()
+    with pytest.raises(TimeoutError):
+        await _fetch(
+            data, expected_series=1, get_handler=get_handler, read=fetch_series_statistics_table
+        )
+    gets_while_closed = list(gets)
+    async with data_mcp_lifespan(mcp):
+        table = await _fetch(
+            data, expected_series=1, get_handler=get_handler, read=fetch_series_statistics_table
+        )
+
+    assert gets_while_closed == []
+    assert gets == ["get"]
+    assert table["stat_var"].to_pylist() == ["dcid:VarA"]
+
+
+async def test_a_read_waiting_when_the_fetches_close_raises_timeout() -> None:
+    """The process lifecycle's close ends the fetch a read still waits on. The read
+    raises `TimeoutError`, as a read after the close does, which every reader takes as
+    statistics it could not read."""
+    data = _parquet_bytes([_row(stat_var="dcid:VarA")])
+    gets: list[str] = []
+
+    async def get_handler(_request: httpx2.Request) -> httpx2.Response:
+        gets.append("get")
+        await asyncio.Event().wait()
+        return httpx2.Response(200, content=data)
+
+    waiting = asyncio.create_task(
+        _fetch(data, expected_series=1, get_handler=get_handler, read=fetch_series_statistics_table)
+    )
+    while gets != ["get"]:
+        await asyncio.sleep(0)
+    await LIFECYCLE.close()
+
+    with pytest.raises(TimeoutError):
+        await waiting
+
+
 # fetch_series_statistics_table -- the checked Arrow table
 
 
@@ -913,7 +971,8 @@ async def test_a_fetch_failing_after_its_caller_gave_up_is_logged_and_retrieved(
 
 async def test_clearing_the_cache_cancels_the_fetch_in_flight() -> None:
     """A read after `clear_series_statistics_cache` fetches again rather than join the
-    fetch that was in flight when the cache was cleared, which ends cancelled."""
+    fetch that was in flight when the cache was cleared, which ends cancelled. A read
+    still waiting on that fetch raises `TimeoutError`, statistics it could not read."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
     digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
@@ -945,11 +1004,41 @@ async def test_clearing_the_cache_cancels_the_fetch_in_flight() -> None:
             await asyncio.sleep(0)
         clear_series_statistics_cache()
         table = await fetch_series_statistics_table(**arguments)
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(TimeoutError):
             await stalled
 
     assert requests == ["link", "get", "link", "get"]
     assert table["stat_var"].to_pylist() == ["dcid:VarA"]
+
+
+async def test_a_fetch_cancelled_before_it_starts_leaves_no_coroutine_unawaited() -> None:
+    """Clearing the tables in the step after a read started a fetch cancels it before
+    it runs. Its `fetch()` coroutine is then never built, so none is left unawaited,
+    and the read raises `TimeoutError`."""
+    tables = _VerifiedTables(max_bytes=1 << 20)
+    fetched: list[str] = []
+
+    async def fetch() -> pa.Table:
+        fetched.append("fetch")
+        return pa.table({})
+
+    key = _FlightKey(
+        _TableKey("sha256:" + "0" * 64, 1, None), _SPEC_ID, _CONTENT_VERSION, None, None
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        read = asyncio.create_task(tables.fetched(key, fetch, seconds=None))
+        await asyncio.sleep(0)
+        flight = tables._flights[key]
+        tables.clear()
+        with pytest.raises(TimeoutError):
+            await read
+        await asyncio.wait({flight})
+        del flight
+        gc.collect()
+
+    assert [str(w.message) for w in caught] == []
+    assert fetched == []
 
 
 def test_a_slice_counts_every_buffer_it_keeps_alive() -> None:

@@ -2,22 +2,23 @@
 
 from __future__ import annotations
 
+import inspect
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+import httpx2
 import pytest
 from common.apis.auth import AuthProvider
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.get_data import admission as mint_admission
 from data_mcp.get_data import mint
-from data_mcp.get_data.admission import (
-    MINT_ADMISSION_META_KEY,
-)
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
@@ -135,6 +136,33 @@ def _manifest_response(
     }
 
 
+# The graph's node route, which `get_data` reads the labels of the refs its digest names
+# through (`data_mcp.get_data.mint._fetch_labels`).
+NODES_PATH = "/api/graph/nodes"
+
+
+def not_held_nodes(request: httpx2.Request) -> httpx2.Response:
+    """The node route's answer to `request`: every dcid it asks for, not held."""
+    dcids = json.loads(request.content)["dcids"]
+    return httpx2.Response(
+        200, json={"nodes": [{"ref": dcid, "status": "not_held"} for dcid in dcids]}
+    )
+
+
+def answering_nodes(handler: Handler) -> Handler:
+    """`handler`, with the node route answering every dcid not held, so a test that is
+    not about labels need not route it, records no node request, and its digest names
+    refs bare."""
+
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == NODES_PATH:
+            return not_held_nodes(request)
+        response = handler(request)
+        return await response if inspect.isawaitable(response) else response
+
+    return answer
+
+
 async def _call_get_data(
     handler: Handler,
     store: Any,
@@ -142,8 +170,12 @@ async def _call_get_data(
     *,
     auth: AuthProvider | None = None,
     meta: dict[str, Any] | None = None,
+    routes_nodes: bool = False,
 ) -> CallToolResult:
-    async with _client(handler, auth=auth) as upstream:
+    """One `get_data` call against `handler`, whose node route `answering_nodes` answers
+    unless `routes_nodes` says `handler` routes it."""
+    routed = handler if routes_nodes else answering_nodes(handler)
+    async with _client(routed, auth=auth) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             # server.py's lifespan already built its own store on entering

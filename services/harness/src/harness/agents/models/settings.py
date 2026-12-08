@@ -17,7 +17,7 @@ from harness.settings import ThinkingLevelName, normalise_thinking_level
 _PINNED_AGENT_MODEL = "gemini-4-hydrogen"
 
 # The planner's reasoning effort when `PLANNER_THINKING_LEVEL` is unset. See
-# `AGENT_THINKING_CONFIG` for the measurement behind `LOW`.
+# `agent_thinking_config` for the measurement behind `LOW`.
 DEFAULT_PLANNER_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
 
@@ -45,15 +45,10 @@ class AgentSettings(BaseServiceSettings):
         return normalise_thinking_level(cls, value, info)
 
 
-def agent_thinking_config(level: ThinkingLevelName) -> types.ThinkingConfig:
-    """The planner's thinking config at `level`, with thought summaries on."""
-    return types.ThinkingConfig(thinking_level=types.ThinkingLevel(level), include_thoughts=True)
-
-
 # `gemini-3.8-flash` takes a `thinking_level` of `LOW`, `MEDIUM` or `HIGH`
 # (`MINIMAL` is a flash-lite-only value it rejects); unset, it reasons at a much
 # larger default. The planner runs every generation at `PLANNER_THINKING_LEVEL`,
-# read once at import and `LOW` by default. Measured on `gemini-3.8-flash`
+# read once at start-up and `LOW` by default. Measured on `gemini-3.8-flash`
 # against the real planner brief, `LOW` reproduces the unset default's validity
 # outcome on both a well-formed and a malformed draft, at roughly 1/14 to 1/46
 # the wall time and near-zero reasoning tokens. `include_thoughts=True` puts the
@@ -61,4 +56,6 @@ def agent_thinking_config(level: ThinkingLevelName) -> types.ThinkingConfig:
 # reasoned rather than only a token count.
 # `harness.agents.models.gemini_agent.without_unsigned_thoughts` keeps that
 # summary out of the model's later requests and the turn's transcript.
-AGENT_THINKING_CONFIG = agent_thinking_config(AgentSettings().planner_thinking_level)
+def agent_thinking_config(level: ThinkingLevelName) -> types.ThinkingConfig:
+    """The planner's thinking config at `level`, with thought summaries on."""
+    return types.ThinkingConfig(thinking_level=types.ThinkingLevel(level), include_thoughts=True)

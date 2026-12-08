@@ -3266,9 +3266,7 @@
           ],
           "variable": "official development assistance"
         }
-      ],
-      "question": "How much aid has Kenya received in total, over all years?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-total-aid-kenya-all-years",

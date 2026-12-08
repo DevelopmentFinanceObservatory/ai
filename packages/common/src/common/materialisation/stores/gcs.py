@@ -155,8 +155,9 @@ schedule it deletes any object.
 `list_frames` lists the object names under `frames/v5/` with each object's creation
 time and downloads nothing. A name that is not a frame's is skipped.
 
-`asyncio.to_thread` crosses the synchronous `google-cloud-storage` client
-into this async protocol.
+Each synchronous `google-cloud-storage` call runs on the store's own worker threads
+(`common.service.threads.ThreadCalls`), so `aclose` waits for every call still running
+before it closes the client the calls use.
 """
 
 from __future__ import annotations
@@ -205,6 +206,8 @@ from common.materialisation.store import (
 )
 from common.materialisation.trace import MaterialisationTrace
 from common.materialisation.trace_codec import decode_trace, encode_trace
+from common.service.lifecycle import LIFECYCLE
+from common.service.threads import ThreadCalls
 
 if TYPE_CHECKING:
     from common.materialisation.trace import StoredFrameTrace
@@ -374,13 +377,14 @@ class GcsMaterialisationStore:
         # fake in its place. One cast here beats an ignore comment on every
         # call below.
         self._client = cast("_StorageClient", client if client is not None else storage.Client())
+        self._calls = ThreadCalls(name="frame store", logger=logger)
         self._verify_content_version_on_read = verify_content_version_on_read
         self._derive_content_version = derive_content_version
 
     async def put(
         self, ref: FrameRef, *, frame: Frame, trace: StoredFrameTrace, writer: str
     ) -> None:
-        await asyncio.to_thread(self._put_one, ref, frame, trace, writer)
+        await self._calls.run(self._put_one, ref, frame, trace, writer)
 
     def _put_one(self, ref: FrameRef, frame: Frame, trace: StoredFrameTrace, writer: str) -> None:
         # Checked before anything is written, not just on read: a frame over
@@ -430,7 +434,7 @@ class GcsMaterialisationStore:
         return None if held is None else await held.read(max_rows=self._max_frame_rows)
 
     async def open(self, ref: FrameRef) -> HeldFrame | None:
-        return await asyncio.to_thread(self._open_one, ref)
+        return await self._calls.run(self._open_one, ref)
 
     def _open_one(self, ref: FrameRef) -> HeldFrame | None:
         blob = self._client.bucket(self._bucket_name).blob(_frame_object_name(ref))
@@ -476,7 +480,7 @@ class GcsMaterialisationStore:
 
     def _held(self, ref: FrameRef, blob: _Blob, recorded_rows: int | None) -> HeldFrame:
         async def read_in_thread(*, max_rows: int) -> tuple[Frame, StoredFrameTrace]:
-            return await asyncio.to_thread(self._read, ref, blob, recorded_rows, max_rows)
+            return await self._calls.run(self._read, ref, blob, recorded_rows, max_rows)
 
         return HeldFrame(num_rows=recorded_rows, read=read_in_thread)
 
@@ -617,7 +621,7 @@ class GcsMaterialisationStore:
             ) from exc
 
     async def get_trace(self, ref: FrameRef) -> StoredFrameTrace | None:
-        return await asyncio.to_thread(self._trace_of, ref)
+        return await self._calls.run(self._trace_of, ref)
 
     def _trace_of(self, ref: FrameRef) -> StoredFrameTrace | None:
         blob = self._client.bucket(self._bucket_name).blob(_frame_object_name(ref))
@@ -633,7 +637,7 @@ class GcsMaterialisationStore:
         return self._verify(ref, blob, frame_bytes, recorded_rows, self._max_frame_rows)
 
     async def list_frames(self) -> list[FrameListing]:
-        return await asyncio.to_thread(self._list_frames)
+        return await self._calls.run(self._list_frames)
 
     def _list_frames(self) -> list[FrameListing]:
         listings: list[FrameListing] = []
@@ -656,7 +660,7 @@ class GcsMaterialisationStore:
         )
 
     async def put_mint_record(self, record: MintRecord) -> None:
-        await asyncio.to_thread(self._put_mint_record, record)
+        await self._calls.run(self._put_mint_record, record)
 
     def _put_mint_record(self, record: MintRecord) -> None:
         blob = self._client.bucket(self._bucket_name).blob(_mint_record_object_name(record.frame))
@@ -669,7 +673,7 @@ class GcsMaterialisationStore:
             )
 
     async def get_mint_record(self, ref: FrameRef) -> MintRecord | None:
-        return await asyncio.to_thread(self._mint_record_of, ref)
+        return await self._calls.run(self._mint_record_of, ref)
 
     def _mint_record_of(self, ref: FrameRef) -> MintRecord | None:
         blob = self._client.bucket(self._bucket_name).blob(_mint_record_object_name(ref))
@@ -688,7 +692,7 @@ class GcsMaterialisationStore:
         return record
 
     async def put_anchor_record(self, record: AnchorRecord) -> None:
-        await asyncio.to_thread(self._put_anchor_record, record)
+        await self._calls.run(self._put_anchor_record, record)
 
     def _put_anchor_record(self, record: AnchorRecord) -> None:
         blob = self._client.bucket(self._bucket_name).blob(
@@ -703,7 +707,7 @@ class GcsMaterialisationStore:
             )
 
     async def get_anchor_record(self, anchor_key: str) -> AnchorRecord | None:
-        return await asyncio.to_thread(self._anchor_record_of, anchor_key)
+        return await self._calls.run(self._anchor_record_of, anchor_key)
 
     def _anchor_record_of(self, anchor_key: str) -> AnchorRecord | None:
         blob = self._client.bucket(self._bucket_name).blob(_anchor_record_object_name(anchor_key))
@@ -724,6 +728,19 @@ class GcsMaterialisationStore:
         return record
 
     async def aclose(self) -> None:
+        """Wait for every call still running on the store's worker threads, until the
+        shutdown's deadline (`common.service.lifecycle.Lifecycle.deadline`), then close
+        the client. Calls still running then leave the client open, logged at WARNING:
+        closing it would break them mid-download, and the process ends soon after. A
+        call after this begins raises `StoreClosedError`."""
+        left = await self._calls.close(until=LIFECYCLE.deadline())
+        if left:
+            logger.warning(
+                "frame store: %d call(s) on worker threads still running at the shutdown "
+                "deadline; its client is left open",
+                left,
+            )
+            return
         await asyncio.to_thread(self._client.close)
 
 

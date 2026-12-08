@@ -86,7 +86,8 @@ from harness.plan.model.requirements import (
     WholeOf,
 )
 from harness.plan.search.scope_choices import PartScope, carried_entries
-from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource, SessionState
+from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
     EntityCandidate,
@@ -100,7 +101,12 @@ from harness.studio.runner import _close_work
 from harness.studio.translate import closing as closing_module
 from harness.studio.translate import details
 from harness.studio.translate import translator as studio_translate_module
-from harness.studio.translate.details import choice_members, plan_approved
+from harness.studio.translate.details import (
+    MODEL_SWITCH_LABEL,
+    MODEL_SWITCH_NOTE,
+    choice_members,
+    plan_approved,
+)
 from harness.studio.translate.fatal import _timeout_refusal, stream_fatal
 from harness.studio.translate.questions import planner_question
 from harness.studio.translate.recording import (
@@ -111,6 +117,7 @@ from harness.studio.translate.recording import (
 )
 from harness.studio.translate.translator import EventRecords, Translator
 from harness.tools.search import _search_context
+from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import (
     ConversationState,
     land_component,
@@ -1327,7 +1334,7 @@ def test_a_second_plan_call_in_one_turn_starts_a_new_plan_lineage(
     )
     first = translator._interrupt_frames(_card(_plan_payload(version=1, new_plan=True)))[-1]
     amended = translator._interrupt_frames(_card(_plan_payload(version=2)))[-1]
-    conversation.turn_choice_baseline = {_PICKED_ROW: "the DAC total"}
+    conversation.turn.choice_baseline = {_PICKED_ROW: "the DAC total"}
 
     with caplog.at_level(logging.ERROR, logger="harness.studio.translate.pauses"):
         (second,) = translator._interrupt_frames(_card(_plan_payload(version=1, new_plan=True)))
@@ -1348,7 +1355,7 @@ def test_a_second_plan_call_in_one_turn_starts_a_new_plan_lineage(
     }
     assert second_versioned.event == "plan.versioned"
     assert second_versioned.supersedes == second.plan_version_id
-    assert conversation.turn_choice_baseline == {}
+    assert conversation.turn.choice_baseline == {}
     # The second plan holds another label for the same choice id. The first plan's
     # switch left no baseline for it to differ from.
     labels = ("the DAC total", "the top 10 donors")
@@ -1373,7 +1380,7 @@ def test_a_second_plan_call_in_one_turn_starts_a_new_plan_lineage(
             ]
         }
     )
-    approved = plan_approved(card, seq=9, baseline=conversation.turn_choice_baseline)
+    approved = plan_approved(card, seq=9, baseline=conversation.turn.choice_baseline)
     assert [choice.changed_from for choice in approved.choices] == [None]
 
 
@@ -2594,7 +2601,7 @@ async def test_component_frames_lands_and_appends(pg_engine: AsyncEngine) -> Non
 
     events = [getattr(f, "event", None) for f in frames]
     assert events == ["component.created", "composition.updated"]
-    assert translator._conversation.turn_components[-1]["action"] == "created"
+    assert translator._conversation.turn.components[-1]["action"] == "created"
 
 
 async def test_a_step_that_removes_a_card_and_draws_one_streams_each_write_s_own_manifest(
@@ -3034,7 +3041,7 @@ async def test_component_frames_land_false_emits_only_component_created() -> Non
     events = [getattr(f, "event", None) for f in frames]
     assert events == ["component.created"]
     assert translator._conversation.composition is before
-    assert translator._conversation.turn_components == []
+    assert translator._conversation.turn.components == []
 
 
 # --- `RecordingExecutor.land_component`: stamps the record, decides nothing -
@@ -3383,6 +3390,54 @@ async def test_a_planner_call_other_than_a_proposing_one_adds_no_line() -> None:
     assert await translated(translator, _planner_call("get_skill", skill_id="oda-measures")) == []
 
 
+@pytest.mark.parametrize(
+    ("response", "after"),
+    [
+        (
+            _planner_call("propose_plan", question="q"),
+            [
+                ("s0", "Working on a plan", StepStatus.COMPLETE, None),
+                ("s3", "Checking the plan against the data", StepStatus.RUNNING, None),
+            ],
+        ),
+        (
+            PlannerResponse(parts=(types.Part(text="weighing the plan", thought=True),)),
+            [("s0", "Working on a plan", StepStatus.RUNNING, "")],
+        ),
+    ],
+    ids=["plan call", "no call"],
+)
+async def test_a_planner_switch_to_the_fallback_model_notes_the_planners_line_until_it_answers(
+    response: PlannerResponse, after: list[tuple[str, str, StepStatus, str | None]]
+) -> None:
+    """The planner's line notes the switch to the fallback model until the
+    fallback model's response arrives, which opens its call's line or gives
+    the planner's line its own detail back."""
+    translator = _translator()
+    await translated(translator, PlannerStarted(revising=False))
+
+    noted = await translated(translator, ModelSwitched(model="gemini-3.8-flash", waited_s=10.0))
+    answered = await translated(translator, response)
+
+    assert [(f.label, f.status, f.detail) for f in noted] == [
+        ("Working on a plan", StepStatus.RUNNING, MODEL_SWITCH_NOTE)
+    ]
+    assert [(f.step_id, f.label, f.status, f.detail) for f in answered] == after
+
+
+async def test_a_planner_switch_line_opened_with_no_line_running_ends_on_the_planners_response() -> (
+    None
+):
+    translator = _translator()
+
+    await translated(translator, ModelSwitched(model="gemini-3.8-flash", waited_s=10.0))
+    answered = await translated(
+        translator, PlannerResponse(parts=(types.Part(text="weighing", thought=True),))
+    )
+
+    assert [(f.label, f.status) for f in answered] == [(MODEL_SWITCH_LABEL, StepStatus.COMPLETE)]
+
+
 def _orchestrator_call(call_id: str, name: str, **args: Any) -> ModelResponded:
     """An agent model response making one call `call_id` of `name` with `args`."""
     return ModelResponded(
@@ -3488,11 +3543,11 @@ async def test_a_planner_draft_drops_the_labels_the_turns_switches_kept(revising
     requirement ids the choice ids are built from, so no earlier card's labels
     describe the new plan's choices."""
     translator = _translator()
-    translator._conversation.turn_choice_baseline = {"aid:sector": "health (CRS 120)"}
+    translator._conversation.turn.choice_baseline = {"aid:sector": "health (CRS 120)"}
 
     await translated(translator, PlannerStarted(revising=revising))
 
-    assert translator._conversation.turn_choice_baseline == {}
+    assert translator._conversation.turn.choice_baseline == {}
 
 
 _PICKED_ROW = "decision/donor_scope"
@@ -3516,13 +3571,13 @@ async def test_a_pick_replan_drops_the_scope_labels_the_turns_switches_kept_only
     rows', named by slot."""
     translator = _translator()
     baseline = {"aid:sector": "health (CRS 120)", _PICKED_ROW: "the DAC total"}
-    translator._conversation.turn_choice_baseline = dict(baseline)
+    translator._conversation.turn.choice_baseline = dict(baseline)
 
     await translated(translator, PlannerStarted(revising=True, pick=True))
     if ending is not None:
         await translated(translator, NodeDone("planner", ending, {"version": 2}))
 
-    assert translator._conversation.turn_choice_baseline == {
+    assert translator._conversation.turn.choice_baseline == {
         choice_id: label for choice_id, label in baseline.items() if choice_id in kept
     }
 
@@ -3534,7 +3589,7 @@ async def test_an_approved_plan_a_pick_replan_drafted_names_the_label_the_pick_w
     replan lands, and the user approves it: the switched row says what it
     held before."""
     translator = _translator()
-    translator._conversation.turn_choice_baseline = {_PICKED_ROW: "the DAC total"}
+    translator._conversation.turn.choice_baseline = {_PICKED_ROW: "the DAC total"}
     await translated(translator, PlannerStarted(revising=True, pick=True))
     await translated(translator, NodeDone("planner", "ok", {"version": 2}))
     labels = ("the DAC total", "the top 10 donors")
@@ -3568,7 +3623,7 @@ async def test_an_approved_plan_a_pick_replan_drafted_names_the_label_the_pick_w
         revision="rev_2",
     )
 
-    frame = plan_approved(card, seq=9, baseline=translator._conversation.turn_choice_baseline)
+    frame = plan_approved(card, seq=9, baseline=translator._conversation.turn.choice_baseline)
 
     assert [choice.changed_from for choice in frame.choices] == ["the DAC total"]
 
@@ -4559,10 +4614,10 @@ async def _answered(
     streamed after narrations, and is otherwise held as streamed already."""
     current_conversation_id.set("c1")
     translator = _translator()
-    translator._conversation.turn_user_message = "total health aid from the US to Africa"
-    translator._conversation.turn_readings = readings
-    translator._conversation.turn_specs = dict(specs or {})
-    translator._conversation.turn_projection_asked = projection_asked
+    translator._conversation.turn.user_message = "total health aid from the US to Africa"
+    translator._conversation.turn.readings = readings
+    translator._conversation.turn.specs = dict(specs or {})
+    translator._conversation.turn.projection_asked = projection_asked
     for number, runs in enumerate(held):
         land_component(
             translator._conversation, _held_card(number, runs), lineage=_held_lineage(number, runs)
@@ -4611,7 +4666,7 @@ async def test_the_answer_closes_with_the_code_text_and_the_next_turns_history_l
     notes = f"\n\n{note}" if noted else ""
     assert complete.text == f"The US gave $7.9bn.{notes}\n\n{EXAMPLE_LINE}"
     assert "The US gave $7.9bn." + "".join(deltas) == complete.text
-    assert conversation.turn_final_text == complete.text
+    assert conversation.turn.final_text == complete.text
     stored = conversation.turns[-1]
     assert (stored["assistant"], stored.get("match_notes"), stored["basis_line"]) == (
         "The US gave $7.9bn.",
@@ -4945,7 +5000,7 @@ async def _closed_on(
     `cards`, each a manifest and the window drawn from it."""
     current_conversation_id.set("c1")
     translator = _translator()
-    translator._conversation.turn_projection_asked = projection_asked
+    translator._conversation.turn.projection_asked = projection_asked
     for number, (manifest, window) in enumerate(cards):
         _land_drawn(translator._conversation, number, manifest=manifest, window=window)
     translator._final_text = "Debt service rises."
@@ -5085,7 +5140,7 @@ async def test_a_table_whose_reads_stop_short_of_a_run_left_out_says_nothing_of_
     async def closed(*, asked: bool) -> tuple[str, list[SuggestionItem]]:
         current_conversation_id.set("c1")
         translator = _translator()
-        translator._conversation.turn_projection_asked = asked
+        translator._conversation.turn.projection_asked = asked
         lineage = CardLineage(
             component_id="cmp_held_0",
             frame=("spec_0", "v1"),
@@ -5122,7 +5177,7 @@ async def test_a_card_read_from_no_manifest_states_no_run_and_no_absence(
     projections."""
     current_conversation_id.set("c1")
     translator = _translator()
-    translator._conversation.turn_projection_asked = asked
+    translator._conversation.turn.projection_asked = asked
     land_component(translator._conversation, _held_card(0, held), lineage=None)
     translator._final_text = "Debt service rises."
     frames = await translator.finish()
@@ -5279,31 +5334,6 @@ def test_the_plan_card_span_carries_the_time_its_switches_took_to_read(
     assert attributes["dfo.switch_dry_run_ms"] >= 0
 
 
-def test_a_named_source_with_no_documentation_or_datasets_adds_no_label_to_a_search_detail() -> (
-    None
-):
-    """A source whose read was refused, or that the catalogue lists no datasets under,
-    has no facts to show, so its label stays out of the detail."""
-    answer = {
-        "kind": "catalogue",
-        "sources": [
-            {
-                "label": "Kenya Census",
-                "documentation": "# Kenya Census [dc/d/KenyaCensus]\nCoverage: 2019.",
-            },
-            {"label": "Ghost Source", "refused": "node_not_held"},
-            {"label": "Unlisted Publisher", "unlisted": True},
-        ],
-    }
-
-    detail = details.search_detail(None, answer)
-
-    assert detail is not None
-    assert "Kenya Census" in detail
-    assert "Ghost Source" not in detail
-    assert "Unlisted Publisher" not in detail
-
-
 def test_a_plan_step_that_holds_no_decision_adds_no_choice_members() -> None:
     plan = scripted_plan("kenya life expectancy", spec_id=None)
 
@@ -5323,4 +5353,4 @@ async def test_the_seed_nodes_writes_reach_the_turn_before_any_tool_answers() ->
     frames += await translated(translator, NodeDone("orchestrate", "plan", {}))
 
     assert frames == []
-    assert translator._conversation.turn_specs == {"spec_seeded": block}
+    assert translator._conversation.turn.specs == {"spec_seeded": block}

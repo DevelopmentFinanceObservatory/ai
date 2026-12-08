@@ -29,10 +29,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Mapping, Sequence
 from datetime import date
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import Annotated, Any
 
+from common.mcp.refusal import shape_mismatch_detail
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,18 +43,12 @@ from data_mcp.sources.named import (
     CATALOGUE_ROUTE,
     RESULT_CAP_CHARS,
     CatalogueEntry,
-    NamedSourceReads,
     bounded,
-    guarded,
-    named_documentation,
-    named_scope_sources,
-    publisher_summary,
     read_documentation,
     ref_refusal,
     refusal_from_upstream,
     today,
 )
-from data_mcp.sources.render import DOCUMENTED_SOURCE_KINDS, NOT_READABLE, PUBLISHER_SOURCE_KIND
 from data_mcp.upstream.catalogue_counts import (
     COUNTS_UNAVAILABLE,
     counts_sentence,
@@ -63,9 +57,6 @@ from data_mcp.upstream.catalogue_counts import (
 from data_mcp.upstream.deadline import within_current_call
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.holder import get_client
-
-if TYPE_CHECKING:
-    from data_mcp.sources.named import Read
 
 logger = logging.getLogger(__name__)
 
@@ -209,7 +200,7 @@ async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalog
     except ValueError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the source catalogue did not match the shape this service expects: {exc}"
+                detail=shape_mismatch_detail("source catalogue", exc, _Catalogue)
             )
         )
 
@@ -251,107 +242,4 @@ async def _documentation_result(
     return ToolResult(content=content, structured_content=answer, is_error=False)
 
 
-def _classify_named_sources(
-    sources: Sequence[Mapping[str, str]],
-) -> tuple[dict[str, str], list[str], dict[str, str]]:
-    """Split named sources with no I/O into publishers (ref to label), documented
-    refs to read, and `refused`, `NOT_READABLE` for each of a missing or unknown
-    `kind` or a malformed ref."""
-    publishers: dict[str, str] = {}
-    documented: list[str] = []
-    refused: dict[str, str] = {}
-    for source in sources:
-        ref, kind = source["ref"], source.get("kind")
-        if kind == PUBLISHER_SOURCE_KIND:
-            publishers[ref] = source["label"]
-        elif kind not in DOCUMENTED_SOURCE_KINDS:
-            logger.warning("named source %s has kind %r, not a source kind; not read", ref, kind)
-            refused[ref] = NOT_READABLE
-        elif ref_refusal(ref) is not None:
-            logger.warning("named source %s is not a well-formed ref; not read", ref)
-            refused[ref] = NOT_READABLE
-        else:
-            documented.append(ref)
-    return publishers, documented, refused
-
-
-def never_readable_sources(envelope: Mapping[str, Any]) -> dict[str, str]:
-    """`NOT_READABLE` for each named source no read could accept (a missing or
-    unknown `kind`, a malformed ref), keyed by ref. It does no I/O, so a caller
-    short of time still states these as not readable, not as a temporary failure."""
-    return _classify_named_sources(named_scope_sources(envelope))[2]
-
-
-async def named_source_documents(
-    envelope: Mapping[str, Any], *, deadline: CallDeadline | None = None
-) -> NamedSourceReads:
-    """What this tool reads for each source a catalogue answer's `scope.sources`
-    names: `documents`, keyed by ref, holds a short summary of each, under
-    `NAMED_SOURCE_CAP` characters, with its full documentation left to a
-    `sources` call with its ref. A `dataset`'s or `provenance`'s summary is its
-    heading, publisher, first description sentence, coverage and licence
-    (`_documentation_summary`); a publisher's (`source`) is its dataset lines
-    without descriptions from one catalogue read (`data_mcp.sources.named.publisher_summary`), `""`
-    when the catalogue groups none under it. `refused` holds the code of each
-    source whose read a retry would not change, such as `node_not_held` or
-    `capability_unavailable`, and `NOT_READABLE` for each one never read: a ref
-    that is not well-formed, or a source with no source `kind`. A final refusal of
-    the one catalogue read puts its code in `refused` for every named publisher:
-    the digest states each as unknown, since the refusal says nothing about a
-    publisher.
-
-    Only the first `MAX_NAMED_SOURCES` (`data_mcp.sources.render.named_sources`) are
-    read. `deadline` bounds every read; one still running when it passes fails.
-    A read that fails or raises is left out with a WARNING, and the digest names
-    that source as unread. Any other answer reads nothing. The reads run together.
-    """
-    sources = named_scope_sources(envelope)
-    if not sources:
-        return NamedSourceReads({}, {})
-    as_of = today()
-    publishers, documented, refused = _classify_named_sources(sources)
-    reads: dict[tuple[str, ...], Awaitable[Read]] = {
-        (ref,): guarded(ref, named_documentation(ref, today=as_of, deadline=deadline))
-        for ref in documented
-    }
-    publisher_refs = tuple(publishers)
-    if publishers:
-        reads[publisher_refs] = guarded(
-            "the source catalogue", _named_publishers(publishers, deadline=deadline)
-        )
-    results = await asyncio.gather(*reads.values())
-    documents: dict[str, str] = {}
-    for refs, read in zip(reads, results, strict=True):
-        documents.update(read.documents)
-        if read.code is not None:
-            refused.update(dict.fromkeys(refs, read.code))
-    # The order the scope names them in, which the digest renders.
-    return NamedSourceReads(
-        {
-            source["ref"]: documents[source["ref"]]
-            for source in sources
-            if source["ref"] in documents
-        },
-        {source["ref"]: refused[source["ref"]] for source in sources if source["ref"] in refused},
-    )
-
-
-async def _named_publishers(
-    publishers: Mapping[str, str], *, deadline: CallDeadline | None
-) -> dict[str, str] | ToolResult:
-    """Each named publisher's summary from one catalogue read, keyed by its ref
-    (`data_mcp.sources.named.publisher_summary`). A publisher the catalogue groups no datasets under
-    maps to `""`, which the digest reads as "groups none"; the result is the
-    catalogue read's refusal when that read failed."""
-    catalogue = await _source_catalogue(deadline=deadline)
-    if isinstance(catalogue, ToolResult):
-        return catalogue
-    return {
-        ref: publisher_summary(
-            ref, label, [entry for entry in catalogue.sources if entry.source.ref == ref]
-        )
-        for ref, label in publishers.items()
-    }
-
-
-__all__ = ["named_source_documents", "never_readable_sources", "sources"]
+__all__ = ["sources"]

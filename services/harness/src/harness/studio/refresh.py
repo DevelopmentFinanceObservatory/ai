@@ -82,6 +82,8 @@ from common.materialisation.records.mint_record import MintRecord, read_mint_rec
 from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
+from common.service.flight import FlightClosedError, SingleFlight
+from common.service.lifecycle import LIFECYCLE
 from common.telemetry.tracing import (
     EventLevel,
     current_trace_id,
@@ -94,10 +96,11 @@ from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
-from presentation_mcp.settings import Settings as PresentationSettings
+from presentation_mcp.settings import settings as presentation_settings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from harness.agents.host.surface import build_studio_surface
+from harness.cards.rolling.cards import RollingCards
 from harness.cards.rolling.recipe_replay import (
     RESUME_RETRY_AFTER_S,
     CallTool,
@@ -510,6 +513,13 @@ async def _gathered[T](calls: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
     return [task.result() for task in tasks]
 
 
+def _log_failed_run(key: tuple[str, int], exc: BaseException) -> None:
+    """Log a run that failed, once, as it ends: `_run` turns every expected failure
+    into an answer, so this is a fault. Every request still waiting on the run also
+    raises it to its route, which logs its own request."""
+    logger.error("refresh run of %s %s failed", *key, exc_info=exc)
+
+
 class LiveRefresh:
     """The refresh of one card, and the limits every refresh in this process shares."""
 
@@ -545,19 +555,27 @@ class LiveRefresh:
         self._grace_s = grace_s
         self._bucket = TokenBucketRateLimiter(capacity=burst, refill_rate=requests_per_s)
         self._max_in_flight = max_in_flight
-        self._in_flight = 0
         self._replay_recipe = replay
         self._closers = closers
         # The run of each card being refreshed now, so concurrent requests for one
-        # card replay it once.
-        self._runs: dict[tuple[str, int], asyncio.Task[_Ran]] = {}
+        # card replay it once. Its size is the count the in-flight cap checks: a run
+        # stays in it until it ends.
+        self._runs: SingleFlight[tuple[str, int], _Ran] = SingleFlight(on_failure=_log_failed_run)
+
+    def rolling_cards(self, *, surface: str, max_replays: int | None = None) -> RollingCards:
+        """Rolling-card rules for `surface` that replay through this refresh
+        (`harness.cards.rolling.cards.RollingCards`), with at most `max_replays` replays
+        running at once (`None` for no bound). The process lifecycle's shutdown ends
+        their work before `aclose` closes the clients the replays call through."""
+        return RollingCards(replay=self.replay, surface=surface, max_replays=max_replays)
 
     def call_tool(self, *, name: str, arguments: Mapping[str, object]) -> Awaitable[ToolAnswer]:
         """Call the analysis op `name` as the replayer does, refusal included."""
         return self._call_tool(name=name, arguments=arguments)
 
     async def aclose(self) -> None:
-        """Release the dependencies' connections."""
+        """Release the dependencies' connections. The process lifecycle's shutdown has
+        ended every run, and the rolling cards' work, that calls through them."""
         for close in self._closers:
             await close()
 
@@ -565,40 +583,42 @@ class LiveRefresh:
         """The answer to one admitted request, drawing on the route's rate bucket
         and joining a run already under way for the card. A new run takes a
         slot of the in-flight cap, which it holds until it ends, whether or not
-        anybody still waits on it."""
+        anybody still waits on it. A run the process's shutdown cancels under a
+        waiting request answers it pending (`pending:run_cancelled`). A request once
+        the process lifecycle's gate has shut starts no run and answers pending
+        (`pending:closed`), before it takes a rate token."""
+        if not LIFECYCLE.admitting:
+            return _pending(RESUME_RETRY_AFTER_S, reason="closed")
         if not await self._bucket.consume():
             return _pending(max(1.0, 1 / self._bucket.refill_rate), reason="rate")
         key = (component_id, revision)
-        # The map's read, the cap's check and the count's update have no await
+        # The map's read, the cap's check and the run's start have no await
         # between them, so concurrent requests on the event loop need no lock.
-        run = self._runs.get(key)
-        if run is None:
-            if self._in_flight >= self._max_in_flight:
-                return _pending(IN_FLIGHT_RETRY_AFTER_S, reason="in_flight")
-            self._in_flight += 1
-            # Every request for the card joins the run, so it names no caller
-            # and serves the website, where the share is viewed: its root mints,
-            # reads and replay name `x-dfo-surface: website` to dfo-apis.
-            run = asyncio.create_task(
-                self._run(
+        if key not in self._runs and len(self._runs) >= self._max_in_flight:
+            return _pending(IN_FLIGHT_RETRY_AFTER_S, reason="in_flight")
+        # Every request for the card joins the run, so it names no caller and
+        # serves the website, where the share is viewed: its root mints, reads and
+        # replay name `x-dfo-surface: website` to dfo-apis. Shielded, so a caller
+        # that goes away leaves the run to the others waiting on it. The run ends
+        # itself at its hard stop.
+        try:
+            ran = await self._runs.join(
+                key,
+                lambda: self._run(
                     component_id=component_id,
                     revision=revision,
                     started_by=current_trace_id(),
                 ),
-                context=shared_work_context(surface=WEBSITE_SURFACE),
+                context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
             )
-            self._runs[key] = run
-            run.add_done_callback(lambda _: self._release(key))
-        # Shielded, so a caller that goes away leaves the run to the others
-        # waiting on it. The run ends itself at its hard stop.
-        ran = await asyncio.shield(run)
+        except FlightClosedError as exc:
+            # The gate shut, and the refresh's clients close next: no run starts, and
+            # one the shutdown cancelled under this request ends. dfo-apis holds the steps
+            # a run finished, so a retry, on another instance, resumes at once.
+            reason = "run_cancelled" if exc.cancelled_work else "closed"
+            return _pending(RESUME_RETRY_AFTER_S, reason=reason)
         record_span(RUN_TRACE_SPAN, {"dfo.run_trace_id": ran.trace_id})
         return ran.answer
-
-    def _release(self, key: tuple[str, int]) -> None:
-        """Free the slot and the map entry of the run for `key`, once it has ended."""
-        del self._runs[key]
-        self._in_flight -= 1
 
     async def _run(self, *, component_id: str, revision: int, started_by: str) -> _Ran:
         """One refresh under its deadline and hard stop, with every expected
@@ -834,11 +854,10 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
     (`harness.agents.host.surface.build_studio_surface`), through the vouched executor on the
     child servers in process.
     """
-    presentation = PresentationSettings(dfo_apis_url=settings.dfo_apis_url)
     auth = apis_auth_provider(base_url=settings.dfo_apis_url)
     apis = LiveApisClient(
         base_url=settings.dfo_apis_url,
-        datasets_principal=presentation.datasets_first_party_principal,
+        datasets_principal=presentation_settings().datasets_first_party_principal,
         live_refresh_principal=settings.live_refresh_principal,
         auth=auth,
     )

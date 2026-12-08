@@ -40,7 +40,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from types import MappingProxyType
-from typing import Any, Literal, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 
 from pydantic import ValidationError
 
@@ -62,7 +62,8 @@ from harness.plan.model.requirements import (
     Unit,
 )
 from harness.plan.search.envelope import readable_source
-from harness.plan.state.plan_slots import PinSource, SessionState
+from harness.plan.state.plan_slots import PinSource
+from harness.plan.state.slot import SessionState, Slot
 from harness.plan.terms.workflow import SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 
@@ -160,6 +161,7 @@ def plan_unit(plan: Plan, slot: str) -> Unit | None:
 # an earlier plan never count. A switch of the card moves pins and keeps
 # requirement ids, so what a row absorbed stays true across switches.
 UNIT_ROWS_STATE_KEY = "planner:unit_rows"
+UNIT_ROWS_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(UNIT_ROWS_STATE_KEY)
 
 # Each unit row's absorbed parts, by the row's slot, each with the ids of
 # the requirements that read it.
@@ -169,7 +171,7 @@ type AbsorbedRows = Mapping[str, Mapping[str, tuple[str, ...]]]
 def absorbed_rows(state: SessionState) -> dict[str, dict[str, tuple[str, ...]]]:
     """What `UNIT_ROWS_STATE_KEY` holds; empty when unset. An entry not in
     its shape is left out."""
-    stored = state.get(UNIT_ROWS_STATE_KEY)
+    stored = UNIT_ROWS_SLOT.read(state)
     rows: dict[str, dict[str, tuple[str, ...]]] = {}
     for slot, parts in (stored or {}).items() if isinstance(stored, Mapping) else ():
         if not isinstance(parts, Mapping):
@@ -184,9 +186,10 @@ def absorbed_rows(state: SessionState) -> dict[str, dict[str, tuple[str, ...]]]:
 
 def save_absorbed_rows(state: SessionState, rows: AbsorbedRows) -> None:
     """Record `rows` as `UNIT_ROWS_STATE_KEY`."""
-    state[UNIT_ROWS_STATE_KEY] = {
-        slot: {part: list(ids) for part, ids in parts.items()} for slot, parts in rows.items()
-    }
+    UNIT_ROWS_SLOT.write(
+        state,
+        {slot: {part: list(ids) for part, ids in parts.items()} for slot, parts in rows.items()},
+    )
 
 
 def absorbed(

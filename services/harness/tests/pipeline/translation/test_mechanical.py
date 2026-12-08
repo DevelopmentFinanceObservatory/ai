@@ -68,7 +68,7 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.state.held_plan import load_plan, save_plan
-from harness.plan.state.plan_slots import PinSource, save_pin_sources
+from harness.plan.state.plan_slots import PIN_SOURCES_SLOT, PinSource
 
 # The key set and the walker that hold the model-facing boundary, shared
 # with the module that established it on the discovery and refusal paths.
@@ -1110,7 +1110,7 @@ async def test_a_reused_block_whose_entities_miss_the_requirement_is_refused_at_
         },
         entities=[{"role": "recipient", "label": entity, "ref": "country/X"}],
     )
-    save_pin_sources(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
 
     result = await run_translate(context.state, core=core)
 
@@ -1162,7 +1162,7 @@ async def test_a_pin_listing_a_shared_code_ends_in_the_refusal_the_code_search_r
             ],
         },
     )
-    save_pin_sources(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
 
     result = await run_translate(context.state, core=core)
 
@@ -1206,7 +1206,7 @@ async def test_a_name_the_block_labels_otherwise_compiles_by_the_ref_the_graph_r
         },
         entities=[{"role": "recipient", "label": "Republic of Kenya", "ref": "country/KEN"}],
     )
-    save_pin_sources(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
 
     result = await run_translate(context.state, core=core)
 

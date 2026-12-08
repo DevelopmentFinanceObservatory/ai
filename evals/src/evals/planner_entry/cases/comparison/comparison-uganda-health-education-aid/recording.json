@@ -9212,9 +9212,7 @@
           "time": "since 2015",
           "variable": "education aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "comparison-uganda-health-education-aid",

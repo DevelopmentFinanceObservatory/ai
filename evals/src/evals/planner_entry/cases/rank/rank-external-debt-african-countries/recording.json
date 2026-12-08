@@ -3071,9 +3071,7 @@
           "time": "2020 to 2024",
           "variable": "external debt"
         }
-      ],
-      "question": "Compare external debt across every African country, all at once, 2020 to 2024",
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-external-debt-african-countries",

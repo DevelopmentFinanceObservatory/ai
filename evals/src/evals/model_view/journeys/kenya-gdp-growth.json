@@ -1,0 +1,61 @@
+{
+  "name": "kenya-gdp-growth",
+  "note": "The first screenshot session: GDP growth for one country over a window, its growth, and a line chart.",
+  "steps": [
+    {
+      "id": "search",
+      "tool": "search",
+      "args": {
+        "parts": [
+          {
+            "variable": "GDP growth",
+            "entities": [
+              {
+                "text": "Kenya"
+              }
+            ],
+            "time": "2015 to 2022"
+          }
+        ]
+      }
+    },
+    {
+      "id": "data",
+      "tool": "get_data",
+      "args": {
+        "spec_id": "${search.spec_id}",
+        "goal": "Kenya GDP growth 2015 to 2022"
+      },
+      "note": "The first spec_id the search digest lists."
+    },
+    {
+      "id": "steps",
+      "tool": "run_steps",
+      "args": {
+        "steps": [
+          {
+            "id": "growth",
+            "op": "growth",
+            "args": {
+              "frame_ref": "${data.frame}",
+              "window_start": "2015",
+              "window_end": "2022",
+              "change": "absolute"
+            }
+          }
+        ],
+        "goal": "How Kenya's GDP growth changed from 2015 to 2022"
+      },
+      "note": "growth, since change_over refuses facts_unavailable on this frame and names growth as the fix."
+    },
+    {
+      "id": "chart",
+      "tool": "chart",
+      "args": {
+        "frame_ref": "${data.frame}",
+        "recipe": "trend",
+        "title": "Kenya GDP growth"
+      }
+    }
+  ]
+}

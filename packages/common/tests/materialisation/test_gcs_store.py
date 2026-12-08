@@ -8,13 +8,16 @@ Protocols, backed by plain dicts.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
+import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import Any, cast, override
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -38,6 +41,8 @@ from common.materialisation.stores import gcs as gcs_store
 from common.materialisation.stores.gcs import GcsMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.materialisation.trace_codec import encode_trace
+from common.service import lifecycle
+from common.service.threads import StoreClosedError
 from dfo_frame_grammar import (
     ComposedUnit,
     Frame,
@@ -555,6 +560,105 @@ async def test_aclose_closes_the_injected_client() -> None:
     await store.aclose()
 
     assert client.closed is True
+
+
+class _BlockedDownloadClient(_FakeStorageClient):
+    """A client whose downloads block on `release` once `entered` is set, and whose
+    `close` records whether a download is still blocked, then sets `release`, so no
+    download outlives the test."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.downloading = 0
+        self.blocked_at_close: list[bool] = []
+
+    def blocking_download(self, blob: FakeBlob) -> bytes:
+        self.downloading += 1
+        self.entered.set()
+        self.release.wait()
+        self.downloading -= 1
+        return _DOWNLOAD(blob)
+
+    @override
+    def close(self) -> None:
+        self.blocked_at_close.append(self.downloading > 0)
+        self.release.set()
+        super().close()
+
+
+_DOWNLOAD = FakeBlob.download_as_bytes
+
+
+async def _read_left_running(
+    monkeypatch: pytest.MonkeyPatch, client: _BlockedDownloadClient
+) -> GcsMaterialisationStore:
+    """A store over `client` with one read cancelled while its download blocks on a
+    worker thread."""
+    store = GcsMaterialisationStore(bucket_name=_BUCKET, client=cast("Any", client))
+    ref = _ref()
+    await store.put(ref, frame=_frame(), trace=_trace(ref), writer="writer-1")
+    held = await store.open(ref)
+    assert held is not None
+
+    def blocking_download(blob: FakeBlob) -> bytes:
+        return client.blocking_download(blob)
+
+    monkeypatch.setattr(FakeBlob, "download_as_bytes", blocking_download)
+    reading = asyncio.ensure_future(held.read(max_rows=1))
+    await asyncio.to_thread(client.entered.wait)
+    reading.cancel()
+    await asyncio.gather(reading, return_exceptions=True)
+    return store
+
+
+async def test_aclose_closes_the_client_only_once_a_read_on_a_worker_thread_ends(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A read whose caller was cancelled runs on in its worker thread. `aclose` waits for
+    it before it closes the client the read downloads through; the download ends once
+    the store logs that it waits."""
+    client = _BlockedDownloadClient()
+    store = await _read_left_running(monkeypatch, client)
+
+    class _Releasing(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if "worker threads" in record.getMessage():
+                client.release.set()
+
+    caplog.set_level(logging.INFO, logger=gcs_store.logger.name)
+    handler = _Releasing()
+    gcs_store.logger.addHandler(handler)
+    try:
+        await store.aclose()
+    finally:
+        gcs_store.logger.removeHandler(handler)
+
+    assert client.blocked_at_close == [False]
+    assert client.closed is True
+
+
+async def test_aclose_leaves_the_client_open_when_a_read_outlives_the_shutdown_deadline(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """At the shutdown deadline a read still running on its worker thread leaves the
+    client open, logged at WARNING, and a call after the close refuses."""
+    monkeypatch.setattr(lifecycle, "SHUTDOWN_BUDGET_S", 0.0)
+    client = _BlockedDownloadClient()
+    store = await _read_left_running(monkeypatch, client)
+
+    with caplog.at_level(logging.WARNING, logger=gcs_store.logger.name):
+        await store.aclose()
+    client.release.set()
+
+    assert (client.closed, client.blocked_at_close) == (False, [])
+    assert [record.getMessage() for record in caplog.records] == [
+        "frame store: 1 call(s) on worker threads still running at the shutdown deadline; "
+        "its client is left open"
+    ]
+    with pytest.raises(StoreClosedError):
+        await store.open(_ref())
 
 
 async def test_put_refuses_an_over_row_ceiling_frame_and_writes_nothing() -> None:

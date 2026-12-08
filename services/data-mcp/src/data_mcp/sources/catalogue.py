@@ -5,24 +5,23 @@ from __future__ import annotations
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+from common.reading.sentences import first_sentence
+
 from data_mcp.sources.named import (
-    CATALOGUE_DESCRIPTION_CAP,
+    DESCRIPTION_WORDS,
     dataset_line,
     facts,
-    first_sentence,
     release_dates,
     superseded_line,
 )
 
 if TYPE_CHECKING:
-    from data_mcp.sources.named import CatalogueEntry, _Documentation
-# The documentation digest's own caps: a methodology past this is cut with a
-# line saying so; data notes, transformation steps and releases past these
-# counts collapse to a count.
+    from collections.abc import Sequence
+
+    from data_mcp.sources.named import CatalogueEntry, _Documentation, _Release
+# The documentation digest's one cap: a methodology past this is cut with a line
+# saying so.
 _METHODOLOGY_CAP = 6_000
-_DATA_NOTE_CAP = 10
-_TRANSFORMATION_CAP = 10
-_RELEASE_CAP = 3
 
 # The closing line of a catalogue cut to fit one result.
 CUT_CATALOGUE_NOTE = (
@@ -40,6 +39,16 @@ def entry_lines(entry: CatalogueEntry, *, with_descriptions: bool) -> list[str]:
     if superseded := superseded_line(entry):
         lines.append(superseded)
     return lines
+
+
+def _releases_line(history: Sequence[_Release]) -> str:
+    """The release history, newest first, as its count and its newest release."""
+    newest = history[0]
+    changes = len(newest.changes)
+    said = f"{newest.date}: {newest.title} ({changes:,} change{'' if changes == 1 else 's'})"
+    if len(history) == 1:
+        return f"One release, {said}."
+    return f"{len(history):,} releases; the newest, {said}."
 
 
 def _plain_gap(path: str) -> str:
@@ -107,27 +116,16 @@ def render_documentation(
             )
         lines.append(f"Methodology:\n{methodology}")
     if doc.data_notes:
-        shown = doc.data_notes[:_DATA_NOTE_CAP]
-        notes = "\n".join(f"- {note.strip()}" for note in shown)
-        remaining = len(doc.data_notes) - len(shown)
-        tail = f"\n- and {remaining} more" if remaining > 0 else ""
-        lines.append(f"Data notes:\n{notes}{tail}")
+        notes = "\n".join(f"- {note.strip()}" for note in doc.data_notes)
+        lines.append(f"Data notes:\n{notes}")
     if doc.transformation_log:
-        shown_steps = doc.transformation_log[:_TRANSFORMATION_CAP]
         steps = "\n".join(
-            f"- {step.transformation}: {first_sentence(step.description, CATALOGUE_DESCRIPTION_CAP)}"
-            for step in shown_steps
+            f"- {step.transformation}: {first_sentence(step.description, cap=DESCRIPTION_WORDS)}"
+            for step in doc.transformation_log
         )
-        remaining = len(doc.transformation_log) - len(shown_steps)
-        tail = f"\n- and {remaining} more steps" if remaining > 0 else ""
-        lines.append(f"How DFO transforms it:\n{steps}{tail}")
+        lines.append(f"How DFO transforms it:\n{steps}")
     if doc.version_history:
-        shown_releases = doc.version_history[:_RELEASE_CAP]
-        releases = "\n".join(
-            f"- {release.date}: {release.title} ({len(release.changes)} change(s))"
-            for release in shown_releases
-        )
-        lines.append(f"Releases, newest first:\n{releases}")
+        lines.append(_releases_line(doc.version_history))
     links = facts(
         f"Source page: {details.source_url}" if details.source_url else None,
         f"Data download: {details.source_data_url}" if details.source_data_url else None,

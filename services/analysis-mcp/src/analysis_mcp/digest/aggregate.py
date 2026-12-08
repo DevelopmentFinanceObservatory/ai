@@ -4,51 +4,87 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from common.reading.figures import SeriesPoint, UnitReading, series_summary
 from dfo_analysis_engine.artifact import Exclusion, Time
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.time_grain import span_label
 
 from analysis_mcp.digest.shared import (
-    MAGNITUDE_SELECTION,
-    artifact_sections,
-    derived_note,
-    format_number,
-    identity_block,
+    column_nouns,
+    counted,
+    cut_list_sentence,
+    finish_sections,
     key_text,
+    list_prints,
+    printed,
     private_lines,
     result_warnings_block,
-    rows,
-    time_line,
-    truncation_note,
-    unit_text,
+    span_text,
+    unit_of,
     unshown_pools_lines,
 )
 from analysis_mcp.summary.models import AggregateFacts, GroupSummary
 
-
-def _time_window_text(summary: GroupSummary) -> str:
-    if summary.time_period_min == summary.time_period_max:
-        return summary.time_period_min
-    return f"{summary.time_period_min}..{summary.time_period_max}"
+_PERIOD_COLUMN = "time_period"
 
 
 def _own_window_differs(summary: GroupSummary, period_label: str | None) -> bool:
-    """Whether a group's own periods cover less than the call-wide label
-    every row carries. Always true when there is no call-wide label."""
+    """Whether a group's own periods cover less than the call-wide label every row
+    carries. Always true when there is no call-wide label."""
     if period_label is None:
         return True
     return span_label((summary.time_period_min, summary.time_period_max)) != period_label
 
 
-def _group_line(summary: GroupSummary, *, period_label: str | None) -> str:
-    """One group's line. The group's own window shows unless it equals the
-    call-wide `period_label` the header states."""
-    key_words = key_text(summary.group_key)
-    window = f"{_time_window_text(summary)}, " if _own_window_differs(summary, period_label) else ""
-    value_text = format_number(summary.value)
+def _label_text(label: str) -> str:
+    """A call-wide period label in words: `2018/2022` reads `2018 to 2022`."""
+    start, _, end = label.partition("/")
+    return span_text(start, end) if end else label
+
+
+def _group_line(summary: GroupSummary, *, value: str, period_label: str | None) -> str:
+    """One group's line: its label and value, the period a latest, max or min value
+    falls in, and its own window where it covers less than the call's and its key
+    names no period."""
+    window = span_text(summary.time_period_min, summary.time_period_max)
+    notes = []
     if summary.value_period is not None:
-        value_text = f"{value_text} ({summary.value_period})"
-    return f"  {key_words} [{window}{rows(summary.row_count)}]: {value_text}"
+        notes.append(f"in {summary.value_period}")
+    elif (
+        all(column != _PERIOD_COLUMN for column, _ in summary.group_key)
+        and _own_window_differs(summary, period_label)
+        and window != period_label
+    ):
+        notes.append(window)
+    note = f" ({', '.join(notes)})" if notes else ""
+    return f"  {key_text(summary.group_key)}: {value}{note}"
+
+
+def _series_text(groups: Sequence[GroupSummary], *, unit: UnitReading) -> str:
+    """Groups keyed by period alone read as one series over time (`series_summary`):
+    its first and latest values, its lowest and highest, and the change between the
+    endpoints, each with its period."""
+    points = sorted(
+        (SeriesPoint(summary.group_key[0][1], summary.value) for summary in groups),
+        key=lambda point: point.period,
+    )
+    lowest = min(points, key=lambda point: point.value)
+    highest = max(points, key=lambda point: point.value)
+    return series_summary(
+        first=points[0], latest=points[-1], lowest=lowest, highest=highest, unit=unit
+    )
+
+
+def _reduced(aggregation: str) -> tuple[str, tuple[str, str]]:
+    """The heading word and the nouns of an aggregation's values."""
+    words = {
+        "sum": ("Sum", ("sum", "sums")),
+        "mean": ("Mean", ("mean", "means")),
+        "max": ("Highest value", ("value", "values")),
+        "min": ("Lowest value", ("value", "values")),
+        "latest": ("Latest value", ("value", "values")),
+        "count": ("Count", ("count", "counts")),
+    }
+    return words.get(aggregation, (aggregation.capitalize(), ("value", "values")))
 
 
 def render_aggregate_digest(
@@ -56,72 +92,72 @@ def render_aggregate_digest(
     group_by: Sequence[str],
     aggregation: str,
     result: AggregateFacts,
-    op_spec_hash: str,
-    content_version: str,
-    execution_identity: ExecutionIdentity,
     derived: Mapping[str, object] | None = None,
     exclusions: Sequence[Exclusion] = (),
     time: Time | None = None,
 ) -> str:
-    """Render `result` (the `AggregateFacts` the analysis runner's reply
-    states) into the digest text a successful `aggregate` tool call returns.
-
-    When every row carries one label (`result.period_label`, set under sum or
-    mean with `time_period` outside `group_by`), the header states it once, and a
-    group's line carries its own earliest and latest period only when they
-    cover less than that label. Otherwise every group's line carries them.
-    """
-    group_by_text = (
-        ", ".join(group_by) if group_by else "(none -- whole frame reduced to one group)"
-    )
-    header = f"aggregate: {aggregation} grouped by {group_by_text}"
-    if result.period_label is not None:
-        header += f"; every row's time_period is {result.period_label}"
-
-    # The facts hold the groups of largest magnitude, in
-    # the group_key's canonical sort, which the caller does not choose (see this
-    # module's docstring). When `group_by` names `time_period`, the group key is
-    # the time axis, so the shown years can be a scattered subset of a
-    # contiguous run, and a model scanning them reads a gapped chronology as
-    # contiguous.
-    shown = result.group_summaries.shown
-    count = result.group_summaries.count
-    group_lines = [_group_line(summary, period_label=result.period_label) for summary in shown]
-    groups_block = "\n".join([f"{count} group(s):", *group_lines])
-    groups_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
-
-    unit_line = f"unit: {unit_text(result.resolved_unit)}"
-    coverage_line = (
-        f"coverage: {result.realised_coverage_fraction:.1%} "
-        f"({result.present_cell_count}/{result.expected_cell_count} expected grid cells present, "
-        f"{result.skipped_cell_count} missing)"
-    )
-
-    sections = [header, groups_block, unit_line, coverage_line]
+    """Render `result` (the `AggregateFacts` the analysis runner's reply states) into
+    the digest text a successful `aggregate` tool call returns: `Sum by provider, 2024:
+    29 sums`, then one line per group when the list is whole, or its count and what it
+    varies by. Groups keyed by period alone, held whole, are one series over time, so
+    the first line states it as a trend does (`_series_text`) before the list of
+    periods. Coverage reads only below full."""
+    word, nouns = _reduced(aggregation)
+    unit = unit_of(result.resolved_unit, derived)
+    groups = result.group_summaries
+    shown = groups.shown
+    columns = [column for column in group_by if column != _PERIOD_COLUMN]
+    by = ""
+    if group_by:
+        named = [column_nouns(column)[0] for column in columns]
+        if _PERIOD_COLUMN in group_by:
+            named.append("period")
+        by = f" by {' and '.join(named)}"
+    period = f", {_label_text(result.period_label)}" if result.period_label else ""
+    values = printed([summary.value for summary in shown], unit=unit)
+    sections: list[str] = []
+    if not group_by and len(shown) == 1:
+        summary = shown[0]
+        window = (
+            _label_text(result.period_label)
+            if result.period_label
+            else span_text(summary.time_period_min, summary.time_period_max)
+        )
+        at = f" in {summary.value_period}" if summary.value_period else ""
+        sections.append(f"{word}, {window}: {values[summary.value]}{at}.")
+    elif tuple(group_by) == (_PERIOD_COLUMN,) and groups.complete and len(shown) > 1:
+        periods = sorted(summary.group_key[0][1] for summary in shown)
+        window = period or f", {span_text(periods[0], periods[-1])}"
+        sections.append(f"{word}{by}{window}: {_series_text(shown, unit=unit)}.")
+        if list_prints(groups):
+            sections.append(f"The {counted(groups.count, nouns)}:")
+            sections.extend(
+                _group_line(summary, value=values[summary.value], period_label=result.period_label)
+                for summary in sorted(shown, key=lambda summary: summary.group_key[0][1])
+            )
+    elif list_prints(groups):
+        sections.append(f"{word}{by}{period}: {counted(groups.count, nouns)}")
+        sections.extend(
+            _group_line(summary, value=values[summary.value], period_label=result.period_label)
+            for summary in shown
+        )
+    else:
+        sections.append(f"{word}{by}{period}.")
+        sections.append(
+            cut_list_sentence(
+                groups.count, nouns, columns=columns, by_period=_PERIOD_COLUMN in group_by
+            )
+        )
+    if result.skipped_cell_count:
+        sections.append(
+            f"{result.skipped_cell_count:,} of {result.expected_cell_count:,} combinations "
+            "have no data."
+        )
     if aggregation == "sum":
-        sections.extend(private_lines(result.pooled_parties.shown, subject="This sum"))
+        sections.extend(private_lines(result.pooled_parties.shown, subject="This sum", unit=unit))
         sections.extend(unshown_pools_lines(result.pooled_parties, subject="This sum"))
-
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-
-    if result.period_label is None:
-        per_item_note = "each group's own window is on its line"
-    elif any(_own_window_differs(summary, result.period_label) for summary in shown):
-        per_item_note = "a group whose own periods cover less shows its window on its line"
-    else:
-        per_item_note = ""
-    time_words = time_line(time, per_item_note=per_item_note)
-    sections.extend(artifact_sections(exclusions=exclusions, time_line=time_words))
-    note = derived_note(derived)
-    if note is not None:
-        sections.append(note)
-
-    sections.append(
-        identity_block(
-            op_spec_hash=op_spec_hash,
-            content_version=content_version,
-            execution_identity=execution_identity,
-        )
+    return finish_sections(
+        sections, exclusions=exclusions, time=time, derived=derived, units=(unit,)
     )
-    return "\n\n".join(sections)

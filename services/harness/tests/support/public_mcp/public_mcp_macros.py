@@ -11,6 +11,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_verdict import RecordVerdict
 from harness.public_mcp.ops.executor import OpResult
+from harness.public_mcp.tools.steps.run import FrameNotHeld
 from mcp.types import TextContent
 
 ETH = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
@@ -79,8 +80,10 @@ def stated_move_facts(
     )
 
 
-def facts_source(facts: MoveFacts | RecordVerdict | None) -> Callable[[Mapping[str, str]], Any]:
-    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | None:
+def facts_source(
+    facts: MoveFacts | RecordVerdict | FrameNotHeld | None,
+) -> Callable[[Mapping[str, str]], Any]:
+    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | FrameNotHeld | None:
         return facts
 
     return facts_of
@@ -106,9 +109,14 @@ class RecordingExecutor:
         if isinstance(answer, OpResult):
             return answer
         if isinstance(answer, dict):
+            # A view, sent as JSON text and as `structuredContent`, as `describe_frame`
+            # sends one.
             text = json.dumps(answer)
             return OpResult(
-                op=tool, content=[TextContent(type="text", text=text)], expansion=(tool,)
+                op=tool,
+                content=[TextContent(type="text", text=text)],
+                structured_content=answer,
+                expansion=(tool,),
             )
         return OpResult(
             op=tool,

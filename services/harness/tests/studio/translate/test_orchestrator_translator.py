@@ -29,7 +29,11 @@ from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from harness.plan.model.plan import plan_revision
-from harness.studio.translate.details import tool_call_label
+from harness.studio.translate.details import (
+    MODEL_SWITCH_LABEL,
+    MODEL_SWITCH_NOTE,
+    tool_call_label,
+)
 from harness.studio.translate.recording import (
     ExecutorRecord,
     RecordingExecutor,
@@ -38,8 +42,10 @@ from harness.studio.translate.recording import (
     record_label,
 )
 from harness.studio.translate.translator import _RECOVERED, Translator
+from harness.tools.arguments import validated_arguments
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
+from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import (
     ConversationState,
     land_component,
@@ -140,17 +146,17 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
     """The note is sent as one more delta, so the deltas add up to the message."""
     translator = _translator()
     conversation = translator._conversation
-    conversation.turn_readings = [
+    conversation.turn.readings = [
         {
             "text": "climate finance",
             "status": "chosen",
             "spec_id": "spec_c",
-            "warnings": [{"code": "retrieval_score_weak"}],
+            "departures": [{"code": "closest_match", "text": "This shows the closest."}],
             "asked_roles": ["recipient"],
             "fetch": {"summary": "12 observations"},
         }
     ]
-    conversation.turn_specs = {
+    conversation.turn.specs = {
         "spec_c": {
             "resolved": {
                 "facets": {
@@ -176,7 +182,7 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
         "match: Climate support worldwide, with no donor or recipient detail."
     ]
     assert "".join(deltas) == complete[0]
-    assert conversation.turn_final_text == complete[0]
+    assert conversation.turn.final_text == complete[0]
 
 
 @pytest.mark.parametrize(
@@ -778,8 +784,8 @@ async def test_a_failed_step_a_later_try_made_good_settles_as_complete(events):
 
 
 async def test_a_search_with_nothing_to_search_settles_when_a_corrected_search_succeeds():
-    """`search`'s answer to a call that sends neither `parts` nor `text` asks
-    for a corrected call, so the later search settles the first line."""
+    """The refusal of a `search` call that sends no parts (argument validation)
+    asks for a corrected call, so the later search settles the first line."""
 
     async def resolver(**_: Any) -> dict[str, Any]:
         return {"part_digests": []}
@@ -789,8 +795,10 @@ async def test_a_search_with_nothing_to_search_settles_when_a_corrected_search_s
         for tool in build_orchestrator_tools(resolver=resolver, executor=None)
         if tool.__name__ == "search"
     ]
-    missing = await search(call=OrchestratorCall(state={}, turn_id="turn-1"), parts=[])
-    assert missing["invalid"] == [{"loc": "parts", "type": "missing"}]
+    missing = await validated_arguments(search)(
+        call=OrchestratorCall(state={}, turn_id="turn-1"), parts=[]
+    )
+    assert missing["invalid"] == [{"loc": "parts", "type": "too_short"}]
     translator = _translator()
 
     frames = await _frames(
@@ -1103,13 +1111,10 @@ async def test_a_later_call_of_its_tool_that_completes_settles_a_slip(events, se
 @pytest.mark.parametrize(
     ("args", "led_by"),
     [
-        ({"text": "aid to Kenya"}, "aid to Kenya"),
         (
             {"parts": [{"variable": "ODA"}, {"variable": "GDP"}, {}]},
             "ODA, GDP",
         ),
-        ({"text": "  ", "parts": [{"variable": "ODA"}]}, "ODA"),
-        ({"text": 7, "parts": [{"variable": "ODA"}]}, "ODA"),
         ({"parts": "aid to Kenya"}, None),
         ({"parts": {"variable": "ODA"}}, None),
         ({"parts": ["ODA", None, {"variable": "GDP"}]}, "GDP"),
@@ -1144,10 +1149,7 @@ async def test_a_later_call_of_its_tool_that_completes_settles_a_slip(events, se
         ({"parts": [{"variable": "GDP", "entities": [{"text": 5}, {"text": " "}, {}]}]}, "GDP"),
     ],
     ids=[
-        "text",
         "parts",
-        "blank-text",
-        "text-not-a-string",
         "parts-a-string",
         "parts-a-mapping",
         "parts-holding-strings-and-none",
@@ -1174,139 +1176,26 @@ async def test_a_search_step_leads_with_the_words_searched_for(args, led_by):
     assert [f.detail for f in steps] == [led_by, led_by]
 
 
-_RETRY_WORDS = (
-    "total official development assistance from the United Kingdom to health and education "
-    "in Kenya and Uganda since 2015"
-)
-
-
-_ODA = {"variable": "ODA", "entities": [{"text": "Kenya"}]}
-_GDP = {"variable": "GDP"}
-_OFFERED = {"status": "no_data", "retry_with_text": "Search once more for this part alone."}
-
-
-def _searched(*parts: dict[str, Any]) -> dict[str, Any]:
-    return {"parts": list(parts)}
-
-
-@pytest.mark.parametrize(
-    ("earlier", "args", "running", "completed"),
-    [
-        (
-            (_searched(_ODA), _searched(_OFFERED)),
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "again: aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_ODA), _searched(_OFFERED)),
-            {
-                "text": _RETRY_WORDS,
-                "parts": [{"variable": " oda ", "entities": [{"text": "KENYA"}]}],
-            },
-            "again: total official development assistance from the United Kingdom to health "
-            "and education in Kenya and\u2026",
-            _RETRY_WORDS,
-        ),
-        (
-            None,
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_ODA), _searched({"status": "no_data"})),
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_GDP, _ODA), _searched(_OFFERED, {"status": "definite"})),
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_GDP, _ODA), _searched(_OFFERED)),
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "again: aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_ODA, _GDP), _searched(_OFFERED, _OFFERED)),
-            {"text": "aid to Kenya", "parts": [_ODA, _GDP]},
-            "aid to Kenya",
-            "aid to Kenya",
-        ),
-        (
-            (_searched(_ODA), _searched(_OFFERED)),
-            {"text": "aid to Kenya", "parts": _ODA},
-            "aid to Kenya",
-            "aid to Kenya",
-        ),
-        (
-            (_searched(_ODA), _searched(_OFFERED)),
-            {"text": " ", "parts": [_ODA]},
-            "ODA (Kenya)",
-            "ODA (Kenya)",
-        ),
-        (
-            None,
-            {"text": _RETRY_WORDS},
-            "total official development assistance from the United Kingdom to health and "
-            "education in Kenya and Uganda\u2026",
-            _RETRY_WORDS,
-        ),
-    ],
-    ids=[
-        "one-part",
-        "long-words",
-        "first-search",
-        "earlier-result-offers-none",
-        "another-part-offered",
-        "earlier-result-untied",
-        "two-parts",
-        "parts-a-mapping",
-        "blank-text",
-        "plain-long-words",
-    ],
-)
-async def test_a_part_searched_again_in_the_users_words_reads_again(
-    earlier, args, running, completed
-):
-    """A search with `text` beside one part, for a part an earlier result
-    offered a search with the user's words for (`retry_with_text`), tries
-    that part again in the user's words, and its running line says so
-    first. A result whose parts do not match the parts sent one for one
-    offers it for every part sent. Every running line is within 110
-    characters; the completed line and the label stay as for any search."""
-    translator = _translator()
-    if earlier is not None:
-        sent, found = earlier
-        await _frames(
-            translator, _call("call_0", "search", sent), _response("call_0", "search", found)
-        )
+async def test_a_long_search_line_is_cut_within_the_cap_while_it_runs():
+    """The running line of a search is within 110 characters; the label stays as
+    for any search."""
+    variable = "total official development assistance from the United Kingdom to health " * 3
+    args = {"parts": [{"variable": variable.strip()}]}
     search = types.FunctionCall(id="call_1", name="search", args=args)
-    answer = types.FunctionResponse(id="call_1", name="search", response={"parts": []})
 
-    frames = await _frames(
-        translator,
-        _event(types.Part(function_call=search)),
-        _event(types.Part(function_response=answer)),
-    )
+    frames = await _frames(_translator(), _event(types.Part(function_call=search)))
 
     steps = [f for f in frames if f.event == "activity.step" and f.tool == "search"]
-    assert [(f.label, f.status, f.detail) for f in steps] == [
-        ("Searching for data", StepStatus.RUNNING, running),
-        ("Searching for data", StepStatus.COMPLETE, completed),
-    ]
-    assert all(len(f.detail or "") <= 110 for f in steps if f.status is StepStatus.RUNNING)
+    assert [(f.label, f.status) for f in steps] == [("Searching for data", StepStatus.RUNNING)]
+    assert 0 < len(steps[0].detail or "") <= 110
 
 
 async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summary():
     translator = _translator()
     search = types.FunctionCall(
-        id="call_1", name="search", args={"text": "life expectancy and infant mortality in Rwanda"}
+        id="call_1",
+        name="search",
+        args={"parts": [{"variable": "life expectancy"}, {"variable": "infant mortality"}]},
     )
     found = {
         "parts": [
@@ -1330,7 +1219,7 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
     answers = {"call_2": {"summary": summary}, "call_3": {"summary": summary, "period_note": note}}
     # The search tool's state write, which `studio._keep_turn_records` keeps
     # on the conversation before the translator sees the event.
-    translator._conversation.turn_readings = [
+    translator._conversation.turn.readings = [
         {"text": "life expectancy", "status": "definite", "spec_id": "spec_le"},
         {"text": "infant mortality", "status": "definite", "spec_id": "spec_im"},
     ]
@@ -1367,12 +1256,12 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
         (
             "Searching for data",
             StepStatus.RUNNING,
-            "life expectancy and infant mortality in Rwanda",
+            "life expectancy, infant mortality",
         ),
         (
             "Searching for data",
             StepStatus.COMPLETE,
-            "life expectancy and infant mortality in Rwanda · "
+            "life expectancy, infant mortality · "
             "Found Life expectancy at birth in Rwanda, infant mortality; "
             "no data for maternal deaths; "
             "no supported dataset for aid per person",
@@ -1398,7 +1287,7 @@ async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a
             ],
         },
     ]
-    conversation.turn_readings = [
+    conversation.turn.readings = [
         {
             "text": "debt",
             "status": "candidates",
@@ -2086,7 +1975,7 @@ async def test_one_fetch_names_its_measure_and_the_years_its_retrieval_covers(wi
         return {"outcome": "ok", "frame_refs": [ref], "summary": summary}
 
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_readings = [
+    conversation.turn.readings = [
         {"text": "life expectancy", "status": "definite", "spec_id": "spec_le"}
     ]
     recorder = RecordingExecutor(get_data, store=unconnected_store())
@@ -2234,6 +2123,70 @@ async def test_a_skill_read_keeps_the_reading_line_running_and_notes_itself_on_i
     assert "oda-measures" not in str([f.model_dump() for f in frames])
 
 
+_SWITCHED = ModelSwitched(model="gemini-3.8-flash", waited_s=10.0)
+
+
+@pytest.mark.parametrize(
+    ("response", "after"),
+    [
+        (
+            _event(types.Part(text="Kenya's"), partial=True),
+            ("Reading your question", StepStatus.COMPLETE, None),
+        ),
+        (
+            _event(types.Part(function_call=types.FunctionCall(id="n", name="get_skill", args={}))),
+            ("Reading your question", StepStatus.RUNNING, "reading a method note"),
+        ),
+        (
+            _event(types.Part(text="weighing the question", thought=True)),
+            ("Reading your question", StepStatus.RUNNING, ""),
+        ),
+    ],
+    ids=["answer text", "skill read", "thought alone"],
+)
+async def test_a_switch_to_the_fallback_model_notes_itself_on_the_running_line_until_it_answers(
+    response, after
+):
+    """The switch shows on the line the agent works under until the fallback
+    model's response arrives. Answer text closes the line, a skill read
+    notes itself in its place, and a response that leaves the line running
+    gives it its own detail back."""
+    translator = _translator()
+    opened = await _frames(translator, _status("Reading your question"))
+
+    noted = await translated(translator, _SWITCHED)
+    answered = await translated(translator, response)
+
+    assert _reading_lines(noted) == [
+        ("Reading your question", StepStatus.RUNNING, MODEL_SWITCH_NOTE)
+    ]
+    assert _reading_lines(answered) == [after]
+    assert {f.step_id for f in opened + noted + answered if f.event == "activity.step"} == {
+        opened[0].step_id
+    }
+
+
+async def test_a_switch_with_no_line_running_opens_one_that_the_answer_closes():
+    translator = _translator()
+
+    opened = await translated(translator, _SWITCHED)
+    answered = await _frames(translator, _event(types.Part(text="Kenya's"), partial=True))
+
+    assert _reading_lines(opened) == [(MODEL_SWITCH_LABEL, StepStatus.RUNNING, None)]
+    assert _reading_lines(answered) == [(MODEL_SWITCH_LABEL, StepStatus.COMPLETE, None)]
+
+
+async def test_a_switch_line_opened_with_no_line_running_ends_on_a_response_that_leaves_no_line():
+    translator = _translator()
+
+    await translated(translator, _SWITCHED)
+    answered = await _frames(
+        translator, _event(types.Part(text="weighing the question", thought=True))
+    )
+
+    assert _reading_lines(answered) == [(MODEL_SWITCH_LABEL, StepStatus.COMPLETE, None)]
+
+
 async def test_cards_the_agent_removed_reach_the_client_as_a_composition_update():
     """The website drops a card only on a manifest without it; a refused
     removal changes nothing and sends none."""
@@ -2339,11 +2292,11 @@ async def test_a_manifest_older_than_one_the_stream_sent_is_logged_and_not_sent(
 
     assert await revisions(*_batch(removal)) == [sent.revision]
     # The same revision again, as after a `/composition` response the client holds.
-    conversation._removal_unreported = True
+    conversation.mark_removal_unreported()
     assert await revisions(*_batch(removal)) == [sent.revision]
 
     conversation.composition = older
-    conversation._removal_unreported = True
+    conversation.mark_removal_unreported()
     with caplog.at_level(logging.ERROR, logger="harness.studio.translate.translator"):
         assert await revisions(*_batch(removal)) == []
     (record,) = caplog.records

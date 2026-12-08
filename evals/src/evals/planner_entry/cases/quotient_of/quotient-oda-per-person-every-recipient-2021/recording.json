@@ -31888,9 +31888,7 @@
           "time": "2021",
           "variable": "population"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "quotient-oda-per-person-every-recipient-2021",

@@ -34,10 +34,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from analysis_mcp.server import mcp as analysis_mcp
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.describe.digest import render_describe_digest
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.answer import render_answer
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream.graph_wire import (
     CountryNode,
@@ -332,7 +332,7 @@ def make_discovery() -> FastMCP:
     discovery = FastMCP(name="data-mcp")
 
     @discovery.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Answer by the variable asked about, over the entities the part names."""
         part = parts[0]
         variable = str(part.get("variable", "")).casefold()

@@ -5,8 +5,9 @@ A public tool or op answers a child's refusal with one it builds from that value
 boundary (`as_tool_result`) converts a refusal no handler converted, names the tool and
 its arguments in `fix` (`harness.public_mcp.ops.refusals.stamped`), and renders the one
 text block, the envelope and the `_meta` a caller reads. An op refuses on its own
-before or between its child calls with `refused_op`, and over a `spec_` frame whose
-mint record read refuses with `record_refusal`.
+before or between its child calls with `refused_op`, over a `spec_` frame whose
+mint record read refuses with `record_refusal`, and over a pair dfo-apis holds no frame
+under with `frame_not_held`.
 """
 
 from __future__ import annotations
@@ -18,13 +19,19 @@ from typing import Any
 
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
-from common.mcp.refusal import RetryMode, refusal_meta
+from common.mcp.refusal import RefusalEnvelope, RetryMode, refusal_meta
 from common.mcp.refusal_result import refusal_result
 from common.telemetry.uri_redaction import redact_uris
 from fastmcp.tools.base import ToolResult
 
 from harness.public_mcp.ops.executor import OpResult
-from harness.public_mcp.ops.refusals import PUBLIC_REFUSALS, ChildRefusal, public_envelope, stamped
+from harness.public_mcp.ops.refusals import (
+    PUBLIC_REFUSALS,
+    ChildRefusal,
+    public_envelope,
+    retry_sentence,
+    stamped,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +128,10 @@ REFUSING_VERDICTS = frozenset(
 )
 
 
+# The services a frame's record is read from, in words.
+_SERVICE_WORDS = {"frame-store": "the frame store", "dfo-apis": "the data service"}
+
+
 def record_refusal(op: str, frame: Mapping[str, str], read: RecordVerdict) -> OpResult:
     """`op`'s refusal over the `spec_` frame `frame` whose mint record read gave `read`,
     a verdict that refuses before any call (`REFUSING_VERDICTS`), with
@@ -161,8 +172,10 @@ def record_refusal(op: str, frame: Mapping[str, str], read: RecordVerdict) -> Op
                 code="service_unavailable",
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
                 message=(
-                    f"{op}: The record of the frame {named} could not be read just now. "
-                    f"Retry the same call after {DEFAULT_RETRY_AFTER_S:.1f}s."
+                    f"{op}: The record of the frame {named} could not be read from "
+                    f"{_SERVICE_WORDS.get(read.service or '', 'the service that holds it')} "
+                    "just now. "
+                    + retry_sentence(RetryMode.RETRY_AFTER_DELAY, DEFAULT_RETRY_AFTER_S)
                 ),
                 fix={**pair, "service": read.service},
             )
@@ -176,6 +189,23 @@ def record_refusal(op: str, frame: Mapping[str, str], read: RecordVerdict) -> Op
         retry_mode=RetryMode.CORRECT_AND_RETRY,
         message=f"{op}: {message} {fetch_again}",
         fix=fix,
+    )
+
+
+def frame_not_held(op: str, frame: Mapping[str, str]) -> OpResult:
+    """`op`'s refusal over the frame `frame` names when dfo-apis holds no frame under
+    its pair (`harness.public_mcp.tools.steps.run.FrameNotHeld`): `frame_not_held`, with
+    the pair and `next_step` naming `get_data`, a key `refusals.stamped` keeps."""
+    spec_id, content_version = frame["spec_id"], frame["content_version"]
+    return refused_op(
+        op,
+        code="frame_not_held",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message=(
+            f"No frame has spec_id {spec_id} and content_version {content_version}. Use a "
+            "pair a get_data or run_steps result printed."
+        ),
+        fix={"spec_id": spec_id, "content_version": content_version, "next_step": "get_data"},
     )
 
 
@@ -195,11 +225,13 @@ def as_tool_result(result: OpResult, *, tool: str, accepted: Sequence[str]) -> T
     converted = public_refusal(result, name=tool)
     envelope = stamped(converted.refusal or {}, kind="tool", name=tool, accepted=accepted)
     rendered = refusal_result(
-        code=envelope["code"],
-        retry_mode=RetryMode(envelope["retry_mode"]),
-        message=envelope["message"],
-        fix=envelope["fix"],
-        retry_after_s=envelope.get("retry_after_s"),
+        RefusalEnvelope(
+            code=envelope["code"],
+            retry_mode=RetryMode(envelope["retry_mode"]),
+            message=envelope["message"],
+            fix=envelope["fix"],
+            retry_after_s=envelope.get("retry_after_s"),
+        )
     )
     return ToolResult(
         content=rendered.content,

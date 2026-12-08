@@ -3264,9 +3264,7 @@
           "time": "2015 to 2022",
           "variable": "official development assistance"
         }
-      ],
-      "question": "How much more ODA did the United States give Kenya than the United Kingdom did in each year from 2015 to 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "comparison-us-uk-oda-kenya",

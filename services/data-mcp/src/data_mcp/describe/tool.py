@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from common.apis.dcid import DCID_MAX_LENGTH, bare_dcid, has_dot_segment, is_dcid
+from common.mcp.refusal import shape_mismatch_detail
 from fastmcp.tools import ToolResult
 from pydantic import Field, ValidationError
 
@@ -109,7 +110,7 @@ async def describe(
       - an organisation or aggregate: the roles it can fill.
       - a code, code system or unit: what it codes or measures.
       - any other node: its types.
-    A value the graph does not record is named under "not known".
+    A value the graph does not record is left out.
 
     Labels return in English, whatever language the query was in.
 
@@ -140,7 +141,7 @@ async def describe(
     except (ValueError, KeyError, TypeError, ValidationError) as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the node response did not match the shape this service expects: {exc}"
+                detail=shape_mismatch_detail("node response", exc)
             )
         )
 

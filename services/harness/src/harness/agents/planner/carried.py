@@ -32,11 +32,12 @@ from harness.plan.model.decisions import is_code_written
 from harness.plan.model.plan import Plan, authored
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.state.plan_slots import (
-    DECISION_PICK_STATE_KEY,
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    PICKS_WARNED_STATE_KEY,
-    amendment_entry,
+    AMENDMENT_ENTRY_SLOT,
+    DECISION_PICK_SLOT,
+    PICKS_WARNED_ONE_TOTAL_SLOT,
+    PICKS_WARNED_SLOT,
 )
+from harness.plan.state.slot import Slot
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.tools.shared import get_skill_fields
 
@@ -204,12 +205,12 @@ _PICK_FIELDS = ("n", "years", "scope")
 
 def entry_kind(state: Mapping[str, Any]) -> EntryKind:
     """Who opened the planner's current entry, read off the marks the entry opened
-    with: the user's words (`harness.plan.state.plan_slots.amendment_entry`), a pick on the card
+    with: the user's words (`harness.plan.state.plan_slots.AMENDMENT_ENTRY_SLOT`), a pick on the card
     (`DECISION_PICK_STATE_KEY`, which only a prices pick leaves to the planner), or
     neither, a repair."""
-    if amendment_entry(cast(Any, state)):
+    if AMENDMENT_ENTRY_SLOT.read(cast(Any, state)):
         return "amendment"
-    if state.get(DECISION_PICK_STATE_KEY) is not None:
+    if DECISION_PICK_SLOT.read(state) is not None:
         return "pick"
     return "repair"
 
@@ -231,7 +232,7 @@ def lowered_draft(
     on every reading in the conversation
     (`harness.agents.planner.draft.model.Readings.from_state`), whatever the brief
     lists."""
-    warned = frozenset(warned_steps(state, PICKS_WARNED_STATE_KEY))
+    warned = frozenset(warned_steps(state, PICKS_WARNED_SLOT))
     readings = Readings.from_state(state, plan=prior_plan)
     # The user's words may make a picked share a share of one total, which drops the pick.
     one_total = shares_of_one_total(draft, readings) if kind == "amendment" else frozenset()
@@ -241,7 +242,7 @@ def lowered_draft(
         kind=kind,
         warned=warned,
         one_total=one_total,
-        warned_one_total=frozenset(warned_steps(state, PICKS_WARNED_ONE_TOTAL_STATE_KEY)),
+        warned_one_total=frozenset(warned_steps(state, PICKS_WARNED_ONE_TOTAL_SLOT)),
     )
     server_set = [
         {"step": step_id, "field": "picked", "code": "pick_restored"} for step_id in restored
@@ -252,12 +253,14 @@ def lowered_draft(
     return found, server_set + settled, draft
 
 
-def warned_steps(state: Mapping[str, Any], key: str) -> list[str]:
+def warned_steps(
+    state: Mapping[str, Any], slot: Slot[Sequence[str] | None, Sequence[str]]
+) -> list[str]:
     """The ids of the picked steps a dropped-pick problem (`picked_step_dropped`) has
-    named to the model on the entry for the reason `key` holds: left out
-    (`PICKS_WARNED_STATE_KEY`) or made a share of one total
-    (`PICKS_WARNED_ONE_TOTAL_STATE_KEY`) (`_Run.warn`)."""
-    return [str(step_id) for step_id in state.get(key) or ()]
+    named to the model on the entry for the reason `slot` holds: left out
+    (`PICKS_WARNED_SLOT`) or made a share of one total
+    (`PICKS_WARNED_ONE_TOTAL_SLOT`) (`_Run.warn`)."""
+    return [str(step_id) for step_id in slot.read(state) or ()]
 
 
 def carried_picks(

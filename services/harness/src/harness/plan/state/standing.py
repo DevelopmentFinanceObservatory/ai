@@ -6,26 +6,23 @@ import logging
 from collections.abc import Iterable, Mapping
 from typing import Any, overload
 
-from pydantic import ValidationError
-
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.plan_slots import (
+    ALIGNED_PIN_WARNINGS_SLOT,
     ALIGNED_PIN_WARNINGS_STATE_KEY,
-    FOUND_SOURCES_STATE_KEY,
+    FOUND_SOURCES_SLOT,
+    PIN_SOURCES_SLOT,
     SCOPE_UNREAD_BLOCK_KEY,
     AlignedPin,
     CompileKey,
     CompileWarnings,
     PinSource,
-    SessionState,
     WindowedPin,
     aligned_pins,
     earlier_blocks,
-    found_sources,
-    pin_sources,
     states_scope_choices,
 )
-from harness.plan.terms.records import warn_left_out
+from harness.plan.state.slot import SessionState, valid_entries
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +34,7 @@ def include_block(
     copies: Mapping[str, WindowedPin],
 ) -> Mapping[str, Any] | None:
     """The spec block a retrieval of the pin `spec_id` reads its `include` against
-    (`licensed_include`): for a windowed copy in `copies` (`windowed_pins`), the
+    (`licensed_include`): for a windowed copy in `copies` (`WINDOWED_PINS_SLOT`), the
     block of the pin it was copied from; otherwise the pin's own, from `blocks`,
     the blocks on record. Admission (`harness.agents.planner.submit.chain._window_pins`) and
     discovery (`harness.pipeline.translation.discovery`) both resolve it here. `None` where neither
@@ -51,7 +48,7 @@ def include_block(
 def save_found_sources(state: SessionState, blocks: Mapping[str, Mapping[str, Any]]) -> None:
     """Hold `blocks`, by spec_id, beside the found sources' blocks already held
     (`with_blocks`)."""
-    state[FOUND_SOURCES_STATE_KEY] = with_blocks(found_sources(state), blocks)
+    FOUND_SOURCES_SLOT.write(state, with_blocks(FOUND_SOURCES_SLOT.read(state), blocks))
 
 
 # The key a found block carries for the `plan_revision` of the discovery search
@@ -173,25 +170,20 @@ def compile_warnings(state: SessionState) -> dict[CompileKey, tuple[str, ...]]:
     omission is logged; its compile is then read as one held before the slot
     existed.
     """
-    held: dict[CompileKey, tuple[str, ...]] = {}
-    errors: list[ValidationError] = []
-    for raw in state.get(ALIGNED_PIN_WARNINGS_STATE_KEY) or []:
-        try:
-            entry = CompileWarnings.model_validate(raw)
-        except ValidationError as exc:
-            errors.append(exc)
-        else:
-            held[entry.key] = entry.warnings
-    if errors:
-        warn_left_out(logger, ALIGNED_PIN_WARNINGS_STATE_KEY, errors, entries=len(errors))
-    return held
+    entries = valid_entries(
+        ALIGNED_PIN_WARNINGS_SLOT.read(state),
+        CompileWarnings,
+        logger=logger,
+        state_key=ALIGNED_PIN_WARNINGS_STATE_KEY,
+    )
+    return {entry.key: entry.warnings for entry in entries}
 
 
 def held_sources(state: SessionState) -> dict[str, PinSource]:
     """The spec block on record for each spec_id `state` holds one for: the datasets
-    the planner was shown (`pin_sources`), then each compiled pin's
+    the planner was shown (`PIN_SOURCES_SLOT`), then each compiled pin's
     (`AlignedPin.block`) the planner was not shown, then each source
-    translation's discovery found or a scope read answered (`found_sources`)
+    translation's discovery found or a scope read answered (`FOUND_SOURCES_SLOT`)
     that neither holds.
 
     Read for what a spec_id is, its identity, years and codes, which every
@@ -203,7 +195,9 @@ def held_sources(state: SessionState) -> dict[str, PinSource]:
     of a compiled or found block that says more about its scope choices.
     Only the spec_ids held more than once are ranked.
     """
-    return held_blocks(pin_sources(state), aligned_pins(state), found_sources(state))
+    return held_blocks(
+        PIN_SOURCES_SLOT.read(state), aligned_pins(state), FOUND_SOURCES_SLOT.read(state)
+    )
 
 
 def held_blocks(
@@ -211,8 +205,8 @@ def held_blocks(
     compiled: Iterable[AlignedPin],
     found: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, PinSource]:
-    """`held_sources` of a state whose `pin_sources` are `shown`, whose
-    `aligned_pins` are `compiled` and whose `found_sources` are `found`."""
+    """`held_sources` of a state whose `PIN_SOURCES_SLOT` are `shown`, whose
+    `aligned_pins` are `compiled` and whose `FOUND_SOURCES_SLOT` are `found`."""
     compiled_blocks = {pin.spec_id: block for pin in compiled if (block := pin.block) is not None}
     held = {
         **{

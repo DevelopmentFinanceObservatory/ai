@@ -284,7 +284,7 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
         return await replayed.handle(self, sent)
 
     monkeypatch.setenv("DFO_APIS_URL", _APIS_ORIGIN)
-    presentation_settings.cache_clear()
+    presentation_settings.set(None)
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", send)
     monkeypatch.setattr(derived, "_default_client", _REAL_RUNNER_CLIENT)
     for owner, name, real in _REAL_GRAPH:
@@ -293,7 +293,7 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
     digest = hashlib.sha256(request.node.nodeid.encode()).hexdigest()[:12]
     replayed.reset(conversation=f"conv-{digest}")
     yield replayed
-    presentation_settings.cache_clear()
+    presentation_settings.set(None)
     _fresh_state()
     if replayed.record:
         replayed.write()

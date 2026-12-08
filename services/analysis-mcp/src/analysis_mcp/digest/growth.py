@@ -4,78 +4,164 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from common.reading.figures import (
+    UnitReading,
+    annual_rate,
+    difference,
+    printed,
+    printed_operands,
+    relative_change,
+    unit_reading,
+)
 from dfo_analysis_engine.artifact import Exclusion, Time
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 
 from analysis_mcp.digest.shared import (
-    MAGNITUDE_SELECTION,
+    column_nouns,
+    cut_list_sentence,
     finish_sections,
-    format_number,
     key_text,
-    per_cent_figure,
-    points_places,
-    points_text,
+    list_prints,
     result_warnings_block,
-    signed_figure,
-    time_line,
-    truncation_note,
-    unit_text,
+    span_text,
+    unit_of,
 )
 from analysis_mcp.summary.models import EntityGrowth, GrowthFacts
 
-
-def _signed_number_text(value: float) -> str:
-    """`format_number` with an explicit leading `+` for a non-negative value.
-    Used for an absolute growth's difference, where the sign is the point (an
-    increase or a decrease) and a relative growth's per cent reading does not apply."""
-    text = format_number(value)
-    return text if text.startswith("-") else f"+{text}"
+_PLAIN = unit_reading(None)
 
 
-def _places_text(value: float) -> str:
-    """An ordinal growth's difference in words, since a negative number for an
-    improvement (12th -> 5th is `-7`) misreads. `"N places better"` for a
-    negative change (the rank number went down), `"N places worse"` for a
-    positive one, `"no change"` at zero. `value` is a difference of two
-    integers, so `int()` truncates nothing.
-    """
-    places = abs(int(value))
-    unit = "place" if places == 1 else "places"
-    if value < 0:
-        return f"{places} {unit} better"
-    if value > 0:
-        return f"{places} {unit} worse"
-    return "no change"
+def _ordinal(value: float) -> str:
+    """`12th`, `1st`, `22nd`: a rank position as an ordinal."""
+    number = int(value)
+    suffix = (
+        "th"
+        if 10 <= number % 100 <= 20
+        else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")  # codespell:ignore
+    )
+    return f"{number}{suffix}"
+
+
+def _places_text(growth: EntityGrowth) -> str:
+    """An ordinal growth in words, since a negative number for an improvement (12th to
+    9th is -3) misreads: `3 places better (12th to 9th)`."""
+    places = abs(int(growth.growth_rate))
+    noun = "place" if places == 1 else "places"
+    moved = (
+        f"{places} {noun} better"
+        if growth.growth_rate < 0
+        else f"{places} {noun} worse"
+        if growth.growth_rate > 0
+        else "no change"
+    )
+    return f"{moved} ({_ordinal(growth.value_start)} to {_ordinal(growth.value_end)})"
+
+
+# What a relative growth states in place of a rate when its start prints as zero, as
+# float noise does: a rate of a printed zero has no value.
+_NO_RATE = "no rate of change from a start that prints as zero"
+
+
+def _change_text(growth: EntityGrowth, *, change: str, unit: UnitReading) -> tuple[str, str, str]:
+    """`growth`'s change and its two endpoints, printed as the operands of their
+    difference (`printed_operands`), the change derived from them: `difference`, in
+    percentage points for a per-cent unit, or `relative_change` for a relative growth.
+    A relative growth whose start prints as zero states `_NO_RATE` instead."""
+    first, latest = printed_operands(
+        [growth.value_start, growth.value_end], unit=unit, toward="difference"
+    ).operands
+    if change != "relative":
+        return difference(first, latest).signed, first.text, latest.text
+    if first.sign == 0:
+        return _NO_RATE, first.text, latest.text
+    return relative_change(first, latest).signed, first.text, latest.text
+
+
+def _years_between(window: tuple[str, str]) -> int | None:
+    """The whole years from the window's start to its end when both are years, such
+    as 19 for 2005 to 2024; `None` for any other period."""
+    start, end = window
+    if not all(len(period) == 4 and period.isdigit() for period in window):
+        return None
+    return int(end) - int(start)
+
+
+# Unit kinds an amount grows in, whose growth compounds a year. A per cent, a relative
+# change or a unitless figure is often itself a rate, whose rate a year misreads.
+_COMPOUNDING_KINDS = frozenset({"money", "count", "rate", "other"})
+
+
+def _compounded(growth: EntityGrowth, *, unit: UnitReading, years: int | None) -> str | None:
+    """The rate a year compounded over a window of more than one year, from the printed
+    endpoints (`annual_rate`): `+16.4% a year compounded`. `None` for a window of a
+    year or less, or of periods other than years, a unit outside `_COMPOUNDING_KINDS`,
+    an endpoint that prints at zero or below, where a rate a year has no value, or a
+    rate that reads zero."""
+    if years is None or years < 2 or unit.kind not in _COMPOUNDING_KINDS:
+        return None
+    first, latest = printed_operands(
+        [growth.value_start, growth.value_end], unit=unit, toward="difference"
+    ).operands
+    rate = annual_rate(first, latest, years=years)
+    return f"{rate.signed} a year compounded" if rate.amount else None
 
 
 def _growth_line(
-    growth: EntityGrowth, *, change: str, ordinal: bool, points_places: int | None = None
+    growth: EntityGrowth, *, change: str, ordinal: bool, unit: UnitReading, years: int | None
 ) -> str:
     key_words = key_text(growth.entity_key)
-    # `ordinal`: the input carried a rank position, so the difference reads
-    # in places, in words -- see `_places_text`. `change == "relative"`: a
-    # fraction of the start value, read in per cent and followed by the
-    # stored number, which is what a filter on the result compares against
-    # (+31.6% (value 0.3158)). `change == "absolute"`: a plain signed
-    # difference in the input's own unit (stated separately, on
-    # `unit_line`) -- a percentage format here would misstate an absolute
-    # USD or places difference as a rate.
     if ordinal:
-        value_text = _places_text(growth.growth_rate)
-    elif change == "relative":
-        figure = signed_figure(per_cent_figure(growth.growth_rate, places=2))
-        value_text = f"{figure}% (value {format_number(growth.growth_rate)})"
-    elif points_places is not None:
-        # A difference of two values of a per-cent kind, such as two years of a
-        # share or of a growth rate, in percentage points.
-        value_text = points_text(growth.growth_rate, places=points_places, signed=True)
-    else:
-        value_text = _signed_number_text(growth.growth_rate)
-    return (
-        f"  {key_words}: {value_text} "
-        f"({format_number(growth.value_start)} -> {format_number(growth.value_end)})"
-    )
+        return f"  {key_words}: {_places_text(growth)}"
+    moved, first, latest = _change_text(growth, change=change, unit=unit)
+    if moved == _NO_RATE:
+        return f"  {key_words}: from {first} to {latest}, {moved}"
+    if change == "relative" and (yearly := _compounded(growth, unit=unit, years=years)):
+        moved = f"{moved} ({yearly})"
+    return f"  {key_words}: {moved}, from {first} to {latest}"
+
+
+def _one_sentence(
+    growth: EntityGrowth,
+    *,
+    change: str,
+    ordinal: bool,
+    unit: UnitReading,
+    window: tuple[str, str],
+) -> str:
+    """The single entity's growth as one sentence."""
+    start, end = window
+    if ordinal:
+        return (
+            f"The rank went from {_ordinal(growth.value_start)} in {start} to "
+            f"{_ordinal(growth.value_end)} in {end}, {_places_text(growth).split(' (')[0]}."
+        )
+    moved, first, latest = _change_text(growth, change=change, unit=unit)
+    went = f"The value went from {first} in {start} to {latest} in {end}"
+    if moved == _NO_RATE:
+        return f"{went}, with {moved}."
+    if change == "relative" and (
+        yearly := _compounded(growth, unit=unit, years=_years_between(window))
+    ):
+        return f"{went}, a change of {moved}, or {yearly}."
+    return f"{went}, a change of {moved}."
+
+
+def _scale_sentence(printed_growths: Sequence[EntityGrowth], *, unit: UnitReading) -> str:
+    """How a relative change is held, shown on the first nonzero rate the digest prints:
+    `Rates are held as fractions, so +77.9% is 0.779.` With no such rate printed it
+    states the scale alone, since an example rate the digest does not print reads as one
+    of its figures."""
+    for growth in printed_growths:
+        first, latest = printed_operands(
+            [growth.value_start, growth.value_end], unit=unit, toward="difference"
+        ).operands
+        if not first.sign:
+            continue
+        rate = relative_change(first, latest)
+        if rate.amount:
+            fraction = printed(float(rate.amount) / 100, unit=_PLAIN)
+            held = fraction.text if rate.amount > 0 else fraction.signed
+            return f"Rates are held as fractions, so {rate.signed} is {held}."
+    return "Rates are held as fractions of the start value."
 
 
 def render_growth_digest(
@@ -84,78 +170,54 @@ def render_growth_digest(
     window_end: str,
     entity_by: Sequence[str],
     result: GrowthFacts,
-    op_spec_hash: str,
-    content_version: str,
-    execution_identity: ExecutionIdentity,
     derived: Mapping[str, object] | None = None,
     exclusions: Sequence[Exclusion] = (),
     time: Time | None = None,
 ) -> str:
-    """Render `result` (the `GrowthFacts` the analysis runner's reply
-    states) into the digest text a successful `growth` tool call returns.
+    """Render `result` (the `GrowthFacts` the analysis runner's reply states) into the
+    digest text a successful `growth` tool call returns.
 
-    When the input carried `DerivedMarker.ordinal` (a per-period rank's own
-    output, or a growth reading one), every entity's own line and the
-    `unit:` line both read in places, in words, rather than as a signed
-    number or a bare `None` unit -- see `_places_text`. A relative change is
-    a fraction of the start value in `RELATIVE_CHANGE_UNIT`, which the
-    `unit:` line states before naming the input's unit. Each entity's line
-    reads it in per cent and gives the stored fraction beside it, since a
-    filter on the result compares the stored fraction.
+    A relative change prints as the rate of its printed endpoints, and one sentence
+    says the rates are held as fractions, which a filter on the result compares. Over a
+    window of more than one year, a relative change of an amount between two endpoints
+    above zero also states the rate a year compounded over it (`_compounded`). An
+    absolute change prints in the input's unit, in percentage points for a per-cent
+    kind. An input of rank positions (`DerivedMarker.ordinal`) reads in places. One
+    entity reads as one sentence; more read as a line each when the list is whole, and
+    as their count otherwise.
     """
-    entity_by_text = (
-        ", ".join(entity_by) if entity_by else "(none -- the whole frame is one entity)"
-    )
-    header = f"growth: {window_start}..{window_end}, entity_by {entity_by_text}"
-
     ordinal = bool(derived and derived.get("ordinal"))
-    shown = result.entity_growths.shown
-    count = result.entity_growths.count
-    places = points_places(result.resolved_unit, derived) if result.change == "absolute" else None
-    lines = [
-        _growth_line(growth, change=result.change, ordinal=ordinal, points_places=places)
-        for growth in shown
-    ]
-    entities_block = "\n".join([f"{count} entit(y/ies):", *lines])
-    entities_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
-
-    if ordinal:
-        unit_line = "unit: absolute change (places)"
-    elif result.change == "relative":
-        # A rate is a fraction of the start value, whatever the input was
-        # measured in.
-        input_text = (
-            f"input in {unit_text(result.resolved_unit)}"
-            if result.resolved_unit is not None
-            else "the input declared no unit"
+    unit = unit_of(result.resolved_unit, derived)
+    growths = result.entity_growths
+    shown = growths.shown
+    window = (window_start, window_end)
+    span = span_text(window_start, window_end)
+    kind = "Relative change" if result.change == "relative" else "Change"
+    sections: list[str] = []
+    printed_growths: Sequence[EntityGrowth] = ()
+    if not entity_by and len(shown) == 1 and growths.count == 1:
+        sections.append(
+            _one_sentence(shown[0], change=result.change, ordinal=ordinal, unit=unit, window=window)
         )
-        unit_line = f"unit: {RELATIVE_CHANGE_UNIT} (a fraction of the start value; {input_text})"
-    elif result.resolved_unit == PERCENT_UNIT:
-        # A difference of two per cent figures, such as two years of a
-        # share_of result or a published "% of GDP" series.
-        unit_line = "unit: absolute change (percentage points)"
-    elif result.resolved_unit == RELATIVE_CHANGE_UNIT or (
-        result.resolved_unit is None and derived is not None and derived.get("dimensionless")
-    ):
-        # The input was a relative growth rate, a fraction in
-        # `RELATIVE_CHANGE_UNIT` or with no unit,
-        # so a difference of two rates is a fraction too.
-        unit_line = (
-            "unit: absolute change (a difference of rates stated as fractions: "
-            "0.02 is 2 percentage points)"
-        )
+        printed_growths = shown
     else:
-        unit_line = f"unit: absolute change ({unit_text(result.resolved_unit)})"
-
-    sections = [header, entities_block, unit_line]
+        nouns = column_nouns(entity_by[0]) if len(entity_by) == 1 else ("entity", "entities")
+        if list_prints(growths):
+            by = f", by {nouns[0]}" if entity_by else ""
+            sections.append(f"{kind} from {span}{by}:")
+            years = _years_between(window)
+            sections.extend(
+                _growth_line(growth, change=result.change, ordinal=ordinal, unit=unit, years=years)
+                for growth in shown
+            )
+            printed_growths = shown
+        else:
+            sections.append(f"{kind} from {span}.")
+            sections.append(cut_list_sentence(growths.count, nouns, columns=entity_by))
+    if result.change == "relative" and shown and not ordinal:
+        sections.append(_scale_sentence(printed_growths, unit=unit))
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
     return finish_sections(
-        sections,
-        exclusions=exclusions,
-        time_line=time_line(time),
-        derived=derived,
-        op_spec_hash=op_spec_hash,
-        content_version=content_version,
-        execution_identity=execution_identity,
+        sections, exclusions=exclusions, time=time, derived=derived, window=window, units=(unit,)
     )

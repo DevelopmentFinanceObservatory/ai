@@ -3998,9 +3998,7 @@
           "time": "2020 to 2024",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -7393,9 +7391,7 @@
           "unit": "constant 2024 USD",
           "variable": "grant equivalents from DAC members for official development assistance"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-dac-countries-cut-oda-2020-2024",

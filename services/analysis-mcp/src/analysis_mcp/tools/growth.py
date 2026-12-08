@@ -61,7 +61,7 @@ async def growth(
                 "Pins the unit to compute over, when the input frame carries more than "
                 "one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} "
                 "object, or a composed unit as its {numerator, denominator} object. "
-                "Retry with one of a unit_heterogeneous refusal's fix.units values."
+                "Retry with one of the units a unit_heterogeneous refusal names."
             ),
         ),
     ] = None,

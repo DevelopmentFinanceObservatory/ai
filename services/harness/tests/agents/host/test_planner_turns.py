@@ -60,7 +60,7 @@ def _adapter(
     `scripted`, on the model `model` names where given."""
     return PlannerAdapter(
         settings=Settings(),
-        agent_settings=AgentSettings(planner_model_name=model) if model else None,
+        agent_settings=AgentSettings(planner_model_name=model) if model else AgentSettings(),
         surface=FixtureSurface(schemas=[]),
         client=scripted.client,
     )

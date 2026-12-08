@@ -33,13 +33,12 @@ returned frame, each over the facts the macros read (`harness.public_mcp.tools.s
 children declare them (`PassthroughListing`): each description cut to its first
 sentence, at most `PASSTHROUGH_DESCRIPTION_WORDS` words, and each schema description
 to its first sentence, with names, types, `required`, enums and bounds unchanged.
-`get_data`'s `facets` keeps the shape of its value (`FACETS_DESCRIPTION`), which its
-first sentence leaves out. The child's public shape
-(`harness.public_mcp.server.middleware.public_tool`) applies after the transform, so a shape's
-paragraphs, such as `get_data`'s type columns, stay.
+The child's public shape (`harness.public_mcp.server.middleware.public_tool`) applies
+after the transform, so a shape's paragraphs, such as `get_data`'s type columns, and its
+public field texts, such as `get_data`'s `scope.facets`, are listed whole.
 
-The parent serves the `dfo` skill (`harness.public_mcp.skill`), generated from the
-catalogue: through `get_skill`, `describe("skill:dfo")`, the `skill://dfo/...`
+The parent serves the `dfo` skill (`harness.public_mcp.skill`), its plan reference
+generated from the catalogue: through `get_skill`, `describe("skill:dfo")`, the `skill://dfo/...`
 resources and the Skills over MCP extension. Every other skill id reads the Skills
 API.
 
@@ -68,7 +67,7 @@ from fastmcp.tools.tool_transform import ToolTransformConfig
 from presentation_mcp.assembler.holder import held_release
 from presentation_mcp.server import mcp as presentation_mcp
 
-from harness.cards.rolling.cards import CardReplay, RollingCards
+from harness.cards.rolling.cards import RollingCards
 from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE,
@@ -112,16 +111,16 @@ COMBINED_MCP_NAME = "dfo"
 # What a client reads when it connects, before it lists a tool. It names every tool
 # the server lists.
 COMBINED_MCP_INSTRUCTIONS = (
-    "The Development Finance Observatory serves development-finance data, such as aid, "
-    "debt and economic indicators. `search` turns a data question into dataset "
-    "definitions, each identified by a spec_id, and `get_data` fetches one as a frame, "
-    "with its source. `run_steps` runs a short plan of analysis steps over the frames "
-    "`get_data` returns, and `chart` draws a frame as a chart, table or headline card. "
-    "`describe` explains any id a result names, or an operation. `export_data` turns a "
-    "frame into a CSV, Excel, Parquet or zip file and returns a lasting link to it. "
-    "`get_skill` loads the dfo skill, which shows how these tools fit together, with "
-    "worked plans. A `search` result names other skills by id: `get_skill` loads one, "
-    "or a file it lists."
+    "The Development Finance Observatory serves development-finance data: aid, debt and "
+    "economic indicators. `search` turns a data question into dataset definitions, each "
+    "with a spec_id. `get_data` fetches one as a frame and returns a summary to cite: "
+    "coverage, source, and for each line of data its first, latest, lowest and highest "
+    "value and its change. The rows stay on the server. `run_steps` computes rankings, "
+    "totals, shares and growth over frames, so no figure needs working out by hand. To "
+    "show values, `chart` draws a chart or table the user sees, and `export_data` gives "
+    "a file of every row. `describe` explains any id a result prints, or an operation. "
+    '`get_skill` loads the "dfo" guide to these tools, and a source skill a `search` '
+    "result names."
 )
 
 # Every tool the server lists, with its admission cost.
@@ -148,12 +147,6 @@ HANDLERS: dict[str, OpHandler] = {
 
 # The most words a passthrough tool's listed description keeps.
 PASSTHROUGH_DESCRIPTION_WORDS = 30
-# `get_data`'s `facets` member as listed: its first sentence names the axes and
-# leaves out the `{"ref": ...}` shape each value takes.
-FACETS = "facets"
-FACETS_DESCRIPTION = (
-    'Replaces the whole facets member, keyed by axis, e.g. {"unit":{"ref":"CurrencyUSD"}}.'
-)
 
 # The name data-mcp's `describe` takes on this parent, where it is never listed.
 _DATA_MCP_DESCRIBE = "data_mcp_describe"
@@ -210,27 +203,29 @@ def build_combined_mcp(
     settings: Settings,
     limits: PublicLimits | None = None,
     call_limit_s: float = EXTERNAL_CALL_LIMIT_S,
-    card_replay: CardReplay | None = None,
+    rolling_cards: RollingCards | None = None,
 ) -> FastMCP:
     """Build the `/mcp/` parent.
 
     `limits` is the in-flight count and token bucket the parent admits calls under;
     without one it gets limits sized by `settings` (`PublicLimits.from_settings`).
     Tests pass their own to read the in-flight count. `call_limit_s` is the longest a
-    tool call or resource read runs; tests shorten it. `card_replay` replays a rolling
-    frame's recipe over the series a chart draws (`harness.cards.rolling.cards.CardReplay`);
-    every `chart` write, and a `run_steps` chart step's, passes the rules for a card whose
-    period follows the latest data, and without it such a card refuses
-    `rolling_replay_not_configured`. Call
+    tool call or resource read runs; tests shorten it. Every `chart` write, and a
+    `run_steps` chart step's, passes `rolling_cards`, the rules for a card whose period
+    follows the latest data, built for `MCP_SURFACE` and closed by their owner
+    (`harness.studio.refresh.LiveRefresh.rolling_cards`). Without them the parent builds
+    its own with no replay, so such a card refuses `rolling_replay_not_configured`. Call
     `common.service.auth.apply_gate` on the result before building its app.
     """
     executor = ChildExecutor(servers=CHILDREN)
     # Always built, so a deployment with no replay refuses `rolling_replay_not_configured`
     # for a card whose period follows the latest data, as Studio does, instead of drawing it.
-    rolling = RollingCards(
-        replay=card_replay,
-        surface=MCP_SURFACE,
-        max_replays=settings.live_refresh_max_in_flight,
+    rolling = (
+        rolling_cards
+        if rolling_cards is not None
+        else RollingCards(
+            replay=None, surface=MCP_SURFACE, max_replays=settings.live_refresh_max_in_flight
+        )
     )
     deadline_s = external_deadline_s(call_limit_s)
     chart = _ChartAtStartup(
@@ -379,18 +374,5 @@ class PassthroughListing(Transform):
 
 def _shorter(tool: Tool) -> Tool:
     description = first_sentence(tool.description or "", cap=PASSTHROUGH_DESCRIPTION_WORDS)
-    parameters = _with_facets_shape(trim_descriptions(tool.parameters))
+    parameters = trim_descriptions(tool.parameters)
     return tool.model_copy(update={"description": description, "parameters": parameters})
-
-
-def _with_facets_shape(schema: Any) -> Any:
-    """`schema` with every `facets` property described by `FACETS_DESCRIPTION`."""
-    if isinstance(schema, list):
-        return [_with_facets_shape(item) for item in schema]
-    if not isinstance(schema, dict):
-        return schema
-    out = {key: _with_facets_shape(value) for key, value in schema.items()}
-    properties = out.get("properties")
-    if isinstance(properties, dict) and isinstance(properties.get(FACETS), dict):
-        properties[FACETS] = {**properties[FACETS], "description": FACETS_DESCRIPTION}
-    return out

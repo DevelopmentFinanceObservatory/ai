@@ -2893,9 +2893,7 @@
           "time": "2010 to latest",
           "variable": "total bilateral and imputed multilateral aid"
         }
-      ],
-      "question": "give me the total (bilateral and imputed multilateral) aid france gave guatemala between 2010 and the latest",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -9058,9 +9056,7 @@
           "time": "2010 to 2024",
           "variable": "imputed multilateral ODA"
         }
-      ],
-      "question": "bilateral ODA and imputed multilateral ODA from France to Guatemala 2010 to 2024",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -12314,9 +12310,7 @@
           "time": "2010 to 2024",
           "variable": "official development assistance"
         }
-      ],
-      "question": "official development assistance from France to Guatemala 2010 to 2024",
-      "raw_text": false
+      ]
     }
   ],
   "task": "sum-bilateral-plus-imputed-france-guatemala",

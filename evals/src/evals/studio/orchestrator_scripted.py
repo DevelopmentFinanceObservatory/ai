@@ -43,12 +43,8 @@ from typing import Any
 import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.models import StatedScopeEntry, StatedScopeReading
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.answer import render_answer
-from data_mcp.search.result import (
-    SEARCH_DOCUMENTS_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
-    SEARCH_REFUSED_META_KEY,
-)
 from data_mcp.server import mcp as data_mcp
 from fastapi import FastAPI
 from google.genai import types
@@ -199,13 +195,7 @@ def search_envelope(result: Mapping[str, Any]) -> dict[str, Any]:
     `sentence`, `coverage` (`[first_year, last_year]`) and `entities` (labels,
     Kenya when unset). A candidates part lists its `candidates`, each shaped
     as a definite part.
-
-    A result with an `envelope` is that envelope as given, for an answer no
-    parts build, such as a `catalogue`. Its `documents` and `refused`
-    (`search_reads`) ride beside it as data-mcp's `search` sends them.
     """
-    if "envelope" in result:
-        return copy.deepcopy(dict(result["envelope"]))
     parts = []
     for part in result["parts"]:
         built: dict[str, Any] = {
@@ -224,14 +214,6 @@ def search_envelope(result: Mapping[str, Any]) -> dict[str, Any]:
             }
         parts.append(built)
     return {"schema_version": 1, "kind": "resolution", "status": parts[0]["status"], "parts": parts}
-
-
-def search_reads(result: Mapping[str, Any]) -> dict[str, Any]:
-    """The `_meta` a canned search result carries beside its envelope: its
-    `documents` (ref to the summary read for a named source) and `refused`
-    (ref to the code of a refused read), each when the result has it."""
-    reads = {SEARCH_DOCUMENTS_META_KEY: "documents", SEARCH_REFUSED_META_KEY: "refused"}
-    return {key: dict(result[field]) for key, field in reads.items() if result.get(field)}
 
 
 def _spec_block(part: Mapping[str, Any]) -> dict[str, Any]:
@@ -281,11 +263,7 @@ class CannedResolver:
         if not self._results:
             raise ResolverError("the case scripted no further search result")
         result = self._results.pop(0)
-        return resolver_digest(
-            search_envelope(result),
-            documents=result.get("documents"),
-            refused=result.get("refused"),
-        )
+        return resolver_digest(search_envelope(result))
 
 
 class LoggingExecutor(ScriptedExecutor):
@@ -395,7 +373,7 @@ class CannedDataSurface(ScriptedSurface):
         return ToolCallResult(
             is_error=False,
             structured_content=render_answer(envelope),
-            meta={SEARCH_ENVELOPE_META_KEY: envelope, **search_reads(result)},
+            meta={SEARCH_ENVELOPE_META_KEY: envelope},
         )
 
 
@@ -488,6 +466,7 @@ def _planner_adapter(
     production's planner has (`harness.wiring.build_stated_scope_reader`)."""
     return PlannerAdapter(
         settings=settings,
+        agent_settings=AgentSettings(),
         surface=surface,
         translate=_logged(build_translate(surface=surface), log),
         client=scripted_client(script),
@@ -508,12 +487,14 @@ def _logged(translate: Translate, log: Log) -> Translate:
 
 def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) -> FastAPI:
     """The studio for one case, its conversations and turns stored on `engine`."""
-    settings = Settings()
+    # No fallback: a scripted call never waits, and a run answers on the one model.
+    settings = Settings(studio_fallback_model=None)
     # The scripted agents read the texts written for the one model the served
     # harness runs (`harness.agents.models.surface`).
     check_studio_models(
         model_name=settings.model_name,
         planner_model_name=AgentSettings().planner_model_name,
+        fallback_model_name=None,
     )
     stated_scope = build_stated_scope_reader(settings)
     orchestrator_genai = scripted_client(

@@ -45,6 +45,7 @@ from common.mcp.refusal import log_unexpected_error
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.moves.jev import aclose_jev_client
 from common.service.auth import BearerTokenVerifier
+from common.service.lifecycle import LIFECYCLE
 from fastmcp import FastMCP
 from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -70,7 +71,7 @@ from analysis_mcp.runner.verbs import (
     share_of,
     sum_of,
 )
-from analysis_mcp.settings import Settings
+from analysis_mcp.settings import Settings, settings
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
 from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 
@@ -146,13 +147,18 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     released on shutdown, which closes it once no service of the process holds
     it. The runner client (`analysis_mcp.runner.derived.runner_holder`) and the
     Jev client (`common.moves.jev`) close on shutdown too.
+
+    It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
+    and closes it first as it shuts down, so every kept task ends before a store or
+    client closes.
     """
-    settings = Settings()
+    LIFECYCLE.open()
+    config = settings()
     if not store_is_set():
-        set_store(await _build_store(settings))
-    holds_lookup = settings.frame_store_bucket is not None
+        set_store(await _build_store(config))
+    holds_lookup = config.frame_store_bucket is not None
     if holds_lookup:
-        install_record_lookup(base_url=settings.dfo_apis_url)
+        install_record_lookup(base_url=config.dfo_apis_url)
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
         if holds_lookup:
@@ -160,6 +166,9 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(runner_holder.aclose)
+        # Pushed last, so it runs first: the process's gate shuts and its kept work
+        # ends before any store or client closes.
+        closers.push_async_callback(LIFECYCLE.close)
         yield
 
 
@@ -278,9 +287,9 @@ healthz = add_healthz(mcp)
 
 def main() -> None:
     """Console-script entry point: run analysis-mcp over streamable HTTP."""
-    settings = Settings()
+    config = settings()
     start_process(service_name="analysis-mcp")
-    serve(mcp, settings=settings, logger=logger, start_message="Starting analysis-mcp on port %d")
+    serve(mcp, settings=config, logger=logger, start_message="Starting analysis-mcp on port %d")
 
 
 if __name__ == "__main__":

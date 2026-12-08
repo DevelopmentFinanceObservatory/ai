@@ -76,8 +76,8 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from common.telemetry.tracing import current_trace_id
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types
 from pydantic import ValidationError
 from pydantic_ai import RunContext
@@ -169,20 +169,21 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    PICKS_WARNED_STATE_KEY,
-    amendment_entry,
+    AMENDMENT_ENTRY_SLOT,
+    ASKS_SLOT,
+    PICKS_WARNED_ONE_TOTAL_SLOT,
+    PICKS_WARNED_SLOT,
+    PIN_SOURCES_SLOT,
+    PLAN_ROUNDS_SLOT,
     clear_plan,
-    load_asks,
-    save_pin_sources,
-    save_plan_rounds,
     windowed_origins,
 )
+from harness.plan.state.slot import Slot
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.settings import ThinkingLevelName
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.slots.asks import AskQuestion
-from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
 logger = logging.getLogger(__name__)
 
@@ -404,10 +405,10 @@ def note_answer(
 
 
 def _save_pin_sources(state: dict[str, Any], held: HeldReadings) -> None:
-    """Write the entry's pin sources (`harness.plan.state.plan_slots.save_pin_sources`,
+    """Write the entry's pin sources (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`,
     `_pin_sources`).
     The rest of the entry's opening is `harness.agents.host.answers.open_entry`'s."""
-    save_pin_sources(state, _pin_sources(state, held))
+    PIN_SOURCES_SLOT.write(state, _pin_sources(state, held))
 
 
 def _pin_sources(state: dict[str, Any], held: HeldReadings | None = None) -> dict[str, Any]:
@@ -469,7 +470,7 @@ def _referenced_spec_ids(
         | {origins[spec_id] for spec_id in stated if spec_id in origins}
         | offered
         | set(picked_candidates(state))
-        | set(_SPEC_ID.findall(str(state.get(ORCHESTRATOR_BRIEF_KEY) or "")))
+        | set(_SPEC_ID.findall(str(ORCHESTRATOR_BRIEF_SLOT.read(state) or "")))
     )
 
 
@@ -529,7 +530,7 @@ async def run_minimal_planner(
     `conversation_id`.
 
     A new question hands back `change` only on an entry the user's own words opened
-    (`harness.plan.state.plan_slots.amendment_entry`): a pick's change on the plan card is the
+    (`harness.plan.state.plan_slots.AMENDMENT_ENTRY_SLOT`): a pick's change on the plan card is the
     server's sentence (`harness.agents.host.answers.pick_change`).
     """
     referenced = _referenced_spec_ids(
@@ -569,7 +570,7 @@ async def run_minimal_planner(
         record=MinimalRun(brief=brief, replanned=replanned),
         emit=emit,
         content_on_spans=content_on_spans,
-        handed_back=handed_back(change if amendment_entry(state) else None, answered),
+        handed_back=handed_back(change if AMENDMENT_ENTRY_SLOT.read(state) else None, answered),
         prior_plan=prior_plan,
         prior_answered=answered_asks(prior_plan),
         prior_program=prior_program,
@@ -626,7 +627,7 @@ class _Run:
     # The picked steps the answers of the response being answered name as dropped,
     # by the state key of the reason (a step left out, a share of one total), warned
     # of once the model reads those answers (`warn`).
-    warning: dict[str, set[str]] = field(default_factory=dict)
+    warning: dict[Slot[Sequence[str] | None, Sequence[str]], set[str]] = field(default_factory=dict)
     # Whether one of the calls of the response being answered was `plan` or `ask_user`.
     planned: bool = False
     asked: bool = False
@@ -746,8 +747,8 @@ class _Run:
         warning, self.warning = self.warning, {}
         if self.ended:
             return
-        for key, steps in warning.items():
-            self.state[key] = sorted({*warned_steps(self.state, key), *steps})
+        for slot, steps in warning.items():
+            slot.write(self.state, sorted({*warned_steps(self.state, slot), *steps}))
 
     def _responded(self, response: PlannerResponse) -> None:
         """Record one model call (`Generation`) and hand `emit` its response."""
@@ -1045,7 +1046,7 @@ class _Run:
 
     def _declines_answered(self, proposal: Proposal) -> bool:
         """Whether `proposal` declines an ask the prior plan answered."""
-        asks = load_asks(self.state)
+        asks = ASKS_SLOT.read(self.state)
         refs = [(mapping(decline) or {}).get("ask_ref") for decline in proposal.declined]
         declined = {asks[ref] for ref in refs if isinstance(ref, int) and ref < len(asks)}
         return bool(declined & self.prior_answered)
@@ -1072,12 +1073,10 @@ class _Run:
         for said in answer["problems"]:
             if said["code"] == "picked_step_dropped":
                 # The one-total problem names the step's pick, the left-out one its id.
-                key = (
-                    PICKS_WARNED_ONE_TOTAL_STATE_KEY
-                    if said["field"] == "picked"
-                    else PICKS_WARNED_STATE_KEY
+                slot = (
+                    PICKS_WARNED_ONE_TOTAL_SLOT if said["field"] == "picked" else PICKS_WARNED_SLOT
                 )
-                self.warning.setdefault(key, set()).add(str(said["step"]))
+                self.warning.setdefault(slot, set()).add(str(said["step"]))
         return answer
 
     def _lowered(self, draft: Draft) -> Proposal | list[dict[str, Any]] | _PicksNotHeld:
@@ -1260,7 +1259,7 @@ def on_record(
     from it was earned when it was recorded
     (`harness.agents.planner.submit.pins._decline_unearned`)."""
     arguments = proposal_arguments(proposal)
-    save_plan_rounds(state, 0)
+    PLAN_ROUNDS_SLOT.write(state, 0)
     if prior_plan is None and not proposal.removed_asks:
         clear_plan(state)
         return arguments

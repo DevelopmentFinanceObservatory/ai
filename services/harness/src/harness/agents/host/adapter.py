@@ -106,7 +106,7 @@ from google.genai import Client
 
 from harness.agents.host import switch_outcome
 from harness.agents.host.answers import (
-    PAUSED_KEEP_STATE_KEY,
+    PAUSED_KEEP_SLOT,
     PlannerEntry,
     Prepared,
     RevisionSession,
@@ -143,7 +143,7 @@ from harness.agents.host.switch_outcome import (
 from harness.agents.models.gemini_wire import StreamResumedError
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import resolved_model_name
-from harness.agents.planner.call import PLAN_READ_STATE_KEY, Step
+from harness.agents.planner.call import PLAN_READ_SLOT, Step
 from harness.agents.planner.draft.model import note_step, session_steps
 from harness.agents.planner.draft.program import store_program
 from harness.agents.planner.entry_ends import (
@@ -178,11 +178,11 @@ from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import Unit
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    SessionState,
+    PICKS_WARNED_ONE_TOTAL_SLOT,
+    PLAN_ROUNDS_SLOT,
     current_discovery_time_left,
-    save_plan_rounds,
 )
+from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.node import NodeCtx
@@ -230,7 +230,7 @@ class PlannerAdapter:
       `_revision_refused` with the plan's words, any other through `_refused`; a plan
       not awaiting approval raises `PlannerAdapterError`;
     - the planner's own: a pin source for every reading on record
-      (`save_pin_sources`), the transcript records and events of its responses and
+      (`PIN_SOURCES_SLOT`), the transcript records and events of its responses and
       answers, its usage logs, the spans of its run naming the conversation
       (`gen_ai.conversation.id`), a tool's failure as `StopCode.PLANNER_TOOL_FAILED`,
       and a stream resumed over output raised as `StreamResumedError`; the keep
@@ -241,7 +241,7 @@ class PlannerAdapter:
         self,
         *,
         settings: Settings,
-        agent_settings: AgentSettings | None = None,
+        agent_settings: AgentSettings,
         surface: ToolSurface | None = None,
         translate: Translate | None = None,
         client: Client | None = None,
@@ -265,9 +265,8 @@ class PlannerAdapter:
         self._client = client
         self._stated_scope = stated_scope
         self._records = records
-        agent = agent_settings if agent_settings is not None else AgentSettings()
-        self._thinking_level = agent.planner_thinking_level
-        model_name = agent.planner_model_name
+        self._thinking_level = agent_settings.planner_thinking_level
+        model_name = agent_settings.planner_model_name
         # The planner runs only the Gemini model the name resolves to, under
         # the name the orchestrator resolves it to
         # (`harness.agents.models.surface.resolved_model_name`), and both checks run before
@@ -491,11 +490,11 @@ class PlannerAdapter:
             # (`harness.agents.planner.call.prices_answers`), whether the server or the planner
             # applies it, and a later entry of the turn reads it too.
             note_switch(ctx.state, entry.pick, resuming=entry.resuming)
-        if entry.resuming and ctx.state.get(PICKS_WARNED_ONE_TOTAL_STATE_KEY):
+        if entry.resuming and PICKS_WARNED_ONE_TOTAL_SLOT.read(ctx.state):
             # The resumed run's model reads only the brief, never the one-total problems
             # the earlier run answered, so each is said again; a left-out step's warning
             # carries.
-            ctx.state[PICKS_WARNED_ONE_TOTAL_STATE_KEY] = []
+            PICKS_WARNED_ONE_TOTAL_SLOT.write(ctx.state, [])
         amendment = entry.amendment
         if amendment and not entry.resuming:
             # The user's change typed on the card is their speaking since the plan on
@@ -516,8 +515,8 @@ class PlannerAdapter:
             # A turn paused on an earlier planner's ask may hold its keep question
             # beside it; the planner drafts again from the user's reply, which the
             # brief carries, and the question is dropped.
-            if state.get(PAUSED_KEEP_STATE_KEY) is not None:
-                state[PAUSED_KEEP_STATE_KEY] = None
+            if PAUSED_KEEP_SLOT.read(state) is not None:
+                PAUSED_KEEP_SLOT.write(state, None)
             note_held_ask(ctx.state, entry.asked)
             planner_reply = reply(entry.answer)
             # A pick of the served reading the question about a stated choice Search
@@ -676,7 +675,7 @@ class PlannerAdapter:
             hold_pick=hold_pick,
         )
         if "plan" in revised:
-            ctx.state[PLAN_READ_STATE_KEY] = len(session_steps(ctx.state))
+            PLAN_READ_SLOT.write(ctx.state, len(session_steps(ctx.state)))
         return revised
 
     async def _revised(
@@ -699,7 +698,7 @@ class PlannerAdapter:
         state = cast(SessionState, ctx.state)
         prior = Plan.model_validate(prior_plan)
         save_plan(state, prior)
-        save_plan_rounds(state, 0)
+        PLAN_ROUNDS_SLOT.write(state, 0)
         call = SessionCall(ctx.transcript.records, state, None)
         view = RevisionSession(
             call=call, inherits=dict(inherits), picked=picked, units=units, hold_pick=hold_pick

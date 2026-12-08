@@ -4,8 +4,8 @@ rule, the path a refusal keeps, and where `stated_facts` reads the facts."""
 
 from __future__ import annotations
 
-import json
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable, Mapping
 from typing import Any, cast
@@ -26,7 +26,8 @@ from common.materialisation.stores.holder import frame_mint_record
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.echoed_text import MAX_LABEL_CHARS
-from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
+from common.mcp.meta_keys import REFUSAL_META_KEY, STEPS_META_KEY
+from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import FrameFacts, moves_meta
 from data_mcp.upstream import holder as client_holder
@@ -36,13 +37,13 @@ from fastmcp.tools.base import ToolResult
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.combined import CHILDREN
 from harness.public_mcp.ops.executor import OpResult, op_result, verb_handler
-from harness.public_mcp.ops.refusals import public_message, stamped
+from harness.public_mcp.ops.refusals import narrowed, public_envelope, public_message, stamped
 from harness.public_mcp.ops.stated import PickRefusal, resolve
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.server.parent import _RecordReads
 from harness.public_mcp.tools.steps import macros
 from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
-from harness.public_mcp.tools.steps.run import STEPS_META_KEY, run_steps
+from harness.public_mcp.tools.steps.run import FrameNotHeld, run_steps
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
@@ -78,7 +79,7 @@ SHARE_ARGS = {"frame_ref": ETH, "part": {"donor": "country/USA"}, "over": "donor
 async def _run(
     op: str,
     args: Mapping[str, Any],
-    facts: MoveFacts | RecordVerdict | None,
+    facts: MoveFacts | RecordVerdict | FrameNotHeld | None,
     executor: RecordingExecutor,
 ) -> OpResult:
     handler = macro_handlers(facts_of=facts_source(facts))[op]
@@ -196,7 +197,89 @@ async def test_every_macro_without_facts_refuses_naming_its_verb_and_sends_nothi
 
     assert result.code == "facts_unavailable"
     assert (result.refusal or {})["fix"]["verb"] == verb
+    message = (result.refusal or {})["message"]
+    assert f"Call {verb} directly" in message
+    assert f"describe op:{verb}" in message
     assert executor.calls == []
+
+
+@pytest.mark.parametrize(
+    ("op", "args", "facts", "said"),
+    [
+        pytest.param(
+            "total_by",
+            {},
+            stated_move_facts(additive=None),
+            "values add up across its places and parties is not recorded",
+            id="additivity-unknown",
+        ),
+        pytest.param(
+            "total_by",
+            {},
+            stated_move_facts(checked=False),
+            "Which totals run over this frame was not checked",
+            id="sums-unchecked",
+        ),
+        pytest.param(
+            "total_by",
+            {"by": ["donor", "recipient"]},
+            stated_move_facts(),
+            "Whether a total by provider, recipient, and period runs",
+            id="two-sides",
+        ),
+        pytest.param(
+            "change_over",
+            {},
+            stated_move_facts(growth=False),
+            "Whether a growth calculation runs",
+            id="no-growth",
+        ),
+        pytest.param(
+            "top_n",
+            {"by": "recipient"},
+            stated_move_facts(rank_code="coverage_insufficient"),
+            "A ranking of recipients over this frame was refused. Too few cells",
+            id="stated-code",
+        ),
+        pytest.param(
+            "top_n",
+            {"by": "recipient"},
+            stated_move_facts(rank_code="place_levels_mixed"),
+            "Set place_level to keep one level of place, or call rank directly.",
+            id="mixed-levels",
+        ),
+        pytest.param(
+            "top_n",
+            {"by": "recipient"},
+            stated_move_facts(rank_code="upstream_error"),
+            "A ranking of recipients over this frame was refused.",
+            id="row-with-a-retry-placeholder",
+        ),
+        pytest.param(
+            "total_by",
+            {"by": ["recipient"]},
+            stated_move_facts(roles=((PROVIDER, 30),)),
+            '"recipient" names none of the columns this call can be over. Name the '
+            "provider (financingProvider) or the period (time_period).",
+            id="role-unresolved",
+        ),
+    ],
+)
+async def test_a_macros_stated_refusal_says_in_words_why_and_what_to_call(
+    op: str, args: dict[str, Any], facts: MoveFacts, said: str
+) -> None:
+    """A macro refused by the frame's stated facts says why in plain words, with no
+    internal service name or bare refusal code, and names the verb its `fix` holds."""
+    result = await _run(op, {"frame_ref": ETH, **args}, facts, RecordingExecutor())
+
+    refusal = result.refusal or {}
+    message = refusal["message"]
+    assert said in message
+    assert "dfo-apis" not in message
+    assert not re.search(r"\{\w+\}", message)
+    assert result.code is None or f" {result.code}" not in message
+    if (verb := refusal["fix"].get("verb")) is not None:
+        assert f"all {verb} directly" in message
 
 
 @pytest.mark.parametrize(
@@ -433,10 +516,12 @@ async def test_change_over_refused_inside_its_expansion_names_the_verb_and_its_d
     refusal = op_result(
         "growth",
         refusal_result(
-            code="growth_gap_year",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message="2015 holds no value.",
-            fix={"window_start": "2016", "reason": "2015 holds no value"},
+            RefusalEnvelope(
+                code="growth_gap_year",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="2015 holds no value.",
+                fix={"window_start": "2016", "reason": "2015 holds no value"},
+            )
         ),
     )
     executor = RecordingExecutor({"growth": refusal})
@@ -449,7 +534,15 @@ async def test_change_over_refused_inside_its_expansion_names_the_verb_and_its_d
     envelope = result.refusal or {}
     assert envelope["retry_mode"] == "correct_and_retry"
     assert envelope["fix"] == {"window_start": "2016", "verb": "growth"}
-    assert envelope["message"] == public_message("growth", "growth_gap_year", name="change_over")
+    stated = {
+        "code": "growth_gap_year",
+        "retry_mode": "correct_and_retry",
+        "fix": {"window_start": "2016"},
+    }
+    written = public_envelope(narrowed("growth", stated, upstream_code=None), name="change_over")
+    # The message names the verb `fix` adds.
+    assert envelope["message"] == f"{written['message']} change_over calls growth."
+    assert "2016" in envelope["message"]
     assert "2015 holds no value." not in result.text
 
 
@@ -459,15 +552,17 @@ async def test_a_rank_top_n_sends_refusing_names_the_rank_and_none_of_its_argume
     refusal = op_result(
         "rank",
         refusal_result(
-            code="request_invalid",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message="The arguments to rank do not match: rank_by is no column.",
-            fix={
-                "tool": "rank",
-                "argument": "rank_by",
-                "problems": ["rank_by: no such column"],
-                "accepted": ["rank_by"],
-            },
+            RefusalEnvelope(
+                code="request_invalid",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="The arguments to rank do not match: rank_by is no column.",
+                fix={
+                    "tool": "rank",
+                    "argument": "rank_by",
+                    "problems": ["rank_by: no such column"],
+                    "accepted": ["rank_by"],
+                },
+            )
         ),
     )
     executor = RecordingExecutor({"rank": refusal})
@@ -478,7 +573,9 @@ async def test_a_rank_top_n_sends_refusing_names_the_rank_and_none_of_its_argume
 
     envelope = result.refusal or {}
     assert envelope["fix"] == {"verb": "rank"}
-    assert envelope["message"] == public_message("rank", "request_invalid", name="top_n")
+    assert envelope["message"] == (
+        public_message("rank", "request_invalid", name="top_n") + " top_n calls rank."
+    )
 
 
 async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() -> None:
@@ -487,10 +584,12 @@ async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() ->
     refusal = op_result(
         "describe_frame",
         refusal_result(
-            code="frame_unavailable",
-            retry_mode=RetryMode.REFRESH_THEN_RETRY,
-            message="describe_frame could not load the frame.",
-            fix={"frame_ref": ETH},
+            RefusalEnvelope(
+                code="frame_unavailable",
+                retry_mode=RetryMode.REFRESH_THEN_RETRY,
+                message="describe_frame could not load the frame.",
+                fix={"frame_ref": ETH},
+            )
         ),
     )
     executor = RecordingExecutor({"describe_frame": refusal})
@@ -499,8 +598,9 @@ async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() ->
 
     envelope = result.refusal or {}
     assert result.code == "frame_unavailable"
-    assert envelope["message"] == public_message(
-        "describe_frame", "frame_unavailable", name="share_of_total"
+    assert envelope["message"] == (
+        public_message("describe_frame", "frame_unavailable", name="share_of_total")
+        + " share_of_total calls share_of."
     )
     assert envelope["fix"] == {"verb": "share_of"}
 
@@ -541,13 +641,14 @@ _EVERY_MACRO = pytest.mark.parametrize(
             None,
             "get_data",
         ),
+        (FrameNotHeld(), "frame_not_held", RetryMode.CORRECT_AND_RETRY, None, "get_data"),
     ],
-    ids=["retry", "gone", "revoked"],
+    ids=["retry", "gone", "revoked", "not-held"],
 )
 async def test_every_macro_over_a_frame_whose_record_read_refuses_refuses_as_it_says(
     op: str,
     args: dict[str, Any],
-    read: RecordVerdict,
+    read: RecordVerdict | FrameNotHeld,
     code: str,
     retry_mode: RetryMode,
     retry_after_s: float | None,
@@ -566,6 +667,11 @@ async def test_every_macro_over_a_frame_whose_record_read_refuses_refuses_as_it_
         envelope.get("retry_after_s"),
         envelope["fix"].get("next_step"),
     ) == (code, retry_mode.value, retry_after_s, next_step)
+    if retry_after_s is not None:
+        # The message states the service the read failed at and the wait in words.
+        assert envelope["fix"]["service"] == "dfo-apis"
+        assert "from the data service just now" in envelope["message"]
+        assert f"Wait {retry_after_s:g} seconds, then repeat the call." in envelope["message"]
     assert executor.calls == []
 
 
@@ -711,7 +817,8 @@ async def test_share_of_total_divides_by_the_one_whole_total_filtered_into_its_o
             "denominator_frame_ref": filtered,
         }
     ]
-    assert result.text.endswith("Divisor: DAC, the whole total of financingProvider.")
+    # The graph names no label for DAC here, so its id stays in the sentence.
+    assert result.text.endswith("\nThe total is DAC, the group total the source publishes.")
 
 
 @pytest.mark.parametrize(
@@ -741,7 +848,8 @@ async def test_share_of_total_divides_by_a_filtered_whole_whose_moves_meta_is_no
 
     assert result.ok
     assert executor.sent("share_of")[0]["denominator_frame_ref"] == filtered
-    assert result.text.endswith("Divisor: DAC, the whole total of financingProvider.")
+    # The graph names no label for DAC here, so its id stays in the sentence.
+    assert result.text.endswith("\nThe total is DAC, the group total the source publishes.")
 
 
 async def test_share_of_total_refuses_several_whole_totals_and_lists_them() -> None:
@@ -762,7 +870,10 @@ async def test_share_of_total_without_a_whole_total_divides_by_parties_and_resid
     assert executor.sent("share_of") == [
         {"frame_ref": ETH, "numerator_entity": {PROVIDER: "country/USA"}}
     ]
-    assert "Divisor: the sum of the frame's financingProvider parties and residuals" in result.text
+    assert result.text.endswith(
+        "\nThe total is the sum of every provider in the data, leaving out group totals, so it "
+        "can differ from the total the source publishes."
+    )
 
 
 async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame() -> None:
@@ -780,7 +891,7 @@ async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame() ->
             "denominator_frame_ref": WHOLE,
         }
     ]
-    assert f"Divisor: the frame given as whole_frame_ref, {WHOLE['spec_id']}." in result.text
+    assert result.text.endswith("\nThe total is the frame passed as whole_frame_ref.")
 
 
 @pytest.mark.parametrize(
@@ -877,10 +988,12 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
     refusal = op_result(
         "growth",
         refusal_result(
-            code="growth_gap_year",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message="2015 holds no value.",
-            fix={},
+            RefusalEnvelope(
+                code="growth_gap_year",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="2015 holds no value.",
+                fix={},
+            )
         ),
     )
     plan = {
@@ -901,19 +1014,28 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
     )
 
     assert (result.meta or {})[STEPS_META_KEY] == [
-        {"id": "t", "op": "top_n", "state": "ok", "code": None, "expansion": ["rank"]},
+        {
+            "id": "t",
+            "op": "top_n",
+            "state": "ok",
+            "code": None,
+            "expansion": ["rank"],
+            "handle": ops_frame(1),
+        },
         {
             "id": "g",
             "op": "change_over",
             "state": "refused",
             "code": "growth_gap_year",
             "expansion": ["growth"],
+            "handle": None,
         },
     ]
     text = result.content[0].text
     message = public_message("growth", "growth_gap_year", name="change_over")
-    assert f"g change_over refused (growth_gap_year): {message}" in text
-    envelope = json.loads(text.rsplit("\n\n", 1)[-1])
+    assert f"\n- g (change_over) refused: {message} change_over calls growth.\n" in text
+    envelope = result.structured_content
+    assert envelope is not None
     assert [(s["id"], s["fix"]) for s in envelope["steps"]] == [
         (
             "g",
@@ -1007,7 +1129,7 @@ _NO_RECORD = "no record"
         pytest.param(
             _NO_RECORD,
             snapshot_body([snapshot_entry(DIGEST, stated_move_facts())], stated_move_facts()),
-            None,
+            FrameNotHeld(),
             id="no-record",
         ),
         pytest.param(
@@ -1047,18 +1169,25 @@ async def test_stated_facts_of_a_spec_frame_read_only_the_file_its_mint_record_n
     records: InMemoryMaterialisationStore,
     digest: str | None,
     body: dict[str, Any],
-    expected: MoveFacts | None,
+    expected: MoveFacts | FrameNotHeld | None,
 ) -> None:
     """A frame `get_data` fetched with columns is held under a pair apis never stored;
-    its mint record names the dataset version and the file whose facts apply. With no
-    record, or a record naming no file, no snapshot is read, and the version's own
-    `move_facts` are read in no case."""
+    its mint record names the dataset version and the file whose facts apply. With a
+    record naming no file no snapshot is read, and the version's own `move_facts` are
+    read in no case. With no record the pair is read as given, as a verb sends it, and
+    apis, which never stored it, does not hold it."""
     if digest != _NO_RECORD:
         await records.put_mint_record(rendering_record(RENDERING, digest))
     requested = apis({apis_path(ETH): body})
 
     assert await stated_facts(RENDERING) == expected
-    assert requested == ([apis_path(ETH)] if digest == DIGEST else [])
+    assert requested == (
+        [apis_path(ETH)]
+        if digest == DIGEST
+        else [apis_path(RENDERING)]
+        if digest == _NO_RECORD
+        else []
+    )
 
 
 @pytest.mark.usefixtures("records")
@@ -1068,16 +1197,16 @@ async def test_stated_facts_of_a_spec_frame_read_only_the_file_its_mint_record_n
         (410, "artifact_expired", RecordVerdict(verdict=Verdict.GONE)),
         (410, "snapshot_revoked", RecordVerdict(verdict=Verdict.REVOKED)),
         (503, "service_unavailable", RecordVerdict(verdict=Verdict.RETRY, service="dfo-apis")),
-        (404, "snapshot_not_found", None),
+        (404, "snapshot_not_found", FrameNotHeld()),
     ],
     ids=["gone", "revoked", "unread", "not-named"],
 )
 async def test_a_spec_frame_whose_record_read_refuses_states_its_verdict(
-    apis: Any, status: int, code: str, expected: RecordVerdict | None
+    apis: Any, status: int, code: str, expected: RecordVerdict | FrameNotHeld
 ) -> None:
     """The store holds no record and dfo-apis' name of the frame answers `code`: a
-    refusing verdict is the facts' answer, and a frame nothing names has no facts. No
-    snapshot is read in any case."""
+    refusing verdict is the facts' answer and reads no snapshot. A frame nothing names
+    is read as given, as a verb sends it, and apis here holds no pair."""
     requested = apis({})
     body = {"code": code, "retryable": status == 503, "detail": code}
     set_record_lookup(
@@ -1089,7 +1218,24 @@ async def test_a_spec_frame_whose_record_read_refuses_states_its_verdict(
     )
 
     assert await stated_facts(RENDERING) == expected
-    assert requested == []
+    assert requested == ([apis_path(RENDERING)] if code == "snapshot_not_found" else [])
+
+
+@pytest.mark.usefixtures("records")
+@pytest.mark.parametrize("held", [True, False], ids=["held-unnamed", "neither-held-nor-named"])
+async def test_a_spec_frame_nothing_names_is_not_held_only_where_dfo_apis_lacks_its_pair(
+    apis: Any, held: bool
+) -> None:
+    """With no mint record and no record dfo-apis names, every verb sends the pair as
+    given (`analysis_mcp.runner.tree.root_node`), and dfo-apis reads it or refuses it as
+    not held. The facts read asks dfo-apis the same question at the same pair: a pair it
+    holds has no facts to offer, so a macro names the verb to call directly, and a pair
+    it lacks is not held."""
+    body = snapshot_body([snapshot_entry(DIGEST, stated_move_facts())], stated_move_facts())
+    requested = apis({apis_path(RENDERING): body} if held else {})
+
+    assert await stated_facts(RENDERING) == (None if held else FrameNotHeld())
+    assert requested == [apis_path(RENDERING)]
 
 
 async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it_never_stored(
@@ -1185,6 +1331,23 @@ async def test_total_by_over_a_derived_frame_whose_manifest_states_none_refuses_
     assert requested == [apis_path(WHOLE, derived=True)]
 
 
+async def test_total_by_over_a_derived_frame_dfo_apis_does_not_hold_refuses_frame_not_held(
+    apis: Any,
+) -> None:
+    """dfo-apis answers 404 for the frame's manifest: no frame has that pair, so the
+    refusal sends the caller to get_data for a pair it holds."""
+    requested = apis({})
+    executor = RecordingExecutor()
+    handler = macro_handlers(facts_of=stated_facts)["total_by"]
+
+    result = await handler({"frame_ref": WHOLE}, executor)
+
+    assert result.code == "frame_not_held"
+    assert (result.refusal or {})["fix"] == {**WHOLE, "next_step": "get_data"}
+    assert executor.calls == []
+    assert requested == [apis_path(WHOLE, derived=True)]
+
+
 async def test_total_by_runs_through_mcp_on_the_recorded_runner(
     monkeypatch: pytest.MonkeyPatch,
     snapshot: Any,
@@ -1227,10 +1390,17 @@ async def test_total_by_runs_through_mcp_on_the_recorded_runner(
             result = await client.call_tool("run_steps", plan, raise_on_error=False)
 
     assert result.is_error is False, result.content[0].text
-    assert (result.meta or {})[STEPS_META_KEY] == [
-        {"id": "tot", "op": "total_by", "state": "ok", "code": None, "expansion": ["aggregate"]}
-    ]
-    assert result.content[0].text.startswith("run_steps: 1 ok.\n- tot total_by ok: ")
+    [step] = (result.meta or {})[STEPS_META_KEY]
+    assert {k: v for k, v in step.items() if k != "handle"} == {
+        "id": "tot",
+        "op": "total_by",
+        "state": "ok",
+        "code": None,
+        "expansion": ["aggregate"],
+    }
+    assert step["handle"]["spec_id"].startswith("ops_")
+    # The one returned step prints as its block, with no count line before it.
+    assert result.content[0].text.startswith("[tot]\nSum by reporter value and period: ")
     [read, derived] = fake.paths
     assert read == apis_path(ETH)
     assert derived.startswith("/api/datasets/derived/ops_")

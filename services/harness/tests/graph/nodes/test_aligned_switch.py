@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.agents.planner.submit.pins import statement
 from harness.cards.plan_card.display import choice_id, shown_decisions
 from harness.cards.records.text import SearchReading
@@ -48,18 +48,17 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PIN_WARNINGS_STATE_KEY,
+    ALIGNMENTS_SLOT,
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_STATE_KEY,
+    PIN_SOURCES_SLOT,
     PIN_VERDICTS_STATE_KEY,
+    WINDOWED_PINS_SLOT,
     PinSource,
     RecordedDefinition,
     aligned_pins,
-    alignments,
     current_recorded_identity,
     period_window,
-    pin_sources,
-    save_pin_sources,
-    windowed_pins,
 )
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
@@ -328,7 +327,7 @@ async def test_a_switch_of_the_aligned_row_back_to_its_own_basis_keeps_the_input
         if isinstance(r, DatasetRequirement)
     }
     assert pins == {"first": _GROSS["spec_id"], "second": _NET}
-    assert "second" not in alignments(ctx.state)
+    assert "second" not in ALIGNMENTS_SLOT.read(ctx.state)
     row = _basis_row(admitted, "second")
     assert row.resolved_by is ResolvedBy.USER
     assert row.chosen != _basis_row(admitted, "first").chosen
@@ -351,7 +350,7 @@ async def test_a_switch_of_the_aligned_row_holds_when_another_input_pins_its_sta
     The average's moved row still fixes the net pin the average states, and a switch
     of that row posts from the net reading and re-pins the average alone."""
     ctx = _FakeToolContext()
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
             _GROSS["spec_id"]: PinSource(block=_GROSS, settled=True),
@@ -505,7 +504,7 @@ async def _bilateral_share(ctx: _FakeToolContext, decision: DecisionFactory) -> 
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
     assert plan is not None
-    assert set(alignments(ctx.state)) == {"total"}
+    assert set(ALIGNMENTS_SLOT.read(ctx.state)) == {"total"}
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [_searched(health), _searched(total)]
     return plan
 
@@ -668,9 +667,9 @@ async def test_a_switch_of_a_row_of_a_compile_pinned_directly_posts_from_the_com
     requirement pinning it, with none of the total's provenance."""
     ctx = _FakeToolContext()
     plan = await _pinning_the_compile(ctx, decision, "US bilateral ODA")
-    shown = pin_sources(ctx.state)
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
     shown[TOTAL] = shown[TOTAL].model_copy(update={"provenance_ref": "oecd-dac1"})
-    save_pin_sources(ctx.state, shown)
+    PIN_SOURCES_SLOT.write(ctx.state, shown)
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [
         r for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] not in unread
     ]
@@ -715,7 +714,7 @@ async def test_a_switch_of_a_row_of_a_compile_pinned_directly_posts_from_the_com
         ("donor",),
         None,
     )
-    held = pin_sources(ctx.state)[_TOTAL_GROSS_INCLUSIVE]
+    held = PIN_SOURCES_SLOT.read(ctx.state)[_TOTAL_GROSS_INCLUSIVE]
     assert (held.provenance_ref, held.asked_roles) == (None, ("donor",))
 
 
@@ -941,11 +940,11 @@ async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_wa
 
     plan = await _propose(share, decision)
 
-    assert set(alignments(share.ctx.state)) == {share.aligned}
+    assert set(ALIGNMENTS_SLOT.read(share.ctx.state)) == {share.aligned}
     (compiled,) = share.surface.calls
     window = period_window(share.period)
     assert compiled["identity"]["requested_window"] != window
-    copies = windowed_pins(share.ctx.state)
+    copies = WINDOWED_PINS_SLOT.read(share.ctx.state)
     pins = _dataset_pins(plan)
     windows = {
         rid: copies[pin].identity["requested_window"] if pin in copies else None
@@ -980,7 +979,7 @@ class _ResolvesCopies:
         del on_progress
         self.tools.append(op)
         spec_id = arguments.get("spec_id") or ""
-        copy = windowed_pins(self._ctx.state).get(spec_id)
+        copy = WINDOWED_PINS_SLOT.read(self._ctx.state).get(spec_id)
         held = held_sources(self._ctx.state)
         if op != "resolve_definition" or (copy is None and spec_id not in held):
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
@@ -1006,10 +1005,10 @@ async def _pinning_the_basis_compile(
     (compiled,) = aligned_pins(share.ctx.state)
     if shown:
         assert compiled.block is not None
-        save_pin_sources(
+        PIN_SOURCES_SLOT.write(
             share.ctx.state,
             {
-                **pin_sources(share.ctx.state),
+                **PIN_SOURCES_SLOT.read(share.ctx.state),
                 compiled.spec_id: PinSource(block=dict(compiled.block), settled=True),
             },
         )
@@ -1035,7 +1034,7 @@ async def _pinning_the_basis_compile(
             tool_context=share.ctx,
         )
     assert result["outcome"] == Outcome.OK.value, result
-    assert "direct" not in alignments(share.ctx.state)
+    assert "direct" not in ALIGNMENTS_SLOT.read(share.ctx.state)
     amended = load_plan(share.ctx.state)
     assert amended is not None
     return amended
@@ -1112,9 +1111,9 @@ async def test_a_copy_of_a_pin_from_a_warned_search_part_is_not_honoured(
     role = "role_text_not_recognised" in warnings
 
     def warn() -> None:
-        shown = pin_sources(share.ctx.state)
+        shown = PIN_SOURCES_SLOT.read(share.ctx.state)
         shown[stated] = shown[stated].model_copy(update={"warnings": warnings})
-        save_pin_sources(share.ctx.state, shown)
+        PIN_SOURCES_SLOT.write(share.ctx.state, shown)
 
     if not admitted_clean:
         if kind == "searched-total":
@@ -1127,7 +1126,7 @@ async def test_a_copy_of_a_pin_from_a_warned_search_part_is_not_honoured(
         plan = await _pinning_the_basis_compile(share, decision, shown=kind == "shown-compile")
     else:
         plan = await _propose(share, decision)
-    copied = _dataset_pins(plan)[requirement_id] in windowed_pins(share.ctx.state)
+    copied = _dataset_pins(plan)[requirement_id] in WINDOWED_PINS_SLOT.read(share.ctx.state)
     assert copied is (kind != "covered" and (admitted_clean or not role or record == "clean"))
     warn()
     surface = _ResolvesCopies(share.ctx)
@@ -1164,12 +1163,12 @@ async def test_a_compile_stored_before_its_warnings_were_recorded_is_judged_by_i
     honoured with no search, and from one that dropped the roles asked it searches."""
     share = _closed_share("basis")
     plan = await _propose(share, decision)
-    assert _dataset_pins(plan)["total"] in windowed_pins(share.ctx.state)
+    assert _dataset_pins(plan)["total"] in WINDOWED_PINS_SLOT.read(share.ctx.state)
     del share.ctx.state[ALIGNED_PIN_WARNINGS_STATE_KEY]
     del share.ctx.state[PIN_VERDICTS_STATE_KEY]
-    shown = pin_sources(share.ctx.state)
+    shown = PIN_SOURCES_SLOT.read(share.ctx.state)
     shown[TOTAL] = shown[TOTAL].model_copy(update={"warnings": warnings})
-    save_pin_sources(share.ctx.state, shown)
+    PIN_SOURCES_SLOT.write(share.ctx.state, shown)
     surface = _ResolvesCopies(share.ctx)
 
     with definitions_on_record(share.recorded):
@@ -1210,9 +1209,9 @@ async def test_a_switch_of_a_pin_from_a_warned_search_part_is_honoured(
     honour, whatever warning the search part of the dataset it replaces
     carried."""
     share = _closed_share(kind)
-    shown = pin_sources(share.ctx.state)
+    shown = PIN_SOURCES_SLOT.read(share.ctx.state)
     shown[stated] = shown[stated].model_copy(update={"warnings": warnings})
-    save_pin_sources(share.ctx.state, shown)
+    PIN_SOURCES_SLOT.write(share.ctx.state, shown)
     plan = await _propose(share, decision)
     share.ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [
         _searched(shown[HEALTH].block),
@@ -1240,7 +1239,7 @@ async def test_a_switch_of_a_pin_from_a_warned_search_part_is_honoured(
     (admitted,) = planner.admitted
     switched = _dataset_pins(admitted)[requirement_id]
     assert switched not in {_dataset_pins(plan)[requirement_id], stated}
-    assert switched in windowed_pins(share.ctx.state)
+    assert switched in WINDOWED_PINS_SLOT.read(share.ctx.state)
 
 
 @pytest.mark.parametrize("identity", ["bad", ["bad"]], ids=["string", "list"])
@@ -1251,11 +1250,11 @@ async def test_a_shown_block_with_a_malformed_identity_is_admitted_unwindowed(
     recorded one. Admission puts nothing on record for the pin and admits the plan
     with health pinned as stated."""
     share = _closed_share("basis")
-    shown = pin_sources(share.ctx.state)
+    shown = PIN_SOURCES_SLOT.read(share.ctx.state)
     block = json.loads(json.dumps(shown[HEALTH].block))
     block["definition"] = {"identity": identity}
     shown[HEALTH] = shown[HEALTH].model_copy(update={"block": block})
-    save_pin_sources(share.ctx.state, shown)
+    PIN_SOURCES_SLOT.write(share.ctx.state, shown)
     share = replace(share, recorded={TOTAL: share.recorded[TOTAL]})
 
     plan = await _propose(share, decision)
@@ -1272,8 +1271,8 @@ async def test_a_restated_closed_share_keeps_its_compile_and_its_copies(
     over 2024, and records the same copies and alignment."""
     share = _closed_share("provider-and-basis")
     first = await _propose(share, decision)
-    copies = windowed_pins(share.ctx.state)
-    aligned = alignments(share.ctx.state)
+    copies = WINDOWED_PINS_SLOT.read(share.ctx.state)
+    aligned = ALIGNMENTS_SLOT.read(share.ctx.state)
     assert _dataset_pins(first)["total"] in copies
 
     stated = statement(
@@ -1287,8 +1286,8 @@ async def test_a_restated_closed_share_keeps_its_compile_and_its_copies(
     assert len(share.surface.calls) == 1
     assert again.version > first.version
     assert _dataset_pins(again) == _dataset_pins(first)
-    assert windowed_pins(share.ctx.state) == copies
-    assert alignments(share.ctx.state) == aligned
+    assert WINDOWED_PINS_SLOT.read(share.ctx.state) == copies
+    assert ALIGNMENTS_SLOT.read(share.ctx.state) == aligned
 
 
 async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_period(
@@ -1301,7 +1300,7 @@ async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_p
     revision admits read copies over 2024."""
     share = _closed_share("provider-and-basis")
     plan = await _propose(share, decision)
-    shown = pin_sources(share.ctx.state)
+    shown = PIN_SOURCES_SLOT.read(share.ctx.state)
     share.ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [
         _searched(shown[HEALTH].block),
         _searched(shown[TOTAL].block),
@@ -1321,7 +1320,7 @@ async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_p
     switched, recompiled = share.surface.calls[1:]
     assert (switched["spec_id"], recompiled["spec_id"]) == (f"{HEALTH}_base", f"{TOTAL}_base")
     (admitted,) = planner.admitted
-    copies = windowed_pins(share.ctx.state)
+    copies = WINDOWED_PINS_SLOT.read(share.ctx.state)
     pins = _dataset_pins(admitted)
     window = period_window(share.period)
     assert {
@@ -1471,7 +1470,7 @@ async def test_the_kenya_share_reads_its_compiled_total_over_the_year_it_asks_fo
     copy, _ = windowed_identity(gross["definition"]["identity"], window)
     pins = _dataset_pins(plan)
     assert pins["total_oda"] == copy
-    copies = windowed_pins(ctx.state)
+    copies = WINDOWED_PINS_SLOT.read(ctx.state)
     assert copies[copy].windowed_from == gross["spec_id"]
     identities = {
         **{

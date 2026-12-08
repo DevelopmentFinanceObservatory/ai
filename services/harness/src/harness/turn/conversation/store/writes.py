@@ -16,62 +16,42 @@ from harness.cards.units.price_decisions import lasting, merged_decisions, merge
 from harness.db.best_effort import execute_in_savepoint
 from harness.db.jsonb import json_or_none, to_json_param
 from harness.pipeline.stated_scope import (
+    LICENCE_SLOT,
     LICENCE_STATE_KEY,
+    STATED_SCOPE_SLOT,
     STATED_SCOPE_STATE_KEY,
     StatedScopeRecord,
 )
 from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, ConversationState
 from harness.turn.conversation.store.serialize import (
-    ADDED_MEMBERS,
     APPROVAL_ITEM_PREFIX,
     COMPONENT_ITEM_PREFIX,
-    KEY_AUTO_ADD,
-    KEY_CARRIED_HISTORY,
-    KEY_CLIENT_FEATURES,
+    ITEM_PREFIXES,
     KEY_COMPOSITION,
-    KEY_HISTORY_ASSIGNMENT,
-    KEY_LATEST_PLAN_VERSION,
-    KEY_LICENCE,
-    KEY_PENDING,
-    KEY_PLAN_VERSION_IDS,
     KEY_SEGMENT,
     KEY_SEQ,
-    KEY_TIMED_OUT_CALLS,
-    KEY_TRACE_ID,
-    KEY_TURN_APPLIED_CHOICE,
-    KEY_TURN_APPROVED,
-    KEY_TURN_CARD_CHANGE,
-    KEY_TURN_CHOICE_BASELINE,
-    KEY_TURN_COMPONENTS,
-    KEY_TURN_FINAL_TEXT,
-    KEY_TURN_IDENTITIES,
-    KEY_TURN_INDEX,
-    KEY_TURN_PLANS,
-    KEY_TURN_PRICE_DECISIONS,
-    KEY_TURN_PROJECTION_ASKED,
-    KEY_TURN_READINGS,
-    KEY_TURN_RECORDED,
-    KEY_TURN_SKILLS,
-    KEY_TURN_UNIT_DEFAULTS,
-    KEY_TURN_USAGE,
-    KEY_TURN_USER_MESSAGE,
-    KEY_TURN_USER_WORDS,
     TURN_ITEM_PREFIX,
     WRITE_TOKEN_ITEM_PREFIX,
+    StoredIn,
     deserialize_segment,
     serialize_segment,
+    stored_in,
 )
 from harness.turn.conversation.store.standing import STAMP_STOP, TURN_INDEX_SQL, closed_turn_error
 from harness.turn.segment import SEGMENT_TTL_S, Segment, wire_id
 from harness.turn.slots.keys import (
-    NEW_QUESTION_KEY,
+    NEW_QUESTION_SLOT,
     ORCHESTRATOR_APPLIED_KEY,
-    ORCHESTRATOR_CARRIES_KEY,
-    ORCHESTRATOR_CHAIN_RESET_KEY,
+    ORCHESTRATOR_APPLIED_SLOT,
+    ORCHESTRATOR_CARRIES_SLOT,
+    ORCHESTRATOR_CHAIN_RESET_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
+    ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
+    ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
 )
@@ -79,39 +59,26 @@ from harness.turn.store import Cursor, TurnStatus
 
 logger = logging.getLogger(__name__)
 
-_SCALAR_KEYS = frozenset(
-    {
-        KEY_TURN_INDEX,
-        KEY_TRACE_ID,
-        KEY_PENDING,
-        KEY_PLAN_VERSION_IDS,
-        KEY_LATEST_PLAN_VERSION,
-        KEY_AUTO_ADD,
-        KEY_CLIENT_FEATURES,
-        KEY_TIMED_OUT_CALLS,
-        KEY_LICENCE,
-        KEY_CARRIED_HISTORY,
-        KEY_HISTORY_ASSIGNMENT,
-        KEY_TURN_USER_MESSAGE,
-        KEY_TURN_USER_WORDS,
-        KEY_TURN_FINAL_TEXT,
-        KEY_TURN_COMPONENTS,
-        KEY_TURN_RECORDED,
-        KEY_TURN_PLANS,
-        KEY_TURN_PROJECTION_ASKED,
-        KEY_TURN_READINGS,
-        KEY_TURN_SKILLS,
-        KEY_TURN_PRICE_DECISIONS,
-        KEY_TURN_UNIT_DEFAULTS,
-        KEY_TURN_APPLIED_CHOICE,
-        KEY_TURN_CARD_CHANGE,
-        KEY_TURN_IDENTITIES,
-        KEY_TURN_CHOICE_BASELINE,
-        KEY_TURN_APPROVED,
-        *(f"{KEY_TURN_APPROVED}_{layer}" for layer in ADDED_MEMBERS),
-        KEY_TURN_USAGE,
-    }
-)
+# The keys `_delta_write` writes to columns of their own, by the place
+# (`stored_in`) that holds each.
+_OWN_COLUMNS: dict[str, StoredIn] = {KEY_SEQ: "seq_next", KEY_SEGMENT: "lease"}
+
+
+def _misrouted_keys() -> list[str]:
+    """The keys `stored_in` places in a column of their own where
+    `_delta_write` writes no such key, and the keys `_delta_write` writes to
+    such a column that `stored_in` places elsewhere or not at all."""
+    own = {(key, place) for key, place in stored_in().items() if place != "turn_state"}
+    return sorted({key for key, _ in own ^ set(_OWN_COLUMNS.items())})
+
+
+# Checked at import, so a durable field placed where no write reaches stops
+# every start and every test.
+if _misrouted := _misrouted_keys():
+    raise RuntimeError(f"durable keys the delta write does not route: {_misrouted}")
+
+# The keys `_delta_write` merges into `turn_state`.
+_SCALAR_KEYS = frozenset(key for key, place in stored_in().items() if place == "turn_state")
 
 
 def jsonb(value: Any) -> str | None:
@@ -206,6 +173,18 @@ ITEM_TABLES = {
 }
 
 
+def _unmatched_item_prefixes() -> list[str]:
+    """The per-item prefixes (`ITEM_PREFIXES`) with no `ITEM_TABLES` row, and
+    the `ITEM_TABLES` rows whose prefix is none of them."""
+    return sorted(set(ITEM_PREFIXES) ^ set(ITEM_TABLES))
+
+
+# Checked at import, so a per-item field with no table stops every start and
+# every test.
+if _unmatched := _unmatched_item_prefixes():
+    raise RuntimeError(f"per-item prefixes without a table, or tables without one: {_unmatched}")
+
+
 @dataclass(frozen=True)
 class _DeltaWrite:
     """The statements `write_delta` runs for one delta, without the row id:
@@ -269,7 +248,7 @@ def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _D
             params["expires_at"] = segment.expires_at if segment else None
     rows: dict[str, list[dict[str, Any]]] = {}
     for key, value in delta.items():
-        if key in _SCALAR_KEYS or key in (KEY_SEQ, KEY_SEGMENT):
+        if key in _SCALAR_KEYS or key in _OWN_COLUMNS:
             continue
         prefix = next((prefix for prefix in ITEM_TABLES if key.startswith(prefix)), None)
         if prefix is None:
@@ -426,50 +405,53 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     defaulted, and applied chip `state`, a turn's state, holds, for
     `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
-    projections (`ConversationState.turn_projection_asked`), the
+    projections (`TurnDraft.projection_asked`), the
     conversation's licence that read left (`ConversationState.licence`), and
     on the `full` history arm a reset of the chain its orchestrator met as
     it opened (`ORCHESTRATOR_CHAIN_RESET_KEY`) as the turn's
     `history_chain`. Each key holds the whole value, so the latest write
     replaces, but the decisions on prices, which a user's pick replaces
     (`harness.cards.units.price_decisions.merged_decisions`), and the defaulted series,
-    which only grow. The blocks stay in process (`turn_specs`) until the turn
+    which only grow. The blocks stay in process (`turn.specs`) until the turn
     closes."""
     if LICENCE_STATE_KEY in state:
-        conversation.licence = dict(state[LICENCE_STATE_KEY] or {}) or None
+        conversation.licence = dict(LICENCE_SLOT.read(state) or {}) or None
     if ORCHESTRATOR_PLAN_RECORDS_KEY in state:
-        conversation.turn_plans = list(state[ORCHESTRATOR_PLAN_RECORDS_KEY] or [])
+        conversation.turn.plans = list(ORCHESTRATOR_PLAN_RECORDS_SLOT.read(state))
     if STATED_SCOPE_STATE_KEY in state:
-        raw = state[STATED_SCOPE_STATE_KEY]
+        raw = STATED_SCOPE_SLOT.read(state)
         record = StatedScopeRecord.model_validate(raw) if raw else None
         reading = record.readings.get(record.words) if record is not None else None
-        conversation.turn_projection_asked = reading is not None and reading.projection
+        conversation.turn.projection_asked = reading is not None and reading.projection
     if ORCHESTRATOR_SEARCHES_KEY in state:
-        conversation.turn_readings = list(state[ORCHESTRATOR_SEARCHES_KEY] or [])
+        conversation.turn.readings = list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
     if ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY in state:
-        conversation.turn_skills = dict(state[ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY] or {})
+        conversation.turn.skills = dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state))
+    # The spec blocks, price decisions and defaulted series are read as stored,
+    # with `or {}`: their slots load with `view_of`, which raises on or wraps a
+    # stored value of another type that `or {}` hands on.
     if ORCHESTRATOR_SPECS_KEY in state:
-        conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
+        conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
     # A card's unit change may have added to them this turn.
-    conversation.turn_price_decisions = merged_decisions(
-        conversation.turn_price_decisions,
+    conversation.turn.price_decisions = merged_decisions(
+        conversation.turn.price_decisions,
         lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}),
     )
-    conversation.turn_unit_defaults = merged_links(
-        conversation.turn_unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
+    conversation.turn.unit_defaults = merged_links(
+        conversation.turn.unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
     )
     if ORCHESTRATOR_APPLIED_KEY in state:
-        conversation.turn_applied_choice = dict(state[ORCHESTRATOR_APPLIED_KEY] or {})
-    if reset := state.get(ORCHESTRATOR_CHAIN_RESET_KEY):
-        conversation.turn_usage.history_chain = f"reset:{reset}"
-        conversation.turn_usage.carried_tokens = None
+        conversation.turn.applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))
+    if reset := ORCHESTRATOR_CHAIN_RESET_SLOT.read(state):
+        conversation.turn.usage.history_chain = f"reset:{reset}"
+        conversation.turn.usage.carried_tokens = None
 
 
 def set_aside_question(cursor: Cursor) -> str | None:
     """The user's words turn `cursor` ended on when it closed `done` with
     its plan card set aside for them, a different question
     (`harness.turn.slots.keys.NEW_QUESTION_KEY`), else `None`."""
-    typed = cursor.state.get(NEW_QUESTION_KEY)
+    typed = NEW_QUESTION_SLOT.read(cursor.state)
     if cursor.status is TurnStatus.DONE and isinstance(typed, str) and typed:
         return typed
     return None
@@ -490,7 +472,7 @@ def record_closed_turn(conversation: ConversationState, cursor: Cursor) -> str:
     keep_turn_records(conversation, cursor.state)
     error = closed_turn_error(cursor)
     carry_lost = (
-        cursor.status is TurnStatus.DONE and cursor.state.get(ORCHESTRATOR_CARRIES_KEY) is True
+        cursor.status is TurnStatus.DONE and ORCHESTRATOR_CARRIES_SLOT.read(cursor.state) is True
     )
     conversation.close_turn(
         final_text="",

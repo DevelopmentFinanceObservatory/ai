@@ -25,7 +25,6 @@ from analysis_mcp.digest.header import (
     render_header_digest,
     render_summary_digest,
 )
-from analysis_mcp.digest.shared import FRAME_REFERENCE_PREFIX
 from analysis_mcp.summary.checks import VerbSummary
 from dfo_client_contract import rule
 from dfo_client_contract.analysis_summary import DETAIL_OMITTED_MEMBER, LIST_CAP, bound_summary
@@ -148,13 +147,13 @@ def test_a_summary_states_its_role_keys_exclusions_and_time_only_where_it_holds_
 ) -> None:
     """A minimal header states the frame's role keys by count, its exclusions by rows
     and its time and derived marker not at all, so its `verb_result` states the first
-    three as unknown and its digest names the derived marker as not stated; a header
+    three as unknown, and its digest says nothing of what it does not state; a header
     keeps them as given."""
     bounded = _BY_NAME[name]["bounded"]
     summary = VerbSummary.parse(bounded)
     result = summary.verb_result()
 
-    assert ("derived marker" in render_summary_digest(summary)) == (not stated)
+    assert "not stated" not in render_summary_digest(summary)
 
     assert all(
         (getattr(result, member) is not None) == stated
@@ -186,109 +185,104 @@ def test_a_header_past_the_total_budget_states_the_results_warnings_and_counts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A normal summary's warnings sit in its result; the header digest it falls back
-    to states them with their count, the caller's heading, and the counts every
-    header states."""
+    to states them with their count and the result's row count, under the verb's name."""
     warnings = [f"warning {at}" for at in range(LIST_CAP + 5)]
     bounded = dict(_BY_NAME["sum-of"]["bounded"])
     bounded["bounded"] = {**bounded["bounded"], "warnings": warnings}
     summary = VerbSummary.parse(bounded)
     monkeypatch.setattr(digest_header, "DIGEST_MAX_CHARS", 1)
 
-    digest = render_summary_digest(summary, heading="sum_of_custom")
+    digest = render_summary_digest(summary)
 
     assert [line for line in digest.splitlines() if line.startswith("  - warning")] == [
         f"  - {warning}" for warning in warnings[:LIST_CAP]
     ]
     assert f"  ... {len(warnings)} warnings in all" in digest
-    assert digest.startswith(f"sum_of_custom: {summary.rows} row(s)")
-    assert f"{summary.stat_var_count} StatVar(s)" in digest
+    assert digest.startswith(f"Sum result of {summary.rows} rows.")
 
 
-_ODA = "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
-_GNI = "dcid:Amount_EconomicActivity_GrossNationalIncome"
-_FRA = "financingProvider=country/FRA"
-_GBR = "financingProvider=country/GBR"
-_EACH = "each cell pairs one StatVar from each side"
+_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+_GNI = "Amount_EconomicActivity_GrossNationalIncome"
 
 
 @pytest.mark.parametrize(
-    ("name", "label"),
+    ("name", "label", "pairing"),
     [
         (
             "paired-compare-same-stat-vars",
-            f"difference in each of 25 StatVars (dcid:Sv00 and 24 more), {_FRA} minus {_GBR}, "
-            "member by member",
+            "country/FRA minus country/GBR (right minus left), recipient by recipient",
+            None,
         ),
         (
             "paired-compare-crossed-stat-vars",
-            f"2 StatVars (dcid:SvA and dcid:SvB) ({_FRA}) minus "
-            f"2 StatVars (dcid:SvA and dcid:SvB) ({_GBR}); {_EACH}, never the same one, "
-            "member by member",
+            "SvA and SvB (country/FRA) minus SvA and SvB (country/GBR) (right minus left), "
+            "recipient by recipient",
+            "The two sides measure different things in every cell.",
         ),
         (
             "paired-sum-of-some-stat-vars",
-            f"dcid:SvA ({_GBR}) plus 2 StatVars (dcid:SvA and dcid:SvB) ({_FRA}); "
-            f"{_EACH}, the same one in 4 of 6 cells, member by member",
+            "SvA (country/GBR) plus SvA and SvB (country/FRA), recipient by recipient",
+            "The two sides measure the same thing in 4 of 6 cells.",
         ),
         (
             "compare-stat-var-changes",
-            f"2 StatVars ({_GNI} and {_ODA}) (reporter=dcid:R01) minus {_ODA} "
-            f"(reporter=dcid:R00); {_EACH}, the same one in 5 of 10 cells",
+            f"{_GNI} and {_ODA} (dcid:R01) minus {_ODA} (dcid:R00) (right minus left)",
+            "The two sides measure the same thing in 5 of 10 cells.",
         ),
-        ("sum-of-two-donors", f"sum of {_ODA}, {_GBR} plus {_FRA}"),
+        ("sum-of-two-donors", "country/GBR plus country/FRA, 2019 to 2022", None),
     ],
     ids=["all", "crossed", "some", "un-keyed some", "un-keyed sum of two donors"],
 )
 def test_a_two_sided_label_reads_the_engines_same_stat_var_cell_count(
-    name: str, label: str
+    name: str, label: str, pairing: str | None
 ) -> None:
-    """A `compare` or `sum_of` label names the StatVars once when every cell pairs one
-    StatVar with itself, else each side's with its entities, joined by the verb's
-    operation, and how often each cell pairs the same StatVar, as the engine's
+    """A `compare` or `sum_of` label names no StatVar when every cell pairs one StatVar
+    with itself, else each side's with its entities, joined by the verb's operation; a
+    sentence says how often each cell pairs the same StatVar, as the engine's
     `same_stat_var_cell_count` states."""
     digest = render_summary_digest(VerbSummary.parse(_BY_NAME[name]["bounded"]))
-    assert f": {label}\n" in digest
+    assert digest.startswith(label)
+    assert ("The two sides measure" in digest) == (pairing is not None)
+    if pairing is not None:
+        assert pairing in digest.splitlines()
 
 
-def test_a_digest_past_the_total_budget_renders_its_header_and_logs_an_error(
+def test_a_digest_past_the_total_budget_renders_its_header_and_logs_a_warning(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A verb digest longer than `DIGEST_MAX_CHARS` falls back to the header digest:
-    whole lines, the frame reference and identity kept, only the header's own cells
-    named, an error logged."""
+    whole lines, only the header's own cells named, a warning logged."""
     summary = VerbSummary.parse(_BY_NAME["share-of-keyed"]["bounded"])
     full = render_full_summary_digest(summary)
-    full_cells = digest_cells(summary)[1]
     monkeypatch.setattr(digest_header, "DIGEST_MAX_CHARS", len(full) - 1)
 
-    with caplog.at_level(logging.ERROR, logger="analysis_mcp.digest.header"):
+    with caplog.at_level(logging.WARNING, logger="analysis_mcp.digest.header"):
         text, cells = digest_cells(summary)
     logged = [(record.levelno, getattr(record, "digest_chars", None)) for record in caplog.records]
 
-    assert logged == [(logging.ERROR, len(full))]
+    assert logged == [(logging.WARNING, len(full))]
     assert text == render_header_digest(summary) == render_summary_digest(summary)
-    assert f"{FRAME_REFERENCE_PREFIX}{summary.spec_id}," in text
-    # The header names only the cells of its exclusions, none of the shares.
-    assert len(cells) < len(full_cells)
-    assert all(value in text for _, value in cells)
+    # The header names no cell: its exclusions are counted, and it shows no share.
+    assert cells == []
 
 
 def test_a_digest_that_fits_unlabelled_but_not_labelled_renders_its_header_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The fallback is decided once, on the unlabelled digest widened to every named
-    cell at `MAX_LABEL_CHARS`: the digest and its cells agree, with one error logged."""
-    summary = VerbSummary.parse(_BY_NAME["share-of-keyed"]["bounded"])
+    cell at `MAX_LABEL_CHARS`: the digest and its cells agree, with one warning logged."""
+    summary = VerbSummary.parse(_BY_NAME["rank-pooled-recipients"]["bounded"])
     full = render_full_summary_digest(summary)
+    assert digest_cells(summary)[1], "the digest names cells, so labels can widen it"
     monkeypatch.setattr(digest_header, "DIGEST_MAX_CHARS", len(full) + 1)
 
-    with caplog.at_level(logging.ERROR, logger="analysis_mcp.digest.header"):
+    with caplog.at_level(logging.WARNING, logger="analysis_mcp.digest.header"):
         text, cells = digest_cells(summary)
 
     assert len(full) <= digest_header.DIGEST_MAX_CHARS
     assert text == render_header_digest(summary)
     assert all(value in text for _, value in cells)
-    assert [record.levelno for record in caplog.records] == [logging.ERROR]
+    assert [record.levelno for record in caplog.records] == [logging.WARNING]
 
 
 def test_a_rank_digest_header_states_the_pooled_parties_as_a_maximum() -> None:
@@ -296,10 +290,10 @@ def test_a_rank_digest_header_states_the_pooled_parties_as_a_maximum() -> None:
     summary = VerbSummary.parse(vector["bounded"])
 
     text = render_summary_digest(summary)
-    header = text.split("\n", 1)[0]
 
-    assert "up to 3 recipients" in header
-    assert len(header) <= 200  # the harness's step lead keeps the first 200 characters
+    assert "Each provider's figure adds up its flows to as many as 3 recipients." in (
+        text.splitlines()
+    )
     assert summary.result is not None
     pooled = summary.result.pooled_parties.shown[0]
     assert (pooled.role, pooled.count) == ("financingRecipient", 3)

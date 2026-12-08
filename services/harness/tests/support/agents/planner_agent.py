@@ -50,9 +50,9 @@ from harness.plan.search.envelope import (
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    PIN_SOURCES_SLOT,
     PinSource,
     period_window,
-    save_pin_sources,
 )
 from harness.plan.terms.records import (
     GroupBy,
@@ -225,7 +225,7 @@ _ACCOUNTS = dict.fromkeys((CRS, IMPUTED, DAC2A, NEW_FLOWS), PROVIDER_ACCOUNT)
 def _hold_ghana_sources(ctx: _FakeToolContext, *, datasets: tuple[str, str], held_as: str) -> None:
     """Put the two Ghana sources, of `datasets` in turn, where `held_as` says the turn holds them.
 
-    `shown`: blocks the planner was shown (`pin_sources`). `found`: sources the
+    `shown`: blocks the planner was shown (`PIN_SOURCES_SLOT`). `found`: sources the
     translator's search recorded, as a referral's candidates are.
     """
     held = [
@@ -245,7 +245,7 @@ def _hold_ghana_sources(ctx: _FakeToolContext, *, datasets: tuple[str, str], hel
         )
     ]
     if held_as == "shown":
-        save_pin_sources(
+        PIN_SOURCES_SLOT.write(
             ctx.state,
             {
                 source.spec_id: PinSource(
@@ -424,7 +424,7 @@ def _over_period(block: dict[str, Any], period: Period) -> str:
 
 def _show_blocks(ctx: _FakeToolContext, *blocks: dict[str, Any]) -> None:
     """Record each of `blocks` as a settled answer the planner was shown this entry."""
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state, {block["spec_id"]: PinSource(block=block, settled=True) for block in blocks}
     )
 
@@ -935,4 +935,4 @@ _GROSS_2020 = "spec_" + "6" * 32
 
 def _show_block(ctx: _FakeToolContext, block: dict[str, Any]) -> None:
     """Record `block` as a settled answer the planner was shown this entry."""
-    save_pin_sources(ctx.state, {block["spec_id"]: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: PinSource(block=block, settled=True)})

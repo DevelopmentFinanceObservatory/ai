@@ -57,11 +57,10 @@ from string import Template
 from typing import Any
 from urllib.parse import urlsplit
 
+from common.mcp.meta_keys import COMPONENT_META_KEY, VIEW_SHELL_META_KEY, VIEW_STATE_META_KEY
 from prefab_ui.app import PrefabApp
 from prefab_ui.components import Component
 from prefab_ui.renderer import get_renderer_csp, get_renderer_html
-
-from presentation_mcp.assembler.contract import VIEW_SHELL_META_KEY, VIEW_STATE_META_KEY
 
 _FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
 
@@ -414,6 +413,7 @@ def _hydration_config(base_url: str, *, public: bool = False) -> dict[str, Any]:
     return {
         "viewStateKey": VIEW_STATE_META_KEY,
         "viewShellKey": VIEW_SHELL_META_KEY,
+        "componentKey": COMPONENT_META_KEY,
         "reread": PUBLIC_REREAD if public else OWN_REREAD,
         "rereadDeadlineMs": _REREAD_DEADLINE_MS,
         "notice": notice_view(_HYDRATION_NOTICE, base_url=base_url),

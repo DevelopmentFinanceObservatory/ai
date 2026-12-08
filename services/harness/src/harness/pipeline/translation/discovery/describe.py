@@ -16,7 +16,8 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import stat_var_count, stat_var_count_is_floor
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import SessionState, dataset_of
+from harness.plan.state.plan_slots import dataset_of
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.workflow import SelectedSource
 
 

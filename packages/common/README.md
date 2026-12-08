@@ -68,7 +68,7 @@ presentation-mcp leases each component to the caller that created it, so the cal
 
 ## Refusal text
 
-`refusal_text(message=..., code=..., retry_mode=..., fix=..., retry_after_s=None, preamble=None)` returns the `content` text of a refusal: the message, a blank line, then `code`, `retry_mode`, `fix` and `retry_after_s` when set as one line of compact JSON. A `preamble` comes first when given, followed by a blank line. data-mcp's and analysis-mcp's `to_tool_result` and the harness's combined server all use it, so a client that shows its model only `content` reads the same envelope from each.
+`refusal_text(message, preamble=None)` returns the `content` text of a refusal: the message alone, in prose that names the call to send next and every id or value the model copies from the fix. A `preamble` comes first when given, followed by a blank line. data-mcp's, analysis-mcp's and presentation-mcp's refusals and the harness's combined server all use it. The envelope, code, retry mode and fix, travels in `_meta` under `REFUSAL_META_KEY`, where the combined server and Studio read it.
 
 ## Materialisation store
 

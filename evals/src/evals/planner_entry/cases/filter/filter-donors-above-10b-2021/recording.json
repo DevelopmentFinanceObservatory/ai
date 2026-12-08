@@ -3593,9 +3593,7 @@
           "unit": "US dollars",
           "variable": "official development assistance"
         }
-      ],
-      "question": "Which donors gave more than 10 billion US dollars of ODA in 2021?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "filter-donors-above-10b-2021",

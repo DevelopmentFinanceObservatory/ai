@@ -23,6 +23,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any
 
+from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.moves.rules import GOAL_DESCRIPTION
 from common.service.call_limit import CallDeadline, Clock
 from common.service.supplied_call import supplied_progress
@@ -42,7 +43,7 @@ from data_mcp.get_data.mint import (
 from data_mcp.get_data.models import Breakdown, GetDataScope, entity_dcid
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import EntityCandidate
-from data_mcp.settings import Settings
+from data_mcp.settings import settings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import current_call_budget
 from data_mcp.upstream.errors import UpstreamError
@@ -74,11 +75,8 @@ _deadline_clock: Clock = time.monotonic
 # The combined server sends each call with `place_types` set and lists the tool without
 # it (`server.PUBLIC_SHAPES`), so every public `get_data` frame carries these columns.
 TYPE_COLUMNS = (
-    "Every frame carries place or party types. A frame that names places gets an\n"
-    "observationAbout_type column. A flow frame gets financingProvider_party_kind and\n"
-    "financingRecipient_party_kind: party, residual, or total for a group total such as\n"
-    "Africa, Total. rank, aggregate and share_of read these columns to leave group\n"
-    "totals out and, with place_level, to keep one level of place."
+    "A frame carries observationAbout_type on places, or financingProvider_party_kind and "
+    "financingRecipient_party_kind (party, residual or total) on a flow."
 )
 
 
@@ -108,7 +106,7 @@ async def _breakdown_refusal(
     except ValueError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the capabilities response body could not be parsed as JSON: {exc}"
+                detail=unparsed_detail("capabilities response body", exc)
             )
         )
     if not isinstance(document, dict):
@@ -277,7 +275,7 @@ async def _resolve_entities_or_refuse(
     except (ValueError, KeyError, TypeError) as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the resolve response did not match the shape this service expects: {exc}"
+                detail=shape_mismatch_detail("resolve response", exc)
             )
         )
 
@@ -488,13 +486,13 @@ async def get_data(
         artifact resource is a URI template, listed by
         resources/templates/list and absent from resources/list.
     """
-    settings = Settings()
+    config = settings()
     admission = requested_admission()
     if admission is not None:
         # So a count of a turn's retrievals can leave out the mints no run asked for.
         trace.get_current_span().set_attribute(BACKGROUND_MINT_SPAN_ATTRIBUTE, True)
     budget_deadline_s = current_call_budget().deadline_s
-    deadline_s = settings.get_data_deadline_s if budget_deadline_s is None else budget_deadline_s
+    deadline_s = config.get_data_deadline_s if budget_deadline_s is None else budget_deadline_s
     deadline = CallDeadline.after(deadline_s, clock=_deadline_clock)
     if breakdown is not None and stat_vars == "sum":
         return to_tool_result(
@@ -553,7 +551,7 @@ async def get_data(
         without_party_totals=without_party_totals,
         entity_labels=entity_labels,
         dropped_roles=dropped_roles,
-        settings=settings,
+        settings=config,
         deadline=deadline,
         # A background mint never polls, and its task outlives the request,
         # so it holds no reference to the request's `ctx`.

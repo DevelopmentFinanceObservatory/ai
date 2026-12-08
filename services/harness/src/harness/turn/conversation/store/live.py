@@ -66,16 +66,16 @@ class CarriedHistory:
         its line is written from, then holds the opening the request sent,
         even when the first model call fails and the node's state is
         dropped. Nothing is recorded once the conversation holds another turn
-        or the turn is recorded (`ConversationState.turn_recorded`)."""
+        or the turn is recorded (`TurnDraft.recorded`)."""
         conversation = self.store.current(key.principal, key.conversation_id)
         if (
             conversation is None
             or conversation.turn_index != key.turn_index
-            or conversation.turn_recorded
+            or conversation.turn.recorded
         ):
             return
-        conversation.turn_usage.history_chain = f"reset:{reason}"
-        conversation.turn_usage.carried_tokens = None
+        conversation.turn.usage.history_chain = f"reset:{reason}"
+        conversation.turn.usage.carried_tokens = None
 
 
 def make_canvas_series(store: StudioStore) -> Any:

@@ -57,8 +57,8 @@ class ResultBoundMiddleware(Middleware):
         )
         return to_tool_result(
             ToolRefusal.over_ceiling(
-                detail=f"the {context.message.name} result is {size} bytes of JSON, over "
-                f"the {MAX_RESULT_BYTES}-byte bound on one result",
+                detail=f"the {context.message.name} result is {size:,} bytes, over the "
+                f"{MAX_RESULT_BYTES:,} one result can hold",
                 ceiling_kind=None,
             )
         )

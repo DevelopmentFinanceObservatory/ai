@@ -3774,9 +3774,7 @@
           ],
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -7339,9 +7337,7 @@
           "time": "1960 to 2025",
           "variable": "total official development assistance"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-uk-of-dac-total-oda-over-time",

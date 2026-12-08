@@ -54,7 +54,7 @@ AGGREGATIONS: tuple[str, ...] = ("sum", "mean", "max", "min")
 ALLOW_SPARSE_BREAKDOWNS_DESCRIPTION = (
     "True stops empty cells of a breakdown column (stat_var_<axis>, such as "
     "stat_var_crsPurpose) from failing the coverage check. Set it for a flow that adds up, "
-    "such as aid by purpose, or when a coverage_insufficient refusal's fix names it. "
+    "such as aid by purpose, or when a coverage_insufficient refusal names it. "
     "Empty cells are not read as 0: each aggregation reads only the rows present, so 100 "
     "for one purpose in a year and no row for it the next averages 100, not 50. "
     "Recipients, donors, years and stat_var still count every missing cell."
@@ -340,10 +340,12 @@ def window_order(start: str | RelativeYear | None, end: str | RelativeYear | Non
 
 
 class OrderedThresholdPredicate(BaseModel):
-    """`column <op> value` over an ordered column: `value >= 1_000_000`, or
-    `time_period >= "2015"`, comparing the period string lexically against
-    `time_period`'s own zero-padded `YYYY`/`YYYY-MM`/`YYYY-MM-DD` forms,
-    which sort in true chronological order at every grain. A coarser period
+    """`column <op> value` over an ordered column, `op` one of gt, gte, lt, lte, eq or
+    ne: `{"column": "value", "op": "gte", "value": 1_000_000}`, or
+    `{"column": "time_period", "op": "gte", "value": "2015"}`, comparing the period
+    string lexically against `time_period`'s own zero-padded `YYYY`/`YYYY-MM`/
+    `YYYY-MM-DD` forms, which sort in true chronological order at every grain. A
+    coarser period
     compares at its own start, not its own span, so a `"2015"` row satisfies
     `gt "2014"` but fails `gte "2015-06"`.
 

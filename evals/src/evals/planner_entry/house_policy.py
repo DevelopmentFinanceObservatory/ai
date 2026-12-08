@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from common.apis.client import LiveApisClient
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream.nodes import NodeOutcome
 from data_mcp.upstream.resolution import ResolutionOutcome
 from harness.pipeline.contracts import resolver_digest
@@ -58,7 +58,7 @@ from harness.plan.search.scope_choices import (
     switch_entries,
 )
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import AlignedPin, windowed_pins
+from harness.plan.state.plan_slots import WINDOWED_PINS_SLOT, AlignedPin
 from harness.plan.state.standing import held_sources
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -266,7 +266,7 @@ def plan_sources(
 ) -> dict[str, Any]:
     """The spec block of each of `spec_ids`, the sources a plan reads: the block on
     record in `state` (`harness.plan.state.standing.held_sources`), else, for a copy of a pin over
-    a requirement's window (`harness.plan.state.plan_slots.windowed_pins`), its pin's, else the
+    a requirement's window (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`), its pin's, else the
     block a search in the planner's words answered (`searched`, `SearchWatch.blocks`),
     else the block on record whose identity is the source's (its workflow
     `SelectedSource.identity`) apart from the requested window; `None` for one
@@ -278,7 +278,7 @@ def plan_sources(
     the block it was resubmitted from, which the window does not change.
     """
     held = held_sources(dict(state))
-    copies = windowed_pins(dict(state))
+    copies = WINDOWED_PINS_SLOT.read(dict(state))
     searched = searched or {}
     plan = load_plan(dict(state))
     identities = (

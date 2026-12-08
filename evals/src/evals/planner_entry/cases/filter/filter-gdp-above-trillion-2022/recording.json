@@ -1667,9 +1667,7 @@
           "time": "2022",
           "variable": "GDP"
         }
-      ],
-      "question": "Which countries had a GDP above 1 trillion US dollars in 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "filter-gdp-above-trillion-2022",

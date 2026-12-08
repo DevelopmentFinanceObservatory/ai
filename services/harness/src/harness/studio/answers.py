@@ -33,13 +33,16 @@ from harness.cards.units.offer import (
 )
 from harness.cards.units.place_options import PlaceOptionsReader, RolePlaces
 from harness.graph.seeds import seeds_slot
-from harness.pipeline.stated_scope import LICENCE_STATE_KEY
+from harness.pipeline.stated_scope import LICENCE_SLOT
 from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
 from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.state import ConversationState, tool_error_response
 from harness.turn.slots.asks import CarriedRef, TurnInput
-from harness.turn.slots.keys import APPLY_CHOICE_STATE_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
+from harness.turn.slots.keys import (
+    APPLY_CHOICE_SLOT,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+)
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.cards import ComponentRefIntent, CompositionManifest
 from harness.wire.frames import ElicitationInput, PlanRevisionStaleError
@@ -318,8 +321,8 @@ def _chip_label(conversation: ConversationState, pick: ApplyChoice) -> str | JSO
         if turn.get("assistant") and not turn.get("error")
     ]
     readings = [reading for turn in conversation.turns for reading in turn.get("readings") or ()]
-    if not conversation.turn_recorded:
-        readings.extend(conversation.turn_readings)
+    if not conversation.turn.recorded:
+        readings.extend(conversation.turn.readings)
     if is_count_choice(pick.choice_id):
         refused = _count_chip_refusal(readings, pick, latest=answered[-1:] == [pick.turn])
     else:
@@ -420,9 +423,9 @@ async def card_move(
         move: UnitMove | ChangeMove | tuple[str, str] = unit_move(
             conversation.composition,
             conversation.components,
-            conversation.turn_specs,
+            conversation.turn.specs,
             conversation.turns,
-            conversation.turn_readings,
+            conversation.turn.readings,
             body.apply_unit,
         )
     elif body.apply_change is not None:
@@ -431,7 +434,7 @@ async def card_move(
         move = await change_move(
             conversation.composition,
             conversation.components,
-            conversation.turn_specs,
+            conversation.turn.specs,
             conversation.turns,
             conversation.conversation_id,
             body.apply_change,
@@ -568,7 +571,7 @@ def turn_opening(
     # conversation where it carried one, with the digest's tail; the planner
     # reads the whole digest either way. The arm is the one `begin_turn`
     # fixed for the turn.
-    arm = conversation.turn_usage.history or "digest"
+    arm = conversation.turn.usage.history or "digest"
     carried = (
         conversation.carried_opening(model_name=model_name, loads=loads_as_history)
         if arm == "full"
@@ -592,15 +595,15 @@ def turn_opening(
     # their blocks stay in the conversation (`current_earlier_blocks`).
     ledger = conversation.prior_ledger_state()
     if ledger:
-        state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = ledger
+        ORCHESTRATOR_PRIOR_LEDGER_SLOT.write(state, ledger)
     # The conversation's licence to read partly reported and projected
     # years, which the turn's read of the user's words updates and
     # `keep_turn_records` keeps back.
     if conversation.licence:
-        state[LICENCE_STATE_KEY] = dict(conversation.licence)
+        LICENCE_SLOT.write(state, dict(conversation.licence))
     if body.apply_choice is not None:
         # `graph.seed` applies the chip, and the turn neither searches nor plans.
-        state[APPLY_CHOICE_STATE_KEY] = body.apply_choice.model_dump(mode="json")
+        APPLY_CHOICE_SLOT.write(state, body.apply_choice.model_dump(mode="json"))
     return inputs.model_dump(mode="json"), state, text
 
 

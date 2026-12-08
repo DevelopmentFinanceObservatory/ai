@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.search.answer import render_answer
+from data_mcp.search.answer import CANDIDATE_CAP, ambiguous_entities, render_answer
 from data_mcp.search.digest import render_digest
 
 from ..support.digest_corpus import CASES
@@ -219,7 +219,7 @@ def test_diagnostics_warnings_sit_beside_the_parts() -> None:
     )
 
     assert render_answer(envelope)["warnings"] == [
-        {"code": "time_window_defaulted", "message": "no time was given", "spec_id": "s"}
+        {"code": "time_window_defaulted", "message": "No time was given", "spec_id": "s"}
     ]
 
 
@@ -241,12 +241,12 @@ def test_a_mixed_envelope_states_its_status_and_each_part() -> None:
     ]
 
 
-def test_skill_ids_sit_beside_the_parts_in_the_digests_order_and_under_its_cap() -> None:
+def test_skill_ids_sit_beside_the_parts_in_the_digests_order_every_one_of_them() -> None:
     skill_ids = [f"skill-{index}" for index in range(7)]
     envelope = _envelope("definite", spec=_with_skills(_spec(), *skill_ids))
     envelope["skills"] = {skill_id: _skill(skill_id, "x") for skill_id in skill_ids}
 
-    assert render_answer(envelope)["skills"] == skill_ids[:5]
+    assert render_answer(envelope)["skills"] == skill_ids
 
 
 def test_an_envelope_without_skills_has_no_skills_key() -> None:
@@ -271,7 +271,7 @@ def test_the_answer_states_only_what_the_digest_states(name: str, envelope: dict
             assert spec["spec_id"] in digest
             assert not spec["label"] or spec["label"] in digest
             assert "measure" not in spec or spec["measure"] in digest
-            assert "member_count" not in spec or f"{spec['member_count']:,} StatVar" in digest
+            # `member_count` stays as data; the digest no longer prints the count.
             assert "counted_as" not in spec or f"Counted as {spec['counted_as']}" in digest
             for alternative in spec.get("alternatives", []):
                 assert f"{alternative['label']} [{alternative['spec_id']}]" in digest
@@ -291,3 +291,81 @@ def test_a_recorded_single_part_answer_is_a_small_fraction_of_its_envelope(name:
 
     assert _size(answer) < _SINGLE_PART_ANSWER_BUDGET_BYTES
     assert _size(answer) * 10 < _size(envelope)
+
+
+def _congo(ref: str, label: str) -> dict[str, Any]:
+    return {"ref": ref, "label": label, "kind": "country"}
+
+
+def _settling(ref: str, role_text: str | None, *, choice: int | None = 0) -> dict[str, Any]:
+    entity = {"text": "Congo", "dcid": ref, **({"role_text": role_text} if role_text else {})}
+    option: dict[str, Any] = {
+        "mentions": ["Congo"],
+        "data_query": {"kind": "parsed", "parts": [{"entities": [entity]}]},
+    }
+    if choice is not None:
+        option["entity_choice"] = choice
+    return option
+
+
+@pytest.mark.parametrize(
+    ("options", "sentence_role", "role"),
+    [
+        ([_settling("country/COD", "to"), _settling("country/COG", "to")], None, "to"),
+        ([_settling("country/COD", None, choice=None)], "destination", "destination"),
+        # Rows naming two roles settle nothing; the sentence's slot does.
+        ([_settling("country/COD", "to"), _settling("country/COG", "from")], "origin", "origin"),
+        ([], None, None),
+    ],
+    ids=["option-role", "sentence-role", "options-disagree", "none"],
+)
+def test_an_ambiguous_entity_takes_its_role_from_the_rows_that_settle_it(
+    options: list[dict[str, Any]], sentence_role: str | None, role: str | None
+) -> None:
+    plan = [{"kind": "slot", "text": "Congo", "role": sentence_role, "entity_choice": 0}]
+    part = _part(
+        "no_data",
+        sentence_plan=plan if sentence_role else [],
+        no_data={
+            "reason": "entity_ambiguous",
+            "category": "unresolved",
+            "ambiguous_entities": [
+                {
+                    "text": "Congo",
+                    "candidates": [
+                        _congo("country/COD", "Congo [DRC]"),
+                        _congo("country/COG", "Congo [Republic]"),
+                    ],
+                }
+            ],
+            "options": options,
+        },
+    )
+
+    assert ambiguous_entities(part) == [
+        {
+            "text": "Congo",
+            "role": role,
+            "candidates": [
+                {"label": "Congo [DRC]", "dcid": "country/COD"},
+                {"label": "Congo [Republic]", "dcid": "country/COG"},
+            ],
+        }
+    ]
+
+
+def test_ambiguous_entity_candidates_are_capped_with_a_count_of_the_rest() -> None:
+    candidates = [_congo(f"country/C{n}", f"C{n}") for n in range(CANDIDATE_CAP + 2)]
+    part = _part(
+        "no_data",
+        no_data={"ambiguous_entities": [{"text": "C", "candidates": candidates}]},
+    )
+
+    (entity,) = ambiguous_entities(part)
+
+    assert len(entity["candidates"]) == CANDIDATE_CAP
+    assert entity["more"] == 2
+    digest = render_digest(_envelope("no_data", no_data=part["no_data"]))
+    assert f'"C" could mean any of {CANDIDATE_CAP + 2} places or parties.' in digest
+    assert "country/C0" not in digest
+    assert "name each counted one more precisely" in digest
