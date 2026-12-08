@@ -953,7 +953,8 @@ async def _post_mint(
     An outside call takes its slot in `_mint_ledger` first (`_admit_external_mint`),
     waiting for one when every slot is held, and registers its POST only once admitted,
     so no other call joins a POST that may never be sent. A POST of the same request
-    that opens during the wait ends the wait, and the call joins it.
+    that opens during the wait ends the wait, and the call joins it. So does the gate
+    shutting, seen when the wait next wakes, and the call refuses `mint_not_sent`.
 
     The POST runs in a task of its own (`_OpenPost`) with the call's context, so apis
     sees the caller that sent it, and this call waits on it like any call that joins
@@ -1022,8 +1023,8 @@ async def _post_mint(
             slot_wait_ends=slot_wait_ends,
         )
         if not LIFECYCLE.admitting:
-            # The gate shut while this call waited for a slot, and a POST sent now would
-            # outlive the drain.
+            # The gate shut while this call waited for a slot, which ended the wait
+            # without one, and a POST sent now would outlive the drain.
             if isinstance(held, HeldMint):
                 _mint_ledger.release(held)
             held = _not_sent_at_shutdown(spec_id)
@@ -1210,7 +1211,11 @@ async def _admit_external_mint(
             ),
         ),
         clock=deadline.clock,
-        join_open=lambda: _open_post_for(request_key, joins_outside=True) is not None,
+        # A shut gate ends the wait without a slot, before the open POSTs are read, and
+        # `_post_mint` then refuses `mint_not_sent`.
+        join_open=lambda: (
+            not LIFECYCLE.admitting or _open_post_for(request_key, joins_outside=True) is not None
+        ),
     )
 
 

@@ -28,7 +28,10 @@ from common.service.lifecycle import LIFECYCLE
 from data_mcp.frames import series_statistics
 from data_mcp.frames.series_statistics import _TableKey, fetch_series_statistics_table
 from data_mcp.get_data import mint
+from data_mcp.get_data.ledger import HeldMint, MintLedger
 from data_mcp.get_data.manifest import ArtifactEntry
+from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
 from fastmcp.tools import ToolResult
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import CardWithheld, RollingCards, WindowUnread
@@ -348,6 +351,36 @@ async def _mint_post_second_pass(scene: _Scene) -> None:
     _assert_not_sent(await call)
 
 
+async def _mint_post_after_slot(scene: _Scene) -> None:
+    """An outside call queued for the ledger's only slot, whose gate shuts while it
+    waits, stops waiting when the slot frees, takes no slot and registers no POST."""
+    ledger = MintLedger()
+    holder = HeldMint(request_key="holder", started_at=0.0, answer_by=1e12, expires_at=1e12)
+    ledger._held.append(holder)
+    scene.monkeypatch.setattr(mint, "_mint_ledger", ledger)
+    scene.monkeypatch.setattr(mint, "_open_mint_posts", scene.recording({}))
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        call = LIFECYCLE.keep(
+            asyncio.ensure_future(
+                mint._post_mint(
+                    scene.no_calls("upstream"),
+                    _MINT_BODY,
+                    spec_id="spec_a",
+                    settings=DataMcpSettings(),
+                    deadline=CallDeadline.after(42.0),
+                )
+            )
+        )
+    while not ledger._queue:
+        await asyncio.sleep(0)
+    scene.shut()
+
+    ledger.release(holder)
+
+    _assert_not_sent(await call)
+    assert ledger._held == []
+
+
 async def _background_mint(scene: _Scene) -> None:
     scene.shut()
 
@@ -390,6 +423,7 @@ async def _flight(scene: _Scene) -> None:
         _statistics_read,
         _mint_post,
         _mint_post_second_pass,
+        _mint_post_after_slot,
         _background_mint,
         _early_mint_offer,
         _flight,
