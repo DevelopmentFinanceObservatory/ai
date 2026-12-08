@@ -6,7 +6,8 @@ from collections.abc import Mapping, Sequence
 
 from common.mcp.echoed_text import truncate_value
 from common.reading.figures import printed as printed_figure
-from common.reading.figures import printed_share, unit_reading
+from common.reading.figures import printed_operands, unit_reading
+from common.reading.figures import share as share_of_printed
 from dfo_analysis_engine.artifact import Exclusion, Time
 
 from analysis_mcp.digest.shared import (
@@ -24,7 +25,6 @@ from analysis_mcp.digest.shared import (
     percent_unit,
     periods_left_out_lines,
     printed,
-    printed_values,
     result_warnings_block,
     separated,
     shown_warnings,
@@ -69,30 +69,30 @@ def _whole_words(result: ShareOfFacts) -> str:
 
 def _share_texts(
     shares: Sequence[PeriodShare], result: ShareOfFacts
-) -> tuple[dict[tuple[float, float], str], dict[float, str], dict[float, str]]:
-    """Each share's per cent, part value and whole value, each value printed once. A
-    per cent is the exact part over the exact whole (`printed_share`), so a part
-    smaller than its whole never reads as all of it; per cents are keyed by their part
-    and whole."""
+) -> dict[tuple[float, float], tuple[str, str, str]]:
+    """Each share's per cent, part and whole, keyed by its part and whole. A part and a
+    whole in one unit print as the operands of their difference (`printed_operands`),
+    widening until they differ, so a part below its whole prints below it; in two
+    units each prints on its own. A per cent is `share` of the printed part over the
+    printed whole, so it agrees with the figures beside it, or the stated per cent
+    where either prints as no value or the whole as zero."""
     part_unit = unit_reading(result.numerator_resolved_unit)
     whole_unit = unit_reading(result.denominator_resolved_unit)
-    parts = printed_values([share.numerator_value for share in shares], unit=part_unit)
-    wholes = printed_values([share.denominator_value for share in shares], unit=whole_unit)
-    stated = {(s.numerator_value, s.denominator_value): s.percent for s in shares}
-
-    def per_cent(pair: tuple[float, float]) -> str:
-        """The exact part over the exact whole, or the stated per cent where either is
-        no finite number or the whole is zero."""
-        derived = printed_share(*pair, unit=part_unit, whole_unit=whole_unit)
+    texts: dict[tuple[float, float], tuple[str, str, str]] = {}
+    for stated in shares:
+        pair = (stated.numerator_value, stated.denominator_value)
+        if part_unit == whole_unit:
+            part, whole = printed_operands(list(pair), unit=part_unit, toward="difference").operands
+        else:
+            part = printed_figure(pair[0], unit=part_unit)
+            whole = printed_figure(pair[1], unit=whole_unit)
+        derived = share_of_printed(part, whole)
         if derived.amount is None:
-            return printed_figure(stated[pair], unit=percent_unit()).text
-        return derived.text
-
-    return (
-        {pair: per_cent(pair) for pair in stated},
-        {value: printed.text for value, printed in parts.items()},
-        {value: printed.text for value, printed in wholes.items()},
-    )
+            per_cent = printed_figure(stated.percent, unit=percent_unit()).text
+        else:
+            per_cent = derived.text
+        texts[pair] = (per_cent, part.text, whole.text)
+    return texts
 
 
 def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
@@ -103,24 +103,22 @@ def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
     listed = list(shares.shown)
     if shares.count == 1 and listed:
         share = listed[0]
-        percents, parts, wholes = _share_texts(listed, result)
+        per_cent, part_text, whole_text = _share_texts(listed, result)[
+            share.numerator_value, share.denominator_value
+        ]
         return [
-            f"{part}: {percents[share.numerator_value, share.denominator_value]} of {whole} in "
-            f"{share.time_period}, "
-            f"{parts[share.numerator_value]} of {wholes[share.denominator_value]}."
+            f"{part}: {per_cent} of {whole} in {share.time_period}, {part_text} of {whole_text}."
         ]
     if not list_prints(shares):
         ends = [s for s in (result.first_share, result.latest_share) if s is not None]
         listed = list({share.time_period: share for share in ends}.values())
     if not listed:
         return [f"{part}: {counted(shares.count, ('share', 'shares'))} of {whole}."]
-    percents, parts, wholes = _share_texts(listed, result)
+    texts = _share_texts(listed, result)
     lines = [f"{part}'s share of {whole}:"]
-    lines.extend(
-        f"  {share.time_period}: {percents[share.numerator_value, share.denominator_value]}, "
-        f"{parts[share.numerator_value]} of {wholes[share.denominator_value]}"
-        for share in listed
-    )
+    for share in listed:
+        per_cent, part_text, whole_text = texts[share.numerator_value, share.denominator_value]
+        lines.append(f"  {share.time_period}: {per_cent}, {part_text} of {whole_text}")
     if not list_prints(shares):
         span = span_text(listed[0].time_period, listed[-1].time_period)
         lines.append(

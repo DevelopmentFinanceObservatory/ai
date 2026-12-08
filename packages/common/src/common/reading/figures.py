@@ -3,13 +3,12 @@
 A figure prints three significant figures with a scale word (`US$845.5 million`,
 `4.97%`), and a value prints one way wherever it appears, so two values that differ
 past their third figure can print alike. Exact values enter only through the printing
-layer (`printed`, `printed_operands`, `printed_share`), and a figure computed from
-others enters only through the derivation layer (`difference`, `total`,
-`relative_change`), which takes `Printed` figures and nothing else. So every derived
-figure is computed from the printed figures beside it, and may be one unit off the exact
-value in its last digit. A share is the exception: it comes from the exact part and
-whole (`printed_share`), since the printed part of a whole can read as large as the
-printed whole or larger, and a share below 100% never reads 100%.
+layer (`printed`, `printed_operands`), and a figure computed from others enters only
+through the derivation layer (`difference`, `total`, `relative_change`, `share`), which
+takes `Printed` figures and nothing else. So every derived figure is computed from the
+printed figures beside it, and may be one unit off the exact value in its last digit.
+A share below 100% that would round to 100% widens until it reads below it (99.994%
+reads `99.99%`), so a part smaller than its whole never reads as all of it.
 
 Two private functions choose every precision. `_own` gives a figure its own three
 figures. `_lay_out` gives a set of operands one: operands within ten times of the
@@ -32,7 +31,7 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
+from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal, NamedTuple
 
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
@@ -596,32 +595,6 @@ def printed_operands(
     return _operands(values, unit=unit, toward=toward, beside=beside)
 
 
-def printed_share(
-    part: float, whole: float, *, unit: UnitReading, whole_unit: UnitReading | None = None
-) -> Printed:
-    """`part`, in `unit`, as a per cent of `whole`, in `whole_unit` (else `unit`), from
-    the exact values in base units, rounded once to three figures.
-
-    A share below 100% in magnitude never reads 100%: one that would round up to it
-    reads at its three figures rounded toward zero (99.994% reads `99.9%`), so a part
-    smaller than its whole never reads as all of it. No value when `whole` is zero or
-    either is no finite number. A `Decimal` raises `TypeError`.
-    """
-    _refuse_decimal([part, whole])
-    if not _finite(part) or not _finite(whole) or not whole:
-        return _no_value(_PERCENT)
-    numerator = _CONTEXT.multiply(_effective(part, unit), Decimal(100))
-    exact = _CONTEXT.divide(numerator, _effective(whole, whole_unit or unit))
-    figure = _ratio(exact)
-    hundred = Decimal(100)
-    if figure.amount is not None and abs(exact) < hundred <= abs(figure.amount):
-        exponent = _three(abs(exact), 0, _PERCENT.kind)
-        step = Decimal(1).scaleb(exponent)
-        amount = exact.quantize(step, rounding=ROUND_DOWN, context=_CONTEXT)
-        return _sealed(amount, unit=_PERCENT, exponent=exponent, word=0)
-    return figure
-
-
 # The derivation layer.
 
 
@@ -657,7 +630,7 @@ def _derived(amount: Decimal, operands: Sequence[Printed], *, unit: UnitReading)
 
 
 def _ratio(amount: Decimal) -> Printed:
-    """A per cent, rounded once to its own three figures."""
+    """A per cent computed from printed figures, rounded once to its own three figures."""
     word, exponent = _own(amount, _PERCENT.kind)
     return _sealed(_round_at(amount, exponent), unit=_PERCENT, exponent=exponent, word=word)
 
@@ -694,6 +667,27 @@ def relative_change(first: Printed, latest: Printed) -> Printed:
     if not first.amount or latest.amount is None:
         return _no_value(_PERCENT)
     return _ratio(_CONTEXT.divide((latest.amount - first.amount) * 100, first.amount))
+
+
+def share(part: Printed, whole: Printed) -> Printed:
+    """`part` as a per cent of `whole`, from the printed figures, rounded once to three
+    figures. A ratio below 100% in magnitude that rounds to 100% widens a digit at a
+    time until it reads below it (18.007 of 18.008 reads `99.99%`), by at most
+    `_MAX_WIDENING` digits; past the cap it reads no value. No value when `whole` reads
+    zero or either reads no value."""
+    _checked(part, whole)
+    if part.amount is None or not whole.amount:
+        return _no_value(_PERCENT)
+    exact = _CONTEXT.divide(part.amount * 100, whole.amount)
+    figure = _ratio(exact)
+    hundred = Decimal(100)
+    if figure.amount is None or not abs(exact) < hundred <= abs(figure.amount):
+        return figure
+    three = _three(abs(exact), 0, _PERCENT.kind)
+    for exponent in range(three - 1, three - _MAX_WIDENING - 1, -1):
+        if abs(amount := _round_at(exact, exponent)) < hundred:
+            return _sealed(amount, unit=_PERCENT, exponent=exponent, word=0)
+    return _no_value(_PERCENT)
 
 
 # Text.
