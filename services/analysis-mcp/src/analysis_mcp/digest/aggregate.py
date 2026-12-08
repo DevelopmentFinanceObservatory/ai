@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from common.reading.figures import SeriesPoint, UnitReading, series_summary
 from dfo_analysis_engine.artifact import Exclusion, Time
 from dfo_analysis_engine.time_grain import span_label
 
@@ -58,6 +59,21 @@ def _group_line(summary: GroupSummary, *, value: str, period_label: str | None) 
     return f"  {key_text(summary.group_key)}: {value}{note}"
 
 
+def _series_text(groups: Sequence[GroupSummary], *, unit: UnitReading) -> str:
+    """Groups keyed by period alone read as one series over time (`series_summary`):
+    its first and latest values, its lowest and highest, and the change between the
+    endpoints, each with its period."""
+    points = sorted(
+        (SeriesPoint(summary.group_key[0][1], summary.value) for summary in groups),
+        key=lambda point: point.period,
+    )
+    lowest = min(points, key=lambda point: point.value)
+    highest = max(points, key=lambda point: point.value)
+    return series_summary(
+        first=points[0], latest=points[-1], lowest=lowest, highest=highest, unit=unit
+    )
+
+
 def _reduced(aggregation: str) -> tuple[str, tuple[str, str]]:
     """The heading word and the nouns of an aggregation's values."""
     words = {
@@ -83,7 +99,9 @@ def render_aggregate_digest(
     """Render `result` (the `AggregateFacts` the analysis runner's reply states) into
     the digest text a successful `aggregate` tool call returns: `Sum by provider, 2024:
     29 sums`, then one line per group when the list is whole, or its count and what it
-    varies by. Coverage reads only below full."""
+    varies by. Groups keyed by period alone, held whole, are one series over time, so
+    the first line states it as a trend does (`_series_text`) before the list of
+    periods. Coverage reads only below full."""
     word, nouns = _reduced(aggregation)
     unit = unit_of(result.resolved_unit, derived)
     groups = result.group_summaries
@@ -107,6 +125,16 @@ def render_aggregate_digest(
         )
         at = f" in {summary.value_period}" if summary.value_period else ""
         sections.append(f"{word}, {window}: {values[summary.value]}{at}.")
+    elif tuple(group_by) == (_PERIOD_COLUMN,) and groups.complete and len(shown) > 1:
+        periods = sorted(summary.group_key[0][1] for summary in shown)
+        window = period or f", {span_text(periods[0], periods[-1])}"
+        sections.append(f"{word}{by}{window}: {_series_text(shown, unit=unit)}.")
+        if list_prints(groups):
+            sections.append(f"The {counted(groups.count, nouns)}:")
+            sections.extend(
+                _group_line(summary, value=values[summary.value], period_label=result.period_label)
+                for summary in sorted(shown, key=lambda summary: summary.group_key[0][1])
+            )
     elif list_prints(groups):
         sections.append(f"{word}{by}{period}: {counted(groups.count, nouns)}")
         sections.extend(

@@ -2787,6 +2787,41 @@ def test_control_characters_are_escaped_through_group_key_unit_warning_and_exclu
 
 # Ethiopia's 2021 ODA from donors, in USD millions: two countries, one private foundation and
 # a group total holding the two countries, which a sum leaves out.
+# France's yearly biodiversity ODA, 2005 to 2024, in US dollars, as `total_by` summed it.
+_FRANCE_BIODIVERSITY = (
+    7158839.0, 11501970.0, 18041860.0, 32158426.0, 23775650.0, 26736095.0, 22663121.0,
+    21247587.0, 94198483.0, 211975084.0, 6573928.0, 25656646.0, 124030354.0, 16577830.0,
+    31278987.0, 32993509.0, 322858428.0, 104011160.0, 75348307.0, 129001756.0,
+)  # fmt: skip
+
+
+def test_a_sum_by_period_alone_reads_as_a_series_over_time() -> None:
+    """A sum by period is one series, so its first line, the line a `run_steps` step
+    line shows, states its endpoints, extremes and change rather than a count of sums."""
+    summaries = tuple(
+        GroupSummary(
+            group_key=(("time_period", str(year)),),
+            value=value,
+            row_count=1,
+            time_period_min=str(year),
+            time_period_max=str(year),
+        )
+        for year, value in reversed(list(enumerate(_FRANCE_BIODIVERSITY, start=2005)))
+    )
+    digest = render_aggregate_digest(
+        group_by=("time_period",),
+        aggregation="sum",
+        result=_result(group_summaries=summaries, expected_cell_count=20),
+    )
+    lines = digest.splitlines()
+    assert lines[0] == (
+        "Sum by period, 2005 to 2024: first US$7.16 million (2005), latest US$129.0 million "
+        "(2024), lowest US$6.57 million (2015), highest US$322.9 million (2021); change "
+        "+US$121.8 million (+1,700%)."
+    )
+    assert lines[1:4] == ["The 20 sums:", "  2005: US$7.16 million", "  2006: US$11.5 million"]
+
+
 _DONORS = {
     "country/FRA": (OFFICIAL, 120.0),
     "country/DEU": (OFFICIAL, 200.0),
