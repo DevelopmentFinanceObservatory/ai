@@ -334,7 +334,9 @@ def _partitioned_block(
                 within=within,
             )
         )
-        if totals := _totals_line(partition, figures, kept=partition.count, nouns=nouns):
+        if totals := _totals_line(
+            partition, figures, kept=partition.count, nouns=nouns, shown=len(group)
+        ):
             lines.append(f"    {totals}")
     return lines
 

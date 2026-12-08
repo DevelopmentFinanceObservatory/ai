@@ -38,7 +38,7 @@ from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.combined import CHILDREN
 from harness.public_mcp.ops.executor import OpResult, op_result, verb_handler
 from harness.public_mcp.ops.refusals import narrowed, public_envelope, public_message, stamped
-from harness.public_mcp.ops.stated import PickRefusal, resolve
+from harness.public_mcp.ops.stated import PickRefusal, _phrase, resolve
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.server.parent import _RecordReads
 from harness.public_mcp.tools.steps import macros
@@ -1488,3 +1488,18 @@ async def test_share_of_total_reads_a_store_miss_frame_once_per_public_call(
     assert result.expansion == ("describe_frame", "share_of")
     assert executor.roots == [(ETH["spec_id"], ETH["content_version"])]
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    ("verb", "columns", "phrase"),
+    [
+        ("rank", ("financingProvider",), "ranking of providers"),
+        ("rank", ("sector",), "ranking of sector"),
+        ("aggregate", ("sector",), "total by sector and period"),
+    ],
+    ids=["role column", "column with no role", "aggregate over a column with no role"],
+)
+def test_a_stated_call_reads_a_column_with_no_role_by_its_key(
+    verb: Any, columns: tuple[str, ...], phrase: str
+) -> None:
+    assert _phrase(verb, columns) == phrase
