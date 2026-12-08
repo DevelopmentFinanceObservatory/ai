@@ -1209,16 +1209,19 @@ def _level_nouns(types: Sequence[str]) -> list[str]:
 def _place_levels(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
     """`fix` with the place type column and its Data Commons types replaced by the
     levels the places sit at, in nouns (`place_levels`), where the row names them: a
-    model reads the levels and the `place_level` to keep, and filters on no type."""
+    model reads the levels and the `place_level` to keep, and filters on no type. Types
+    whose places read as one noun keep the column and the types, which the nouns
+    would not tell apart."""
     if row is None or "place_levels" not in row.data:
         return fix
     types = fix.get("types")
     if fix.get("column") != type_column(PLACE_ROLE) or not isinstance(types, list | tuple):
         return fix
-    if not types:
+    nouns = _level_nouns([str(cell) for cell in types])
+    if len(nouns) < 2:
         return fix
     del fix["column"], fix["types"]
-    fix["place_levels"] = _level_nouns([str(cell) for cell in types])
+    fix["place_levels"] = nouns
     return fix
 
 

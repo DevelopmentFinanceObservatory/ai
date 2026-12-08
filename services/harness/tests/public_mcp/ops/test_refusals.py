@@ -793,6 +793,33 @@ def test_places_at_several_levels_are_named_by_plain_nouns() -> None:
     assert _unstated(refusal) == []
 
 
+@pytest.mark.parametrize(
+    "types",
+    [
+        pytest.param(["AdministrativeArea", "Region"], id="other-places"),
+        pytest.param(["Continent,Place", "Continent"], id="one-level"),
+        pytest.param(["UNGeoRegion", "UNGeoRegion,Region"], id="one-unlevelled-noun"),
+    ],
+)
+def test_places_whose_types_read_as_one_noun_are_named_by_their_types(
+    types: list[str],
+) -> None:
+    """Types the nouns do not tell apart keep the column and the types, so the
+    message never says "several levels" and names one."""
+    refused = AnalysisRefusal.place_levels_mixed(column="observationAbout_type", types=types)
+
+    served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
+
+    refusal = served.refusal or {}
+    assert "place_levels" not in refusal["fix"]
+    assert (refusal["fix"]["column"], refusal["fix"]["types"]) == (
+        "observationAbout_type",
+        types,
+    )
+    assert "several levels" not in refusal["message"]
+    assert _unstated(refusal) == []
+
+
 def _ambiguous(count: int | None) -> ToolResult:
     """data-mcp's `entity_ambiguous` refusal of a name matching `count` entities, or,
     with `count` None, a refusal listing five that states no count."""
