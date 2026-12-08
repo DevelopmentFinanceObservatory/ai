@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
@@ -47,7 +48,7 @@ def _no_cached_labels() -> Iterator[None]:
     labels_module._LABELS_CACHE.clear()
     yield
     labels_module._LABELS_CACHE.clear()
-    assert labels_module._IN_FLIGHT == {}
+    assert dict(labels_module._LABEL_READS) == {}
 
 
 # describe_frame's refusal of a dimension the frame does not declare.
@@ -559,6 +560,49 @@ async def test_concurrent_steps_naming_one_frame_column_share_one_label_read(
         assert all(
             isinstance(a, dict) and a["left_entity"] == {"donor": "country/GBR"} for a in answers
         )
+
+
+class _RaisingLabels(_GatedLabels):
+    """`_GatedLabels` whose read raises once `opened` is set."""
+
+    async def __call__(
+        self, cells: Sequence[tuple[str, str]], column: str
+    ) -> Mapping[str, str] | None:
+        await super().__call__(cells, column)
+        raise RuntimeError("graph read broke")
+
+
+async def test_a_label_read_that_raises_after_every_step_left_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A step cancelled while it waits leaves the read running; when the read then
+    raises with no step waiting on it, the failure is logged naming the column."""
+    labels = _RaisingLabels()
+    step = asyncio.create_task(
+        resolve_labels(
+            "compare",
+            {"frame_ref": _FRAME, "left_entity": {"donor": "United Kingdom"}},
+            _Described({_FRAME["spec_id"]: _DONORS}),
+            read_labels=labels,
+        )
+    )
+    while not labels.reads:
+        await asyncio.sleep(0)
+    step.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await step
+    (read,) = labels_module._LABEL_READS.values()
+
+    with caplog.at_level(logging.WARNING, logger=labels_module.__name__):
+        labels.opened.set()
+        with pytest.raises(RuntimeError):
+            await read
+
+    assert [
+        (r.getMessage(), r.exc_info is not None)
+        for r in caplog.records
+        if r.name == labels_module.__name__
+    ] == [("labels not read: column=donor", True)]
 
 
 async def test_a_column_past_the_label_cap_refuses_with_no_read() -> None:

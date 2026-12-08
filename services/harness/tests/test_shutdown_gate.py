@@ -22,6 +22,7 @@ from typing import Any, cast
 import httpx2
 import pyarrow as pa
 import pytest
+from analysis_mcp.runner.derived import runner_holder
 from common.service.call_limit import CallDeadline
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
@@ -39,6 +40,9 @@ from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailabl
 from harness.pipeline import early_mint
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.early_mint import EarlyMints
+from harness.public_mcp.ops.executor import OpResult
+from harness.public_mcp.tools.steps import labels as steps_labels
+from harness.public_mcp.tools.steps.labels import LabelResolver
 from harness.studio.refresh import RESUME_RETRY_AFTER_S, LiveRefresh
 
 
@@ -402,6 +406,35 @@ async def _early_mint_offer(scene: _Scene) -> None:
     ]
 
 
+async def _label_read(scene: _Scene) -> None:
+    """A step naming a value by label, whose column's values are held, with its labels
+    kept and a read of them in flight."""
+    read_labels = scene.no_calls("graph labels")
+    resolver = LabelResolver("compare", scene.no_calls("describe_frame"), read_labels)
+    resolver.hold(_DERIVED_REF, "donor", ("country/GBR",))
+    runner = runner_holder.get() if runner_holder.is_set() else None
+    cached = (
+        read_labels,
+        runner,
+        (_DERIVED_REF["spec_id"], _DERIVED_REF["content_version"], "donor"),
+    )
+    scene.monkeypatch.setattr(
+        steps_labels,
+        "_LABELS_CACHE",
+        scene.recording({cached: {"country/GBR": "United Kingdom"}}),
+    )
+    flight = steps_labels._LABEL_READS
+    scene.monkeypatch.setattr(flight, "_tasks", {})
+    flight.start(cached, _parked)
+    scene.monkeypatch.setattr(flight, "_tasks", scene.recording(flight._tasks))
+    scene.shut()
+
+    answer = await resolver.value(_DERIVED_REF, "donor", "United Kingdom")
+
+    assert isinstance(answer, OpResult)
+    assert answer.code == "service_unavailable"
+
+
 async def _flight(scene: _Scene) -> None:
     flight: SingleFlight[str, Any] = SingleFlight(on_failure=None)
     flight.start("key", _parked)
@@ -426,6 +459,7 @@ async def _flight(scene: _Scene) -> None:
         _mint_post_after_slot,
         _background_mint,
         _early_mint_offer,
+        _label_read,
         _flight,
     ],
     ids=lambda entry: entry.__name__.strip("_"),

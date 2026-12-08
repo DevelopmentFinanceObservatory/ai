@@ -15,7 +15,10 @@ value of the column are read, in batches of `NODE_BATCH_DCIDS` with at most
 resolves. They are read only for a column some binding names a value of that the column
 does not hold, and once per frame and column in the process (`_LABELS_CACHE`), since a
 content version's values keep their labels; concurrent calls for one frame and column
-wait on one read (`_IN_FLIGHT`). A column of more than `MAX_LABELLED_VALUES`
+wait on one read (`_LABEL_READS`, a `common.service.flight.SingleFlight`, so the process
+lifecycle keeps the read and its shutdown ends it). While the lifecycle's gate is shut no
+read starts, none is joined and no kept label is served: the column refuses
+`service_unavailable`, as a failed read does. A column of more than `MAX_LABELLED_VALUES`
 values refuses `entity_value_unmatched` with no read, asking for the value as the frame
 lists it. A batch that fails twice refuses `service_unavailable` for its column, to
 retry after a delay, since a correct label may be among those it could not read.
@@ -64,6 +67,8 @@ from common.reading.breakdown_labels import (
     label_cells,
 )
 from common.reading.role_nouns import role_nouns
+from common.service.flight import FlightClosedError, SingleFlight
+from common.service.lifecycle import LIFECYCLE
 
 from harness.public_mcp.ops.answers import refused_op
 from harness.public_mcp.ops.executor import OpExecutor, OpResult
@@ -178,10 +183,19 @@ type _CacheKey = tuple[ReadLabels, RunnerClient | None, _Key]
 
 # Each column's labels read whole, for the process.
 _LABELS_CACHE: OrderedDict[_CacheKey, Mapping[str, str]] = OrderedDict()
+
+
+def _log_failed_read(cached: _CacheKey, exc: BaseException) -> None:
+    """Log a label read that raised, once, whether or not a call still waits on it."""
+    logger.warning("labels not read: column=%s", cached[2][2], exc_info=exc)
+
+
 # The label read under way for each column, which a concurrent call for the column
-# waits on in place of reading again. A read leaves it when it ends, so a failed one
-# is read again by the next call.
-_IN_FLIGHT: dict[_CacheKey, asyncio.Task[Mapping[str, str] | None]] = {}
+# joins in place of reading again. A read leaves it when it ends, so a failed one is
+# read again by the next call.
+_LABEL_READS: SingleFlight[_CacheKey, Mapping[str, str] | None] = SingleFlight(
+    on_failure=_log_failed_read
+)
 
 
 async def _read_and_keep(
@@ -194,27 +208,6 @@ async def _read_and_keep(
         while len(_LABELS_CACHE) > _CACHED_COLUMNS:
             _LABELS_CACHE.popitem(last=False)
     return read
-
-
-def _shared_read(
-    read_labels: ReadLabels, cached: _CacheKey, cells: Sequence[tuple[str, str]], column: str
-) -> asyncio.Task[Mapping[str, str] | None]:
-    """The label read under way for `cached` on this loop, or a new one started."""
-    task = _IN_FLIGHT.get(cached)
-    if task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop():
-        return task
-    task = asyncio.ensure_future(_read_and_keep(read_labels, cached, cells, column))
-    _IN_FLIGHT[cached] = task
-
-    def leave(done: asyncio.Task[Mapping[str, str] | None]) -> None:
-        if _IN_FLIGHT.get(cached) is done:
-            del _IN_FLIGHT[cached]
-        # Every caller may have gone; the failure is theirs, not the loop's to report.
-        if not done.cancelled():
-            done.exception()
-
-    task.add_done_callback(leave)
-    return task
 
 
 def _listed(column: str) -> str:
@@ -293,21 +286,35 @@ class LabelResolver:
     ) -> Mapping[str, str] | None:
         """The labels of `column`'s `values`, read once per call and, read whole, once
         per process (`_LABELS_CACHE`); a failed read is not kept past the call. A call
-        for a frame column another call is reading waits on that read (`_shared_read`),
-        shielded so its own cancellation leaves the read to the others."""
+        for a frame column another call is reading joins that read (`_LABEL_READS`), so
+        its own cancellation leaves the read to the others. `None`, which refuses
+        `service_unavailable`, while the process lifecycle's gate is shut, checked
+        before any kept label is read, or when the shutdown ended the read."""
         key = _key(frame, column)
-        cached = (self._read_labels, runner_holder.get() if runner_holder.is_set() else None, key)
         if key not in self._labels:
-            cells = [(column, value) for value in values]
-            if (held := _LABELS_CACHE.get(cached)) is not None:
-                _LABELS_CACHE.move_to_end(cached)
-                self._labels[key] = held
-            elif key[0] and key[1]:
-                task = _shared_read(self._read_labels, cached, cells, column)
-                self._labels[key] = await asyncio.shield(task)
-            else:
-                self._labels[key] = await self._read_labels(cells, column)
+            self._labels[key] = await self._read_whole(key, column, values)
         return self._labels[key]
+
+    async def _read_whole(
+        self, key: _Key, column: str, values: Sequence[str]
+    ) -> Mapping[str, str] | None:
+        if not LIFECYCLE.admitting:
+            logger.warning("labels not read: column=%s: the process is shutting down", column)
+            return None
+        cached = (self._read_labels, runner_holder.get() if runner_holder.is_set() else None, key)
+        cells = [(column, value) for value in values]
+        if (held := _LABELS_CACHE.get(cached)) is not None:
+            _LABELS_CACHE.move_to_end(cached)
+            return held
+        if not (key[0] and key[1]):
+            return await self._read_labels(cells, column)
+        try:
+            return await _LABEL_READS.join(
+                cached, lambda: _read_and_keep(self._read_labels, cached, cells, column)
+            )
+        except FlightClosedError:
+            logger.warning("labels not read: column=%s: the process is shutting down", column)
+            return None
 
     async def value(self, frame: Mapping[str, str], column: str, given: str) -> str | OpResult:
         """The frame's value `given` names in `column`: itself when the frame holds it,
