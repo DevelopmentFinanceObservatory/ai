@@ -287,7 +287,7 @@ class SearchPart(BaseModel):
                 "for as an entity: 'all donors' covers official and private donors, and a donor "
                 "side left unnamed on DAC2a covers official donors only. For a named population, "
                 "search binds the source's published total. Where the source publishes none, "
-                "search departs `whole_total_unpublished` and returns the members, whose sum is "
+                "search says so and returns the members, whose sum is "
                 "the total. Where the source holds no series of that total, such as 'official "
                 "donors' on the CRS, search finds no data"
             ),
@@ -651,8 +651,8 @@ async def search(
     official and private donors. A donor side left unnamed on DAC2a covers
     official donors only, and "official donors" stays official. For a named
     population, search binds the source's published total. Where the source
-    publishes none, search departs `whole_total_unpublished` and returns the
-    members, whose sum is the total. Where the source holds no series of that
+    publishes none, search says so and returns the members, whose sum is the
+    total. Where the source holds no series of that
     total, such as "official donors" on the CRS, search finds no data. A
     published total stands in only where no operation runs over its side:
     any operation whose `over` is `origin` or `destination`, `aggregate`
