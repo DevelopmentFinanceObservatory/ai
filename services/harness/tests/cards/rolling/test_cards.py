@@ -2568,3 +2568,68 @@ async def test_a_window_read_a_call_joins_runs_on_no_starters_deadline(starter_s
     assert not isinstance(joined, WindowUnread), joined.refusal
     assert joined == window
     assert len(asked) == 1
+
+
+async def _reads_nothing(*_args: Any, **_kwargs: Any) -> Any:
+    raise AssertionError("a card needing no shared work read something")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"intent": "no mapping"},
+        {"intent": _card(_DATASET_FRAME.model_dump(), select={"reporter": [FRANCE]})},
+        {"intent": {"title": "Growth by reporter"}, "component_id": "card_a"},
+    ],
+    ids=["no_intent", "dataset_frame", "revise_breaking_no_rule"],
+)
+async def test_a_write_needing_no_shared_work_goes_through_once_the_gate_shuts(
+    args: dict[str, Any],
+) -> None:
+    """A write that needs no read, replay or kept frame is admitted as it is after the
+    process lifecycle's gate has shut, and reads nothing."""
+    cards = RollingCards(replay=None)
+    LIFECYCLE.shut()
+
+    admitted = await cards.admit(args, read_view=_reads_nothing, read_stored=_reads_nothing)
+
+    assert admitted.args == args
+
+
+async def test_a_dataset_frame_does_not_roll_once_the_gate_shuts() -> None:
+    """`describe_frame`'s rolling check of a dataset frame needs no shared work."""
+    LIFECYCLE.shut()
+
+    assert await RollingCards(replay=None).frame(_DATASET_FRAME.model_dump()) is None
+
+
+async def test_a_rolling_card_whose_gate_shut_while_its_recipe_was_read_reads_no_view(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write admitted before the gate shut, whose frame turns out to roll, is withheld
+    pending before it reads the frame's view."""
+    ref, _ = await scene.rolling()
+    read_recipe = rolling_cards._recipe_of
+    views: list[object] = []
+
+    async def recipe_then_shut(frame: Any) -> Any:
+        recipe = await read_recipe(frame)
+        LIFECYCLE.shut()
+        return recipe
+
+    async def view(frame_ref: Mapping[str, Any]) -> Any:
+        views.append(frame_ref)
+        raise AssertionError("the view was read after the gate shut")
+
+    monkeypatch.setattr(rolling_cards, "_recipe_of", recipe_then_shut)
+    cards = RollingCards(replay=Replays(scene))
+
+    with pytest.raises(CardWithheld) as withheld:
+        await cards.admit(
+            {"intent": _card(ref.model_dump(), select={"reporter": [FRANCE]})},
+            read_view=view,
+            read_stored=_reads_nothing,
+        )
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    assert views == []
