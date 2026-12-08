@@ -48,12 +48,14 @@ _ENTRIES = ("entry", "entries")
 _FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 
 
-def _pooled_sentence(pooled: Bounded[PooledParties]) -> str:
-    """`Each value adds up to at most 3 recipients.`: the most parties of each role one
-    kept value pools, which may be fewer than the frame holds; empty when no entry is
-    shown."""
-    parts = [f"{entry.count} {role_nouns(entry.role)[1]}" for entry in pooled.shown]
-    return f"Each value adds up to at most {' and '.join(parts)}." if parts else ""
+def _pooled_sentence(pooled: Bounded[PooledParties], *, noun: str) -> str:
+    """`Each provider's figure adds up its flows to as many as 89 recipients.`: the most
+    parties of each role one ranked figure pools, which may be fewer than the frame
+    holds, since each `noun` reaches only some of them; empty when no entry is shown."""
+    parts = [f"{entry.count} {role_nouns(entry.role)[entry.count != 1]}" for entry in pooled.shown]
+    if not parts:
+        return ""
+    return f"Each {noun}'s figure adds up its flows to as many as {' and '.join(parts)}."
 
 
 def _nouns(rank_by: Sequence[str]) -> tuple[str, str]:
@@ -471,7 +473,7 @@ def render_rank_digest(
         sections = _single_block(
             result, block, ranks, nouns=nouns, unit=unit, private=private, ascending=ascending
         )
-    if pooled := _pooled_sentence(result.pooled_parties):
+    if pooled := _pooled_sentence(result.pooled_parties, noun=nouns[0]):
         sections.append(pooled)
     if result.overall_coverage_fraction < 1:
         # The covered part and the whole print as operands and the per cent is their

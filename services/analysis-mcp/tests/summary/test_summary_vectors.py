@@ -291,7 +291,9 @@ def test_a_rank_digest_header_states_the_pooled_parties_as_a_maximum() -> None:
 
     text = render_summary_digest(summary)
 
-    assert "Each value adds up to at most 3 recipients." in text.splitlines()
+    assert "Each provider's figure adds up its flows to as many as 3 recipients." in (
+        text.splitlines()
+    )
     assert summary.result is not None
     pooled = summary.result.pooled_parties.shown[0]
     assert (pooled.role, pooled.count) == ("financingRecipient", 3)
