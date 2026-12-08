@@ -76,6 +76,9 @@ pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
 _CONVERSATION = "conv_01calls0000"
 _EDIT_MODEL = "gemini-edit-test"
+# The model a call is sent to, and the fallback a stalled call goes to.
+_SENT = "gemini-test"
+_FLASH = "gemini-3.8-flash"
 
 
 def _lines(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, Any]]:
@@ -302,22 +305,25 @@ async def test_a_model_call_in_shared_work_writes_no_line() -> None:
     [
         # The stream stops after a chunk that reported usage, and the
         # model-time bound closes the call.
-        ("model-time-cut", [1]),
+        ("model-time-cut", [(_SENT, 1)]),
         # The first send stalls before any chunk, so it reported no usage, and
         # the send that replaces it reports its own.
-        ("first-chunk-resend", [2]),
+        ("first-chunk-resend", [(_SENT, 2)]),
         # The same stall with a fallback model set. The call goes to the
         # fallback, whose line names it.
-        ("first-chunk-fallback", [2]),
+        ("first-chunk-fallback", [(_FLASH, 2)]),
+        # A malformed answer is discarded, its resend stalls, and the call goes
+        # to the fallback. Each line names the model that spent its tokens.
+        ("malformed-then-fallback", [(_SENT, 1), (_FLASH, 2)]),
         # The stream fails after a chunk that reported usage.
-        ("stream-error", [1]),
+        ("stream-error", [(_SENT, 1)]),
         # A Stop cancels the call while the stream waits after a chunk that
         # reported usage.
-        ("stop", [1]),
+        ("stop", [(_SENT, 1)]),
     ],
 )
 async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
-    role: str, bound: str, expected: list[int]
+    role: str, bound: str, expected: list[tuple[str, int]]
 ) -> None:
     """A call a bound closes mid-stream reports the usage its chunks carried,
     the usage the planner's `token usage` line logs, and a first-chunk resend
@@ -333,6 +339,15 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
             [Reply(chunks=[[text_part("Partly")]], usage=_usage(1), cut_after=1)]
         )
         budget = budget_with()
+    elif bound == "malformed-then-fallback":
+        scripted = ScriptedGenai(
+            [
+                malformed_call_reply(usage=_usage(1)),
+                Reply(chunks=[[text_part("stalled")]], stall_s=5.0),
+                reply(text_part("Accra"), usage=_usage(2)),
+            ]
+        )
+        budget = budget_with(first_chunk_s=0.05, fallback_model=_FLASH)
     else:
         scripted = ScriptedGenai(
             [
@@ -340,12 +355,12 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
                 reply(text_part("Accra"), usage=_usage(2)),
             ]
         )
-        fallback = "gemini-3.8-flash" if bound == "first-chunk-fallback" else None
+        fallback = _FLASH if bound == "first-chunk-fallback" else None
         budget = budget_with(first_chunk_s=0.05, fallback_model=fallback)
     after = After()
     model = (
         gemini_model(
-            "gemini-test",
+            _SENT,
             client=scripted.client,
             budget=budget,
             after_response=after,
@@ -353,7 +368,7 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
         )
         if role == "planner"
         else gemini_model(
-            "gemini-test",
+            _SENT,
             client=scripted.client,
             budget=budget,
             role="orchestrator",
@@ -372,9 +387,9 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
     else:
         await pai(model)
 
-    assert [(call.role, call.usage) for call in heard] == [(role, _usage(n)) for n in expected]
-    served = "gemini-3.8-flash" if bound == "first-chunk-fallback" else "gemini-test"
-    assert [call.model for call in heard] == [served] * len(expected)
+    assert [(call.role, call.model, call.usage) for call in heard] == [
+        (role, model, _usage(n)) for model, n in expected
+    ]
     if role == "planner" and bound not in ("stream-error", "stop"):
         assert [usage for _, usage in after.calls if usage is not None] == [
             call.usage for call in heard

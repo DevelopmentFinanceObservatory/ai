@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -191,12 +192,52 @@ async def test_a_response_is_named_after_the_model_sent_and_replays_its_signatur
     assert call.thought_signature == b"sig"
 
 
-async def test_a_switched_call_s_span_carries_the_usage_of_every_attempt(
+@pytest.mark.parametrize(
+    ("stored_name", "signature"),
+    [
+        pytest.param(f"{_HYDROGEN}-preview-12-2026", b"sig", id="dated-version"),
+        pytest.param(_FLASH, b"skip_thought_signature_validator", id="other-model"),
+        pytest.param(None, b"skip_thought_signature_validator", id="unnamed"),
+    ],
+)
+async def test_a_stored_response_replays_its_signature_only_to_the_model_that_made_it(
+    stored_name: str | None, signature: bytes
+) -> None:
+    """A stored response named after a dated version of the model replays its
+    signature to that model. One named after another model, or after none, is
+    sent with the dummy signature."""
+    scripted = ScriptedGenai(
+        [reply(call_part("lookup", {"key": "gh"}, signature=b"sig")), reply(text_part("Accra"))]
+    )
+    model = gemini_model(_HYDROGEN, client=scripted.client, budget=None, role="planner")
+    stored = replace(await pai(model), model_name=stored_name)
+    messages = [
+        ModelRequest(parts=[UserPromptPart("Total ODA to Ghana?")], instructions=INSTRUCTION),
+        stored,
+        ModelRequest(
+            parts=[
+                ToolReturnPart(tool_name="lookup", content="ok", tool_call_id=part.tool_call_id)
+                for part in stored.parts
+                if isinstance(part, ToolCallPart)
+            ],
+            instructions=INSTRUCTION,
+        ),
+    ]
+    async with model.request_stream(messages, None, PARAMETERS) as stream:
+        async for _ in stream:
+            pass
+
+    (call,) = scripted.requests[1].content_list[1].parts or ()
+    assert call.thought_signature == signature
+
+
+async def test_a_switched_call_s_span_carries_the_fallback_s_usage_and_names_the_abandoned(
     exported_spans: InMemorySpanExporter,
 ) -> None:
     """A call Gemini ended on a malformed function call is sent again. When
-    that second attempt misses its first chunk, the fallback's usage is added
-    to the first attempt's, as the malformed resend's is."""
+    that second attempt misses its first chunk, the span the fallback serves
+    carries the fallback's usage alone, and the discarded attempt's usage as
+    `dfo.model.abandoned_usage`."""
     scripted = ScriptedGenai(
         [
             malformed_call_reply(usage=usage_metadata(prompt=10, candidates=2)),
@@ -218,8 +259,12 @@ async def test_a_switched_call_s_span_carries_the_usage_of_every_attempt(
     attributes = span.attributes or {}
     assert [request.model for request in scripted.requests] == [_HYDROGEN, _HYDROGEN, _FLASH]
     assert json.loads(cast(str, attributes["langfuse.observation.usage_details"])) == {
-        "input": 30,
-        "output": 5,
+        "input": 20,
+        "output": 3,
+    }
+    assert json.loads(cast(str, attributes["dfo.model.abandoned_usage"])) == {
+        "input": 10,
+        "output": 2,
     }
 
 

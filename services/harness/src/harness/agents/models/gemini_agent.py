@@ -98,12 +98,11 @@ class GeminiModel(GoogleModel):
     `fallback`, as does every later call in the request.
 
     Gemini refuses a thought signature another model made, and a first function
-    call with none. Each response another model produced (its `model_name` is
-    not this model's) is sent with no signature and none of its thought
-    summaries (`unsigned_response`), so Pydantic AI gives its first function
-    call the documented dummy signature. The messages themselves are left
-    signed, so a later call to the model that made a response sends its
-    signatures.
+    call with none. Each response another model produced (`made_by`) is sent
+    with no signature and none of its thought summaries (`unsigned_response`),
+    so Pydantic AI gives its first function call the documented dummy
+    signature. The messages themselves are left signed, so a later call to the
+    model that made a response sends its signatures.
     """
 
     def __init__(
@@ -152,7 +151,7 @@ class GeminiModel(GoogleModel):
         return await super()._map_messages(
             [
                 without_unsigned_thoughts(unsigned_response(message))
-                if isinstance(message, ModelResponse) and message.model_name != self.model_name
+                if isinstance(message, ModelResponse) and not made_by(message, self.model_name)
                 else message
                 for message in messages
             ],
@@ -355,6 +354,19 @@ def _answered_if_unknown(
     )
 
 
+def made_by(response: ModelResponse, model_name: str) -> bool:
+    """Whether `model_name` produced `response`: its `model_name` is
+    `model_name` or a dated version of it, `model_name` followed by `-` and the
+    version (`gemini-4-hydrogen-preview-12-2026` for `gemini-4-hydrogen`).
+
+    A response is named after the model the request was sent to
+    (`harness.agents.models.gemini_wire`), and a stored response may carry the
+    dated version Gemini reported. A response with no name is another model's.
+    """
+    name = response.model_name
+    return name is not None and (name == model_name or name.startswith(f"{model_name}-"))
+
+
 def without_unsigned_thoughts(response: ModelResponse) -> ModelResponse:
     """`response` less each thought summary that carries no thought signature,
     unless every part is one, so no response is left empty.
@@ -453,6 +465,7 @@ __all__ = [
     "as_function_response",
     "declared_tool",
     "holds_no_answer",
+    "made_by",
     "replayed_history",
     "response_parts",
     "tool_not_found",

@@ -13,7 +13,9 @@ first put in one fixed form (`in_canonical_form`). Each call, in order:
    `harness.turn.budget.FirstChunkLate`, which
    `harness.agents.models.gemini_agent.GeminiModel` answers by sending the
    same messages to the fallback through this stream. That call starts at
-   step 1, and the span adds its usage to what the switched call had spent;
+   step 1, and the span carries the fallback's usage alone. The usage of an
+   attempt the switched call discarded (step 5) goes on the span as
+   `dfo.model.abandoned_usage`, and on the turn under the model it was sent;
 3. passes the streamed chunks on by the stream's rule (`_Relay`). A stream
    that holds (the planner's) holds every chunk until the call ends. Pydantic
    AI would run a tool from the chunk that carried it, so a call the budget
@@ -141,6 +143,10 @@ _ERROR = "dfo.model.error"
 # Langfuse gives the generation, ahead of the one Pydantic AI requested.
 _FALLBACK = "dfo.model.fallback"
 _FALLBACK_WAITED = "dfo.model.fallback_waited_s"
+# The usage details (`_usage_details`) of the attempts a call discarded before
+# it switched to the fallback model. The generation the fallback serves carries
+# the fallback's usage alone, so Langfuse prices it as that model's.
+_ABANDONED_USAGE = "dfo.model.abandoned_usage"
 _OBSERVATION_MODEL = "langfuse.observation.model.name"
 
 # Run before each attempt is sent.
@@ -234,9 +240,6 @@ class GeminiStream:
     after_response: AfterResponse | None
     role: ModelRole
     passes_text: bool = False
-    # The span of the call that switched to the fallback model and the usage
-    # its attempts had reported, which the fallback call's attempts add to.
-    _switched: tuple[trace.Span, Usage] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.passes_text and self.after_response is not None:
@@ -263,7 +266,7 @@ class GeminiStream:
             budget = self.budget
             if budget is not None and budget.on_fallback and model == budget.fallback_model:
                 span.set_attributes({_FALLBACK: model, _OBSERVATION_MODEL: model})
-        spent = self._spent_before(span)
+        spent: Usage | None = None
         sent_any = False
         for attempt in range(_ATTEMPTS):
             if self.before_request is not None:
@@ -281,12 +284,12 @@ class GeminiStream:
                             yield chunk
             except FirstChunkLate:
                 # No chunk arrived, so this attempt reported no usage. The
-                # fallback call records its own and what came before it.
+                # fallback call records its own usage on the span.
                 if span.is_recording():
                     assert self.budget is not None
                     span.set_attribute(_FALLBACK_WAITED, self.budget.fallback_waited_s)
-                    if spent is not None:
-                        self._switched = (span, spent)
+                    if (abandoned := _usage_details(spent)) is not None:
+                        span.set_attribute(_ABANDONED_USAGE, json.dumps(abandoned))
                 raise
             except (Exception, asyncio.CancelledError, GeneratorExit) as exc:
                 if span.is_recording() and not isinstance(exc, GeneratorExit):
@@ -310,7 +313,6 @@ class GeminiStream:
             usage = relay.usage
             note_model_usage(usage, model=model, role=self.role)
             spent = added_usage(spent, usage)
-            record_usage(span, spent)
             replaced = (
                 self.after_response(relay.closed_by, usage)
                 if self.after_response is not None
@@ -331,6 +333,7 @@ class GeminiStream:
                 if span.is_recording():
                     span.set_attribute(_MALFORMED_DISCARDED, attempt + 1)
                 continue
+            record_usage(span, spent)
             if replaced is not None:
                 yield _chunk(replaced, usage=usage)
             elif relay.closing is not None:
@@ -339,15 +342,6 @@ class GeminiStream:
                 for chunk in relay.held:
                     yield chunk
             return
-
-    def _spent_before(self, span: trace.Span) -> Usage | None:
-        """The usage the call that switched to the fallback had recorded on
-        `span`, when this call is its fallback on the same span. It is taken
-        once."""
-        switched, self._switched = self._switched, None
-        if switched is None or switched[0] is not span:
-            return None
-        return switched[1]
 
     def _bounded(
         self, *, model: str, contents: Any, config: types.GenerateContentConfig
@@ -496,8 +490,21 @@ def record_usage(span: trace.Span, usage: Usage | None) -> None:
     usage Langfuse derives goes on as its usage details, which it reads ahead
     of the rest.
     """
-    if usage is None or not span.is_recording():
+    if not span.is_recording():
         return
+    details = _usage_details(usage)
+    if details is None:
+        return
+    if (thoughts := details.get("output_reasoning_tokens")) is not None:
+        span.set_attribute(_REASONING_TOKENS, thoughts)
+    span.set_attribute(_USAGE_DETAILS, json.dumps(details))
+
+
+def _usage_details(usage: Usage | None) -> dict[str, int] | None:
+    """The usage details Langfuse derives from `usage` (`record_usage`), or
+    `None` when Gemini reported neither input nor output."""
+    if usage is None:
+        return None
     prompt, tool = usage.prompt_token_count, usage.tool_use_prompt_token_count
     candidates, thoughts = usage.candidates_token_count, usage.thoughts_token_count
     cached = usage.cached_content_token_count
@@ -507,13 +514,12 @@ def record_usage(span: trace.Span, usage: Usage | None) -> None:
     if candidates is not None or thoughts is not None:
         details["output"] = candidates or 0
     if not details:
-        return
+        return None
     if cached is not None:
         details["input_cached_tokens"] = cached
     if thoughts is not None:
         details["output_reasoning_tokens"] = thoughts
-        span.set_attribute(_REASONING_TOKENS, thoughts)
-    span.set_attribute(_USAGE_DETAILS, json.dumps(details))
+    return details
 
 
 def _without_client_call_ids(contents: Any) -> list[Any]:
