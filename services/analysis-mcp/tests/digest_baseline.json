@@ -202,7 +202,7 @@
     },
     {
       "id": "vector_filter",
-      "digest_chars": 145
+      "digest_chars": 125
     },
     {
       "id": "vector_growth",
@@ -254,7 +254,7 @@
     },
     {
       "id": "vector_quotient_of_keyed_daily",
-      "digest_chars": 470
+      "digest_chars": 441
     },
     {
       "id": "vector_quotient_of_keyed_series",
@@ -342,7 +342,7 @@
     },
     {
       "id": "vector_share_of_keyed",
-      "digest_chars": 558
+      "digest_chars": 534
     },
     {
       "id": "vector_share_of_keyed_monthly",
@@ -354,7 +354,7 @@
     },
     {
       "id": "vector_share_of_keyed_ties",
-      "digest_chars": 173
+      "digest_chars": 149
     },
     {
       "id": "vector_share_of_unkeyed",

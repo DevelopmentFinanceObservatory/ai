@@ -151,15 +151,15 @@ def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
     for share in listed:
         per_cent, part_text, whole_text = texts[share.numerator_value, share.denominator_value]
         lines.append(f"  {share.time_period}: {per_cent.text}, {part_text} of {whole_text}")
-    points = unkeyed_points(result.series_points)
-    if not shares.complete and points is not None:
-        lines.append(_extremes_line(points, result))
     if not list_prints(shares):
         span = span_text(listed[0].time_period, listed[-1].time_period)
         lines.append(
             f"  {counted(shares.count, ('share', 'shares'))} in all, {span}; these are the first "
             "and the latest. chart draws them."
         )
+    points = unkeyed_points(result.series_points)
+    if not shares.complete and points is not None:
+        lines.append(_extremes_line(points, result))
     return lines
 
 

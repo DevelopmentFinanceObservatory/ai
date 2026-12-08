@@ -167,6 +167,8 @@ def test_a_cut_period_aggregate_states_its_series_before_its_count() -> None:
             [
                 "  1990: 0.100%, US$1.00 of US$1,000",
                 "  2029: 0.100%, US$1.00 of US$1,000",
+                "  40 shares in all, 1990 to 2029; these are the first and the latest. chart "
+                "draws them.",
                 "  Lowest 0.100% (1990), highest 12.4% (2004).",
             ],
         ),
@@ -175,16 +177,18 @@ def test_a_cut_period_aggregate_states_its_series_before_its_count() -> None:
             [
                 "  1900: 10.0%, US$100 of US$1,000",
                 "  2019: 14.7%, US$147 of US$1,000",
+                "  120 shares in all, 1900 to 2019; these are the first and the latest. chart "
+                "draws them.",
                 "  Lowest 7.39% (2017), highest 21.0% (1903).",
             ],
         ),
     ],
 )
-def test_a_cut_share_series_prints_its_lowest_and_highest_under_its_first_and_latest(
+def test_a_cut_share_series_prints_its_lowest_and_highest_under_its_count(
     name: str, lines: list[str]
 ) -> None:
     vector = _VECTORS[name]
     [whole] = _whole_series(vector)
     assert [whole["lowest"], whole["highest"]] == re.findall(r"\((\S+)\)", lines[-1])
 
-    assert _digest(vector["bounded"])[1:4] == lines
+    assert _digest(vector["bounded"])[1:5] == lines

@@ -320,13 +320,19 @@ def cut_list_sentence(
     count: int, nouns: tuple[str, str], *, columns: Sequence[str], by_period: bool = False
 ) -> str:
     """The sentence a list too long to print reads as: its count, what it varies by, and
-    the calls that show it. A list of one entry per value of its one axis states the
-    count once: it names the axis without its count (`120 means, by period`), or not at
-    all where the list's noun names it (`30 reporter values`)."""
+    the calls that show it. The sentence states the count once. An axis of one value
+    beside others is left out, since the list does not vary along it. An axis with one
+    value per entry of the list is named without its count (`120 means, by period`), or
+    left out where the list's noun names it (`30 reporter values`, `22 reporter values,
+    by period (3)`)."""
     axes = _axes(columns, by_period=by_period)
-    if len(axes) == 1 and axes[0][1] == count:
-        noun = axes[0][0]
-        axes = [] if noun == nouns[0] else [(noun, None)]
+    if len(axes) > 1:
+        axes = [axis for axis in axes if axis[1] != 1] or axes[:1]
+    axes = [
+        (noun, None if axis_count == count else axis_count)
+        for noun, axis_count in axes
+        if not (axis_count == count and noun == nouns[0])
+    ]
     axes = _axes_phrase(axes)
     head = f"{counted(count, nouns)}, {axes}" if axes else counted(count, nouns)
     return f"{head}. top_n ranks them and chart draws them."

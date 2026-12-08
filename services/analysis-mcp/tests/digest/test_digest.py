@@ -3408,7 +3408,8 @@ def test_an_unkeyed_share_list_cut_to_its_ends_counts_them_under_the_list() -> N
 
     lines = case.render(**case.kwargs).splitlines()
 
-    assert lines[-1].startswith("  40 shares in all, 1990 to 2029; these are the first")
+    assert lines[2].startswith("  2029: ")
+    assert lines[3].startswith("  40 shares in all, 1990 to 2029; these are the first")
 
 
 def test_a_join_digest_states_its_count_and_its_dropped_keys_once() -> None:
@@ -3521,6 +3522,25 @@ def test_a_cut_list_of_one_entry_per_value_states_its_count_once(
         sentence = shared.cut_list_sentence(count, nouns, columns=columns)
 
     assert sentence == f"{head} top_n ranks them and chart draws them."
+
+
+@pytest.mark.parametrize(
+    ("case_id", "sentence"),
+    [
+        ("vector_quotient_of_keyed_daily", "102 quotients, by period."),
+        ("vector_share_of_keyed", "22 reporter values, by period (3)."),
+        ("vector_share_of_keyed_ties", "30 reporter values, by period (3)."),
+        ("vector_filter", "32 rows, by reporter value."),
+    ],
+)
+def test_a_cut_list_leaves_out_an_axis_of_one_value_and_a_count_it_repeats(
+    case_id: str, sentence: str
+) -> None:
+    [case] = [case for case in VECTOR_CASES if case.id == case_id]
+
+    lines = case.render(**case.kwargs).splitlines()
+
+    assert f"{sentence} top_n ranks them and chart draws them." in lines
 
 
 def test_a_cut_list_names_the_statvar_column_as_measures() -> None:
