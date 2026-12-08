@@ -22,7 +22,11 @@ tool that explains it:
   `common.mcp.meta_keys.VIEW_SHELL_META_KEY`, where a view that re-reads its
   component through `describe` finds it. Any other `cmp_` reference is refused,
   `request_invalid`.
-- A list, and any other string: data-mcp's `describe` on those graph ids.
+- A list: data-mcp's `describe` on those graph ids.
+- Any other string: data-mcp's `describe` on that graph id. When it answers with one
+  node of kind `dataset` or `provenance`, whose card holds no documentation, `sources`
+  on the same ref answers in its place. A `sources` refusal is logged and leaves the
+  `describe` answer.
 
 `dimension` and `query` apply to a frame and `revision` to a component; any of them
 beside another form of reference refuses `request_invalid`, naming it in `fix.argument`
@@ -36,6 +40,7 @@ refusal as `describe`'s own (`harness.public_mcp.ops.answers.public_refusal`).
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, override
@@ -60,6 +65,8 @@ from harness.public_mcp.ops.answers import as_tool_result, public_refusal, refus
 from harness.public_mcp.ops.executor import OpExecutor, OpResult
 from harness.public_mcp.tools.steps.run import argument_problems
 
+logger = logging.getLogger(__name__)
+
 OP_PREFIX = "op:"
 SKILL_PREFIX = "skill:"
 FRAME_PREFIXES = ("spec_", "ops_")
@@ -68,6 +75,8 @@ SOURCES = "sources"
 PROVENANCE_PREFIX = "provenance/"
 DERIVED_PREFIX = "ops_"
 SPEC_PREFIX = "spec_"
+# The graph node kinds whose documentation `sources` reads.
+_DOCUMENTED_KINDS = frozenset({"dataset", "provenance"})
 _SEGMENT = re.compile(r"[.\[]")
 # The public argument each argument of a child call `describe` builds comes from.
 _PUBLIC_ARGUMENT = {
@@ -100,7 +109,41 @@ async def describe_ref(
     schema = catalogue.child_schema(tool)
     if schema is not None and (problems := argument_problems(schema, call)):
         return _refused_call(problems)
-    return public_refusal(await executor.call(tool, call), name=DESCRIBE)
+    answer = await executor.call(tool, call)
+    if tool == "describe" and isinstance(ref, str) and _is_documented_node(answer):
+        answer = await _documentation_or(answer, ref, catalogue=catalogue, executor=executor)
+    return public_refusal(answer, name=DESCRIBE)
+
+
+def _is_documented_node(answer: OpResult) -> bool:
+    """Whether `answer`, the graph `describe` of one id, succeeded with exactly one node
+    of a kind `sources` documents."""
+    if not answer.ok:
+        return False
+    nodes = (answer.structured_content or {}).get("nodes")
+    return (
+        isinstance(nodes, list)
+        and len(nodes) == 1
+        and isinstance(nodes[0], Mapping)
+        and nodes[0].get("kind") in _DOCUMENTED_KINDS
+    )
+
+
+async def _documentation_or(
+    answer: OpResult, ref: str, *, catalogue: Catalogue, executor: OpExecutor
+) -> OpResult:
+    """`sources` on `ref`, or `answer` when that call is refused."""
+    call = {"ref": ref}
+    schema = catalogue.child_schema("sources")
+    if schema is not None and argument_problems(schema, call):
+        return answer
+    documentation = await executor.call("sources", call)
+    if documentation.ok:
+        return documentation
+    logger.warning(
+        "describe: sources refused ref=%s code=%s", truncate_value(ref), documentation.code
+    )
+    return answer
 
 
 def _refused_form(ref: str | list[str] | Mapping[str, Any]) -> OpResult | None:
