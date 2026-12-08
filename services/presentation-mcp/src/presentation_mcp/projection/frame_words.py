@@ -9,8 +9,8 @@ harness's readers; this text carries what the model chooses from.
 A listed value prints by the label the view's `labels` gives it, since a step resolves
 a label to its value. It keeps its id in brackets where a later call takes the id: a
 measure or source, which `describe` explains by id (`_DESCRIBED`), and a value whose
-label another listed value shares, which a step refuses as ambiguous. A value with no
-label prints its id.
+label another value in the view's `labels` shares, listed or not, which a step refuses
+as ambiguous. A value with no label prints its id.
 """
 
 from __future__ import annotations
@@ -47,8 +47,9 @@ def _printed_values(
     name: str, values: Sequence[str], labels: Mapping[str, str]
 ) -> tuple[list[str], set[str]]:
     """`values` of dimension `name` as they print, and the sentences saying what a
-    bracketed id among them is for."""
-    shared = Counter(labels[value] for value in values if value in labels)
+    bracketed id among them is for. A label is shared when two values of `labels`
+    carry it, since a query lists only the values it matched."""
+    shared = Counter(labels.values())
     printed: list[str] = []
     reasons: set[str] = set()
     for value in values:

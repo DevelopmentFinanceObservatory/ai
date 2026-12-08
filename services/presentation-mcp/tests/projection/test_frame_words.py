@@ -130,6 +130,17 @@ _LABELS = {
             "A step takes the id in brackets where two values share a label.",
             id="one dimension: a shared label keeps its id, an unlabelled value prints its id",
         ),
+        pytest.param(
+            {
+                "dimension": "financingRecipient",
+                "values": ["country/COD"],
+                "total_count": 1,
+                "labels": {"country/COD": "Congo", "country/COG": "Congo"},
+            },
+            "financingRecipient: 1 value.\n- Congo (country/COD)\n"
+            "A step takes the id in brackets where two values share a label.",
+            id="one dimension: a label shared with a value the view does not list keeps its id",
+        ),
     ],
 )
 def test_frame_words_print_labels_first(view: dict[str, Any], expected: str) -> None:
