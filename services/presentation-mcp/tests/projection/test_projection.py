@@ -757,6 +757,14 @@ def test_a_title_starts_lowercase_unless_it_opens_with_a_name_or_an_acronym(
             "disbursements in 2024 for Ethiopia, Ghana and Kenya",
             id="bar",
         ),
+        # A price base year is not the year the bars show.
+        pytest.param(
+            "bar_chart",
+            "value_axis",
+            "Disbursements (constant 2024 US$)",
+            "disbursements (constant 2024 US$) for Ethiopia, Ghana and Kenya, 2024",
+            id="bar-price-base-year",
+        ),
     ],
 )
 def test_an_axis_label_that_states_its_years_takes_no_second_window(

@@ -114,18 +114,39 @@ def test_the_lead_names_the_data_by_its_title_and_leaves_out_fixed_entities() ->
     assert digest.split("\n\n")[0] == "Net ODA to Kenya, 2015 to 2024, in US dollars."
 
 
-def test_a_title_that_states_its_years_takes_no_second_window() -> None:
-    description = _description().model_copy(update={"title": "Net ODA to Kenya, 2015 to 2024"})
+@pytest.mark.parametrize(
+    ("title", "window", "lead"),
+    [
+        (
+            "Net ODA to Kenya, 2015 to 2024",
+            {"start_year": 2015, "end_year": 2024},
+            "Net ODA to Kenya, 2015 to 2024",
+        ),
+        # A price base year is not the year served.
+        (
+            "GDP per capita (constant 2015 US$)",
+            {"start_year": 2015, "end_year": 2015},
+            "GDP per capita (constant 2015 US$) to Kenya, 2015",
+        ),
+    ],
+    ids=["title-states-its-years", "price-base-year"],
+)
+def test_a_title_takes_the_window_unless_it_states_it(
+    title: str, window: dict[str, Any], lead: str
+) -> None:
+    description = _description().model_copy(update={"title": title})
 
     digest = render_get_data_digest(
-        manifest=strip_manifest(_manifest_payload()),
+        manifest=strip_manifest(_manifest_payload(window=window)),
         entity_labels={"country/KEN": "Kenya"},
         dropped_roles=[],
         description=description,
     )
 
-    assert digest.split("\n\n")[0].startswith("Net ODA to Kenya, 2015 to 2024")
-    assert digest.count("2015 to 2024") == 1
+    first = digest.split("\n\n")[0]
+    served = lead.rsplit(", ", 1)[-1]
+    assert first.startswith(lead)
+    assert first.count(served) == lead.count(served)
 
 
 def test_the_lead_names_the_measure_when_the_title_is_a_gap() -> None:

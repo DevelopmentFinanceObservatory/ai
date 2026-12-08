@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+_ONE_YEAR = re.compile(r"\d{4}")
+
 
 def period_year(label: object) -> int | None:
     """The year a period label falls in (`2025`, `"2025"` or `"2025-06"`), `None` for a
@@ -31,6 +33,13 @@ def span_words(start: object, end: object) -> str:
 def states_span(text: str, span: str) -> bool:
     """Whether `text` already states `span`, the words `span_words` gives, so a phrase
     that names its years ("bilateral plus imputed multilateral, 2011 to 2024") takes no
-    second window. A year inside a longer number or range does not count: "2011 to 2024"
-    is not in "2011 to 20245"."""
-    return bool(span) and re.search(rf"(?<!\d){re.escape(span)}(?!\d)", text) is not None
+    second window. A span of several years counts anywhere outside a longer number or
+    range: "2011 to 2024" is not in "2011 to 20245". One year counts only as the phrase's
+    end, after a comma or "in", or alone in brackets ("GDP, 2022", "Disbursements in
+    2024", "Flows (2024)"), since a year elsewhere is as often a price base or an
+    edition: "GDP per capita (constant 2015 US$)" states no window of 2015."""
+    if not span:
+        return False
+    if _ONE_YEAR.fullmatch(span):
+        return re.search(rf"(?:(?:^|,|\bin)\s*{span}|\({span}\))\s*$", text) is not None
+    return re.search(rf"(?<!\d){re.escape(span)}(?!\d)", text) is not None

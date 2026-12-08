@@ -30,6 +30,14 @@ def test_span_words(start: object, end: object, words: str) -> None:
         ("flows, 2011 to 20245", "2011 to 2024", False),
         ("flows, 12022", "2022", False),
         ("anything", "", False),
+        ("Disbursements in 2024", "2024", True),
+        ("Disbursements (2024)", "2024", True),
+        ("2024", "2024", True),
+        # A year the label holds for another reason states no window.
+        ("GDP per capita (constant 2015 US$)", "2015", False),
+        ("Net ODA, 2024 edition", "2024", False),
+        ("GDP (constant US$, 2015)", "2015", False),
+        ("Net ODA in 2024 prices", "2024", False),
     ],
 )
 def test_states_span(text: str, span: str, stated: bool) -> None:
