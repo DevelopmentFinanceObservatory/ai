@@ -252,7 +252,8 @@ class PendingLine:
                 fallback, error = "error", type(exc).__name__
                 status = exc.response.status_code
             # The line is advice on a call that already succeeded, so any exception
-            # from Jev gives tier one and reaches no caller.
+            # from Jev gives tier one and reaches no caller. So does the shutdown ending
+            # the exchange, which `wait_within` raises as `FlightClosedError`.
             except Exception as exc:
                 fallback, error = "error", type(exc).__name__
             else:

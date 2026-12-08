@@ -65,8 +65,10 @@ def _abandon(
     what: Callable[[], str],
 ) -> None:
     """Cancel `task` and hold it in `held` until it finishes, without waiting. The
-    process lifecycle keeps it too, so the shutdown waits for its cleanup before the
-    engine it reads through is disposed."""
+    process lifecycle keeps it too: a task abandoned before the shutdown's drain ends
+    has its cleanup waited for, up to the shutdown's deadline, before the engine it
+    reads through is disposed, and one abandoned after the drain ended is cancelled
+    at once (`common.service.lifecycle.Lifecycle.keep`)."""
     task.cancel()
     held.add(task)
     LIFECYCLE.keep(task)

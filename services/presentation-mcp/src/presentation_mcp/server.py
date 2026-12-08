@@ -410,7 +410,8 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     unregisters whatever mounted, puts back what the holder held before startup
     (nothing, in a deployment), and closes the client. It opens the process lifecycle
     (`common.service.lifecycle.LIFECYCLE`) as it starts and closes it before it
-    releases anything, so every kept task ends before a client closes.
+    unregisters a tool, puts back the holder or releases anything, so every kept task
+    ends while the release it read is still admitted and before a client closes.
 
     `settings().frame_store_bucket` set installs the shared frame
     materialisation store here too, mirroring `data_mcp.server`'s own
@@ -497,10 +498,12 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
                     _set_health("ok")
                 yield
             finally:
+                await LIFECYCLE.close()
                 for name in mounted:
                     mcp.local_provider.remove_tool(name)
                 restore(before)
         finally:
+            # Startup's early exits skip the close above; a second close returns at once.
             await LIFECYCLE.close()
 
 
