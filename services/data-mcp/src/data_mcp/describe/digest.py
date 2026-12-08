@@ -10,14 +10,17 @@ dcid, the tool renders this same digest as a preamble ahead of the refusal
 message, so what resolved still reaches the model even though the call as a
 whole is an error.
 
-Every node renders its heading (`label (ref)`), its kind, its description
-when it has one, the lines of its kind's block, and the gaps the node door
-names. `render_describe_digest` is the public entry point.
+Every node renders its heading (`label (ref)`), its description when it has one,
+and the lines of its kind's block. A node other than a StatVar also names its kind
+and the gaps the node door names; a StatVar's heading and description say what it
+measures. `render_describe_digest` is the public entry point.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+
+from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
 
 from data_mcp.upstream.graph_wire import (
     AggregateNode,
@@ -43,14 +46,9 @@ from data_mcp.upstream.graph_wire import (
 )
 from data_mcp.upstream.nodes import HeldNode, NodeOutcome, definition_line, node_name
 
-# At most this many references are named per list (containment, sources,
-# gaps); the rest are only counted. The node door bounds none of them.
+# A list (containment, sources) of at most this many references is named in full; a
+# longer one is counted. The node door bounds none of them.
 _LIST_CAP = 8
-
-# What a null field renders as, so its absence is visible in the digest text
-# rather than looking indistinguishable from a field the digest chose not to
-# print.
-_NOT_RECORDED = "not recorded"
 
 
 def render_describe_digest(*, dcids: Sequence[str], outcomes: Mapping[str, NodeOutcome]) -> str:
@@ -83,13 +81,18 @@ def render_describe_digest(*, dcids: Sequence[str], outcomes: Mapping[str, NodeO
 
 def _render_node(node: HeldNode) -> str:
     heading = f"{node.label} ({node.ref})" if node.label else node.ref
-    lines = [heading, f"kind: {node.kind}"]
+    stat_var = isinstance(node, StatVarNode)
+    lines = [heading] if stat_var else [heading, f"kind: {node.kind}"]
     if node.description:
         lines.append(node.description)
     lines.extend(_block_lines(node))
-    if node.gaps:
-        lines.append(f"not known: {_joined_with_cap(node.gaps)}")
     return "\n".join(lines)
+
+
+def _known(label: str, value: object) -> list[str]:
+    """The line `label: value`, or none when the graph records no `value`: a field it
+    does not record is left out."""
+    return [] if value is None or value == "" else [f"{label}: {value}"]
 
 
 def _block_lines(node: HeldNode) -> list[str]:
@@ -111,16 +114,15 @@ def _block_lines(node: HeldNode) -> list[str]:
         case GroupNode():
             lines = _membership_lines(node.group)
         case OrganisationNode(organisation=party) | AggregateNode(aggregate=party):
-            roles = ", ".join(party.roles or ()) or _NOT_RECORDED
-            lines = [f"roles it can fill: {roles}"]
+            lines = _known("roles it can fill", ", ".join(party.roles or ()))
         case CodeSystemNode(code_system=system):
             lines = [
                 f"codes of the {system.plain_name} property ({system.property}): {system.code_count}"
             ]
         case CodeNode(code=code):
-            system = node_name(code.code_system) if code.code_system else _NOT_RECORDED
+            system = f" of {node_name(code.code_system)}" if code.code_system else ""
             parent = node_name(code.parent) if code.parent else "none"
-            lines = [f"code {code.code} of {system} ({code.property})", f"parent: {parent}"]
+            lines = [f"code {code.code}{system} ({code.property})", f"parent: {parent}"]
         case UnitNode(unit=unit):
             lines = [f"unit class: {unit.unit_class}", f"currency: {unit.currency_noun or 'none'}"]
         case OtherNode():
@@ -130,32 +132,57 @@ def _block_lines(node: HeldNode) -> list[str]:
 
 def _stat_var_lines(node: StatVarNode) -> list[str]:
     definition = node.stat_var.definition
-    lines = [definition_line(definition) or "definition: not recorded"]
-    lines.append(f"roles: {', '.join(definition.roles)}")
+    lines = [] if node.description else [line] if (line := definition_line(definition)) else []
+    lines.append(f"roles: {', '.join(_role_noun(role) for role in definition.roles)}")
     if definition.source_indicator_codes:
         lines.append(f"source indicator codes: {', '.join(definition.source_indicator_codes)}")
     availability = node.stat_var.availability
     if availability is None:
-        lines.append("availability: not known")
         return lines
     summary = availability.summary
-    first = summary.first_year or _NOT_RECORDED
-    last = summary.last_year or _NOT_RECORDED
-    lines.append(f"years held: {first} to {last}")
-    names = [entry.source.label or entry.source.ref for entry in availability.sources[:_LIST_CAP]]
-    if names:
-        lines.append(f"sources ({summary.sources} in all): {', '.join(names)}")
+    first, last = summary.first_year, summary.last_year
+    if first and last:
+        lines.append(f"years held: {first} to {last}")
+    elif first or last:
+        lines.append(f"years held: from {first}" if first else f"years held: up to {last}")
+    names = [entry.source.label or entry.source.ref for entry in availability.sources]
+    if len(names) == 1 and summary.sources == 1:
+        lines.append(f"source: {names[0]}")
+    elif names and len(names) == summary.sources and len(names) <= _LIST_CAP:
+        lines.append(f"sources: {', '.join(names)}")
+    elif summary.sources:
+        lines.append(f"sources: {summary.sources:,}")
     return lines
+
+
+def _role_noun(role: str) -> str:
+    """The noun a role's members are called by, or the role itself where no noun is
+    known."""
+    noun, _ = role_nouns(role)
+    return role if noun == MEMBER_NOUNS[0] else noun
 
 
 def _source_lines(block: SourceBlock) -> list[str]:
     freshness = block.freshness
-    release = freshness.release_frequency_label or freshness.release_frequency or _NOT_RECORDED
+    release = freshness.release_frequency_label or freshness.release_frequency
+    licence = " ".join(
+        part
+        for part in (block.license, f"({block.license_type})" if block.license_type else None)
+        if part
+    )
+    timing = " · ".join(
+        part
+        for part in (
+            f"release {release}" if release else None,
+            f"refresh {freshness.refresh_type}" if freshness.refresh_type else None,
+        )
+        if part
+    )
     lines = [
-        f"publisher: {node_name(block.publisher) if block.publisher else _NOT_RECORDED}",
-        f"licence: {block.license or _NOT_RECORDED} ({block.license_type or _NOT_RECORDED})",
-        f"freshness: release {release} · refresh {freshness.refresh_type or _NOT_RECORDED}",
-        f"url: {block.url or _NOT_RECORDED}",
+        *_known("publisher", node_name(block.publisher) if block.publisher else None),
+        *_known("licence", licence),
+        *_known("freshness", timing),
+        *_known("url", block.url),
     ]
     if block.data_commons is not None:
         lines.append(f"served by: {block.data_commons.label}")
@@ -164,7 +191,7 @@ def _source_lines(block: SourceBlock) -> list[str]:
 
 def _place_lines(place: PlaceBlock) -> list[str]:
     names = [node_name(ref) for ref in place.contained_in]
-    lines = [f"contained in: {_joined_with_cap(names) or 'nothing recorded'}"]
+    lines = _known("contained in", _joined_or_counted(names, noun="places"))
     if place.membership is not None:
         lines.extend(_membership_lines(place.membership))
     return lines
@@ -174,12 +201,12 @@ def _membership_lines(membership: MembershipBlock) -> list[str]:
     countries = next((p.count for p in membership.projections if p.projection == "countries"), None)
     return [
         f"membership: {membership.authority.name}",
-        f"member countries: {_NOT_RECORDED if countries is None else countries}",
+        *_known("member countries", countries),
     ]
 
 
 def _other_lines(node: OtherNode) -> list[str]:
-    lines = [f"types: {', '.join(node.types) or _NOT_RECORDED}"]
+    lines = _known("types", ", ".join(node.types))
     if node.types and all(t.endswith("Enum") for t in node.types):
         # A node whose every type is a classification enum, e.g.
         # `GeographicalIndicatorEnum`, labels a category a variable can bind
@@ -192,11 +219,8 @@ def _other_lines(node: OtherNode) -> list[str]:
     return lines
 
 
-def _joined_with_cap(items: Sequence[str]) -> str:
-    """Comma-join `items`, naming at most `_LIST_CAP` and summarising the rest."""
-    shown = items[:_LIST_CAP]
-    remainder = len(items) - len(shown)
-    text = ", ".join(shown)
-    if remainder <= 0:
-        return text
-    return f"{text}, and {remainder} more"
+def _joined_or_counted(items: Sequence[str], *, noun: str) -> str:
+    """`items` comma-joined when there are at most `_LIST_CAP`, else counted as `noun`."""
+    if len(items) <= _LIST_CAP:
+        return ", ".join(items)
+    return f"{len(items):,} {noun}"

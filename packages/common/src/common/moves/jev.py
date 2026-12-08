@@ -19,7 +19,6 @@ import time
 import weakref
 from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
-from functools import cache
 from typing import TYPE_CHECKING
 
 import httpx2
@@ -28,8 +27,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from common.moves.rules import CHART, NEXT_LINE_LOG, normalise_goal, tier_one_line
 from common.service.call_limit import CallDeadline
+from common.service.flight import wait_within
+from common.service.lifecycle import LIFECYCLE
 from common.service.logging import JSON_FIELDS
-from common.service.settings import blank_is_unset
+from common.service.settings import SettingsAccessor, blank_is_unset
 
 if TYPE_CHECKING:
     from common.moves.rules import Fallback, Move
@@ -84,10 +85,8 @@ class JevSettings(BaseSettings):
     _blank_key_is_unset = field_validator("dfo_jev_api_key", mode="before")(blank_is_unset)
 
 
-@cache
-def jev_settings() -> JevSettings:
-    """The process's `JevSettings`, read once."""
-    return JevSettings()
+# The process's `JevSettings`, read once.
+jev_settings = SettingsAccessor(JevSettings)
 
 
 async def next_line(
@@ -244,7 +243,7 @@ class PendingLine:
             assert self.wait_until is not None
             try:
                 left = max(self.wait_until - _clock(), 0.0)
-                scores = await _answer_within(self.exchange, left)
+                scores = await wait_within(self.exchange, left)
             except (TimeoutError, httpx2.TimeoutException):
                 fallback = "timeout"
             except _MalformedAnswerError:
@@ -253,7 +252,8 @@ class PendingLine:
                 fallback, error = "error", type(exc).__name__
                 status = exc.response.status_code
             # The line is advice on a call that already succeeded, so any exception
-            # from Jev gives tier one and reaches no caller.
+            # from Jev gives tier one and reaches no caller. So does the shutdown ending
+            # the exchange, which `wait_within` raises as `FlightClosedError`.
             except Exception as exc:
                 fallback, error = "error", type(exc).__name__
             else:
@@ -360,19 +360,13 @@ _exchanges: set[asyncio.Task[dict[str, float]]] = set()
 def _in_background(
     exchange: Coroutine[object, object, dict[str, float]],
 ) -> asyncio.Task[dict[str, float]]:
-    """`exchange` as a task that runs to its end whether or not its caller waits."""
-    task = asyncio.ensure_future(exchange)
+    """`exchange` as a task that runs to its end whether or not its caller waits. The
+    process lifecycle keeps it too, so the shutdown ends it before the Jev client
+    closes."""
+    task = LIFECYCLE.keep(asyncio.ensure_future(exchange))
     _exchanges.add(task)
     task.add_done_callback(_settled)
     return task
-
-
-async def _answer_within(
-    exchange: asyncio.Task[dict[str, float]], wait_s: float
-) -> dict[str, float]:
-    """`exchange`'s scores, or `TimeoutError` after `wait_s`, leaving it running."""
-    async with asyncio.timeout(wait_s):
-        return await asyncio.shield(exchange)
 
 
 def _settled(task: asyncio.Task[dict[str, float]]) -> None:

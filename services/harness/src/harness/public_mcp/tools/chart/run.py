@@ -2,7 +2,9 @@
 
 A recipe names one presentation-mcp member type, one to one (`MEMBER`): `trend` is a
 `line_chart`, `ranked_bar` a `bar_chart`, `headline` a `stat_card` and `table` a
-`table`. A create reads the frame's dimensions through `describe_frame`, binds the
+`table`. A create with no recipe draws a frame of one period and several series as a
+`ranked_bar` and any other as a `trend` (`_default_recipe`). A create reads the frame's
+dimensions through `describe_frame`, binds the
 dimension drawn as series (`bind`), and passes it and the call's `show` to Studio's
 compiler (`harness.cards.charts.intent.decide`, `_drawn`), which binds them into the select
 (`harness.cards.charts.intent.bound_select`: a compare the chart draws whole is listed whole) and
@@ -64,9 +66,7 @@ percent change needs a positive value at its first end; otherwise the headline s
 value alone, and says why only when that value is not positive. A chart with no compare that asks for every
 series refuses `service_unavailable`, to repeat after a wait, when the frame's rows
 cannot be read, and `chart_dimension_unbound` when no dimension names every series.
-Each of `decide`'s refusals is worded by the rule that refused it (`_REFUSAL_WORDS`), and
-a bar's answer says it draws every value only when it does
-(`harness.cards.charts.facts.ChartIntent.members`).
+Each of `decide`'s refusals is worded by the rule that refused it (`_REFUSAL_WORDS`).
 
 The `/mcp` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent: the
@@ -102,9 +102,10 @@ to draw the largest.
   the call does not send is worked out as on a create. The answer names the new
   component_id and write_token and says the old one is unchanged.
 
-An answer's first line names what was drawn and, after a write, the component_id and
-the write_token, so a `run_steps` step line carries both. The `write_component` reply
-follows it. `OpResult.expansion` names the writes a chart sent, in order:
+An answer is one text block (`harness.public_mcp.tools.chart.reply.reply_text`): its
+first line names the chart's kind, its component_id and revision, a create's
+write_token, and what it shows, so a `run_steps` step line carries the handles; notes
+on how the values were chosen, and a summary of the values, follow. `OpResult.expansion` names the writes a chart sent, in order:
 `("write_component",)`, or `("write_component", "write_component")` for a headline
 written once more without its refused change. The
 `describe_frame`, `describe_component` and `get_data` reads that bind and place it are
@@ -114,10 +115,9 @@ left out, and a `run_steps` step lists the analysis verbs alone
 `chart_handler` runs it as a `run_steps` op, and `ChartTool` as the `chart` tool;
 both run their child calls through an `harness.public_mcp.ops.executor.OpExecutor`. The tool
 declares the MCP App view `write_component` declares (`app_meta`), and its answer
-carries the write's `structuredContent` and `_meta`, so a host that draws views draws
-the chart. `run_steps` declares no view, so a chart step's write asks for the
-projection in full (`include_projection` `full`) and its answer carries the Markdown
-table a host drawing views would otherwise leave out.
+carries the write's `_meta`, where the view finds its shell, its values and its pin, so a
+host that draws views draws the chart. A client that draws no view gets the chart as a
+PNG after the text, from the `chart` tool; a `run_steps` step answers with text alone.
 
 A frame whose recipe states a period against the latest data (a rolling `ops_` frame) is
 drawn as Studio draws it. With a `harness.cards.rolling.cards.RollingCards` given, every write, a
@@ -158,9 +158,14 @@ Before any child call, the chart refuses with its own code what presentation-mcp
 refuse in its own words (`_check_ids`): a `frame_ref` `catalogue.frame_pair` does not
 admit, and a `component_id` or `write_token` outside presentation-mcp's patterns. A
 `show` naming no value refuses `show_empty`, and an empty `title` `title_empty`. A
-`show` that names a value no select can name (empty, or over 200 characters), or a list
-that names a value missing from the frame's full list of that dimension, refuses
-`show_not_in_frame`. A value `show` repeats is drawn once
+`show` that names a value no select can name (empty, or over 200 characters) refuses
+`show_not_in_frame`. A `show` value the frame does not hold is read as a label, as a
+`run_steps` step reads one (`harness.public_mcp.tools.steps.labels.LabelResolver`):
+the one value whose label it is replaces it, and a label of two values refuses
+`entity_label_ambiguous`. A value that is neither one of the dimension's values nor any
+one's label refuses `show_not_in_frame`, and a label read that fails
+`service_unavailable`. A dimension the frame's view lists only in part is read whole
+first; one no read lists whole sends the value as given. A value `show` repeats is drawn once
 (`harness.cards.charts.facts.ChartRequest`), and a list of more values than the recipe draws
 refuses `show_over_cap`, each before the write.
 
@@ -170,18 +175,15 @@ the chart argument whose value the child refused, where one did. A write the pla
 refuses `schema_invalid` is read against the intent it sent (`_Run.sent`): a pointer
 at a value the call's arguments set names that argument (`_sent`) and keeps the
 platform's retry mode, and any other pointer, at a value DFO derived or into the card
-the platform built, refuses `do_not_retry` as DFO's fault. presentation-mcp's
-notice in place of a data table, which names its own read, is put in `/mcp`'s words,
-where `describe` on the component returns the table (`_PUBLIC_NOTICES`).
+the platform built, refuses `do_not_retry` as DFO's fault.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import functools
-import json
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
@@ -192,15 +194,18 @@ from common.materialisation.records.record_verdict import (
     lookups_for_call,
 )
 from common.mcp.echoed_text import truncate_value
+from common.mcp.meta_keys import RESOLVED_PAYLOAD_META_KEY
 from common.mcp.refusal import RetryMode
+from common.reading.lists import joined
+from common.reading.role_nouns import role_nouns
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from fastmcp.tools.base import Tool, ToolResult
-from mcp.types import ContentBlock, TextContent, ToolAnnotations
-from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
+from mcp.types import ImageContent, TextContent, ToolAnnotations
+from presentation_mcp.assembler.contract import FRAME_NOTE_KEY
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
-from presentation_mcp.projection.card_facts import card_facts
-from presentation_mcp.projection.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
+from presentation_mcp.projection.card_facts import card_facts, model_caveats
 from presentation_mcp.server import app_meta
+from presentation_mcp.tools import ViewSupport, current_view_support
 from pydantic import PrivateAttr
 
 from harness.cards.charts import limits as model_facing_limits
@@ -270,6 +275,7 @@ from harness.public_mcp.ops.answers import (
 from harness.public_mcp.ops.executor import OpExecutor, OpHandler, OpResult, OpWarning
 from harness.public_mcp.ops.refusals import (
     CHART_WINDOW,
+    LISTED_MOST,
     WINDOW_UNREAD_CODES,
     ChildRefusal,
     narrowed,
@@ -285,8 +291,8 @@ from harness.public_mcp.tools.chart.readers import (
     withheld,
     within_reserve,
 )
+from harness.public_mcp.tools.chart.reply import Action, reply_text
 from harness.public_mcp.tools.chart.revise import (
-    LISTED_VALUES,
     RECREATED,
     ChildRefusedError,
     Drawn,
@@ -294,16 +300,17 @@ from harness.public_mcp.tools.chart.revise import (
     check_window,
     checked_pair,
     component_of,
+    component_reply,
     decide_refused,
     edit_of,
     frame_view,
-    handles,
     intent_of,
     named_by_select,
     note,
     one_series,
     placed_or_fault,
     require_resolved,
+    require_shown,
     stored_body,
     stored_intent,
     stored_pair,
@@ -315,6 +322,12 @@ from harness.public_mcp.tools.chart.words import (
     RECIPE_OF,
     ChartRefusalError,
     FrameView,
+)
+from harness.public_mcp.tools.steps.labels import (
+    UNMATCHED,
+    LabelResolver,
+    ReadLabels,
+    graph_labels,
 )
 from harness.public_mcp.tools.steps.run import (
     DEFAULT_DEADLINE_S,
@@ -356,22 +369,49 @@ def _sent(intent: Mapping[str, Any], arguments: Mapping[str, Any]) -> dict[str, 
 
 # The child calls that bind a chart, which its expansion leaves out.
 _READS = frozenset({"describe_frame", "describe_component"})
-# presentation-mcp's notices in place of a data table a view host draws, each with the
-# words for `/mcp`, where `describe` on the component returns the table.
-_PUBLIC_NOTICES = {
-    ROWLESS_NOTICE: (
-        "The data table is left out, since this client draws the component. `describe` "
-        "on its component_id returns it."
-    ),
-    UNKNOWN_HOST_ROWLESS_NOTICE: (
-        "The data table is left out. This server cannot tell whether this client draws "
-        "the component as a view. `describe` on its component_id returns the table."
-    ),
-}
 
 
 # ----------------------------------------------------------------------------
 # Running
+
+
+def answer_text(
+    result: OpResult,
+    *,
+    action: Action,
+    views: ViewSupport,
+    component: Mapping[str, str] | None = None,
+    image: bool = False,
+    notes: tuple[str, ...] = (),
+    step: bool = False,
+) -> str:
+    """The text `chart` answers a successful child `result` with (`reply.reply_text`),
+    built from the resolved revision and the reply payload its `_meta` carries; a create
+    names its write token, and the payload's `frame_note` (`FRAME_NOTE_KEY`), the
+    version of a frame presentation-mcp built again in place of the one asked for.
+    `component` is the handle to name when the payload names none."""
+    body = component_reply(result)
+    envelope = (result.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
+    envelope = envelope if isinstance(envelope, Mapping) else None
+    revision = body.get("revision")
+    if not isinstance(revision, int) and envelope is not None:
+        revision = envelope.get("revision")
+    component_id = body.get("component_id") or (component or {}).get("component_id")
+    changed = body.get("changed")
+    frame_note = body.get(FRAME_NOTE_KEY)
+    return reply_text(
+        envelope=envelope,
+        action=action,
+        views=views,
+        component_id=component_id if isinstance(component_id, str) else None,
+        revision=revision if isinstance(revision, int) else None,
+        write_token=(component_of(result) or {}).get("write_token") if action == "create" else None,
+        image=image,
+        notes=notes,
+        changed=changed if isinstance(changed, list) else (),
+        step=step,
+        frame_note=frame_note if isinstance(frame_note, str) else None,
+    )
 
 
 @dataclass
@@ -379,8 +419,8 @@ class _Run:
     """The child calls one chart sends."""
 
     executor: OpExecutor
-    # The `include_projection` each write sends, `None` for the child's default.
-    projection: str | None = None
+    # Whether the chart runs as a `run_steps` step, whose answer is text alone.
+    step: bool = False
     expansion: list[str] = dataclasses.field(default_factory=list)
     # The verdict of each `spec_` frame's record read, by its pair (`_frame_refused`).
     verdicts: dict[tuple[str, str], RecordVerdict] = dataclasses.field(default_factory=dict)
@@ -392,14 +432,14 @@ class _Run:
     # The keys of the intent the last write sent whose value the call's arguments set,
     # each with that argument (`_sent`), `None` before any write.
     sent: dict[str, str] | None = None
+    # How the labels of a dimension's values are read, for a `show` naming one by label.
+    read_labels: ReadLabels = graph_labels
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool not in _READS:
             self.expansion.append(tool)
         if tool == WRITE:
             self.sent = _sent(arguments.get("intent") or {}, self.arguments)
-            if self.projection is not None:
-                arguments = {**arguments, "include_projection": self.projection}
         return await self.executor.call(tool, arguments)
 
     async def write(self, arguments: Mapping[str, Any]) -> OpResult:
@@ -475,7 +515,8 @@ class _Run:
         return {**body, "resolved_payload": envelope if isinstance(envelope, dict) else None}
 
     async def _view_of(self, frame: Mapping[str, Any]) -> dict[str, Any] | None:
-        """The `describe_frame` view of `frame`, `None` for one that is not JSON.
+        """The `describe_frame` view of `frame`, its reply's `structuredContent`, `None`
+        for a reply carrying none.
 
         Raises:
             ChildRefusedError: `describe_frame` refused.
@@ -483,29 +524,45 @@ class _Run:
         read = await self.executor.call("describe_frame", {"frame_ref": dict(frame)})
         if not read.ok:
             raise ChildRefusedError(read, argument="frame_ref")
-        try:
-            view = json.loads(read.text)
-        except json.JSONDecodeError:
-            return None
-        return view if isinstance(view, dict) else None
+        view = read.structured_content
+        return dict(view) if isinstance(view, Mapping) else None
 
     def answer(
-        self, lead: str, result: OpResult, *, component: Mapping[str, str] | None = None
+        self,
+        result: OpResult,
+        *,
+        action: Action,
+        component: Mapping[str, str] | None = None,
+        notes: tuple[str, ...] = (),
     ) -> OpResult:
-        """The chart's answer: `lead`, then `result`'s content in `/mcp`'s words, or
-        `result`'s refusal as the chart's own. A write's `structuredContent` (the view's
-        layout) and `_meta` (the values the view binds) pass through, since `chart`
-        declares the view `write_component` does (`app_meta`). The caveats of the card
+        """The chart's answer, or `result`'s refusal as the chart's own.
+
+        A success answers with one text block (`reply.reply_text`) built from the
+        resolved revision `result`'s `_meta` carries, for the client the request came
+        from (`presentation_mcp.tools.current_view_support`), then the chart's PNG where
+        `write_component` attached one, except on a `run_steps` step, whose answer is
+        text. A create names its write token. `notes` say how the values were chosen.
+        `result`'s `_meta` passes through, since `chart` declares the view
+        `write_component` does (`app_meta`) and the view reads its shell, its values and
+        its pin there; so does `structuredContent`, which presentation-mcp leaves empty
+        (`presentation_mcp.tools.SHELL_IN_STRUCTURED_CONTENT`). The caveats of the card
         it wrote are its warnings (`card_warnings`), and `component` is the handle of the
         component it wrote or left as it was."""
         if not result.ok:
             return self.child_refused(result)
+        images = [] if self.step else [b for b in result.content if isinstance(b, ImageContent)]
+        text = answer_text(
+            result,
+            action=action,
+            views=current_view_support(),
+            component=component,
+            image=bool(images),
+            notes=notes,
+            step=self.step,
+        )
         return OpResult(
             op=CHART,
-            content=[
-                TextContent(type="text", text=lead),
-                *(in_public_words(block) for block in result.content),
-            ],
+            content=[TextContent(type="text", text=text), *images],
             meta=result.meta,
             structured_content=result.structured_content,
             expansion=tuple(self.expansion),
@@ -592,16 +649,7 @@ def _drawn_periods(written: OpResult) -> DrawnPeriods | None:
     the `change.basis` labels of its resolved payload. `None` for a refused write."""
     if not written.ok:
         return None
-    body: Mapping[str, Any] = {}
-    for block in written.content:
-        if isinstance(block, TextContent):
-            try:
-                parsed = json.loads(block.text)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(parsed, dict) and "component_id" in parsed:
-                body = parsed
-                break
+    body = component_reply(written)
     envelope = (written.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
     component = envelope.get("component") if isinstance(envelope, Mapping) else None
     title = (component.get("title") or {}).get("text") if isinstance(component, Mapping) else None
@@ -622,21 +670,24 @@ async def run_chart(
     arguments: Mapping[str, Any],
     executor: OpExecutor,
     *,
-    projection: str | None = None,
+    step: bool = False,
     rolling: RollingCards | None = None,
     deadline_s: float = DEFAULT_DEADLINE_S,
+    read_labels: ReadLabels = graph_labels,
 ) -> OpResult:
     """Create the chart `arguments` describe, or revise `component_id` with them.
 
-    `projection`, when set, is the `include_projection` every `write_component` sends.
+    `step` marks a `run_steps` chart step, whose answer is text alone.
     `rolling`, when set, holds every write, a create's and a revise's, to the rules for a card
     whose period follows the latest data. A call with no deadline runs under `deadline_s`.
+    `read_labels` reads the labels a `show` value is matched against (`_shown`).
     """
     run = _Run(
         executor=executor if rolling is None else ReadOnce(executor),
-        projection=projection,
+        step=step,
         rolling=rolling,
         arguments=arguments,
+        read_labels=read_labels,
     )
     # The call's deadline starts here, before the reads, so every await a card makes
     # before its write counts against it. A frame's rows, and each frame's mint record,
@@ -718,32 +769,22 @@ def _check_title(arguments: Mapping[str, Any]) -> None:
 
 def card_warnings(meta: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
     """The caveats of the card a `write_component` or `describe_component` reply's
-    `_meta` carries the resolved revision of (`RESOLVED_PAYLOAD_META_KEY`), each its
-    kind as the code and its sentence, capped, as the detail: the caveats the reply's
-    projection lists in its footer. None for a reply that carries no revision, or one
+    `_meta` carries the resolved revision of (`RESOLVED_PAYLOAD_META_KEY`) that a model
+    reads (`model_caveats`), each its warning code, else its kind, as the code and its
+    sentence, capped, as the detail: the caveats the reply's summary lists. None for a reply that carries no revision, or one
     in a shape presentation-mcp's projection cannot read, which presentation-mcp
     logs as it answers."""
     envelope = (meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
     if not isinstance(envelope, Mapping):
         return ()
     try:
-        caveats = card_facts(envelope).caveats
+        caveats = model_caveats(card_facts(envelope))
     except (KeyError, TypeError, ValueError, AttributeError):
         return ()
     return tuple(
-        OpWarning(code=caveat.kind, detail=truncate_value(caveat.detail)) for caveat in caveats
+        OpWarning(code=caveat.code or caveat.kind, detail=truncate_value(caveat.detail))
+        for caveat in caveats
     )
-
-
-def in_public_words(block: ContentBlock) -> ContentBlock:
-    """`block` with presentation-mcp's notice in place of a data table, which names
-    `describe_component`, put in `/mcp`'s words."""
-    if not isinstance(block, TextContent):
-        return block
-    text = block.text
-    for notice, public in _PUBLIC_NOTICES.items():
-        text = text.replace(notice, public)
-    return block if text == block.text else block.model_copy(update={"text": text})
 
 
 async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _Run) -> OpResult:
@@ -752,7 +793,7 @@ async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _
     if (refused := await _frame_refused(frame, run)) is not None:
         return refused
     view = await _held_view(frame, run)
-    recipe = arguments.get("recipe") or DEFAULT_RECIPE
+    recipe = arguments.get("recipe") or _default_recipe(view)
     drawn = await _drawn(
         view,
         recipe=recipe,
@@ -765,6 +806,14 @@ async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _
     return await _write_new(drawn, recipe=recipe, run=run)
 
 
+def _default_recipe(view: FrameView) -> str:
+    """The recipe a create with none draws `view` in: `ranked_bar` for a frame of one
+    period and more than one series, as a ranking is, else `DEFAULT_RECIPE`."""
+    one_period = view.coverage is not None and view.coverage[0] == view.coverage[1]
+    several = (view.series_count or 0) > 1 or bool(view.plural_dims())
+    return "ranked_bar" if one_period and several else DEFAULT_RECIPE
+
+
 async def _held_view(frame: Mapping[str, str], run: _Run) -> FrameView:
     """The view of `frame`, refused `frame_empty` when it holds no rows.
 
@@ -775,18 +824,21 @@ async def _held_view(frame: Mapping[str, str], run: _Run) -> FrameView:
     if view.series_count == 0:
         raise ChartRefusalError(
             "frame_empty",
-            "This frame holds no rows, so there is nothing to draw. An operation that "
-            "matched nothing returns an empty frame. Chart a frame that holds rows.",
+            f"The frame {frame.get('spec_id')}, {frame.get('content_version')} holds 0 "
+            "series, so there is nothing to draw. An operation that matched nothing "
+            "returns an empty frame. Chart a frame that holds rows.",
             {"frame_ref": dict(frame), "series_count": 0},
         )
     return view
 
 
-async def _write_new(drawn: Drawn, *, recipe: str, run: _Run) -> OpResult:
-    """Write `drawn` as a new component and answer with its handles and note. A
-    headline whose change the platform refuses (`harness.cards.charts.revise.change_refused`)
-    is written once more without it (`Drawn.unchanged_intent`), as Studio's
-    `make_charts` writes it."""
+async def _write_new(
+    drawn: Drawn, *, recipe: str, run: _Run, notes: tuple[str, ...] = ()
+) -> OpResult:
+    """Write `drawn` as a new component and answer with its handles, `notes` and its
+    own note. A headline whose change the platform refuses
+    (`harness.cards.charts.revise.change_refused`) is written once more without it
+    (`Drawn.unchanged_intent`), as Studio's `make_charts` writes it."""
     try:
         written = await run.write({"intent": drawn.intent})
         refusal = written.child
@@ -802,9 +854,12 @@ async def _write_new(drawn: Drawn, *, recipe: str, run: _Run) -> OpResult:
             refusal.diagnostics.get("pointer"),
         )
         written = await run.write({"intent": drawn.unchanged_intent})
-    bound = f"compare={drawn.compare}" if drawn.compare else "one series"
-    lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {handles(written)}."
-    return run.answer(f"{lead} {drawn.note}".strip(), written, component=component_of(written))
+    return run.answer(
+        written,
+        action="create",
+        component=component_of(written),
+        notes=(*notes, drawn.note),
+    )
 
 
 async def _drawn(
@@ -886,7 +941,6 @@ async def _drawn_of(
         ),
         compare=request.compare,
         note=note(
-            request,
             decided,
             compare=named,
             span=frame_span(view.raw),
@@ -913,17 +967,95 @@ def _refuses_change(drawn: Drawn, refusal: ChildRefusal | None) -> bool:
     )
 
 
-async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list[str] | None:
-    """The values of `compare` the call's `show` names: a list, checked against the
-    frame's values, or a ranked frame's values of it; `None` for no `show`. Each must be
-    one a select can name (`named_by_select`).
+def whole_list(values: Sequence[str]) -> bool:
+    """Whether a refusal names `values` whole: at most `LISTED_MOST` of them. A longer
+    list is stated as its count."""
+    return len(values) <= LISTED_MOST
+
+
+def _not_in_frame(missing: Sequence[str], held: Sequence[str], compare: str) -> str:
+    """The message of a `show` naming `missing`, values of `compare` the frame lacks:
+    the missing ones by name when there are at most 3, else their count, then the
+    frame's own values when they are a whole list (`whole_list`), else their count."""
+    singular, plural = role_nouns(compare)
+    names = [truncate_value(value) for value in missing]
+    if len(names) == 1:
+        absent = f"The frame holds no {singular} {names[0]}."
+    elif len(names) <= 3:
+        absent = f"The frame holds none of the {plural} {joined(names)}."
+    else:
+        absent = f"{len(names):,} of the {plural} show names are not in the frame."
+    holds = (
+        f"It holds {joined(list(held))}."
+        if whole_list(held)
+        else f"It holds {len(held):,} {plural}; describe the frame for them."
+    )
+    return f"{absent} Name in show only {plural} the frame holds. {holds}"
+
+
+def _label_refused(result: OpResult) -> ChartRefusalError:
+    """The chart's refusal of a `show` value the label read refused
+    (`LabelResolver.value`): its code, message, `fix`, retry mode and wait."""
+    refusal = result.refusal or {}
+    wait = refusal.get("retry_after_s")
+    return ChartRefusalError(
+        result.code or "internal_error",
+        str(refusal.get("message", "")),
+        dict(refusal.get("fix") or {}),
+        retry_mode=RetryMode(refusal.get("retry_mode", RetryMode.DO_NOT_RETRY.value)),
+        retry_after_s=float(wait) if isinstance(wait, (int, float)) else None,
+    )
+
+
+async def _listed(view: FrameView, compare: str, values: list[str], run: _Run) -> list[str]:
+    """`values` with each the frame does not hold of `compare` replaced by the value
+    whose label it is (`LabelResolver`), read against the view's listing when it is whole.
 
     Raises:
-        ChartRefusalError: `show` names a value no select can name, or one the frame's
-            full listing does not hold; a frame with no `compare` column; or neither a
-            list nor a frame.
+        ChartRefusalError: a label two values hold, a label read that failed, or a value
+            neither among the dimension's values nor any one's label.
     """
     dim = view.dimensions[compare]
+    held = set(dim.values)
+    if all(value in held for value in values):
+        return values
+    resolver = LabelResolver(CHART, run.executor, run.read_labels)
+    if not dim.truncated:
+        resolver.hold(view.frame, compare, dim.values)
+    resolved: list[str] = []
+    missing: list[str] = []
+    for value in values:
+        if value in held:
+            resolved.append(value)
+            continue
+        found = await in_time(resolver.value(view.frame, compare, value))
+        if isinstance(found, OpResult):
+            if found.code != UNMATCHED:
+                raise _label_refused(found)
+            missing.append(value)
+            continue
+        resolved.append(found)
+    if missing:
+        listing = await resolver.listing(view.frame, compare) or tuple(dim.values)
+        raise ChartRefusalError(
+            "show_not_in_frame",
+            _not_in_frame(missing, listing, compare),
+            {"argument": "show"} | ({"values": list(listing)} if whole_list(listing) else {}),
+        )
+    return resolved
+
+
+async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list[str] | None:
+    """The values of `compare` the call's `show` names: a list, each value one the
+    frame holds or the label of one (`_listed`), or a ranked frame's values of it;
+    `None` for no `show`. Each must be one a select can name (`named_by_select`).
+
+    Raises:
+        ChartRefusalError: `show` names a value no select can name, or one neither the
+            frame's full listing nor any listed value's label holds; a label of two
+            values; a label read that failed; a frame with no `compare` column; or
+            neither a list nor a frame.
+    """
     if isinstance(show, list):
         if not show:
             raise ChartRefusalError(
@@ -932,16 +1064,7 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
                 {"argument": "show"},
             )
         values = named_by_select([str(v) for v in show], compare)
-        missing = [value for value in values if value not in dim.values]
-        if missing and not dim.truncated:
-            named = ", ".join(truncate_value(value) for value in missing[:3])
-            raise ChartRefusalError(
-                "show_not_in_frame",
-                f"The frame holds no {compare} {named}. show names values of {compare} the "
-                "frame holds; fix lists the first of them.",
-                {"argument": "show", "values": dim.values[:LISTED_VALUES]},
-            )
-        return values
+        return await _listed(view, compare, values, run)
     if isinstance(show, dict):
         ranked = await in_time(
             frame_view(checked_pair(show, argument="show"), run.executor, argument="show")
@@ -949,7 +1072,8 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
         if compare not in ranked.dimensions:
             raise ChartRefusalError(
                 "show_frame_lacks_compare",
-                f"The show frame has no {compare} column.",
+                f"The show frame has no {compare} column. Its columns are "
+                f"{joined(list(ranked.dimensions))}.",
                 {"columns": list(ranked.dimensions)},
             )
         if not (members := list(ranked.dimensions[compare].values)):
@@ -1119,7 +1243,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         run.call("describe_component", {"component_id": component_id, "include_projection": "none"})
     )
     if not read.ok:
-        return run.answer("", read)
+        return run.child_refused(read)
     stored = stored_intent(read)
     stored_recipe = RECIPE_OF.get(str(stored.get("type"))) if stored else None
     stored_frame = stored_pair(stored.get("frame_ref")) if stored else None
@@ -1170,16 +1294,11 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
             )
     if creates and drawn is not None:
         why = "frame" if edit.new_frame else "type"
-        created = await _write_new(drawn, recipe=recipe, run=run)
-        if not created.ok:
-            return created
-        lead = (
-            f"Created a new component, since {RECREATED[why]}; {component_id} is unchanged. "
+        recreated = (
+            f"This is a new chart, since {RECREATED[why]}; {component_id} is unchanged. "
             "Use the new component_id and write_token from here on."
         )
-        return dataclasses.replace(
-            created, content=[TextContent(type="text", text=lead), *created.content]
-        )
+        return await _write_new(drawn, recipe=recipe, run=run, notes=(recreated,))
     if drawn is None:
         # Nothing the chart draws is named, so its select and window stay as stored.
         patch = {"title": title} if title != stored.get("title") else {}
@@ -1196,22 +1315,27 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
             span=drawn.span,
         )
     if not patch:
-        # The stored chart read as a write answers: its table under the projection a write
-        # asks for, and its payload, view layout and bound values, so a view draws it and
-        # can read it again by its component_id and revision.
-        projection = {} if run.projection is None else {"include_projection": run.projection}
+        # The stored chart read as a write answers: its summary, and its payload, view
+        # layout and bound values, so a view draws it and can read it again by its
+        # component_id and revision.
         revision = stored_revision(read)
         pinned = {} if revision is None else {"revision": revision}
+        # A client that draws no views gets the stored chart as a PNG, as a create
+        # attaches one; a step's answer is text, so it asks for none.
+        image = {} if run.step else {"attach_image": True}
         stored_chart = await run.call(
-            "describe_component", {"component_id": component_id, **pinned, **projection}
+            "describe_component", {"component_id": component_id, **pinned, **image}
         )
-        require_resolved(stored_chart, {**handle})
-        lead = f"chart: no change to {component_id}; the revision matches the stored chart."
-        return run.answer(lead, stored_chart, component=handle)
+        require_shown(stored_chart, component_id)
+        return run.answer(
+            stored_chart,
+            action="unchanged",
+            component=handle,
+            notes=("The call matches the stored chart, so nothing was written.",),
+        )
     note = "" if drawn is None else drawn.note
     written = await run.write({"intent": patch, **handle})
-    lead = f"chart: patched {', '.join(sorted(patch))} of {component_id}."
-    return run.answer(f"{lead} {note}".strip(), written, component=handle)
+    return run.answer(written, action="revise", component=handle, notes=(note,))
 
 
 async def _bound_edit(
@@ -1280,15 +1404,15 @@ def chart_handler(
     deadline_s: float = DEFAULT_DEADLINE_S,
 ) -> OpHandler:
     """The handler of a `chart` step, holding its writes to `rolling`'s rules when given,
-    under a deadline of `deadline_s` when the call has none. A step's write
-    asks for the full projection, since `run_steps` declares no view and its answer is
-    all the model reads."""
+    under a deadline of `deadline_s` when the call has none. A step answers with the
+    chart's text alone (`run_chart`'s `step`), since a `run_steps` answer carries
+    text."""
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         return await run_chart(
             arguments,
             executor,
-            projection="full",
+            step=True,
             rolling=rolling,
             deadline_s=deadline_s,
         )

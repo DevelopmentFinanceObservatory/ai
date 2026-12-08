@@ -39,3 +39,14 @@ def truncate_value(value: str) -> str:
     if len(value) <= MAX_LABEL_CHARS:
         return value
     return value[:MAX_LABEL_CHARS] + "...(truncated)"
+
+
+def quoted_value(value: str, *, cap: bool = True) -> str:
+    """`value` in double quotes, its own quotes and backslashes escaped as JSON
+    escapes them, so a quote inside cannot close the quotation early, and its control
+    characters escaped (`escape_control_chars`): `a"b` reads `"a\\"b"`. It is capped
+    inside the quotes (`truncate_value`) unless `cap` is false, for text quoted whole,
+    such as a user's question in a record."""
+    inner = value.replace("\\", "\\\\").replace('"', '\\"')
+    shown = truncate_value(inner) if cap else escape_control_chars(inner)
+    return f'"{shown}"'

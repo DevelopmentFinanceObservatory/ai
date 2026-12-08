@@ -22,7 +22,9 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.stores.holder import get_store as get_frame_store
-from common.moves.rules import MOVES_META_KEY, FrameMoves, Move
+from common.mcp.component_pin import component_pin
+from common.mcp.meta_keys import MOVES_META_KEY
+from common.moves.rules import FrameMoves, Move
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from data_mcp.definitions.holder import set_store
@@ -32,6 +34,7 @@ from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
 from data_mcp.get_data import mint
+from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
@@ -39,7 +42,7 @@ from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, compact_json
-from harness.public_mcp.combined import FACETS_DESCRIPTION, PUBLIC_TOOLS, build_combined_mcp
+from harness.public_mcp.combined import PUBLIC_TOOLS, build_combined_mcp
 from harness.public_mcp.server.admission import (
     AdmissionCost,
     ExternalCallBudget,
@@ -97,6 +100,29 @@ def _without_descriptions(node: Any) -> Any:
     }
 
 
+def _listed_field(schema: dict[str, Any], path: str) -> dict[str, Any]:
+    """The property a `PublicShape.fields` path names in `schema`."""
+    node = schema
+    for name in path.split("."):
+        node = node.get("items", node)["properties"][name]
+    return node
+
+
+def _descriptions(node: Any) -> list[str]:
+    """Every description in `node`, a listed tool, its own included."""
+    if isinstance(node, list):
+        return [text for item in node for text in _descriptions(item)]
+    if not isinstance(node, dict):
+        return []
+    return [
+        text
+        for key, value in node.items()
+        for text in (
+            [value] if key == "description" and isinstance(value, str) else _descriptions(value)
+        )
+    ]
+
+
 async def _declared_by_children() -> dict[str, dict[str, Any]]:
     """Each child tool as `public_tool` declares it, as JSON, by name."""
     declared: dict[str, dict[str, Any]] = {}
@@ -145,9 +171,19 @@ async def test_mcp_lists_its_seven_tools_and_serves_no_other(
         )
         assert len(tool["description"]) < len(child["description"]), tool["name"]
         assert len(json.dumps(tool["inputSchema"])) < len(json.dumps(child["inputSchema"]))
-    get_data = next(tool for tool in passed if tool["name"] == "get_data")
-    facets = get_data["inputSchema"]["properties"]["scope"]["properties"]["facets"]
-    assert facets["description"] == FACETS_DESCRIPTION
+    # A field the child's public shape describes is listed with that text whole.
+    for tool in passed:
+        shape = DATA_PUBLIC_SHAPES.get(tool["name"])
+        for path, text in (shape.fields if shape else {}).items():
+            assert _listed_field(tool["inputSchema"], path)["description"] == text, path
+    # No listed description is cut mid-clause.
+    cut = [
+        (tool["name"], text)
+        for tool in surface["tools"]
+        for text in _descriptions(tool)
+        if text.endswith((" ...", ";"))
+    ]
+    assert cut == []
     assert set(re.findall(r"`(\w+)`", surface["instructions"])) == set(listed)
     assert envelope_of(hidden) == {
         "code": "tool_not_found",
@@ -185,14 +221,21 @@ async def test_the_served_surface_stays_within_its_token_bound(
     assert counted["instructions"] <= INSTRUCTIONS_TOKEN_BOUND, counted
 
 
-# Search's reading of a question that asks what DFO holds: no parts, so nothing to
-# register.
-_CATALOGUE = {
+# Search's answer to a part it could not match: one `no_data` part that offers nothing
+# nearby, so nothing to register.
+_NO_MATCH = {
     "schema_version": 1,
-    "kind": "catalogue",
+    "kind": "resolution",
     "query_echo": {"entry_path": "parsed", "extract_skipped": False},
     "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
-    "scope": {"place": {"ref": "country/KEN", "label": "Kenya"}},
+    "parts": [
+        {
+            "variable_text": "number of lighthouses",
+            "status": "no_data",
+            "warnings": [],
+            "no_data": {"category": "unresolved", "reason": "variable_not_resolved"},
+        }
+    ],
 }
 
 
@@ -211,7 +254,7 @@ async def _minting_app(
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
 ) -> AsyncIterator[tuple[Any, _Minted]]:
-    """The harness app with dfo-apis answering search with `_CATALOGUE` and holding one
+    """The harness app with dfo-apis answering search with `_NO_MATCH` and holding one
     minted frame, whose file's facts the snapshot states, under a running lifespan."""
     manifest, frame = minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
@@ -231,7 +274,7 @@ async def _minting_app(
     def handler(request: httpx2.Request) -> httpx2.Response:
         minted.requested.append(request.url.path)
         if request.url.path == "/api/search/resolve":
-            return httpx2.Response(200, json=_CATALOGUE)
+            return httpx2.Response(200, json=_NO_MATCH)
         if request.url.path == "/api/datasets":
             return httpx2.Response(200, json=manifest)
         if request.url.path == minted.snapshot:
@@ -270,24 +313,23 @@ async def test_a_search_and_a_get_data_run_through_mcp(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """`search`'s catalogue answer points at `describe`. `get_data`'s line offers `top_n` from the facts the frame's own file states in
+    """`search`'s answer to a part it could not match points at `describe`.
+    `get_data`'s line offers `top_n` from the facts the frame's own file states in
     dfo-apis' snapshot, read through its mint record, the facts `top_n` itself reads."""
     async with (
         _minting_app(monkeypatch, running_lifespan, pg_database_url) as (app, minted),
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
     ):
         searched = await client.call_tool(
-            "search", {"parts": [{"variable": "what data do you have"}]}
+            "search", {"parts": [{"variable": "number of lighthouses"}]}
         )
         fetched = await client.call_tool("get_data", {"spec_id": minted.spec_id})
 
     assert minted.requested[:2] == ["/api/search/resolve", "/api/datasets"]
     assert minted.snapshot in minted.requested
-    assert searched.content[0].text.startswith(
-        "Search read this question as asking what data DFO holds"
-    )
+    assert searched.content[0].text.startswith("Search could not resolve this ask.")
     # `/mcp` lists no `sources` tool: its digest points at `describe`.
-    assert searched.content[0].text.endswith(f"It named Kenya. {PUBLIC_SOURCES_POINTER}")
+    assert searched.content[0].text.endswith(PUBLIC_SOURCES_POINTER)
     assert fetched.is_error is False
     assert minted.spec_id in fetched.content[0].text
     # Each answer is the digest, with no structured content.
@@ -299,7 +341,13 @@ async def test_a_search_and_a_get_data_run_through_mcp(
 
 
 _FRAME_IN_TEXT = re.compile(r"spec_id=(spec_[0-9a-f]{32}), content_version=(cv_[0-9a-f]{32})")
-_COMPONENT_IN_TEXT = re.compile(r"component_id=(cmp_[A-Za-z0-9_-]+)")
+# The words naming a component in a reply, as `component_pin` writes them, with the id
+# captured.
+_COMPONENT_IN_TEXT = re.compile(
+    re.escape(component_pin(component_id="CMP", revision=987))
+    .replace("CMP", r"(cmp_[A-Za-z0-9_-]+)")
+    .replace("987", r"\d+")
+)
 
 
 class _HoldingPlatform(StubPlatform):
@@ -335,15 +383,17 @@ class _HoldingPlatform(StubPlatform):
         }
 
 
-async def test_a_text_only_client_reads_a_charts_table_from_text_alone(
+async def test_a_text_only_client_reads_a_charts_lead_summary_and_source_from_text_alone(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A 2025-11-25 client that reads no structured content searches, fetches, charts
-    the frame and reads the chart's table: the chart's answer names its component_id
-    and `describe`, and `describe` on that id returns the table, all in text."""
+    """A 2025-11-25 client that reads no structured content searches, fetches and charts
+    the frame, and the chart's text alone holds what it needs: a lead naming the
+    component as `component_pin` writes it, a summary line per drawn series, and the
+    source, with no `structuredContent`. `describe` on the pinned id names the same
+    component and returns the same summary and source."""
     monkeypatch.setattr(server, "PlatformAssembler", _HoldingPlatform)
     async with (
         _minting_app(monkeypatch, running_lifespan, pg_database_url) as (app, minted),
@@ -361,11 +411,24 @@ async def test_a_text_only_client_reads_a_charts_table_from_text_alone(
         [component] = _COMPONENT_IN_TEXT.findall(_texts(charted))[:1]
         described = await client.call_tool("describe", {"ref": component})
 
-    assert charted.is_error is False, _texts(charted)
-    assert "describe" in _texts(charted)
-    table = _texts(described)
-    assert described.is_error is False, table
-    assert re.search(r"^\|.*\|$", table, re.MULTILINE), table
+    drawn, read = _texts(charted), _texts(described)
+    assert charted.is_error is False, drawn
+    assert charted.structured_content is None
+    lead, *summary, source = drawn.splitlines()
+    assert _COMPONENT_IN_TEXT.findall(lead) == [component]
+    # One summary line per drawn series, each with its endpoints and extremes, then at
+    # most one line naming the unit the figures leave out ("Values are in ...").
+    series = [line for line in summary if not line.startswith("Values are in ")]
+    assert series, drawn
+    assert len(summary) - len(series) <= 1, summary
+    assert all(
+        all(word in line for word in ("first", "latest", "lowest", "highest")) for line in series
+    ), summary
+    assert source.startswith("Source: "), source
+    assert described.is_error is False, read
+    assert _COMPONENT_IN_TEXT.findall(read) == [component]
+    # describe reads back what the chart drew, under its own lead.
+    assert read.splitlines()[1:] == [*summary, source]
 
 
 def _texts(result: Any) -> str:

@@ -58,7 +58,7 @@ LeftUnit = Annotated[
     Field(
         default=None,
         description=(
-            "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a "
+            "Pins the left side's unit: one of the units a unit_heterogeneous refusal names, a "
             "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
             "unit's {numerator, denominator} object."
         ),
@@ -69,7 +69,7 @@ RightUnit = Annotated[
     Field(
         default=None,
         description=(
-            "Pins the right side's unit: one of a unit_heterogeneous refusal's fix.units values, a "
+            "Pins the right side's unit: one of the units a unit_heterogeneous refusal names, a "
             "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
             "unit's {numerator, denominator} object."
         ),
@@ -80,7 +80,7 @@ NumeratorUnit = Annotated[
     Field(
         default=None,
         description=(
-            "Pins the numerator's unit: one of a unit_heterogeneous refusal's fix.units values, a "
+            "Pins the numerator's unit: one of the units a unit_heterogeneous refusal names, a "
             "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
             "unit's {numerator, denominator} object."
         ),
@@ -91,7 +91,7 @@ DenominatorUnit = Annotated[
     Field(
         default=None,
         description=(
-            "Pins the denominator's unit: one of a unit_heterogeneous refusal's fix.units values, a "
+            "Pins the denominator's unit: one of the units a unit_heterogeneous refusal names, a "
             "unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed "
             "unit's {numerator, denominator} object."
         ),

@@ -93,6 +93,7 @@ from common.materialisation.store import (
     FrameTooLarge,
     MaterialisationStore,
 )
+from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_shared_surface, in_shared_work, shared_work_context
 from data_mcp.get_data.mint import RootMint, mint_recorded_root
@@ -122,8 +123,8 @@ __all__ = [
     "ToolAnswer",
     "minted_root_refusal",
     "recipe_refusal",
-    "refusal_outcome",
     "replay_recipe",
+    "replay_stop",
     "retried_on_upstream_change",
     "runner_execution_identity",
 ]
@@ -323,20 +324,48 @@ class _Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an ou
         super().__init__(type(outcome).__name__)
 
 
-def refusal_outcome(structured: Mapping[str, Any] | None, *, stage: Stage) -> Pending | Refused:
+def replay_stop(structured: Mapping[str, Any] | None, *, stage: Stage) -> Pending | Refused:
     """What a data-mcp or analysis-mcp refusal envelope makes of a replay: a wait
-    when it says to retry after a delay, else a refusal under its own code."""
-    body = structured or {}
-    if body.get("retry_mode") == _RETRY_AFTER_DELAY:
-        wait = body.get("retry_after_s")
+    when it says to retry after a delay, else a refusal under its own code. The
+    payload's own fields are read by `_stop_fields`."""
+    waits, wait, code, message = _stop_fields(structured)
+    if waits:
         return Pending(
-            retry_after_s=float(wait) if isinstance(wait, int | float) else BUSY_RETRY_AFTER_S,
-            reason="busy",
+            retry_after_s=float(wait) if wait is not None else BUSY_RETRY_AFTER_S, reason="busy"
         )
-    return Refused(
-        code=str(body.get("code") or "refusal_unreadable"),
-        detail=str(body.get("message") or "the refusal carried no message"),
-        stage=stage,
+    return Refused(code=code, detail=str(message or "the refusal carried no message"), stage=stage)
+
+
+# Whether a refusal says to retry after a delay, its wait, its code and its message,
+# as `replay_stop` reads them.
+type _StopFields = tuple[bool, float | None, str, object]
+
+
+def _stop_fields(structured: Mapping[str, Any] | None) -> _StopFields:
+    """Whether `structured` says to retry after a delay, its wait, code and message:
+    field for field for a `RefusalEnvelope`, and as `_tolerant_stop_fields` reads any
+    other payload."""
+    envelope = RefusalEnvelope.read(structured)
+    if envelope is None:
+        return _tolerant_stop_fields(structured)
+    return (
+        envelope.retry_mode is RetryMode.RETRY_AFTER_DELAY,
+        envelope.retry_after_s,
+        str(envelope.code),
+        envelope.message,
+    )
+
+
+def _tolerant_stop_fields(structured: Mapping[str, Any] | None) -> _StopFields:
+    """`_stop_fields` of a payload of any shape: a missing code is `refusal_unreadable`,
+    and a wait that is not a number none, so the replay waits `BUSY_RETRY_AFTER_S`."""
+    body = structured or {}
+    wait = body.get("retry_after_s")
+    return (
+        body.get("retry_mode") == _RETRY_AFTER_DELAY,
+        wait if isinstance(wait, int | float) else None,
+        str(body.get("code") or "refusal_unreadable"),
+        body.get("message"),
     )
 
 
@@ -493,7 +522,7 @@ class _Replay:
         if isinstance(minted, QueuedOperation):
             raise _Stopped(Pending(retry_after_s=minted.retry_after_s, reason="mint_queued"))
         if isinstance(minted, ToolResult):
-            raise _Stopped(refusal_outcome(minted.structured_content, stage="mint"))
+            raise _Stopped(replay_stop(minted.structured_content, stage="mint"))
         if (refused := minted_root_refusal(record, minted)) is not None:
             raise _Stopped(refused)
         if not await self._holds(minted.frame):
@@ -591,7 +620,7 @@ class _Replay:
         )
         resolved = answer.structured_content or {}
         if answer.is_error:
-            raise _Stopped(refusal_outcome(resolved, stage="anchor"))
+            raise _Stopped(replay_stop(resolved, stage="anchor"))
         self.populations = populations
         self.period = resolved["period"]
         self.anchor_key = resolved["anchor_key"]
@@ -653,7 +682,7 @@ class _Replay:
             )
         result = answer.structured_content or {}
         if answer.is_error:
-            raise _Stopped(refusal_outcome(result, stage="verb"))
+            raise _Stopped(replay_stop(result, stage="verb"))
         return _Frame(
             ref=FrameRef(spec_id=result["spec_id"], content_version=result["content_version"])
         )

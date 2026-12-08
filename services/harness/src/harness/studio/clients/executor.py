@@ -77,20 +77,18 @@ from typing import Any
 
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import (
+    COMPONENT_REPLY_META_KEY,
+    MINT_ADMISSION_META_KEY,
+    PERIOD_META_KEY,
+    RESOLVED_PAYLOAD_META_KEY,
+)
 from common.mcp.refusal import RetryMode as WireRetryMode
 from common.reading.period_note import period_note
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
-from data_mcp.get_data.admission import (
-    BACKGROUND_ADMISSION,
-    MINT_ADMISSION_META_KEY,
-    background_outcome,
-)
+from data_mcp.get_data.admission import BACKGROUND_ADMISSION, background_outcome
 from mcp.types import REQUEST_TIMEOUT, ErrorData
-from presentation_mcp.assembler.contract import (
-    PERIOD_META_KEY,
-    RESOLVED_PAYLOAD_META_KEY,
-    period_members,
-)
+from presentation_mcp.assembler.contract import period_members
 
 from harness.agents.host.surface import studio_deadlines
 from harness.cards.frames.derived import derived_recipe
@@ -108,7 +106,6 @@ from harness.cards.frames.provenance import (
 )
 from harness.cards.rolling.cards import (
     AdmittedWrite,
-    CardReplay,
     CardWithheld,
     DrawnPeriods,
     RollingCards,
@@ -141,7 +138,6 @@ from harness.studio.clients.resolver import (
     attempt_budget,
     attempt_recorded,
     record_get_data,
-    without_write_token_text,
 )
 from harness.studio.clients.summaries import (
     Written,
@@ -266,7 +262,7 @@ class McpExecutor:
     Every `write_component` passes `harness.cards.rolling.cards.RollingCards.admit`
     before it is sent (`harness.cards.rolling.cards.RollingCards.written`), whoever asked for
     it. A card whose period follows the latest data is written on the frame of the series it
-    draws, replayed through `card_replay` when that is another frame than the
+    draws, replayed through `rolling_cards` when that is another frame than the
     one the intent names, and is refused with a harness refusal when its title
     names a year or no such frame can be had. A `describe_frame` view of a
     frame that rolls carries `rolling: true`, so whoever reads the view to
@@ -284,7 +280,7 @@ class McpExecutor:
         settings: Settings,
         provenance: ProvenanceStore | None = None,
         card_lineages: CardLineages | None = None,
-        card_replay: CardReplay | None = None,
+        rolling_cards: RollingCards | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Jitter = random.uniform,
         clock: Callable[[], float] = time.monotonic,
@@ -305,8 +301,13 @@ class McpExecutor:
         # collected while they do.
         self._abandoned_reads: set[asyncio.Task[Any]] = set()
         # The rules for a card whose period follows the latest data, with the
-        # frames and replays they have found, shared by every conversation.
-        self._rolling_cards = RollingCards(replay=card_replay, clock=clock)
+        # frames and replays they have found, shared by every conversation. Cards
+        # passed in are closed by the refresh that built them
+        # (`harness.studio.refresh.LiveRefresh.rolling_cards`); cards built here
+        # replay nothing.
+        self._rolling_cards = (
+            rolling_cards if rolling_cards is not None else RollingCards(replay=None, clock=clock)
+        )
         self._data_calls = InProcessCalls("data-mcp", deadlines=self._deadlines)
         self._presentation_calls = InProcessCalls("presentation-mcp", deadlines=self._deadlines)
 
@@ -780,21 +781,26 @@ class McpExecutor:
     async def _presentation_call(
         self, tool: str, args: dict[str, Any], *, on_progress: ProgressCallback | None
     ) -> tuple[Any, dict[str, Any], Any]:
-        """One call of presentation-mcp's `tool`: the result, its structured
-        content, and the create's write token taken off both."""
+        """One call of presentation-mcp's `tool`: the result, its body, and the create's
+        write token taken off the body. The body is a `describe_frame` view or a
+        refusal's envelope from `structuredContent`, else the component's payload from
+        `_meta` (`COMPONENT_REPLY_META_KEY`)."""
         if tool in {"write_component", "describe_component"}:
-            # The event stream carries the render, and a describe's result is
-            # read from its structured content alone, so neither the text
-            # projection nor the chart image presentation-mcp sends this
-            # undeclared client would reach anybody.
+            # The event stream carries the render, and a component's result is
+            # read from its `_meta` payload alone, so neither the text projection
+            # nor the chart image presentation-mcp sends this undeclared client
+            # would reach anybody.
             args = {**args, "include_projection": "none"}
         result = await self._presentation_calls.call(tool, args, on_progress=on_progress)
-        # A create's write token is a secret: taken off the result here,
-        # before anything reads it, and handed on only beside the component.
-        body = result.structured_content or {}
-        write_token = body.pop(WRITE_TOKEN_KEY, None)
-        result.content = without_write_token_text(result.content)
-        return result, body, write_token
+        # A describe_frame's view is its structured content; a component's payload rides
+        # in `_meta`. A create's write token is a secret: taken off the result's own
+        # payload here, before anything reads it, and handed on only beside the component.
+        stated = None if tool == "describe_frame" or result.is_error else result.meta or {}
+        payload = (
+            result.structured_content if stated is None else stated.get(COMPONENT_REPLY_META_KEY)
+        )
+        write_token = payload.pop(WRITE_TOKEN_KEY, None) if isinstance(payload, dict) else None
+        return result, dict(payload or {}), write_token
 
     async def _presentation(
         self, tool: str, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
@@ -808,8 +814,8 @@ class McpExecutor:
         if tool == "describe_frame":
             return await self._described_frame(args, body)
         envelope = (result.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
-        # The body is the model vocabulary. The resolved payload holds the
-        # labels the platform drew for the revision's relative periods.
+        # The body is the component's payload from `_meta`. The resolved payload
+        # holds the labels the platform drew for the revision's relative periods.
         return {
             "outcome": "ok",
             "frame_refs": [],
@@ -869,8 +875,9 @@ class McpExecutor:
         result, with the frame, lineage and stored StatVar count it was built
         from (`_Assembled`).
 
-        `reply` is the result's model vocabulary (`component_id`,
-        `revision`, the platform's fact summary) and `envelope` the resolved
+        `reply` is the component payload the result carries in
+        `_meta[COMPONENT_REPLY_META_KEY]` (`component_id`, `revision`, the
+        platform's fact summary) and `envelope` the resolved
         revision presentation-mcp carries beside it in
         `_meta[RESOLVED_PAYLOAD_META_KEY]`. The envelope becomes the wire
         `payload` verbatim and answers `type`, `catalog_version` and the

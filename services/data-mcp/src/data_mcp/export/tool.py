@@ -31,6 +31,12 @@ naming an option no stored file is read with refuses `rendering_not_recorded`, a
 that does not decode `frame_integrity_failed`, and a failed read of the record
 `service_unavailable`.
 
+The result's text names the link once and the version exported as the frame line
+(`common.mcp.frame_line`), so a model can cite the snapshot the file holds. Its `_meta`
+names the link as a `resource_link` block, the pair the caller passed or a bare `spec_id`
+resolved to, and the version exported (`EXPORT_META_KEY`), which reach the host through
+the public parent.
+
 dfo-apis answers `snapshot_not_found`, `artifact_expired`, `snapshot_revoked` or
 `spec_not_found` for a frame it cannot export, and the tool refuses `frame_unavailable`. It never exports
 another version in place of the one named.
@@ -46,6 +52,9 @@ from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.materialisation.rendering import record_bare_read
+from common.mcp.frame_line import frame_line
+from common.mcp.meta_keys import EXPORT_META_KEY
+from common.mcp.refusal import shape_mismatch_detail
 from common.service.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
@@ -99,6 +108,13 @@ class ExportLicence(BaseModel):
     url: str | None
 
 
+class ExportedFrame(BaseModel):
+    """The `{spec_id, content_version}` pair dfo-apis exported."""
+
+    spec_id: str
+    content_version: str
+
+
 class ExportFacts(BaseModel):
     """The facts dfo-apis answers for a prepared export. A repeat answers the same."""
 
@@ -111,7 +127,7 @@ class ExportFacts(BaseModel):
     rows: int
     columns: int
     sha256: str
-    frame: dict[str, str]
+    frame: ExportedFrame
     citation: str
     licences: list[ExportLicence]
     pinned: bool
@@ -126,9 +142,9 @@ def _size(n: int) -> str:
     return f"{n / (1024 * 1024):.1f} MB"
 
 
-def _licence_line(licence: ExportLicence) -> str:
+def _licence_terms(licence: ExportLicence) -> str:
     terms = licence.licence or "licence not stated"
-    return f"- {licence.label}: {terms}{f' ({licence.url})' if licence.url else ''}"
+    return f"{terms}{f' ({licence.url})' if licence.url else ''}"
 
 
 async def _exported_pair(spec_id: str, content_version: str) -> tuple[str, str] | ToolRefusal:
@@ -183,35 +199,31 @@ def _record_refusal(spec_id: str, content_version: str, read: RecordVerdict) -> 
             )
 
 
-def _render_digest(facts: ExportFacts, *, url: str, frame_ref: dict[str, str]) -> str:
-    """The digest: file, format, shape, size, hash, link, citation, licences, how long the
-    file is kept, the frame and the stored version exported, and which columns the file
-    holds."""
-    file_format = _FORMAT_NAMES[facts.format]
+def _render_digest(facts: ExportFacts, *, url: str) -> str:
+    """The digest: the file with its shape and size, its link, the frame version the file
+    holds (`frame_line`), the citation, the licence of each source, and the columns the
+    file holds. The file's hash stays in `structuredContent`."""
+    shape = f"{facts.rows:,} rows, {facts.columns:,} columns, {_size(facts.bytes)}"
     if facts.bundle:
-        file_format += " in a zip with README.md, datapackage.json and CITATION.cff"
-    lines = [
-        f"File: {facts.file_name}",
-        f"Format: {file_format}",
-        f"Rows and columns: {facts.rows:,} rows, {facts.columns:,} columns",
-        f"Size: {_size(facts.bytes)}",
-        f"SHA-256: {facts.sha256}",
-        f"Link: {url}",
-        f"Citation: {facts.citation}",
-        "Licences:",
-        *(_licence_line(licence) for licence in facts.licences),
-        "Kept: permanently. The link needs no key and does not expire.",
-        f"Frame: {frame_ref['spec_id']} at content_version {frame_ref['content_version']}",
-    ]
-    if facts.frame != frame_ref:
-        lines.append(
-            f"Exported version: {facts.frame['spec_id']} at content_version "
-            f"{facts.frame['content_version']}, the stored version the frame was fetched from"
+        shape = (
+            f"{_FORMAT_NAMES[facts.format]} in a zip with README.md, datapackage.json and "
+            f"CITATION.cff; {shape}"
         )
-    if facts.frame["spec_id"].startswith(_DERIVED_PREFIX):
-        lines.append("Columns: the derived frame's own. Code labels come with fetched frames only.")
+    lines = [
+        f"File: {facts.file_name} ({shape})",
+        f"Link: {url} (no key needed, no expiry)",
+        frame_line(spec_id=facts.frame.spec_id, content_version=facts.frame.content_version),
+        f"Citation: {facts.citation}",
+    ]
+    if len(facts.licences) == 1:
+        lines.append(f"Licence: {_licence_terms(facts.licences[0])}")
+    elif facts.licences:
+        lines.append("Licences:")
+        lines += [f"- {licence.label}: {_licence_terms(licence)}" for licence in facts.licences]
+    if facts.frame.spec_id.startswith(_DERIVED_PREFIX):
+        lines.append("Columns: as the computed result holds them, with no _label columns.")
     else:
-        lines.append("Columns: the long layout, with a _label column beside each code.")
+        lines.append("Columns: one row per observation, with a _label column beside each code.")
     return "\n".join(lines)
 
 
@@ -314,17 +326,17 @@ async def export_data(
     except ValidationError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the export response did not match the shape this service expects: {exc}"
+                detail=shape_mismatch_detail("export response", exc, ExportFacts)
             )
         )
     if not content_version:
-        await record_bare_read(
-            facts.frame["spec_id"], facts.frame["content_version"], logger=logger
-        )
+        await record_bare_read(facts.frame.spec_id, facts.frame.content_version, logger=logger)
     url = client.public_url(facts.url_path)
+    # The pair dfo-apis exported, as plain JSON for the structured answer and `_meta`.
+    exported = facts.frame.model_dump()
     # The caller's pair, or the one dfo-apis resolved a bare spec_id to.
     named = (
-        {"spec_id": spec_id, "content_version": content_version} if content_version else facts.frame
+        {"spec_id": spec_id, "content_version": content_version} if content_version else exported
     )
     structured = {
         "url": url,
@@ -342,7 +354,7 @@ async def export_data(
             }
         ),
         "frame_ref": named,
-        "exported_frame_ref": facts.frame,
+        "exported_frame_ref": exported,
     }
     link = ResourceLink(
         type="resource_link",
@@ -351,11 +363,14 @@ async def export_data(
         mime_type=facts.media_type,
         size=facts.bytes,
     )
+    export = {
+        "link": link.model_dump(mode="json", by_alias=True, exclude_none=True),
+        "frame_ref": named,
+        "exported_frame_ref": exported,
+    }
     return ToolResult(
-        content=[
-            TextContent(type="text", text=_render_digest(facts, url=url, frame_ref=named)),
-            link,
-        ],
+        content=[TextContent(type="text", text=_render_digest(facts, url=url))],
         structured_content=structured,
+        meta={EXPORT_META_KEY: export},
         is_error=False,
     )

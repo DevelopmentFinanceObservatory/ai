@@ -6,6 +6,7 @@ from collections.abc import Collection, Sequence
 from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
+from common.mcp.echoed_text import quoted_value
 from common.reading.lists import joined
 from data_mcp.refusals.codes import ToolErrorCode
 
@@ -54,7 +55,7 @@ REMOVAL_KEYS = frozenset({"removed", "kept_pinned", "titles", "note"})
 
 def quoted_list(titles: Sequence[str]) -> str:
     """`titles` quoted and joined: "A", "A" and "B", or "A", "B", and "C"."""
-    return joined([f'"{title}"' for title in titles])
+    return joined([quoted_value(title, cap=False) for title in titles])
 
 
 def build_recall(ctx: ToolContext) -> FunctionType:

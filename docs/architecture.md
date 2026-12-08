@@ -174,8 +174,7 @@ return value.
 refusal's `code`, `retry_mode` and `fix` into the workflow's grammar. A
 successful `search` puts its upstream envelope in the result's `_meta`
 (`data_mcp.search.result.SEARCH_ENVELOPE_META_KEY`) and a small answer in
-`structuredContent`, so a host that hands `structuredContent` to a model
-shows it a few hundred bytes; the harness reads the envelope from `_meta`.
+`structuredContent`; the harness reads the envelope from `_meta`.
 `harness.pipeline.translation.discovery.discover_source` reads a `search` envelope
 through `harness.plan.search.envelope.outcome_from_envelope` and answers with
 `compact_source`'s own field set, and keeps one `definition` string per
@@ -184,10 +183,9 @@ text as its step's `StepRecord.digest`, which the workflow's `plan_done`
 node hands to the agent as `step_summaries`. The planner's model reaches
 these Python functions through its three declarations
 (`harness.agents.planner.prompt.declaration`), so no `CallToolResult` dump is built for
-them. Where a tool does answer with a
-digest, a refusal's machine-readable detail rides the same call. data-mcp and
-analysis-mcp put the actionable recovery grammar in `structuredContent`, and
-the harness's own in-process consumers read it there.
+them. data-mcp and analysis-mcp put the actionable recovery grammar of a
+refusal in `structuredContent`, and the harness's own in-process consumers
+read it there. The public server moves that envelope into `_meta`.
 
 **Telemetry.** The harness records agent usage through its own Langfuse and
 OpenTelemetry traces. The website proxy's analytics cover other usage, so
@@ -247,15 +245,24 @@ Every studio stream calls `common.telemetry.tracing.flush_telemetry` after its s
 
 ## What a tool result carries
 
-A tool result has three places for information, and each has its own reader.
+A tool result has three places for information: `content`, `structuredContent` and `_meta`. The services return all three to the harness, which reads their envelopes in process. The public server at `/mcp/` answers outside clients with model text and host `_meta` only (`harness.public_mcp.server.middleware.shape_result`).
 
-`content` is the text a model reads. `structuredContent` is a small structured answer a model can use, because some hosts, ChatGPT among them, put it in model context. data-mcp's `search` returns `data_mcp.search.answer.render_answer` there: the envelope's status and, per part, a label, a status, the `spec_id`s a model can pass to `get_data`, and warnings, beside the ids of the skills the digest lists. presentation-mcp's app tools return the view's layout and words there, with no data value.
+- `content` is the text a model reads. `search` renders its digest again there from the envelope in `_meta`. `get_data` and `export_data` print the frame they name through `common.mcp.frame_line` (`Frame: spec_id=..., content_version=...`), and a `get_data` result and each frame a `run_steps` call returns end with a `Next:` line.
+- `structuredContent` is stripped from every public result and `outputSchema` from `tools/list`. A `chart` success keeps it only while `presentation_mcp.tools.SHELL_IN_STRUCTURED_CONTENT` allows it, and the flag is off.
+- `_meta` passes as an allow-list. `common.mcp.meta_keys` declares every key with its audience (`harness`, `host` or `request`), and the public server keeps the keys whose audience is host (`HOST_KEYS`). It drops every other key. A key no one declared is dropped and logged once per process.
+- A refusal is an error result with no `structuredContent`. Its `content` is the message, which names the call to send next and states each id or value the fix carries in words. Its envelope (`code`, `retry_mode`, `fix`, and `retry_after_s` or `upstream_code` when set) sits in `_meta` under `REFUSAL_META_KEY`.
 
-The result's `_meta` carries machinery for code and views, and hosts keep it from the model.
+The host keys include:
 
-- `org.one.dfo/search_envelope` (`data_mcp.search.result.SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`. The harness's `McpResolver` and translator discovery read it from the data-mcp mount. The combined server at `/mcp/` drops it, with `structuredContent`, before a result reaches an outside client. It passes an MCP App tool's result whole, found by the `_meta.ui.resourceUri` the tool declares in `tools/list`, so `chart` keeps the view `write_component` returns in `structuredContent` and `_meta`.
-- `org.one.dfo/resolved_payload` (`presentation_mcp.assembler.contract.RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
-- `org.one.dfo/view_state` (`presentation_mcp.assembler.contract.VIEW_STATE_META_KEY`) holds the values the view binds. The renderer page's script merges it into the view's state.
+- `org.one.dfo/refusal` (`REFUSAL_META_KEY`), a refusal's envelope.
+- `dfo/steps` (`STEPS_META_KEY`), which lists each step of a `run_steps` call as `{id, op, state, code, expansion, handle}`. The answer's `content` prints the whole digest of every step no other step reads.
+- `org.one.dfo/view_shell` and `org.one.dfo/view_state` (`VIEW_SHELL_META_KEY`, `VIEW_STATE_META_KEY`), the layout and the bound values of an MCP App view, which the renderer page merges into the view's state.
+
+The harness keys never reach an outside client. `org.one.dfo/search_envelope` (`SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`, which `McpResolver`, translator discovery and `shape_result` read. `org.one.dfo/resolved_payload` (`RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
+
+Every figure in model text prints through `common.reading.figures`: `printed` and `printed_operands` format a value with its unit, and `difference`, `total`, `relative_change`, `annual_rate` and `share` derive a figure from printed operands, so the text and the amount behind it agree. A share below 100% that would round to 100% widens until it reads below it, and a rank digest leaves out a share of a part below its whole that still reads 100%. A rank digest prints its kept total from the exact sum beside the ranked total, the two widened until they differ, so the kept total need not equal the sum of the printed ranks above it.
+
+`evals.model_view` records what a model reads from each tool call, per host (`just model-view`).
 
 A view carries what it needs in its own result and makes no follow-up call, so it draws in hosts that open a new MCP session per request and on any revisit. Hosts keep the `ui://` address they first saw, so the server answers any `ui://presentation-mcp/renderer-{version}.html` with the current page.
 

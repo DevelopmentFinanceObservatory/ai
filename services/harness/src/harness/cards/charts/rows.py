@@ -224,8 +224,8 @@ async def read_frame[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) 
     from the recipe dfo-apis holds. Each pass claims the frame's rows on the
     process's row budget, decodes them and runs `work` in a worker thread, off
     the event loop, and the rows stay claimed until that thread returns, also
-    when the task awaiting it is cancelled first. Anything `work` raises
-    propagates."""
+    when the task awaiting it is cancelled first or the process shuts down
+    (`RowClaim.hold_through`). Anything `work` raises propagates."""
     derived = _pair(ref)[0].startswith(OP_SPEC_HASH_PREFIX)
     find = _open_derived if derived else _open_stored
     claimed = await _read_span(ref, find, kind="derived" if derived else "stored")

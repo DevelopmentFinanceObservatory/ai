@@ -3284,9 +3284,7 @@
           "time": "2015 to 2022",
           "variable": "official development assistance"
         }
-      ],
-      "question": "What was the total ODA Kenya received from all donors between 2015 and 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-total-oda-kenya",

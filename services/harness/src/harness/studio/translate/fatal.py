@@ -99,7 +99,7 @@ def closed_on_reply(
     `held_line` (`harness.cards.records.text.held_back_line`) follows `text` in
     `message.complete` and is recorded under its own key, so a later turn's
     model reads `text` alone as the reply."""
-    conversation.turn_final_text = text
+    conversation.turn.final_text = text
     conversation.close_turn(
         final_text=text, held_line=held_line, reply_shown=say, user_display=user_display
     )
@@ -181,7 +181,7 @@ def _fatal_frame(
     stated = refusal if refusal.get("code") else {**refusal, "code": HarnessCode.RAISED.value}
     detail = failure_detail({**stated, "retry_mode": retry.value})
     conversation.close_turn(
-        final_text=conversation.turn_final_text or detail, error=error_code.value
+        final_text=conversation.turn.final_text or detail, error=error_code.value
     )
     return ErrorFrame(
         event="error",

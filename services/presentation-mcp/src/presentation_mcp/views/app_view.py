@@ -718,7 +718,7 @@ def _footer(component: Mapping[str, Any], facts: CardFacts, *, described: bool) 
     freshness = freshness_text(facts)
     if freshness is not None:
         details.append(Muted(freshness))
-    details.extend(Muted(text) for text in warning_texts(facts, limit=None, count=None))
+    details.extend(Muted(text) for text in warning_texts(facts))
     citation = citation_text(facts)
     if citation is not None:
         details.append(Muted(citation))

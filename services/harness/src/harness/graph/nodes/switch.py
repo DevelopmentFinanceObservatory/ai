@@ -98,6 +98,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
+from common.mcp.echoed_text import quoted_value
 from common.mcp.refusal import RetryMode
 from data_mcp.search.scope import ScopeEntry
 from pydantic import ValidationError
@@ -167,21 +168,23 @@ from harness.plan.search.scope_choices import (
     switch_entries,
 )
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    PIN_SOURCES_SLOT,
+    WINDOWED_PINS_SLOT,
     PinSource,
-    SessionState,
-    alignments,
     compiled_pin,
     earlier_block,
     earlier_blocks,
-    pin_sources,
-    save_pin_sources,
-    windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.tools.call import OrchestratorCall
 from harness.turn.node import Next, Node, NodeCtx
-from harness.turn.slots.keys import ORCHESTRATOR_APPLIED_KEY, ORCHESTRATOR_SPECS_KEY, stored_mapping
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_APPLIED_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
+)
 from harness.turn.slots.searches import conversation_readings, readable_plan, store_search
 from harness.turn.slots.units import (
     counted_from,
@@ -495,10 +498,12 @@ async def _switched_plan(
         raise _choice_gone()
     axis = clicked.scope.axis
     state = cast(SessionState, ctx.state)
-    to_origin = {copy.spec_id: copy.windowed_from for copy in windowed_pins(state).values()}
-    held = alignments(state)
+    to_origin = {
+        copy.spec_id: copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(state).values()
+    }
+    held = ALIGNMENTS_SLOT.read(state)
     readings = _readings(ctx)
-    sources = pin_sources(state)
+    sources = PIN_SOURCES_SLOT.read(state)
     on_record = held_sources(state)
     stated = statement_of(plan, state)
     targets = [
@@ -533,7 +538,7 @@ async def _switched_plan(
         for target in targets
     )
     digests = [_reading_digest(item, axis=axis) for item in switched]
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         state,
         {
             **sources,
@@ -640,7 +645,9 @@ async def _switched_count(
             requirement states a pin, or the revision is refused.
     """
     state = cast(SessionState, ctx.state)
-    to_origin = {copy.spec_id: copy.windowed_from for copy in windowed_pins(state).values()}
+    to_origin = {
+        copy.spec_id: copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(state).values()
+    }
     label = next(
         (o for o in count_options(plan, decision) if decision_option_id(o) == option_id), None
     )
@@ -660,7 +667,7 @@ async def _switched_count(
             )
         moves[pin] = new
     stated = statement_of(plan, state)
-    blocks = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
+    blocks = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)
     earlier = earlier_blocks()
     requirements: list[dict[str, Any]] = []
     for requirement in stated.evidence_requirements:
@@ -805,7 +812,7 @@ async def _switched_unit(
     }
     moves = {pin: read.spec_id for pin, read in read_as.items() if pin in pins}
     _hold_read_sources(ctx, read_as)
-    blocks = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
+    blocks = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)
     earlier = earlier_blocks()
     requirements: list[dict[str, Any]] = []
     for requirement in covered:
@@ -947,14 +954,14 @@ def _count_reading(reading: SearchReading | None, block: Mapping[str, Any]) -> S
 
 def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmitted]) -> None:
     """Hold each series Search read a unit row's pin as (`reads`, by the pin)
-    as a pin source (`harness.plan.state.plan_slots.pin_sources`), the pin's source replaced
+    as a pin source (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), the pin's source replaced
     by it (`_pin_source`), as a scope switch holds what it compiles.
     Admission and the revision's discovery read the re-pinned requirement's
     dataset from that block (`harness.pipeline.translation.discovery`), so a series Search
     answered for scope entries, which a search for its identity alone does
     not find again, is found."""
     state = cast(SessionState, ctx.state)
-    sources = pin_sources(state)
+    sources = PIN_SOURCES_SLOT.read(state)
     readings = _readings(ctx)
     held: dict[str, PinSource] = {}
     for pin, result in reads.items():
@@ -964,7 +971,7 @@ def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmi
         digest = resolver_digest({"parts": [dict(result.part)]})
         held[result.spec_id] = _pin_source(sources.get(pin), digest, reading)
     if held:
-        save_pin_sources(state, {**sources, **held})
+        PIN_SOURCES_SLOT.write(state, {**sources, **held})
 
 
 def _picked_unit(offer: UnitOffer, *, option_id: str, unit: object) -> UnitChoice:
@@ -1041,7 +1048,7 @@ def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
         for spec_id, source in held_sources(state).items()
         if (block := source.spec_block(spec_id, earlier)) is not None
     }
-    for spec_id, block in stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY).items():
+    for spec_id, block in ORCHESTRATOR_SPECS_SLOT.read(ctx.state).items():
         blocks.setdefault(spec_id, block)
     if pin not in blocks and (own := earlier(pin)) is not None:
         blocks[pin] = own
@@ -1181,8 +1188,8 @@ def _target(
         if newest is not None:
             reading, choice = newest
             assert reading.scope is not None
-            origin = stored_mapping(state, ORCHESTRATOR_SPECS_KEY).get(pin) or _source_block(
-                pin_sources(state).get(pin), pin
+            origin = ORCHESTRATOR_SPECS_SLOT.read(state).get(pin) or _source_block(
+                PIN_SOURCES_SLOT.read(state).get(pin), pin
             )
             return _Target(
                 pin=pin, reading=reading, scope=reading.scope, choice=choice, origin=origin
@@ -1559,7 +1566,7 @@ async def apply_stored_choice(
             )
         assert reading.scope is not None and reading.spec_id is not None
         pin = reading.spec_id
-        origin = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY).get(pin) or earlier_block(pin)
+        origin = ORCHESTRATOR_SPECS_SLOT.read(ctx.state).get(pin) or earlier_block(pin)
         switched = await _resubmit(
             surface,
             target=_Target(
@@ -1583,11 +1590,14 @@ async def apply_stored_choice(
         fetched = await _fetched(ctx, fetch, spec_id=switched.spec_id, reading=reading, label=label)
     except SwitchFailedError as exc:
         return _not_applied(record_step, args=args, label=label, error=exc)
-    ctx.state[ORCHESTRATOR_APPLIED_KEY] = {
-        **args,
-        "from_option_id": choice.active,
-        "spec_id": switched.spec_id,
-    }
+    ORCHESTRATOR_APPLIED_SLOT.write(
+        ctx.state,
+        {
+            **args,
+            "from_option_id": choice.active,
+            "spec_id": switched.spec_id,
+        },
+    )
     logger.info(
         "scope choice applied: choice_id=%s option_id=%s from=%s",
         choice_id,
@@ -1605,7 +1615,8 @@ async def apply_stored_choice(
         for entry in moved_choices(reading.scope, switched.after, switched=choice.axis)
     ]
     lead = (
-        f'The user chose to count "{reading.text or reading.sentence or pin}" as {label}'
+        f"The user chose to count "
+        f"{quoted_value(reading.text or reading.sentence or pin, cap=False)} as {label}"
         f"{f' in place of {held.label}' if held is not None else ''}. Search counted it again "
         f"as {switched.spec_id}, and its data was fetched for you below, once for each way the "
         "answer fetched it. Answer the user's last "
@@ -1670,7 +1681,9 @@ async def _apply_other_count(
         fetched = await _fetched(ctx, fetch, spec_id=option_id, reading=reading, label=label)
     except SwitchFailedError as exc:
         return _not_applied(record_step, args=args, label=label, error=exc)
-    ctx.state[ORCHESTRATOR_APPLIED_KEY] = {**args, "from_option_id": spec_id, "spec_id": option_id}
+    ORCHESTRATOR_APPLIED_SLOT.write(
+        ctx.state, {**args, "from_option_id": spec_id, "spec_id": option_id}
+    )
     logger.info(
         "count choice applied: choice_id=%s option_id=%s from=%s", choice_id, option_id, spec_id
     )
@@ -1681,7 +1694,8 @@ async def _apply_other_count(
     )
     held = f" in place of {reading.counted_as}" if reading.counted_as else ""
     lead = (
-        f'The user chose to count "{reading.text or reading.sentence or spec_id}" as {label}'
+        f"The user chose to count "
+        f"{quoted_value(reading.text or reading.sentence or spec_id, cap=False)} as {label}"
         f"{held}. Search names that count as {option_id}, and its data was fetched for you "
         "below, once for each way the answer fetched it. Answer the user's last question "
         "again from these figures and say what the change did to them. Search and plan are "

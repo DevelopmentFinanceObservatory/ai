@@ -15,6 +15,7 @@ import pytest
 from common.apis.errors import LiveApisError
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
+from common.service.lifecycle import LIFECYCLE
 from data_mcp.get_data.mint import _SUM_STAT_VARS_GROUPBY
 from data_mcp.get_data.models import Breakdown
 from harness.cards.charts import binding as chart_binding
@@ -589,20 +590,30 @@ class _Client:
         self.asked = 0
         # Set, a read waits for it before it answers.
         self.held: asyncio.Event | None = None
+        # The reads running now, and how many were running at each close.
+        self.reading = 0
+        self.reading_at_close: list[int] = []
 
     async def read_entity_options(
         self, *, identity: Mapping[str, Any], role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
         del identity, role
         self.asked += 1
-        if self.held is not None:
-            await self.held.wait()
+        self.reading += 1
+        try:
+            if self.held is not None:
+                await self.held.wait()
+        finally:
+            self.reading -= 1
         if self.fails is not None:
             raise self.fails
         return (("country/UGA", "Uganda"),), False
 
     async def read_search_doors(self) -> frozenset[str]:
         return self.doors
+
+    async def aclose(self) -> None:
+        self.reading_at_close.append(self.reading)
 
 
 _NOT_FOUND = LiveApisError(status=404, code="not_found", retryable=False)
@@ -618,6 +629,53 @@ def _reader(client: _Client, now: list[float]) -> place_options.ApisPlaceOptions
 
 async def _read(reader: place_options.ApisPlaceOptions, role: str = "destination") -> object:
     return await place_options.read_role_places(reader, identity=_BASE_IDENTITY, role=role)
+
+
+async def test_the_shutdown_ends_the_place_lookups_before_the_client_closes() -> None:
+    """A lookup no read waits on any longer still runs at shutdown. The process
+    lifecycle's close ends it before the reader's `aclose` closes the client the lookup
+    reads through."""
+    client = _Client()
+    client.held = asyncio.Event()
+    reader = _reader(client, [0.0])
+    read = asyncio.create_task(_read(reader))
+    while client.asked == 0:
+        await asyncio.sleep(0)
+    read.cancel()
+    await asyncio.gather(read, return_exceptions=True)
+
+    await LIFECYCLE.close()
+    await reader.aclose()
+
+    assert client.reading_at_close == [0]
+
+
+@pytest.mark.parametrize(("read", "asked"), [("after", 0), ("waiting", 1)])
+async def test_a_read_that_meets_the_closed_place_reader_is_places_not_read(
+    caplog: pytest.LogCaptureFixture, read: str, asked: int
+) -> None:
+    """The process lifecycle closes at shutdown, before the reader's client closes, and
+    ends the lookup a read still waits on. A read after it starts no lookup. Either read raises
+    `PlacesUnavailableError`, logged as places not read, which every reader of places
+    answers as places not read; it is not `PlacesNotServedError`, since apis may still
+    serve the door."""
+    client = _Client()
+    client.held = asyncio.Event()
+    reader = _reader(client, [0.0])
+    waiting = asyncio.create_task(_read(reader)) if read == "waiting" else None
+    while client.asked < asked:
+        await asyncio.sleep(0)
+
+    with caplog.at_level(logging.WARNING, logger=place_options.__name__):
+        await LIFECYCLE.close()
+        with pytest.raises(place_options.PlacesUnavailableError) as raised:
+            await (waiting if waiting is not None else _read(reader))
+
+    assert type(raised.value) is place_options.PlacesUnavailableError
+    assert client.asked == asked
+    assert [r.getMessage() for r in caplog.records if r.name == place_options.__name__] == [
+        "places not read: role=destination: the place reader is closed"
+    ]
 
 
 async def test_an_apis_serving_no_options_door_stops_the_offers_until_the_ttl_runs_out() -> None:
@@ -1485,7 +1543,7 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     lineage = CardLineage(component_id=component["component_id"], frame=ops, lineage=(member,))
     block = recorded["search_block"]
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_specs = {block["spec_id"]: block}
+    conversation.turn.specs = {block["spec_id"]: block}
     translator = Translator(
         conversation=conversation,
         recorder=RecordingExecutor(_no_call, store=unconnected_store()),

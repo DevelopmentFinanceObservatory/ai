@@ -12824,9 +12824,7 @@
           "time": "2021",
           "variable": "population"
         }
-      ],
-      "question": "How much ODA per person did Kenya, Uganda and Tanzania each receive in 2021?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "quotient-keyed-oda-per-person-three",

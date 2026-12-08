@@ -9560,9 +9560,7 @@
           "time": "2000 to 2023",
           "variable": "population"
         }
-      ],
-      "question": "Show the population of Nigeria, Ethiopia and Egypt for every year from 2000 to 2023.",
-      "raw_text": false
+      ]
     }
   ],
   "task": "series-population-three",

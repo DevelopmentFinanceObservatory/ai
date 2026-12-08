@@ -38,6 +38,18 @@ async def test_the_compare_signature_names_on(catalogue: Catalogue) -> None:
     assert "on?: " in catalogue.signature("compare")
 
 
+async def test_a_predicate_member_prints_the_values_its_schema_allows(
+    catalogue: Catalogue,
+) -> None:
+    branches = catalogue.op_schema("filter")["properties"]["predicates"]["items"]["anyOf"]
+    forms = {branch["properties"]["kind"]["const"]: branch["properties"] for branch in branches}
+    ops = forms["ordered_threshold"]["op"]["enum"]
+    line = catalogue.signature("filter")
+
+    assert f'{{kind:"ordered_threshold",column,op:{"|".join(ops)},value}}' in line
+    assert 'kind:"place_level",column,level:place_level,strict?}' in line
+
+
 async def test_run_steps_names_every_op_and_no_get_data(catalogue: Catalogue) -> None:
     schema = catalogue.run_steps_schema()
     enum = schema["properties"]["steps"]["items"]["properties"]["op"]["enum"]

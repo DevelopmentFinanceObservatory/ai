@@ -4830,9 +4830,7 @@
           "time": "since 2000",
           "variable": "malaria control oda"
         }
-      ],
-      "question": "malaria control oda from 2000",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-malaria-oda-all-recipients",

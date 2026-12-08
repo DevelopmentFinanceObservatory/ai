@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import open_side_column

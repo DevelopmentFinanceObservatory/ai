@@ -72,16 +72,16 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.search.scope_choices import served_facts
-from harness.plan.state.plan_slots import SessionState, aligned_pins, windowed_origins
+from harness.plan.state.plan_slots import aligned_pins, windowed_origins
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
-    APPROVED_RUN_KEY,
-    ORCHESTRATOR_ALIGNED_SERVED_KEY,
-    ORCHESTRATOR_KEPT_ASKS_KEY,
-    ORCHESTRATOR_REPLANNED_STOP_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    stored_sequence,
+    APPROVED_RUN_SLOT,
+    ORCHESTRATOR_ALIGNED_SERVED_SLOT,
+    ORCHESTRATOR_KEPT_ASKS_SLOT,
+    ORCHESTRATOR_REPLANNED_STOP_SLOT,
+    ORCHESTRATOR_SEARCHES_SLOT,
 )
 from harness.turn.slots.searches import readable_plan
 
@@ -105,7 +105,7 @@ def record_served_scopes(
     `link_evidence`) gives its `served_facts`, which every reading of the
     record's spec_id with scope choices keeps on its fetch
     (`SearchReading.with_served`), as a `fetch` of it would. A record of a
-    windowed copy (`harness.plan.state.plan_slots.windowed_pins`) serves the readings of the
+    windowed copy (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) serves the readings of the
     spec_id it was copied from too, the ones the turn's search read. The
     readings are written back only when one changed. A record of a compile
     alignment moved inputs onto (`harness.plan.state.plan_slots.aligned_pins`), which no
@@ -128,20 +128,24 @@ def record_served_scopes(
         return
     compiles = {pin.spec_id for pin in aligned_pins(state)} & served.keys()
     if compiles:
-        state[ORCHESTRATOR_ALIGNED_SERVED_KEY] = {
-            **(state.get(ORCHESTRATOR_ALIGNED_SERVED_KEY) or {}),
-            **{spec_id: served[spec_id] for spec_id in compiles},
-        }
+        ORCHESTRATOR_ALIGNED_SERVED_SLOT.write(
+            state,
+            {
+                **ORCHESTRATOR_ALIGNED_SERVED_SLOT.read(state),
+                **{spec_id: served[spec_id] for spec_id in compiles},
+            },
+        )
     readings = [
-        SearchReading.model_validate(stored)
-        for stored in stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)
+        SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
     ]
     updated = [
         reading.with_served(served[reading.spec_id]) if reading.spec_id in served else reading
         for reading in readings
     ]
     if updated != readings:
-        state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json") for reading in updated]
+        ORCHESTRATOR_SEARCHES_SLOT.write(
+            state, [reading.model_dump(mode="json") for reading in updated]
+        )
 
 
 def _replan_refusal(
@@ -596,7 +600,7 @@ def execute_node(
             # The places only label the step lines, so the plan runs without them.
             logger.exception("execute: no plan card places for plan version %s", plan.version)
             places = {}
-        approved_run = ctx.state.get(APPROVED_RUN_KEY)
+        approved_run = APPROVED_RUN_SLOT.read(ctx.state)
         revision = plan_revision(plan)
         # Each step's ending, by step id, as the executor recorded it.
         endings: dict[str, StepEnding] = {}
@@ -744,17 +748,22 @@ def execute_node(
         answers = answer_frames(outcome)
         link_evidence_to_terminal_frames(tool_surface, outcome, workflow=workflow)
         if finished.asks:
-            ctx.state[ORCHESTRATOR_KEPT_ASKS_KEY] = _kept_asks(
-                ctx.state.get(ORCHESTRATOR_KEPT_ASKS_KEY),
-                tool_surface,
-                outcome,
-                plan=finished,
-                revision=revision,
+            ORCHESTRATOR_KEPT_ASKS_SLOT.write(
+                ctx.state,
+                _kept_asks(
+                    ORCHESTRATOR_KEPT_ASKS_SLOT.read(ctx.state),
+                    tool_surface,
+                    outcome,
+                    plan=finished,
+                    revision=revision,
+                ),
             )
         replans = int(ctx.state.get("replans", 0))
         if replannable and replans < MAX_REPLANS:
             ctx.state["replans"] = replans + 1
-            ctx.state[ORCHESTRATOR_REPLANNED_STOP_KEY] = shown_stop(_worded_step(outcome), finished)
+            ORCHESTRATOR_REPLANNED_STOP_SLOT.write(
+                ctx.state, shown_stop(_worded_step(outcome), finished)
+            )
             refusal = _planner_refusal(outcome, plan=finished, origins=windowed_origins(ctx.state))
             if finished.asks:
                 refusal["computed_asks"] = _computed_asks(finished, answers)

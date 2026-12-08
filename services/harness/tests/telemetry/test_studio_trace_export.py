@@ -647,7 +647,7 @@ async def test_a_client_that_leaves_while_the_turn_runs_ends_its_segment_as_left
     `studio.turn` line is written."""
     conversation = ConversationState(conversation_id=CONVERSATION)
     conversation.begin_turn()
-    conversation.turn_user_message = "q"
+    conversation.turn.user_message = "q"
     work = _SlowWork(conversation)
     channel: Channel = asyncio.Queue()
     gone = asyncio.Event()
@@ -680,7 +680,7 @@ async def test_a_client_that_leaves_while_the_turn_runs_ends_its_segment_as_left
         _attribute(segment, "langfuse.observation.status_message"),
         _attribute(segment, "dfo.client_gone"),
     ) == ("WARNING", "left", "true")
-    assert not conversation.turn_recorded
+    assert not conversation.turn.recorded
     assert conversation.turns == []
     assert quiescence.outcomes() == []
     quiescence.assert_quiescent()
@@ -883,14 +883,14 @@ async def test_a_close_the_store_never_saw_writes_one_outcome_as_abandoned(
     store = StudioStore(pg_engine)
     conversation = await store.create("principal", CONVERSATION)
     conversation.begin_turn()
-    conversation.turn_user_message = "q"
+    conversation.turn.user_message = "q"
     await store.save("principal", CONVERSATION)
     trace_id = conversation.trace_id
     conversation.close_turn(final_text="a")  # its save never lands
 
     reloaded = await StudioStore(pg_engine).load("principal", CONVERSATION)
     assert reloaded is not None
-    assert not reloaded.turn_recorded
+    assert not reloaded.turn.recorded
     get_client().flush()
     assert quiescence.outcomes() == []
     other = StudioStore(pg_engine)

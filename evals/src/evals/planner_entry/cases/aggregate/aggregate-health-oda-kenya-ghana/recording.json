@@ -4269,9 +4269,7 @@
           "unit": "constant 2023 US dollars",
           "variable": "gross ODA disbursements for health"
         }
-      ],
-      "question": "show a table of gross ODA disbursements for health to Kenya and Ghana, 2020 to 2024",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-health-oda-kenya-ghana",

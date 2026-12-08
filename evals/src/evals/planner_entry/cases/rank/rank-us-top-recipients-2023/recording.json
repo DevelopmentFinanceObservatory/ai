@@ -4746,9 +4746,7 @@
           "time": "2023",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-us-top-recipients-2023",

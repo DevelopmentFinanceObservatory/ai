@@ -1,0 +1,144 @@
+"""Every `_meta` key a DFO server or the harness reads or writes, with its audience.
+
+A tool result's content blocks hold text a model reads. A value a machine reader needs
+travels in `_meta` under one of these keys, whatever the client and path. Each key has
+one audience (`Audience`):
+
+- `harness`: read in process by the harness and the services' own code.
+- `host`: reaches the client. MCP hosts keep `_meta` out of the model's context, and an
+  MCP Apps renderer or an eval reads it.
+- `request`: sent by a caller on a request's `_meta`, never on a result.
+
+The public parent answers at `/mcp/` with the `host` keys of a result alone (`HOST_KEYS`,
+`harness.public_mcp.server.middleware.shape_result`), and drops every other key.
+
+A key's name follows the MCP spec's DNS-style namespace, which reserves prefixes whose
+second label is `modelcontextprotocol` or `mcp`. `STEPS_META_KEY` keeps its older
+`dfo/` form because hosts and the model-view eval read it by that name. No module but
+this one spells a key (`packages/common/tests/mcp/test_meta_keys.py`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from enum import StrEnum
+from types import MappingProxyType
+
+
+class Audience(StrEnum):
+    """Who reads a `_meta` key."""
+
+    HARNESS = "harness"
+    HOST = "host"
+    REQUEST = "request"
+
+
+# `search`'s upstream resolve envelope, after its definitions were registered
+# (`data_mcp.search.result`). The public parent renders its digest again from it.
+SEARCH_ENVELOPE_META_KEY = "org.one.dfo/search_envelope"
+
+# The conversation a caller searches in (`data_mcp.search.tool.SearchContext`), sent on
+# the request.
+SEARCH_CONTEXT_META_KEY = "org.one.dfo/search_context"
+
+# The request mark of a background mint (`data_mcp.get_data.admission`).
+MINT_ADMISSION_META_KEY = "org.one.dfo/mint_admission"
+
+# The platform's resolved revision of a component a write_component or
+# describe_component reply drew (`presentation_mcp.tools`).
+RESOLVED_PAYLOAD_META_KEY = "org.one.dfo/resolved_payload"
+
+# The period members a write_component reply states
+# (`presentation_mcp.assembler.contract.period_members`), which the harness reads for
+# the website's cards.
+PERIOD_META_KEY = "org.one.dfo/period"
+
+# The values an app client's view binds, which the renderer page merges into the view's
+# state (`presentation_mcp.views.theme.renderer_html`).
+VIEW_STATE_META_KEY = "org.one.dfo/view_state"
+
+# The view shell of a component or a refusal notice: presentation-mcp's write, describe
+# and refusal results carry it here for the host, and view_hydration.js moves it into
+# `structuredContent` for the view (`liftViewShell`).
+VIEW_SHELL_META_KEY = "org.one.dfo/view_shell"
+
+# The moves a frame admits (`common.moves.rules.moves_meta`). The public parent's
+# `Next:` line reads them and drops the key (`harness.public_mcp.server.next_line`).
+MOVES_META_KEY = "org.one.dfo/moves"
+
+# A refusal's envelope, `{code, retry_mode, fix}` with `retry_after_s` and
+# `upstream_code` when set, beside what each server adds (`common.mcp.refusal_result`).
+REFUSAL_META_KEY = "org.one.dfo/refusal"
+
+# Every `run_steps` step as `{id, op, state, code, expansion, handle}`
+# (`harness.public_mcp.tools.steps.run.StepResult.account`).
+STEPS_META_KEY = "dfo/steps"
+
+# A turn's Langfuse session, user and tags, sent to a server on each request
+# (`common.telemetry.tracing.turn_call_meta`).
+SESSION_META_KEY = "org.one.dfo/langfuse-session"
+USER_META_KEY = "org.one.dfo/langfuse-user"
+TAGS_META_KEY = "org.one.dfo/langfuse-tags"
+
+# The whole write_component or describe_component payload, the stored intent and
+# fact_summary among it, with `write_token` on a create (`presentation_mcp.tools`).
+# `chart` and Studio's executor read it.
+COMPONENT_REPLY_META_KEY = "org.one.dfo/component_reply"
+
+# `{component_id, revision}` of the component a write_component or describe_component
+# reply names, which a view and the model-view eval read.
+COMPONENT_META_KEY = "org.one.dfo/component"
+
+# `get_data`'s `{spec_id, content_version}`. The public parent writes the frame line a
+# model copies from it (`harness.public_mcp.server.middleware.shape_result`).
+FRAME_REF_META_KEY = "org.one.dfo/frame_ref"
+
+# `export_data`'s file: `{link, frame_ref, exported_frame_ref}`, the link as an MCP
+# `resource_link` block, the pair the caller passed or a bare `spec_id` resolved to, and
+# the stored version exported (`data_mcp.export.tool`).
+EXPORT_META_KEY = "org.one.dfo/export"
+
+# The caveat lines an analysis verb's digest lists under `warnings:`
+# (`analysis_mcp.digest.shared.result_warnings_block`), which a `run_steps` step line
+# carries for a step whose digest the answer leaves out.
+RESULT_CAVEATS_META_KEY = "org.one.dfo/result_caveats"
+
+# How a Studio verb call asks its digest to print lists,
+# `{lines: "counts", whole_ranking_rows, whole_ranking_chars}`
+# (`analysis_mcp.digest.shared.DigestLists`), sent on the request. The public executor
+# calls children with no inbound `_meta`, so no public caller can send it.
+DIGEST_LISTS_META_KEY = "org.one.dfo/digest_lists"
+
+DECLARED: Mapping[str, Audience] = MappingProxyType(
+    {
+        SEARCH_ENVELOPE_META_KEY: Audience.HARNESS,
+        SEARCH_CONTEXT_META_KEY: Audience.REQUEST,
+        MINT_ADMISSION_META_KEY: Audience.REQUEST,
+        RESOLVED_PAYLOAD_META_KEY: Audience.HARNESS,
+        PERIOD_META_KEY: Audience.HARNESS,
+        VIEW_STATE_META_KEY: Audience.HOST,
+        VIEW_SHELL_META_KEY: Audience.HOST,
+        MOVES_META_KEY: Audience.HARNESS,
+        REFUSAL_META_KEY: Audience.HOST,
+        STEPS_META_KEY: Audience.HOST,
+        SESSION_META_KEY: Audience.REQUEST,
+        USER_META_KEY: Audience.REQUEST,
+        TAGS_META_KEY: Audience.REQUEST,
+        COMPONENT_REPLY_META_KEY: Audience.HARNESS,
+        COMPONENT_META_KEY: Audience.HOST,
+        FRAME_REF_META_KEY: Audience.HOST,
+        EXPORT_META_KEY: Audience.HOST,
+        RESULT_CAVEATS_META_KEY: Audience.HARNESS,
+        DIGEST_LISTS_META_KEY: Audience.REQUEST,
+    }
+)
+
+# The keys only the harness and the services read.
+HARNESS_ONLY: frozenset[str] = frozenset(
+    key for key, audience in DECLARED.items() if audience is Audience.HARNESS
+)
+
+# The keys the public parent keeps on a result it answers.
+HOST_KEYS: frozenset[str] = frozenset(
+    key for key, audience in DECLARED.items() if audience is Audience.HOST
+)

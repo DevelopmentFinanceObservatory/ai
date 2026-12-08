@@ -16,7 +16,7 @@ from common.apis.auth import ApisAuthError
 from common.apis.client import LiveApisClient
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records import record_lookup
+from common.materialisation.records import record_lookup, record_verdict
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_lookup import (
     MIN_LOOKUP_S,
@@ -43,6 +43,7 @@ from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import RecordUndecodable, frame_mint_record, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline, use_call_deadline
+from common.service.lifecycle import LIFECYCLE
 
 _SPEC = "spec_" + "a" * 32
 _DATASET = FrameRef(spec_id=_SPEC, content_version="cv_" + "d" * 32)
@@ -610,3 +611,33 @@ async def test_leaving_the_call_cancels_a_read_no_reader_waits_on() -> None:
         assert read.cancelled() or read.cancelling()
     finally:
         set_store(None)
+
+
+async def test_the_shutdown_waits_for_a_read_the_call_cancelled_as_it_ended(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A read no reader waits on any longer is cancelled as the call ends. The process
+    lifecycle keeps it, so its shutdown waits for the read to unwind before the clients
+    it reads through close."""
+    started = asyncio.Event()
+    unwound: list[str] = []
+
+    async def slow_read(*_args: Any, **_kwargs: Any) -> Any:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            for _ in range(3):
+                await asyncio.sleep(0)
+            unwound.append("read")
+
+    monkeypatch.setattr(record_verdict, "frame_mint_record", slow_read)
+    with lookups_for_call():
+        reader = asyncio.ensure_future(_verdict())
+        await started.wait()
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+
+    await LIFECYCLE.close()
+
+    assert unwound == ["read"]

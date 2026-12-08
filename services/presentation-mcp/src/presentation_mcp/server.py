@@ -3,24 +3,25 @@
 The server publishes the tools, forwards each call with the
 caller's type attached, and returns the reply unchanged, with one exception.
 A write_component or describe_component result also carries the platform's
-resolved revision in its `_meta` under `RESOLVED_PAYLOAD_META_KEY`. Its
-`content` leads with the text projection, or a one-line delta for a revise
-that changed only presentation fields. A client that declared the MCP Apps
-extension, or whose capabilities the server cannot see (`_view_support`),
-gets the projection without its data table, and a Prefab shell as
-`structuredContent` in place of the model vocabulary: the component's layout
-and labels without its data. The data rides in `_meta` under
-`VIEW_STATE_META_KEY`, which the renderer page merges into the shell's state,
-so the view needs no further call. A client that declared nothing about
-the extension (`ViewSupport.UNDECLARED`) cannot draw the view, and gets a
-line or bar chart as a PNG `ImageContent` block (`_chart_image`) after the
-payload and before the write token, unless `include_projection` is `none`
-or the chart's value axis is logarithmic.
+resolved revision in its `_meta` under `RESOLVED_PAYLOAD_META_KEY`, and the
+reply's payload under `COMPONENT_REPLY_META_KEY`. Its `content` leads with the
+text projection (`projection.text_projection`): one line naming the component, its
+pin and what it shows, then a summary of its values, the same for every client; a
+revise that changed only presentation fields gets a one-line delta instead. No
+success carries `structuredContent` (`tools.SHELL_IN_STRUCTURED_CONTENT`). A client
+that declared the MCP Apps extension, or whose capabilities the server cannot see
+(`tools.current_view_support`), gets a Prefab shell in `_meta` under
+`VIEW_SHELL_META_KEY`, the component's layout and labels without its data, and the
+data under `VIEW_STATE_META_KEY`; the renderer page lifts the shell into place and
+merges the data into its state, so the view needs no further call. A client that
+declared nothing about the extension (`ViewSupport.UNDECLARED`) cannot draw the view,
+and a write_component it sends gets a line or bar chart as a PNG `ImageContent` block
+after the projection, unless `include_projection` is `none` or the chart's value axis
+is logarithmic.
 The component id the platform mints lets any call describe the component.
-Revising it also needs the write token the create returned. A create's
-result carries the token on the last line of its `content`, and at the top
-level of `structuredContent` when that is the model vocabulary, and never in
-`_meta` or a Prefab shell. The server never asks who is calling.
+Revising it also needs the write token the create returned, which the create's
+result carries in `_meta` under `COMPONENT_REPLY_META_KEY` alone, never in `content`
+or a Prefab shell. The server never asks who is calling.
 The assembler validates intents and answers with typed refusals.
 The server owns two behaviours of its own: the safety net, which turns an
 unexpected exception into an `internal_error` refusal instead of a raw
@@ -33,12 +34,12 @@ tool-less instead.
 
 Refusals leave as MCP error results (`isError: true`) in the envelope
 data-mcp and analysis-mcp answer with: `structuredContent` is `{code, retry_mode, message, fix}`,
-with `retry_after_s` when the refusal names a
-wait, and `content` is `common.mcp.refusal.refusal_text` of it. write_component
-and describe_component send a client `_view_support` answers as an MCP Apps
-host a one-line Prefab notice view in `structuredContent` instead. Every
-refusal also carries its code in `_meta` (`common.mcp.refusal.refusal_meta`),
-where the harness's combined server reads it.
+with `retry_after_s` when the refusal names a wait, and `content` is
+`common.mcp.refusal.refusal_text` of its message. Every refusal also carries its
+envelope in `_meta` (`common.mcp.refusal_result.refusal_result`), where the harness's
+combined server reads it. write_component and describe_component send a client
+`current_view_support` answers as an MCP Apps host a one-line Prefab notice view in
+`_meta` under `VIEW_SHELL_META_KEY` beside it.
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ from common.mcp.declaration import declared_schema
 from common.mcp.public_shape import PublicShape, is_public_surface
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.service.auth import BearerTokenVerifier
+from common.service.lifecycle import LIFECYCLE
 from fastmcp import FastMCP
 from fastmcp.apps import UI_MIME_TYPE, AppConfig, ResourceCSP, app_config_to_meta_dict
 from fastmcp.resources import ResourceContent, ResourceResult
@@ -407,7 +409,10 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     fetched once, and any failure brings the server up tool-less with
     `/healthz` reporting `degraded` until its next restart. Shutdown
     unregisters whatever mounted, puts back what the holder held before startup
-    (nothing, in a deployment), and closes the client.
+    (nothing, in a deployment), and closes the client. It opens the process lifecycle
+    (`common.service.lifecycle.LIFECYCLE`) as it starts and closes it before it
+    unregisters a tool, puts back the holder or releases anything, so every kept task
+    ends while the release it read is still admitted and before a client closes.
 
     `settings().frame_store_bucket` set installs the shared frame
     materialisation store here too, mirroring `data_mcp.server`'s own
@@ -437,75 +442,97 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     """
     config = settings()
     before = held()
+    LIFECYCLE.open()
     async with AsyncExitStack() as releases:
-        if config.frame_store_bucket is not None:
-            try:
-                install_store_if_unset(
-                    bucket_name=config.frame_store_bucket,
-                    verify_content_version_on_read=config.frame_store_verify_content_version,
-                )
-            except Exception as exc:
-                logger.exception(
-                    "could not install the shared frame materialisation store at startup"
-                )
-                if config.presentation_release_required:
-                    raise
-                _set_health("degraded", f"could not install the frame store: {exc}")
-                yield
-                return
-            try:
-                install_record_lookup(base_url=config.dfo_apis_url)
-            except Exception as exc:
-                logger.exception("could not install the dfo-apis record lookup at startup")
-                if config.presentation_release_required:
-                    raise
-                _set_health("degraded", f"could not install the record lookup: {exc}")
-                yield
-                return
-            # Released last, after the assembler, even when building or closing it raises.
-            releases.push_async_callback(aclose_record_lookup)
-
-        running = PlatformAssembler(
-            settings=config, auth=apis_auth_provider(base_url=config.dfo_apis_url)
-        )
-        releases.push_async_callback(running.aclose)
-        mounted: tuple[str, ...] = ()
+        # Closed first, on every path out: the process's gate shuts and its kept work
+        # ends before the stack releases the assembler and the record lookup.
         try:
+            if config.frame_store_bucket is not None:
+                try:
+                    install_store_if_unset(
+                        bucket_name=config.frame_store_bucket,
+                        verify_content_version_on_read=config.frame_store_verify_content_version,
+                    )
+                except Exception as exc:
+                    logger.exception(
+                        "could not install the shared frame materialisation store at startup"
+                    )
+                    if config.presentation_release_required:
+                        raise
+                    _set_health("degraded", f"could not install the frame store: {exc}")
+                    yield
+                    return
+                try:
+                    install_record_lookup(base_url=config.dfo_apis_url)
+                except Exception as exc:
+                    logger.exception("could not install the dfo-apis record lookup at startup")
+                    if config.presentation_release_required:
+                        raise
+                    _set_health("degraded", f"could not install the record lookup: {exc}")
+                    yield
+                    return
+                # Released last, after the assembler, even when building or closing it raises.
+                releases.push_async_callback(aclose_record_lookup)
+
+            running = PlatformAssembler(
+                settings=config, auth=apis_auth_provider(base_url=config.dfo_apis_url)
+            )
+            releases.push_async_callback(running.aclose)
+            mounted: tuple[str, ...] = ()
             try:
-                if config.presentation_release_required:
-                    mounted = await _mount_within_deadline(running)
+                try:
+                    if config.presentation_release_required:
+                        mounted = await _mount_within_deadline(running)
+                    else:
+                        mounted = await _mount(running)
+                except _ReleaseNotAdmittedError as exc:
+                    logger.exception("the platform's release could not be mounted at startup")
+                    if config.presentation_release_required:
+                        raise RuntimeError(str(exc)) from exc
+                    _set_health("degraded", str(exc))
+                except Exception as exc:
+                    logger.exception("could not fetch the platform's release at startup")
+                    if config.presentation_release_required:
+                        raise
+                    _set_health("degraded", f"could not reach the platform: {exc}")
                 else:
-                    mounted = await _mount(running)
-            except _ReleaseNotAdmittedError as exc:
-                logger.exception("the platform's release could not be mounted at startup")
-                if config.presentation_release_required:
-                    raise RuntimeError(str(exc)) from exc
-                _set_health("degraded", str(exc))
-            except Exception as exc:
-                logger.exception("could not fetch the platform's release at startup")
-                if config.presentation_release_required:
-                    raise
-                _set_health("degraded", f"could not reach the platform: {exc}")
-            else:
-                _set_health("ok")
-            yield
+                    _set_health("ok")
+                yield
+            finally:
+                await LIFECYCLE.close()
+                for name in mounted:
+                    mcp.local_provider.remove_tool(name)
+                restore(before)
         finally:
-            for name in mounted:
-                mcp.local_provider.remove_tool(name)
-            restore(before)
+            # Startup's early exits skip the close above; a second close returns at once.
+            await LIFECYCLE.close()
 
 
 mcp = FastMCP(name="presentation-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())
 install_middleware(mcp)
 
 
-def _renderer_result() -> ResourceResult:
+# How long a host may keep the renderer page it read under the current URI, and
+# share it between users. After a release, a host that kept the page under the
+# previous URI draws with it for up to this long, where `renderer_at_any_version`
+# would give it the new page; five minutes is about as long as a rollout already
+# serves the old and new revisions side by side.
+RENDERER_TTL_MS = 300_000
+
+
+def _renderer_result(*, cacheable: bool) -> ResourceResult:
     """The current renderer page, as `text/html;profile=mcp-app` with the CSP
     `renderer_csp` declares in the content's `_meta.ui.csp`. The page's script
     and stylesheet, and the payload's stylesheets, load from those origins. Read
     through a public parent (`common.mcp.public_shape.is_public_surface`), the page's
-    re-read calls the parent's `describe`."""
+    re-read calls the parent's `describe`.
+
+    `cacheable` marks the read `cacheScope: "public"` for `RENDERER_TTL_MS`. The
+    page is the same for every user of one surface."""
     csp = ResourceCSP.model_validate(renderer_csp(settings().presentation_public_url))
+    hints: dict[str, Any] = (
+        {"ttl_ms": RENDERER_TTL_MS, "cache_scope": "public"} if cacheable else {}
+    )
     return ResourceResult(
         [
             ResourceContent(
@@ -513,7 +540,8 @@ def _renderer_result() -> ResourceResult:
                 mime_type=UI_MIME_TYPE,
                 meta={"ui": {"csp": csp.model_dump(by_alias=True, exclude_none=True)}},
             )
-        ]
+        ],
+        **hints,
     )
 
 
@@ -522,8 +550,9 @@ _RENDERER_DESCRIPTION = "The renderer page under its current URI."
 
 
 def renderer() -> ResourceResult:
-    """The renderer page under its current URI, `renderer_page_uri()`."""
-    return _renderer_result()
+    """The renderer page under its current URI, `renderer_page_uri()`, marked
+    cacheable, since that URI names this page alone."""
+    return _renderer_result(cacheable=True)
 
 
 _ANY_VERSION_RENDERER = "ui://presentation-mcp/renderer-{version}.html"
@@ -534,9 +563,10 @@ def renderer_at_any_version(version: str) -> ResourceResult:
 
     A host may keep the URI from when its user added the app and read it after
     the server has moved to a new page, so an old URI answers with the
-    current page and CSP, and the view still draws."""
+    current page and CSP, and the view still draws. The read carries no cache
+    hint, since the page an old URI returns changes with each new page."""
     del version
-    return _renderer_result()
+    return _renderer_result(cacheable=False)
 
 
 def _add_renderer() -> str:

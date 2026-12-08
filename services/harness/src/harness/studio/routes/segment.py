@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from common.mcp.refusal import RetryMode
 from fastapi.responses import JSONResponse, Response
 
+from harness.agents.models.surface import resolved_fallback_model
 from harness.pipeline.surface.context import (
     ModelCall,
     TurnHistory,
@@ -47,7 +48,7 @@ def set_turn_sinks(
     trace id, number and history arm as the turn began, and reads no store."""
     trace_id = conversation.trace_id
     current_spec_uses.set(_spec_use_sink(store, principal, conversation_id, trace_id))
-    usage = conversation.turn_usage
+    usage = conversation.turn.usage
     turn, history, history_mode = usage.turn, usage.history, usage.history_mode
 
     def note(call: ModelCall) -> None:
@@ -71,7 +72,7 @@ def _spec_use_sink(
     conversation the store holds live when the use is heard, so a state the
     store reloads meanwhile still gets it. A use heard once that conversation
     holds another turn, or once the turn is recorded
-    (`ConversationState.turn_recorded`), is dropped, since the turn's record,
+    (`TurnDraft.recorded`), is dropped, since the turn's record,
     which its log line and outcome are written from, was built without it."""
 
     def note(use: SpecUse, spec_id: str) -> None:
@@ -79,7 +80,7 @@ def _spec_use_sink(
         if (
             conversation is not None
             and conversation.trace_id == trace_id
-            and not conversation.turn_recorded
+            and not conversation.turn.recorded
         ):
             conversation.note_spec_use(use, spec_id)
 
@@ -101,16 +102,16 @@ def set_turn_context(
     every model span of the segment (`harness.pipeline.surface.context.current_history`)."""
     current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
     current_conversation_key.set((principal, conversation_id))
-    current_user_message.set(conversation.turn_user_words)
+    current_user_message.set(conversation.turn.user_words)
     current_earlier_blocks.set(conversation.earlier_blocks)
     current_recorded_identity.set(conversation.recorded_identity)
     current_history.set(
         TurnHistory(
-            arm=conversation.turn_usage.history or "digest",
-            mode=conversation.turn_usage.history_mode,
+            arm=conversation.turn.usage.history or "digest",
+            mode=conversation.turn.usage.history_mode,
         )
     )
-    start_turn_budget(settings)
+    start_turn_budget(settings, fallback_model=resolved_fallback_model(settings))
 
 
 def run_segment(

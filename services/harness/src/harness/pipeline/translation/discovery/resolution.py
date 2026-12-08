@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any, NamedTuple, cast
 
 from common.canonical import canonical_digest
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
@@ -27,7 +27,7 @@ from harness.pipeline.translation.discovery.deadline import (
 )
 from harness.plan.search.envelope import with_origin_showing_keys
 from harness.plan.search.groups import wire_groups
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.workflow import ResolvedGroup
 
 RESOLVE_DEFINITION = "resolve_definition"

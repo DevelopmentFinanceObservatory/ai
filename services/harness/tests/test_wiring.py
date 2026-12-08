@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from harness.agents.models.settings import AgentSettings
 from harness.pipeline.stated_scope import ApisStatedScopeReader, apis_stated_scope_reader
 from harness.pipeline.surface.tool_surface import FixtureSurface
 from harness.settings import Settings
@@ -29,7 +30,7 @@ def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) ->
     monkeypatch.setattr("harness.wiring.PlannerAdapter", _RecordingAdapter)
     surface = FixtureSurface(schemas=[])
 
-    build_planner(settings=Settings(), surface=surface)
+    build_planner(settings=Settings(), agent_settings=AgentSettings(), surface=surface)
 
     assert captured["surface"] is surface
 

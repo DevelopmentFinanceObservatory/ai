@@ -24,6 +24,7 @@ from functools import lru_cache
 from typing import Any, Self
 
 import httpx2
+from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from fastmcp import Skill as AuthoredSkill
 from fastmcp.skills.models import MCPSkill
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
@@ -133,12 +134,6 @@ class SkillSummary(BaseModel):
     def other_files(self) -> list[SkillFile]:
         """Every manifest entry after `SKILL.md`, in path order."""
         return self.resources[1:]
-
-    @property
-    def searchable(self) -> bool:
-        """Whether search can name this skill: attached and not excluded. The `dfo`
-        skill's source-skill index lists these (`harness.public_mcp.skill.generate`)."""
-        return self.attached and not self.excluded
 
     @property
     def advertised(self) -> bool:
@@ -583,7 +578,7 @@ def _json(response: httpx2.Response) -> Any:
     except ValueError as exc:
         raise SkillReadRefused(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the Skills API answered with a body that is not JSON: {exc}"
+                detail=unparsed_detail("Skills API response body", exc)
             )
         ) from exc
 
@@ -599,7 +594,7 @@ def _parse[M: BaseModel](model: type[M], body: Any, *, what: str) -> M:
     except ValidationError as exc:
         raise SkillReadRefused(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the {what} response did not match the shape this service expects: {exc}"
+                detail=shape_mismatch_detail(f"{what} response", exc, model)
             )
         ) from exc
 

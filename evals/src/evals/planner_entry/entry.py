@@ -63,7 +63,8 @@ from harness.pipeline.translation.discovery.deadline import DefinitionNotResolve
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
 from harness.plan.model.plan import Plan
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import SessionState, current_recorded_identity
+from harness.plan.state.plan_slots import current_recorded_identity
+from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
@@ -280,8 +281,7 @@ class RecordedResolver:
 
     A call whose arguments differ from the recorded call's is refused
     (`RecordingMismatchError`), so a task edited after recording cannot replay stale
-    answers. The question is compared only for a raw-text search, as a parsed
-    search is read from its parts and context alone.
+    answers. A search is compared by its parts and context.
     """
 
     def __init__(self, calls: Sequence[Mapping[str, Any]]) -> None:
@@ -290,21 +290,16 @@ class RecordedResolver:
     async def __call__(
         self,
         *,
-        question: str | None,
         parts: list[dict[str, Any]],
-        raw_text: bool = False,
         context: SearchContext | None = None,
     ) -> dict[str, Any]:
         if not self._calls:
-            raise RecordingMismatchError(f"no recorded search left for {question or parts!r}")
+            raise RecordingMismatchError(f"no recorded search left for {parts!r}")
         call = self._calls.pop(0)
         asked = {
             "parts": parts,
-            "raw_text": raw_text,
             "context": search_context_meta(context),
         }
-        if raw_text:
-            asked["question"] = question
         recorded = {key: call.get(key) for key in asked}
         if asked != recorded:
             raise RecordingMismatchError(f"search {asked} was recorded as {recorded}")
@@ -410,11 +405,9 @@ async def orchestrator_state(task: Task, resolver: Resolver) -> dict[str, Any]:
     token = current_user_message.set(task.question if task.user_message_searched else None)
     try:
         for search in task.searches:
-            found = await tools["search"](call=call, parts=search.parts or None, text=search.text)
+            found = await tools["search"](call=call, parts=search.parts)
             if "error" in found:
-                raise TaskStateError(
-                    f"{task.id}: search {search.parts or search.text!r}: {found['error']}"
-                )
+                raise TaskStateError(f"{task.id}: search {search.parts!r}: {found['error']}")
     finally:
         current_user_message.reset(token)
     handed = tools["plan"](brief=task.brief, asks=list(task.asks), call=call)
@@ -507,8 +500,8 @@ async def translate_snapshot(
         describe_nodes=surface.describe_nodes,
     )
     conversation = ConversationState(conversation_id=f"eval-{task.id}")
-    conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
-    budget = current_turn_budget.set(TurnBudget.from_settings(Settings()))
+    conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
+    budget = current_turn_budget.set(TurnBudget.from_settings(Settings(), fallback_model=None))
     identities = current_recorded_identity.set(conversation.recorded_identity)
     words = current_user_message.set(task.question if task.user_message_searched else None)
     started = time.perf_counter()

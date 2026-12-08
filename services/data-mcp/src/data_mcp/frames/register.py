@@ -54,6 +54,7 @@ from common.materialisation.store import (
 )
 from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import MaterialisationTrace
+from common.mcp.refusal import shape_mismatch_detail
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_frame_grammar import Frame, FrameError, frame_sha256, mint_content_version
@@ -602,8 +603,8 @@ async def _read_held(
         raise FrameTooLarge(
             ref,
             reason=(
-                f"stored frame has {held.num_rows} rows, over this service's "
-                f"{max_frame_rows}-row ceiling"
+                f"the stored frame holds {held.num_rows:,} rows, over the "
+                f"{max_frame_rows:,} this service reads"
             ),
         )
     rows = max_frame_rows if held.num_rows is None else held.num_rows
@@ -674,8 +675,8 @@ async def verify_parse_and_register(
             status="refused",
             attempts=1,
             refusal=ToolRefusal.over_ceiling(
-                detail=f"the fetched artifact parsed to {row_count} rows, over this "
-                f"service's {settings.max_frame_rows}-row ceiling"
+                detail=f"the data holds {row_count:,} rows, over the "
+                f"{settings.max_frame_rows:,} this service reads"
             ),
         )
     if kinds_asked and (
@@ -875,8 +876,7 @@ def _ref_or_refusal(
             status="refused",
             attempts=0,
             refusal=ToolRefusal.upstream_response_unusable(
-                detail="the manifest's spec_id/content_version did not match the pair shape "
-                f"this service expects: {exc}"
+                detail=shape_mismatch_detail("mint response", exc, FrameRef)
             ),
         )
 

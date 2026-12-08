@@ -48,8 +48,18 @@ from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp import refusal as refusal_module
 from common.mcp.declaration import declared_schema
-from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, internal_error_message, refusal_text
+from common.mcp.meta_keys import (
+    COMPONENT_META_KEY,
+    COMPONENT_REPLY_META_KEY,
+    PERIOD_META_KEY,
+    REFUSAL_META_KEY,
+    RESOLVED_PAYLOAD_META_KEY,
+    VIEW_SHELL_META_KEY,
+    VIEW_STATE_META_KEY,
+)
+from common.mcp.refusal import RetryMode, internal_error_message, refusal_text
 from common.service.caller import CALLER_HEADER, supplied_caller
+from common.service.lifecycle import LIFECYCLE
 from common.service.supplied_call import supplying_call
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
@@ -71,9 +81,6 @@ from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler import refusals
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import (
-    PERIOD_META_KEY,
-    RESOLVED_PAYLOAD_META_KEY,
-    VIEW_STATE_META_KEY,
     AdmittedRelease,
     Assembler,
     Caller,
@@ -89,12 +96,8 @@ from presentation_mcp.assembler.tool_schema import (
     write_component_schema,
 )
 from presentation_mcp.charts.chart_worker import ChartWorker
-from presentation_mcp.projection.projection import (
-    ROWLESS_NOTICE,
-    UNKNOWN_HOST_ROWLESS_NOTICE,
-    delta_projection,
-    text_projection,
-)
+from presentation_mcp.projection.frame_words import frame_words
+from presentation_mcp.projection.projection import delta_projection, text_projection
 from presentation_mcp.server import mcp
 from presentation_mcp.settings import Settings
 from presentation_mcp.tools import ViewSupport
@@ -113,12 +116,6 @@ from .support.stub_assembler import StubAssembler, load_release, resolved_revisi
 
 RELEASE = load_release()
 _BASE_URL = server.settings().presentation_public_url
-
-
-def _use_settings(monkeypatch: pytest.MonkeyPatch, value: Settings) -> None:
-    """Have the server read `value` as its settings for the test."""
-    monkeypatch.setattr(server, "settings", lambda: value)
-    monkeypatch.setattr(presentation_mcp_tools, "settings", lambda: value)
 
 
 _KNOWN_TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -180,34 +177,46 @@ def stub_platform(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
 
-def _write_token_line(result: CallToolResult | mcp_types.CallToolResult) -> str | None:
-    """The token on the last line of a create's content, or `None` when the
-    last line names none."""
-    last = _all_text(result).splitlines()[-1]
-    return last.removeprefix("write_token: ") if last.startswith("write_token: ") else None
+def _meta(result: CallToolResult | mcp_types.CallToolResult | ToolResult) -> dict[str, Any]:
+    return dict(result.meta or {})
 
 
-def _text(result: CallToolResult) -> str:
-    """The text of the model vocabulary's content block, as JSON.
+def _write_token(result: CallToolResult | mcp_types.CallToolResult | ToolResult) -> str | None:
+    """The write token a create's reply carries, in `_meta` alone, or `None`."""
+    return (_meta(result).get(COMPONENT_REPLY_META_KEY) or {}).get("write_token")
 
-    It is the last text block, except on a create, which ends with a block
-    carrying the write token. A result carrying an envelope leads with the
-    text projection, and one for a client that cannot draw the view may
-    carry an image block after the vocabulary.
-    """
-    blocks = [block for block in result.content if isinstance(block, TextContent)]
-    if _write_token_line(result):
-        blocks = blocks[:-1]
-    return blocks[-1].text
+
+def _reply(result: CallToolResult | mcp_types.CallToolResult | ToolResult) -> dict[str, Any]:
+    """The payload a write_component or describe_component reply carries in `_meta`,
+    without a create's write token."""
+    reply = dict(_meta(result)[COMPONENT_REPLY_META_KEY])
+    reply.pop("write_token", None)
+    return reply
+
+
+def _assert_text_is_model_text(result: CallToolResult | mcp_types.CallToolResult) -> None:
+    """No text block of a component reply parses as JSON or names the write token, and
+    the token rides nowhere but in the payload in `_meta`."""
+    for block in result.content:
+        if isinstance(block, TextContent):
+            assert not block.text.lstrip().startswith(("{", "["))
+            assert "write_token" not in block.text
+    token = _write_token(result)
+    if token is not None:
+        assert token not in json.dumps(result.structured_content)
+        others = {k: v for k, v in _meta(result).items() if k != COMPONENT_REPLY_META_KEY}
+        assert token not in json.dumps(others)
 
 
 def _content_refusal(result: CallToolResult | mcp_types.CallToolResult) -> dict[str, Any]:
-    """The refusal envelope a refusal's one text block states: its message,
-    a blank line, then `code`, `retry_mode`, `fix` and `retry_after_s` as one
-    line of compact JSON."""
+    """A refusal's message, its one text block, with `code`, `retry_mode`, `fix` and
+    `retry_after_s` when set from the envelope its `_meta` states."""
     (block,) = [block for block in result.content if isinstance(block, TextContent)]
-    message, _, line = block.text.rpartition("\n\n")
-    return {"message": message, **json.loads(line)}
+    stated = (_meta(result) or {})[REFUSAL_META_KEY]
+    envelope = {
+        key: stated[key] for key in ("code", "retry_mode", "fix", "retry_after_s") if key in stated
+    }
+    return {"message": block.text, **envelope}
 
 
 def _all_text(result: CallToolResult) -> str:
@@ -221,19 +230,25 @@ async def _call_result(
 
     `expect_error` must match the tool's `isError`. A refusal is only
     readable this way with `raise_on_error=False`, since fastmcp's `Client`
-    otherwise raises a `ToolError` on an `isError` result. Asserts the
-    parsed text and `structured_content` carry the identical payload, and
-    that a write token in `structured_content` is the one on the content's
-    last line.
+    otherwise raises a `ToolError` on an `isError` result. Asserts a frame view's
+    text is the words for the view its `structured_content` carries, and that a component
+    reply's text is model text alone (`_assert_text_is_model_text`), its payload in
+    `_meta` named by its `{component_id, revision}`.
     """
     result = await client.call_tool(name, arguments, raise_on_error=not expect_error)
     assert result.is_error is expect_error
     if expect_error:
         assert result.structured_content == _content_refusal(result)
         return result
-    structured = dict(result.structured_content or {})
-    assert structured.pop("write_token", None) == _write_token_line(result)
-    assert json.loads(_text(result)) == structured
+    if name == "describe_frame":
+        (block,) = [block for block in result.content if isinstance(block, TextContent)]
+        assert block.text == frame_words(result.structured_content or {})
+        return result
+    _assert_text_is_model_text(result)
+    reply = _reply(result)
+    assert _meta(result)[COMPONENT_META_KEY] == {
+        key: reply[key] for key in ("component_id", "revision") if key in reply
+    }
     return result
 
 
@@ -252,16 +267,13 @@ async def _client(*, caller: str | None = CALLER) -> AsyncIterator[Client[Any]]:
 async def _call(
     name: str, arguments: dict[str, Any], *, expect_error: bool = False
 ) -> dict[str, Any]:
-    """Call `name` in a fresh client session and return its parsed JSON payload,
-    or its refusal envelope.
-
-    The parsed text and `structured_content` carry the identical payload
-    (`_call_result` asserts it), so asserting the returned payload covers
-    both.
-    """
+    """Call `name` in a fresh client session and return its payload: a frame view, a
+    component reply's payload in `_meta` (`_reply`), or its refusal envelope."""
     async with _client() as client:
         result = await _call_result(client, name, arguments, expect_error=expect_error)
-    return dict(result.structured_content or {}) if expect_error else json.loads(_text(result))
+    if expect_error or name == "describe_frame":
+        return dict(result.structured_content or {})
+    return _reply(result)
 
 
 def _envelope(result: CallToolResult) -> Any:
@@ -270,9 +282,8 @@ def _envelope(result: CallToolResult) -> Any:
 
 
 def _assert_model_vocabulary_only(result: CallToolResult) -> None:
-    """Neither model-facing part of `result` carries the envelope."""
-    assert result.structured_content is not None
-    assert "resolved_payload" not in result.structured_content
+    """Neither the text nor the payload of `result` carries the envelope."""
+    assert "resolved_payload" not in _reply(result)
     assert "resolved_payload" not in _all_text(result)
     assert RESOLVED_PAYLOAD_META_KEY not in _all_text(result)
 
@@ -438,7 +449,7 @@ async def test_on_cloud_run_the_assembler_sends_an_id_token_for_the_apis_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
-    _use_settings(monkeypatch, Settings(dfo_apis_url="https://dfo-dev-apis-abc123.a.run.app/"))
+    server.settings.set(Settings(dfo_apis_url="https://dfo-dev-apis-abc123.a.run.app/"))
     stub_factory = _stub_platform_assembler(StubAssembler())
     auths: list[AuthProvider | None] = []
 
@@ -465,7 +476,7 @@ async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_
 ) -> None:
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
-    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
+    server.settings.set(Settings(frame_store_bucket="test-bucket"))
     if installed_before:
         # Another service of the process holds the lookup already.
         install_record_lookup(base_url="http://apis.test")
@@ -508,7 +519,7 @@ async def test_the_lifespan_releases_the_record_lookup_when_its_assembler_fails(
 ) -> None:
     monkeypatch.setattr(server, "PlatformAssembler", _assembler_that_fails(where))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
-    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
+    server.settings.set(Settings(frame_store_bucket="test-bucket"))
 
     with pytest.raises(RuntimeError, match=f"assembler {where}"):
         async with server._lifespan(mcp):
@@ -526,7 +537,7 @@ async def test_a_failed_record_lookup_install_degrades_healthz_with_its_own_reas
 
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
     monkeypatch.setattr(server, "install_record_lookup", failing)
-    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
+    server.settings.set(Settings(frame_store_bucket="test-bucket"))
 
     with caplog.at_level(logging.ERROR, logger=server.logger.name):
         async with Client(mcp) as client:
@@ -554,8 +565,7 @@ async def test_frame_store_install_failure_mounts_nothing_and_degrades_healthz(
     """
     # Importing `analysis_mcp` registers a deriver for the whole process.
     monkeypatch.setattr(content_version_module, "_deriver", None)
-    _use_settings(
-        monkeypatch,
+    server.settings.set(
         Settings(frame_store_bucket="test-bucket", frame_store_verify_content_version=True),
     )
 
@@ -571,8 +581,7 @@ async def test_frame_store_install_failure_fails_startup_when_release_is_require
 ) -> None:
     # Importing `analysis_mcp` registers a deriver for the whole process.
     monkeypatch.setattr(content_version_module, "_deriver", None)
-    _use_settings(
-        monkeypatch,
+    server.settings.set(
         Settings(
             frame_store_bucket="test-bucket",
             frame_store_verify_content_version=True,
@@ -690,7 +699,7 @@ async def test_an_unmountable_release_fails_startup_when_release_is_required(
 ) -> None:
     release, reason = _UNMOUNTABLE_RELEASES[case]
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(release))
-    _use_settings(monkeypatch, Settings(presentation_release_required=True))
+    server.settings.set(Settings(presentation_release_required=True))
 
     with pytest.raises(RuntimeError, match=reason):
         async with Client(mcp):
@@ -740,7 +749,7 @@ async def test_an_unreachable_platform_fails_startup_without_ever_yielding_when_
     never mounted its tools: the lifespan raises before it yields."""
     platform = _PlatformDownAtBoot(failures=10**6)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    _use_settings(monkeypatch, _required(deadline_s=0.1))
+    server.settings.set(_required(deadline_s=0.1))
 
     with pytest.raises(
         RuntimeError, match=r"could not reach the platform within 0.1s \(fetches: \d+"
@@ -759,7 +768,7 @@ async def test_a_platform_that_answers_on_the_third_attempt_mounts_every_tool_be
 ) -> None:
     platform = _PlatformDownAtBoot(failures=2)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    _use_settings(monkeypatch, _required())
+    server.settings.set(_required())
 
     async with server._lifespan(mcp):
         assert platform.fetches == 3
@@ -778,7 +787,7 @@ async def test_startup_ends_once_the_chart_worker_is_warm(
     monkeypatch.setattr(
         server, "PlatformAssembler", _stub_platform_assembler(_PlatformDownAtBoot(failures=0))
     )
-    _use_settings(monkeypatch, _required())
+    server.settings.set(_required())
     worker = ChartWorker(timeout_s=5.0, warm=True)
     monkeypatch.setattr(server, "chart_worker", lambda: worker)
 
@@ -798,7 +807,7 @@ async def test_an_in_flight_fetch_is_cancelled_at_the_deadline(
             await asyncio.sleep(3600)
 
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(_HangingPlatform()))
-    _use_settings(monkeypatch, _required(deadline_s=0.05))
+    server.settings.set(_required(deadline_s=0.05))
 
     with pytest.raises(RuntimeError, match="TimeoutError"):
         async with asyncio.timeout(5), server._lifespan(mcp):
@@ -810,7 +819,7 @@ async def test_a_release_that_answers_inadmissible_during_retry_fails_startup_at
 ) -> None:
     platform = _PlatformDownAtBoot(failures=1, release={**RELEASE, "schema_version": 99})
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    _use_settings(monkeypatch, _required())
+    server.settings.set(_required())
 
     with pytest.raises(RuntimeError, match="exceeds"):
         async with server._lifespan(mcp):
@@ -821,8 +830,7 @@ async def test_a_release_that_answers_inadmissible_during_retry_fails_startup_at
 
 async def test_the_retry_backoff_doubles_up_to_its_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = _PlatformDownAtBoot(failures=5)
-    _use_settings(
-        monkeypatch,
+    server.settings.set(
         _required(base_s=1.0, max_s=4.0, deadline_s=60),
     )
     delays: list[float] = []
@@ -851,7 +859,7 @@ async def test_an_unreachable_platform_mounts_nothing_and_degrades_healthz_when_
     that stays tool-less."""
     platform = _PlatformDownAtBoot(failures=1)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    _use_settings(monkeypatch, Settings(presentation_release_required=False))
+    server.settings.set(Settings(presentation_release_required=False))
 
     async with Client(mcp) as client:
         assert await client.list_tools() == []
@@ -870,13 +878,13 @@ async def test_startup_without_the_public_url_fails_naming_it(
     """Importing the server reads no settings, so the lifespan is where a deployment
     missing `PRESENTATION_PUBLIC_URL` fails to start."""
     monkeypatch.delenv("PRESENTATION_PUBLIC_URL")
-    server.settings.cache_clear()
+    server.settings.set(None)
     try:
         with pytest.raises(RuntimeError, match="PRESENTATION_PUBLIC_URL"):
             async with Client(mcp):
                 pass
     finally:
-        server.settings.cache_clear()
+        server.settings.set(None)
 
 
 # --- tool behaviour once mounted ----------------------------------------------
@@ -960,8 +968,7 @@ async def test_describe_component_carries_the_requested_revisions_envelope_in_me
 
     _assert_model_vocabulary_only(current)
     _assert_model_vocabulary_only(first)
-    assert current.structured_content is not None
-    assert current.structured_content["intent"]["title"] == "New"
+    assert _reply(current)["intent"]["title"] == "New"
     assert _envelope(current)["revision"] == 2
     assert _envelope(current)["component"]["title"]["text"] == "New"
     assert _envelope(first)["revision"] == 1
@@ -998,9 +1005,9 @@ class _PeriodStatingAssembler(StubAssembler):
 async def test_the_period_members_ride_in_meta_and_leave_the_model_surface_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A write whose platform reply states the period members answers the same `content`
-    and `structuredContent` as one stating none, and carries the members in `_meta` under
-    `PERIOD_META_KEY` alone. A read passes the platform's body to the model whole, the
+    """A write whose platform reply states the period members answers the same `content`,
+    `structuredContent` and payload as one stating none, and carries the members in `_meta`
+    under `PERIOD_META_KEY` alone. A read's payload is the platform's body whole, the
     `period_mode` an older platform states included, and carries no period `_meta`."""
     intent = RELEASE["minimal_intents"]["line_chart"]
     writes = (
@@ -1030,12 +1037,17 @@ async def test_the_period_members_ride_in_meta_and_leave_the_model_surface_uncha
         assert {
             key: value for key, value in (with_period.meta or {}).items() if key != PERIOD_META_KEY
         } == (without.meta or {})
-    assert stating_read.structured_content == {
-        **(plain_read.structured_content or {}),
-        "period_mode": "rolling",
+    assert _reply(stating_read) == {**_reply(plain_read), "period_mode": "rolling"}
+    assert {
+        key: value
+        for key, value in (stating_read.meta or {}).items()
+        if key != COMPONENT_REPLY_META_KEY
+    } == {
+        key: value
+        for key, value in (plain_read.meta or {}).items()
+        if key != COMPONENT_REPLY_META_KEY
     }
-    assert json.loads(_text(stating_read)) == stating_read.structured_content
-    assert stating_read.meta == plain_read.meta
+    assert PERIOD_META_KEY not in (stating_read.meta or {})
 
 
 async def test_a_write_without_an_envelope_still_succeeds_and_logs_a_warning(
@@ -1055,7 +1067,7 @@ async def test_a_write_without_an_envelope_still_succeeds_and_logs_a_warning(
         async with _client() as client:
             result = await _call_result(client, "write_component", {"intent": intent})
 
-    assert result.structured_content == {
+    assert (result.meta or {})[COMPONENT_REPLY_META_KEY] == {
         "component_id": "cmp_1",
         "revision": 1,
         "fact_summary": {},
@@ -1063,8 +1075,8 @@ async def test_a_write_without_an_envelope_still_succeeds_and_logs_a_warning(
         "write_token": "cmw_1",
     }
     assert _envelope(result) is None
-    assert len(result.content) == 2
-    assert _write_token_line(result) == "cmw_1"
+    assert result.content == []
+    assert result.structured_content is None
     assert any("carried no resolved_payload" in r.getMessage() for r in caplog.records)
 
 
@@ -1166,10 +1178,8 @@ async def test_a_component_written_with_no_caller_is_revised_and_described_by_it
             {"frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"}},
         )
 
-    assert created.structured_content is not None
-    assert created.structured_content["component_id"] == "cmp_1"
-    assert revised.structured_content is not None
-    assert revised.structured_content["revision"] == 2
+    assert _reply(created)["component_id"] == "cmp_1"
+    assert _reply(revised)["revision"] == 2
     assert _envelope(described) == _envelope(revised)
     assert frame.structured_content is not None
     assert "dimensions" in frame.structured_content
@@ -1185,8 +1195,7 @@ async def test_another_caller_describes_a_component_by_its_id(
     async with _client(caller="conversation:u/c2") as reader:
         described = await _call_result(reader, "describe_component", {"component_id": "cmp_1"})
 
-    assert described.structured_content is not None
-    assert described.structured_content["component_id"] == "cmp_1"
+    assert _reply(described)["component_id"] == "cmp_1"
 
 
 # --- the write token ----------------------------------------------------------
@@ -1233,8 +1242,7 @@ async def test_a_revise_with_the_create_token_succeeds_and_a_wrong_one_is_write_
 
     async with _client() as client:
         created = await _call_result(client, "write_component", {"intent": intent})
-        assert created.structured_content is not None
-        token = created.structured_content["write_token"]
+        token = _write_token(created)
         revised = await _call_result(
             client,
             "write_component",
@@ -1247,11 +1255,9 @@ async def test_a_revise_with_the_create_token_succeeds_and_a_wrong_one_is_write_
             expect_error=True,
         )
 
-    assert token == _write_token_line(created) == "cmw_1"
-    assert revised.structured_content is not None
-    assert revised.structured_content["revision"] == 2
-    assert "write_token" not in revised.structured_content
-    assert _write_token_line(revised) is None
+    assert token == "cmw_1"
+    assert _reply(revised)["revision"] == 2
+    assert _write_token(revised) is None
     refusal = _content_refusal(refused)
     assert refusal["code"] == "write_refused"
     assert refusal["retry_mode"] == "do_not_retry"
@@ -1301,20 +1307,19 @@ def _declaring(extensions: dict[str, Any]) -> dict[str, Any]:
     ],
     ids=["declared", "undeclared", "unknown"],
 )
-async def test_the_write_token_never_reaches_meta_the_app_shell_or_a_later_result(
+async def test_the_write_token_rides_in_the_payload_alone_and_never_in_a_later_result(
     monkeypatch: pytest.MonkeyPatch, stub_platform: None, meta: dict[str, Any] | None, apps: bool
 ) -> None:
     monkeypatch.setattr(mcp, "auth", None)
 
     created, revised, described = await _token_results_over_http(meta=meta)
 
-    assert created["content"][-1]["text"].splitlines()[-1] == "write_token: cmw_1"
-    assert "cmw_" not in json.dumps(created["_meta"])
-    if apps:
-        assert "$prefab" in created["structuredContent"]
-        assert "cmw_" not in json.dumps(created["structuredContent"])
-    else:
-        assert created["structuredContent"]["write_token"] == "cmw_1"
+    assert created["_meta"][COMPONENT_REPLY_META_KEY]["write_token"] == "cmw_1"
+    others = {k: v for k, v in created["_meta"].items() if k != COMPONENT_REPLY_META_KEY}
+    assert "cmw_" not in json.dumps(others)
+    assert "cmw_" not in json.dumps(created["content"])
+    assert "structuredContent" not in created
+    assert ("$prefab" in created["_meta"].get(VIEW_SHELL_META_KEY, {})) is apps
     for later in (revised, described):
         assert not later.get("isError")
         assert "cmw_" not in json.dumps(later)
@@ -1382,6 +1387,19 @@ async def test_an_old_renderer_uri_returns_what_the_listed_uri_returns(
     assert stale.meta["ui"]["csp"] == {"resourceDomains": declared}
 
 
+async def test_only_the_current_renderer_uri_may_be_kept_and_shared(
+    stub_platform: None,
+) -> None:
+    """A host may keep the current URI's page for `RENDERER_TTL_MS` and share it
+    between users. An old URI answers with whatever page is current, so it does not."""
+    async with Client(mcp) as client:
+        current = await client.read_resource_mcp(_RENDERER_URI)
+        stale = await client.read_resource_mcp("ui://presentation-mcp/renderer-00000000.html")
+
+    assert (current.ttl_ms, current.cache_scope) == (server.RENDERER_TTL_MS, "public")
+    assert stale.cache_scope != "public"
+
+
 async def test_the_renderer_page_carries_the_view_state_script(
     stub_platform: None,
 ) -> None:
@@ -1429,7 +1447,7 @@ def _asset_urls(page: str) -> list[str]:
     return urls
 
 
-async def test_a_plain_client_gets_the_projection_then_the_model_vocabulary(
+async def test_a_plain_client_gets_the_projection_and_the_image_with_the_payload_in_meta(
     stub_platform: None,
 ) -> None:
     intent = RELEASE["minimal_intents"]["line_chart"]
@@ -1439,29 +1457,22 @@ async def test_a_plain_client_gets_the_projection_then_the_model_vocabulary(
         described = await _call_result(client, "describe_component", {"component_id": "cmp_1"})
 
     for result in (created, described):
-        projection, vocabulary = result.content[:2]
+        projection = result.content[0]
         assert isinstance(projection, TextContent)
         assert projection.text == text_projection(_envelope(result))
-        assert isinstance(vocabulary, TextContent)
-        assert json.loads(vocabulary.text) == {
-            k: v for k, v in (result.structured_content or {}).items() if k != "write_token"
-        }
-    assert created.structured_content == {
+        assert result.structured_content is None
+        assert (result.meta or {})[COMPONENT_META_KEY] == {"component_id": "cmp_1", "revision": 1}
+    # A write attaches the chart; a describe explains it and attaches nothing.
+    assert [type(image) for image in created.content[1:]] == [ImageContent]
+    assert described.content[1:] == []
+    assert (created.meta or {})[COMPONENT_REPLY_META_KEY] == {
         "component_id": "cmp_1",
         "revision": 1,
         "fact_summary": {},
         "changed": [],
         "write_token": "cmw_1",
     }
-    assert [type(block) for block in created.content] == [
-        TextContent,
-        TextContent,
-        ImageContent,
-        TextContent,
-    ]
-    assert _write_token_line(created) == "cmw_1"
-    assert [type(block) for block in described.content] == [TextContent, TextContent, ImageContent]
-    assert "write_token" not in _all_text(described)
+    assert _write_token(described) is None
 
 
 async def test_a_revise_that_leaves_the_visible_data_alone_leads_with_a_delta_line(
@@ -1477,24 +1488,22 @@ async def test_a_revise_that_leaves_the_visible_data_alone_leads_with_a_delta_li
             {"component_id": "cmp_1", "write_token": "cmw_1", "intent": {"title": "New"}},
         )
 
-    delta, vocabulary, image = revised.content
+    delta, image = revised.content
     assert isinstance(image, ImageContent)
     assert isinstance(delta, TextContent)
     assert delta.text == "title changed, values unchanged (`cmp_1`, revision 2)."
     assert delta.text == delta_projection(_envelope(revised), [{"field": "title"}])
-    assert isinstance(vocabulary, TextContent)
-    assert json.loads(vocabulary.text) == revised.structured_content
+    assert _reply(revised)["changed"] == [{"field": "title"}]
 
 
 @pytest.mark.parametrize(
     ("patch", "include_projection"),
     [
         ({"window": {"start": "2016", "end": "2020"}}, None),
-        ({"select": {"statvar": "health_oda"}}, None),
-        ({"title": "New"}, "full"),
+        ({"select": {"statvar": "health_oda"}}, "full"),
     ],
 )
-async def test_a_revise_that_changes_the_visible_data_or_asks_for_full_gets_the_projection(
+async def test_a_revise_that_changes_the_visible_data_gets_the_projection(
     stub_platform: None, patch: dict[str, Any], include_projection: str | None
 ) -> None:
     intent = RELEASE["minimal_intents"]["line_chart"]
@@ -1526,7 +1535,7 @@ def test_a_revise_of_presentation_only_fields_leads_with_the_delta(
     envelope = resolved_revision(member)
 
     lead = presentation_mcp_tools._projection(
-        envelope, changed, include_projection="auto", revise=True, views=ViewSupport.UNDECLARED
+        envelope, changed, include_projection="auto", revise=True
     )
 
     assert lead == delta_projection(envelope, changed)
@@ -1551,7 +1560,7 @@ def test_a_revise_of_any_other_field_leads_with_the_full_projection(
     envelope = resolved_revision(member)
 
     lead = presentation_mcp_tools._projection(
-        envelope, changed, include_projection="auto", revise=True, views=ViewSupport.UNDECLARED
+        envelope, changed, include_projection="auto", revise=True
     )
 
     assert lead == text_projection(envelope)
@@ -1559,35 +1568,16 @@ def test_a_revise_of_any_other_field_leads_with_the_full_projection(
 
 @pytest.mark.parametrize("member", ["line_chart", "bar_chart", "table"])
 @pytest.mark.parametrize(("revise", "changed"), [(False, []), (True, [{"field": "select"}])])
-@pytest.mark.parametrize(
-    ("views", "notice"),
-    [
-        (ViewSupport.DECLARED, ROWLESS_NOTICE),
-        (ViewSupport.UNKNOWN, UNKNOWN_HOST_ROWLESS_NOTICE),
-    ],
-)
-def test_an_apps_client_gets_the_projection_without_its_data_table_under_auto(
-    member: str, revise: bool, changed: list[dict[str, Any]], views: ViewSupport, notice: str
+def test_every_client_gets_the_projection_whole_under_auto(
+    member: str, revise: bool, changed: list[dict[str, Any]]
 ) -> None:
     envelope = resolved_revision(member)
 
     lead = presentation_mcp_tools._projection(
-        envelope, changed, include_projection="auto", revise=revise, views=views
+        envelope, changed, include_projection="auto", revise=revise
     )
 
-    assert lead == text_projection(envelope, rowless_notice=notice)
-    assert lead != text_projection(envelope)
-
-
-def test_the_unknown_client_notice_claims_nothing_about_drawing() -> None:
-    """A text client whose capabilities the server cannot see must not be
-    told the component is on screen."""
-    assert "since this client draws" not in UNKNOWN_HOST_ROWLESS_NOTICE
-    assert "cannot tell whether this client draws" in UNKNOWN_HOST_ROWLESS_NOTICE
-    assert (
-        "`describe_component` with `include_projection` set to `full`"
-        in UNKNOWN_HOST_ROWLESS_NOTICE
-    )
+    assert lead == text_projection(envelope)
 
 
 def test_an_apps_client_still_gets_the_delta_for_a_presentation_only_revise() -> None:
@@ -1595,32 +1585,30 @@ def test_an_apps_client_still_gets_the_delta_for_a_presentation_only_revise() ->
     changed = [{"field": "title"}]
 
     lead = presentation_mcp_tools._projection(
-        envelope, changed, include_projection="auto", revise=True, views=ViewSupport.DECLARED
+        envelope, changed, include_projection="auto", revise=True
     )
 
     assert lead == delta_projection(envelope, changed)
 
 
-@pytest.mark.parametrize("views", list(ViewSupport))
 @pytest.mark.parametrize("revise", [False, True])
-def test_include_projection_full_sends_the_data_table_to_any_client(
-    views: ViewSupport, revise: bool
+@pytest.mark.parametrize("changed", [[], [{"field": "title"}], [{"field": "select"}]])
+def test_include_projection_full_sends_what_auto_sends(
+    revise: bool, changed: list[dict[str, Any]]
 ) -> None:
     envelope = resolved_revision("line_chart")
 
+    def lead(include_projection: presentation_mcp_tools.IncludeProjection) -> str | None:
+        return presentation_mcp_tools._projection(
+            envelope, changed, include_projection=include_projection, revise=revise
+        )
+
+    assert lead("full") == lead("auto")
+
+
+def test_include_projection_none_suppresses_the_projection() -> None:
     lead = presentation_mcp_tools._projection(
-        envelope, [{"field": "title"}], include_projection="full", revise=revise, views=views
-    )
-
-    assert lead == text_projection(envelope)
-
-
-@pytest.mark.parametrize("views", list(ViewSupport))
-def test_include_projection_none_suppresses_the_projection_for_any_client(
-    views: ViewSupport,
-) -> None:
-    lead = presentation_mcp_tools._projection(
-        resolved_revision("line_chart"), [], include_projection="none", revise=False, views=views
+        resolved_revision("line_chart"), [], include_projection="none", revise=False
     )
 
     assert lead is None
@@ -1634,13 +1622,13 @@ def test_a_revise_of_an_unknown_member_type_leads_with_the_full_projection(
     envelope["component"]["type"] = "scatter_chart"
 
     lead = presentation_mcp_tools._projection(
-        envelope, changed, include_projection="auto", revise=True, views=ViewSupport.UNDECLARED
+        envelope, changed, include_projection="auto", revise=True
     )
 
     assert lead == text_projection(envelope)
 
 
-async def test_include_projection_none_leaves_the_model_vocabulary_alone_in_content(
+async def test_include_projection_none_leaves_content_empty(
     stub_platform: None,
 ) -> None:
     intent = RELEASE["minimal_intents"]["line_chart"]
@@ -1661,15 +1649,10 @@ async def test_include_projection_none_leaves_the_model_vocabulary_alone_in_cont
         )
 
     for result in (created, revised):
-        vocabulary = result.content[0]
-        assert isinstance(vocabulary, TextContent)
-        assert json.loads(vocabulary.text) == {
-            k: v for k, v in (result.structured_content or {}).items() if k != "write_token"
-        }
+        assert result.content == []
         assert _envelope(result) is not None
-    assert len(created.content) == 2
-    assert _write_token_line(created) == "cmw_1"
-    assert len(revised.content) == 1
+    assert _write_token(created) == "cmw_1"
+    assert _reply(revised)["revision"] == 2
 
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -1704,7 +1687,7 @@ async def _reply_for(
     )
 
 
-async def test_an_undeclared_client_gets_one_png_of_the_chart_before_the_write_token(
+async def test_an_undeclared_client_gets_one_png_of_the_chart_after_the_projection(
     stub_platform: None,
 ) -> None:
     intent = RELEASE["minimal_intents"]["line_chart"]
@@ -1713,13 +1696,102 @@ async def test_an_undeclared_client_gets_one_png_of_the_chart_before_the_write_t
         created = await _call_result(client, "write_component", {"intent": intent})
         described = await _call_result(client, "describe_component", {"component_id": "cmp_1"})
 
-    for result in (created, described):
-        (image,) = _images(result)
-        assert image.mime_type == "image/png"
-        assert base64.b64decode(image.data, validate=True).startswith(_PNG_SIGNATURE)
-        assert result.content.index(image) == 2
-    assert _write_token_line(created) == "cmw_1"
-    assert created.content[-1] is not _images(created)[0]
+    (image,) = _images(created)
+    assert image.mime_type == "image/png"
+    assert base64.b64decode(image.data, validate=True).startswith(_PNG_SIGNATURE)
+    assert created.content.index(image) == 1
+    assert _images(described) == []
+
+
+@pytest.mark.parametrize("views", list(ViewSupport))
+@pytest.mark.parametrize(
+    ("tool", "attach_image"),
+    [
+        ("write_component", False),
+        ("describe_component", False),
+        ("describe_component", True),
+    ],
+    ids=["write", "describe", "describe-with-image"],
+)
+@pytest.mark.usefixtures("chart_worker")
+async def test_each_client_and_tool_gets_its_shell_in_meta_and_no_structured_content(
+    views: ViewSupport, tool: str, attach_image: bool
+) -> None:
+    """No result carries `structuredContent`. An Apps client, declared or unknown, gets
+    the shell in `_meta`; an image goes only to an undeclared client, on a write or a
+    describe that asks for one, of a card that plots as a chart."""
+    reply: dict[str, Any] = {
+        "component_id": "cmp_1",
+        "revision": 1,
+        "resolved_payload": resolved_revision("line_chart"),
+    }
+
+    result = await presentation_mcp_tools._component_reply(
+        reply, tool=tool, views=views, include_projection="auto", attach_image=attach_image
+    )
+
+    assert result.structured_content is None
+    shell = (result.meta or {}).get(VIEW_SHELL_META_KEY)
+    assert (shell is not None) is (views is not ViewSupport.UNDECLARED)
+    if shell is not None:
+        assert "$prefab" in shell
+    wants_image = views is ViewSupport.UNDECLARED and (tool == "write_component" or attach_image)
+    assert len(_images(result)) == (1 if wants_image else 0)
+
+
+@pytest.mark.parametrize(
+    ("views", "envelope", "failing"),
+    [
+        pytest.param(ViewSupport.UNDECLARED, None, None, id="no-envelope"),
+        pytest.param(ViewSupport.DECLARED, None, None, id="no-envelope-apps"),
+        pytest.param(ViewSupport.UNDECLARED, "line_chart", None, id="undeclared"),
+        pytest.param(ViewSupport.DECLARED, "line_chart", None, id="apps"),
+        pytest.param(ViewSupport.DECLARED, "line_chart", "app_shell", id="render-failure"),
+    ],
+)
+@pytest.mark.usefixtures("chart_worker")
+async def test_every_component_reply_carries_its_payload_and_handle_in_meta_alone(
+    monkeypatch: pytest.MonkeyPatch, views: ViewSupport, envelope: str | None, failing: str | None
+) -> None:
+    """Each branch of `_component_reply` writes the payload, with a create's write token,
+    under `COMPONENT_REPLY_META_KEY` and the `{component_id, revision}` under
+    `COMPONENT_META_KEY`, and no text block parses as JSON or names the token."""
+    if failing is not None:
+
+        def _raise(*_: Any, **__: Any) -> Any:
+            raise KeyError("series")
+
+        monkeypatch.setattr(presentation_mcp_tools, failing, _raise)
+    reply = WriteReply(
+        component_id="cmp_1",
+        revision=1,
+        fact_summary={"window": {}},
+        resolved_payload=None if envelope is None else resolved_revision(envelope),
+        write_token="cmw_1",
+    )
+
+    result = await presentation_mcp_tools._component_reply(
+        reply, tool="write_component", views=views, include_projection="auto"
+    )
+
+    meta = result.meta or {}
+    assert meta[COMPONENT_REPLY_META_KEY] == {
+        "component_id": "cmp_1",
+        "revision": 1,
+        "fact_summary": {"window": {}},
+        "changed": (),
+        "write_token": "cmw_1",
+    }
+    assert meta[COMPONENT_META_KEY] == {"component_id": "cmp_1", "revision": 1}
+    for block in result.content:
+        if isinstance(block, TextContent):
+            assert not block.text.lstrip().startswith(("{", "["))
+    others = {key: value for key, value in meta.items() if key != COMPONENT_REPLY_META_KEY}
+    assert "cmw_1" not in json.dumps([block.model_dump() for block in result.content])
+    assert "cmw_1" not in json.dumps(result.structured_content)
+    assert "cmw_1" not in json.dumps(others)
+    if views is ViewSupport.UNDECLARED:
+        assert result.structured_content is None
 
 
 @pytest.mark.parametrize("views", [ViewSupport.DECLARED, ViewSupport.UNKNOWN])
@@ -1742,6 +1814,25 @@ async def test_a_declaring_host_gets_no_image_over_the_wire(
 
     for result in results:
         assert not [b for b in result.content if isinstance(b, mcp_types.ImageContent)]
+
+
+async def test_a_describe_asking_for_the_image_gets_it_over_the_wire(
+    stub_platform: None,
+) -> None:
+    """A client that declares no views gets a stored chart's PNG from a describe only
+    when the describe asks for it."""
+    async with _session(extensions={}) as session:
+        await _write_and_describe(session)
+        plain = await session.call_tool("describe_component", {"component_id": "cmp_1"})
+        asked = await session.call_tool(
+            "describe_component", {"component_id": "cmp_1", "attach_image": True}
+        )
+
+    def images(result: mcp_types.CallToolResult) -> list[mcp_types.ImageContent]:
+        return [b for b in result.content if isinstance(b, mcp_types.ImageContent)]
+
+    assert images(plain) == []
+    assert [image.mimeType for image in images(asked)] == ["image/png"]
 
 
 @pytest.mark.parametrize("member", ["line_chart", "bar_chart"])
@@ -1817,7 +1908,7 @@ async def test_a_render_that_raises_still_succeeds_without_an_image_and_logs_an_
 
     assert not created.is_error
     assert _images(created) == []
-    assert _write_token_line(created) == "cmw_1"
+    assert _write_token(created) == "cmw_1"
     assert _envelope(created) is not None
     (record,) = [r for r in caplog.records if r.name == presentation_mcp_tools.__name__]
     assert record.levelno == logging.ERROR
@@ -1884,19 +1975,17 @@ async def test_a_render_failure_after_the_write_still_succeeds_with_the_envelope
         assert not result.is_error
         assert result.meta is not None
         assert result.meta[RESOLVED_PAYLOAD_META_KEY]["component_id"] == "cmp_1"
-        vocabulary = result.content[0]
-        assert isinstance(vocabulary, TextContent)
-        assert json.loads(vocabulary.text)["component_id"] == "cmp_1"
-    assert len(created.content) == 2
-    assert _write_token_line(created) == "cmw_1"
-    assert len(described.content) == 1
+        assert result.meta[COMPONENT_REPLY_META_KEY]["component_id"] == "cmp_1"
+        assert result.content == []
+    assert _write_token(created) == "cmw_1"
     records = [r for r in caplog.records if r.name == presentation_mcp_tools.__name__]
     assert len(records) == 2
     for result, record in zip((created, described), records, strict=True):
         assert re.search(r"trace_id=[0-9a-f]{32}", record.getMessage())
         assert "resolved revision of cmp_1" in record.getMessage()
         assert record.exc_info is not None
-        assert result.structured_content == notice_view(
+        assert result.structured_content is None
+        assert result.meta[VIEW_SHELL_META_KEY] == notice_view(
             "This revision of the component could not be drawn.", base_url=_BASE_URL
         )
 
@@ -1936,19 +2025,18 @@ async def test_a_client_declaring_mcp_apps_gets_the_prefab_shell(
         assert not result.is_error
         assert result.meta is not None
         envelope = result.meta[RESOLVED_PAYLOAD_META_KEY]
-        assert result.structured_content == app_shell(envelope, base_url=_BASE_URL)
-        projection, vocabulary = result.content[:2]
+        assert result.structured_content is None
+        shell = result.meta[VIEW_SHELL_META_KEY]
+        assert shell == app_shell(envelope, base_url=_BASE_URL)
+        (projection,) = result.content
         assert isinstance(projection, TextContent)
-        assert projection.text == text_projection(envelope, rowless_notice=ROWLESS_NOTICE)
-        assert ROWLESS_NOTICE in projection.text
-        assert "412.3" not in projection.text
-        assert isinstance(vocabulary, TextContent)
-        assert json.loads(vocabulary.text)["component_id"] == "cmp_1"
-        assert "resolved_payload" not in vocabulary.text
-        assert RESOLVED_PAYLOAD_META_KEY not in json.dumps(result.structured_content)
+        assert projection.text == text_projection(envelope)
+        assert result.meta[COMPONENT_REPLY_META_KEY]["component_id"] == "cmp_1"
+        assert result.meta[COMPONENT_META_KEY] == {"component_id": "cmp_1", "revision": 1}
+        assert RESOLVED_PAYLOAD_META_KEY not in json.dumps(shell)
 
 
-async def test_an_apps_client_gets_the_data_table_from_describe_component_under_full(
+async def test_an_apps_client_gets_the_same_summary_from_describe_component_under_full(
     stub_platform: None,
 ) -> None:
 
@@ -1960,10 +2048,10 @@ async def test_an_apps_client_gets_the_data_table_from_describe_component_under_
 
     assert not described.is_error
     assert described.meta is not None
-    projection, _ = described.content
+    (projection,) = described.content
     assert isinstance(projection, TextContent)
     assert projection.text == text_projection(described.meta[RESOLVED_PAYLOAD_META_KEY])
-    assert "| 2015 | 412.3 |" in projection.text
+    assert "| 2015 |" not in projection.text
 
 
 async def test_an_apps_client_gets_a_notice_view_for_a_refusal(
@@ -1977,7 +2065,7 @@ async def test_an_apps_client_gets_a_notice_view_for_a_refusal(
     assert refused.is_error
     refusal = _content_refusal(refused)
     assert refusal["code"] == "not_found"
-    assert refused.structured_content == notice_view(
+    assert (refused.meta or {})[VIEW_SHELL_META_KEY] == notice_view(
         f"The request was refused: {refusal['message']}", base_url=_BASE_URL
     )
 
@@ -2039,13 +2127,15 @@ async def test_a_write_refused_reply_names_tools_and_no_platform_route_or_header
     assert "write_component" in refusal["message"]
     assert "describe_component" in refusal["message"]
     assert "Create a new component" in refusal["message"]
-    expected = (
-        notice_view(f"The request was refused: {refusal['message']}", base_url=_BASE_URL)
-        if apps_host
-        else refusal
-    )
-    assert refused.structured_content == expected
-    for text in (block.text, json.dumps(refused.structured_content)):
+    assert refused.structured_content == refusal
+    notice = (refused.meta or {}).get(VIEW_SHELL_META_KEY)
+    if apps_host:
+        assert notice == notice_view(
+            f"The request was refused: {refusal['message']}", base_url=_BASE_URL
+        )
+    else:
+        assert notice is None
+    for text in (block.text, json.dumps(refused.structured_content), json.dumps(notice)):
         assert "/api/" not in text
         assert "x-dfo-" not in text
 
@@ -2059,9 +2149,8 @@ async def test_a_refusal_carries_its_code_in_meta_with_or_without_a_view(
     extensions: dict[str, Any] | None,
     stub_platform: None,
 ) -> None:
-    """The harness's combined server reads a refusal's code from `_meta`, since
-    an Apps client's `structuredContent` holds a notice view. A reply that
-    succeeds carries none."""
+    """The harness's combined server reads a refusal's code from `_meta`, whatever
+    else the refusal carries. A reply that succeeds carries none."""
 
     async with _session(extensions=extensions) as session:
         refused = await session.call_tool("describe_component", {"component_id": "cmp_missing"})
@@ -2070,7 +2159,8 @@ async def test_a_refusal_carries_its_code_in_meta_with_or_without_a_view(
         )
 
     assert refused.is_error
-    assert ("code" in (refused.structured_content or {})) is (extensions is None)
+    assert "code" in (refused.structured_content or {})
+    assert (VIEW_SHELL_META_KEY in (refused.meta or {})) is (extensions is not None)
     assert (refused.meta or {})[REFUSAL_META_KEY]["code"] == "not_found"
     assert not frame.is_error
     assert REFUSAL_META_KEY not in (frame.meta or {})
@@ -2168,13 +2258,7 @@ def _assert_refusal_envelope(result: CallToolResult) -> dict[str, Any]:
     assert envelope["retry_mode"] in {mode.value for mode in RetryMode}
     (block,) = result.content
     assert isinstance(block, TextContent)
-    assert block.text == refusal_text(
-        message=envelope["message"],
-        code=envelope["code"],
-        retry_mode=envelope["retry_mode"],
-        fix=envelope["fix"],
-        retry_after_s=envelope.get("retry_after_s"),
-    )
+    assert block.text == refusal_text(envelope["message"])
     assert (result.meta or {})[REFUSAL_META_KEY]["code"] == envelope["code"]
     return envelope
 
@@ -2324,8 +2408,10 @@ async def test_describe_frame_names_the_version_it_read(
     async with _client() as client:
         result = await _call_result(client, "describe_frame", arguments)
 
-    text = _text(result)
-    assert json.loads(text)["content_version"] == "cv_9"
+    (block,) = [block for block in result.content if isinstance(block, TextContent)]
+    text = block.text
+    assert (result.structured_content or {})["content_version"] == "cv_9"
+    assert "content_version=cv_9" in text
     for named_version in named:
         assert named_version in text
 
@@ -2386,16 +2472,16 @@ async def test_an_apps_client_gets_a_notice_view_for_a_reply_without_an_envelope
         created = await session.call_tool("write_component", {"intent": intent})
 
     assert not created.is_error
-    block, _ = created.content
-    assert isinstance(block, TextContent)
-    assert json.loads(block.text)["component_id"] == "cmp_1"
-    assert _write_token_line(created) == "cmw_1"
-    assert created.structured_content == notice_view(
+    assert created.content == []
+    assert _reply(created)["component_id"] == "cmp_1"
+    assert _write_token(created) == "cmw_1"
+    assert created.structured_content is None
+    assert (created.meta or {})[VIEW_SHELL_META_KEY] == notice_view(
         "The platform returned no revision of this component to draw.", base_url=_BASE_URL
     )
 
 
-async def test_an_apps_result_carries_the_view_data_in_meta_and_none_in_structured_content(
+async def test_an_apps_result_carries_the_view_data_and_its_shell_in_meta(
     stub_platform: None,
 ) -> None:
 
@@ -2408,12 +2494,12 @@ async def test_an_apps_result_carries_the_view_data_in_meta_and_none_in_structur
         state = result.meta[VIEW_STATE_META_KEY]
         assert state == {"data": app_data(envelope), "loaded": True}
         assert state["data"]["rows"][0] == {"period": "2015", "s0": 412.3}
-        structured = json.dumps(result.structured_content)
-        assert "412.3" not in structured
-        assert VIEW_STATE_META_KEY not in structured
-        assert result.structured_content is not None
-        assert result.structured_content["state"]["data"] == {"rows": []}
-        assert result.structured_content["state"]["loaded"] is False
+        assert result.structured_content is None
+        shell = result.meta[VIEW_SHELL_META_KEY]
+        assert "412.3" not in json.dumps(shell)
+        assert VIEW_STATE_META_KEY not in json.dumps(shell)
+        assert shell["state"]["data"] == {"rows": []}
+        assert shell["state"]["loaded"] is False
 
 
 async def test_a_view_needs_no_tool_call_after_the_result_and_no_shared_session(
@@ -2428,8 +2514,8 @@ async def test_a_view_needs_no_tool_call_after_the_result_and_no_shared_session(
 
     assert not created.is_error
     assert created.meta is not None
-    assert created.structured_content is not None
-    assert "toolCall" not in json.dumps(created.structured_content)
+    assert VIEW_SHELL_META_KEY in created.meta
+    assert "toolCall" not in json.dumps(created.meta[VIEW_SHELL_META_KEY])
     envelope = created.meta[RESOLVED_PAYLOAD_META_KEY]
     assert created.meta[VIEW_STATE_META_KEY] == view_state(envelope)
     assert created.meta[VIEW_STATE_META_KEY]["data"]["rows"]
@@ -2463,7 +2549,7 @@ async def test_render_component_is_absent_from_tools_list_and_from_a_hashed_call
 
 
 @pytest.mark.parametrize("extensions", [None, {"io.example/other": {}}])
-async def test_a_client_not_declaring_mcp_apps_gets_the_model_vocabulary(
+async def test_a_client_not_declaring_mcp_apps_gets_the_projection_and_no_view(
     stub_platform: None, extensions: dict[str, Any] | None
 ) -> None:
 
@@ -2473,23 +2559,21 @@ async def test_a_client_not_declaring_mcp_apps_gets_the_model_vocabulary(
     for result in results:
         assert result.meta is not None
         assert RESOLVED_PAYLOAD_META_KEY in result.meta
-        vocabulary = result.content[1]
-        assert isinstance(vocabulary, TextContent)
-        assert result.structured_content is not None
-        assert {
-            k: v for k, v in result.structured_content.items() if k != "write_token"
-        } == json.loads(vocabulary.text)
-        assert "$prefab" not in result.structured_content
+        assert result.meta[COMPONENT_REPLY_META_KEY]["component_id"] == "cmp_1"
+        projection = result.content[0]
+        assert isinstance(projection, TextContent)
+        assert projection.text == text_projection(result.meta[RESOLVED_PAYLOAD_META_KEY])
+        assert result.structured_content is None
 
 
-async def test_a_stateless_request_gets_the_apps_shape_and_the_unknown_client_notice(
+async def test_a_stateless_request_gets_the_apps_shape_and_the_same_text(
     monkeypatch: pytest.MonkeyPatch,
     stub_platform: None,
 ) -> None:
     """A stateless HTTP request on the 2025-11-25 revision carries no
     `initialize`, so the server cannot see what the client declared. It gets
-    the Prefab shell and the view state, as a declaring host does, and a
-    projection whose notice claims nothing about drawing the component."""
+    the Prefab shell and the view state in `_meta`, as a declaring host does, and the
+    projection every client gets."""
     monkeypatch.setattr(mcp, "auth", None)
     app = mcp.http_app(transport="http", stateless_http=True, json_response=True)
     call = {
@@ -2513,12 +2597,12 @@ async def test_a_stateless_request_gets_the_apps_shape_and_the_unknown_client_no
 
     result = response.json()["result"]
     envelope = result["_meta"][RESOLVED_PAYLOAD_META_KEY]
-    assert result["structuredContent"] == app_shell(envelope, base_url=_BASE_URL)
+    assert "structuredContent" not in result
+    assert result["_meta"][VIEW_SHELL_META_KEY] == app_shell(envelope, base_url=_BASE_URL)
     assert result["_meta"][VIEW_STATE_META_KEY] == view_state(envelope)
-    projection = result["content"][0]["text"]
-    assert projection == text_projection(envelope, rowless_notice=UNKNOWN_HOST_ROWLESS_NOTICE)
-    assert ROWLESS_NOTICE not in projection
-    assert result["content"][-1]["text"].splitlines()[-1] == "write_token: cmw_1"
+    assert result["content"][0]["text"] == text_projection(envelope)
+    assert result["_meta"][COMPONENT_REPLY_META_KEY]["write_token"] == "cmw_1"
+    assert "cmw_" not in json.dumps(result["content"])
 
 
 @pytest.mark.parametrize(
@@ -2559,17 +2643,13 @@ async def test_a_2026_request_is_answered_by_the_capabilities_it_declares_withou
 
     result = response.json()["result"]
     envelope = result["_meta"][RESOLVED_PAYLOAD_META_KEY]
+    assert "structuredContent" not in result
+    assert result["_meta"][COMPONENT_REPLY_META_KEY]["write_token"] == "cmw_1"
+    assert result["content"][0]["text"] == text_projection(envelope)
     if apps:
-        assert result["structuredContent"] == app_shell(envelope, base_url=_BASE_URL)
-        assert result["content"][0]["text"] == text_projection(
-            envelope, rowless_notice=ROWLESS_NOTICE
-        )
+        assert result["_meta"][VIEW_SHELL_META_KEY] == app_shell(envelope, base_url=_BASE_URL)
     else:
-        structured = result["structuredContent"]
-        assert "$prefab" not in structured
-        assert structured.pop("write_token") == "cmw_1"
-        assert structured == json.loads(result["content"][1]["text"])
-        assert result["content"][0]["text"] == text_projection(envelope)
+        assert VIEW_SHELL_META_KEY not in result["_meta"]
 
 
 @asynccontextmanager
@@ -2612,8 +2692,7 @@ async def test_a_component_id_alone_revises_and_describes_on_the_sessionless_rev
         revision = client.protocol_version
 
     assert revision == "2026-07-28"
-    assert revised.structured_content is not None
-    assert revised.structured_content["revision"] == 2
+    assert _reply(revised)["revision"] == 2
     assert _envelope(described) == _envelope(revised)
     assert _envelope(described)["revision"] == 2
 
@@ -2895,8 +2974,10 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
                 assert field.split(".")[0] in properties, (sample, problem)
 
 
+# `stated` is the message the text carries, a blank line, then the envelope `_meta`
+# states, as compact JSON.
 @pytest.mark.parametrize(
-    ("refusal", "view", "text", "structured", "meta"),
+    ("refusal", "view", "stated", "structured", "meta"),
     [
         pytest.param(
             Refusal(
@@ -2948,7 +3029,7 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
             Refusal(error="over_ceiling", retry=RetryMode.DO_NOT_RETRY, detail="d"),
             {"kind": "view", "n": 1},
             'D.\n\n{"code":"over_ceiling","retry_mode":"do_not_retry","fix":{}}',
-            {"kind": "view", "n": 1},
+            {"code": "over_ceiling", "retry_mode": "do_not_retry", "message": "D.", "fix": {}},
             {"detail": "d", "advice": None, "values": None},
             id="view",
         ),
@@ -2957,13 +3038,40 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
 def test_refusal_result_renders_each_branch(
     refusal: Refusal,
     view: dict[str, Any] | None,
-    text: str,
+    stated: str,
     structured: dict[str, Any],
     meta: dict[str, Any],
 ) -> None:
     result = presentation_mcp_tools._refusal_result(refusal, tool="write_tool", view=view)
 
+    message, _, envelope = stated.rpartition("\n\n")
     assert result.is_error is True
-    assert result.content[0].text == text
+    assert [block.text for block in result.content] == [message]
     assert result.structured_content == structured
-    assert result.meta == {REFUSAL_META_KEY: {"code": refusal.error, **meta}}
+    shell = {} if view is None else {VIEW_SHELL_META_KEY: view}
+    assert result.meta == {REFUSAL_META_KEY: {**json.loads(envelope), **meta}, **shell}
+
+
+async def test_the_lifespan_ends_kept_work_while_its_release_is_still_admitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Work kept past its caller unwinds in the lifespan's shutdown before the holder is
+    put back, so a read of the admitted release as it unwinds still answers."""
+    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
+    seen: list[object] = []
+
+    async def kept_read() -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            try:
+                seen.append(admitted_release().catalog_version)
+            except RuntimeError as exc:
+                seen.append(exc)
+            raise
+
+    async with Client(mcp):
+        LIFECYCLE.keep(asyncio.create_task(kept_read()))
+        await asyncio.sleep(0)
+
+    assert seen == [RELEASE["catalog_version"]]

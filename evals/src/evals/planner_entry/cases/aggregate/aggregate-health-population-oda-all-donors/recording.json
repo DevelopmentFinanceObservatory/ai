@@ -5175,9 +5175,7 @@
           "time": "2015 to 2024",
           "variable": "gross ODA disbursements for health including population policy and reproductive health"
         }
-      ],
-      "question": "Gross ODA disbursements for health from 2015 to 2024, including the population policy and reproductive health sector, total for all donors",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -10343,9 +10341,7 @@
           "time": "2015 to 2024",
           "variable": "gross ODA disbursements for health including population policy and reproductive health"
         }
-      ],
-      "question": "Gross ODA disbursements for health from 2015 to 2024, including the population policy and reproductive health sector, total for all donors",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -15429,9 +15425,7 @@
           "time": "2015 to 2024",
           "variable": "gross ODA disbursements for health and population policies"
         }
-      ],
-      "question": "Gross ODA disbursements for health and population policies from 2015 to 2024 total for all donors",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -15531,9 +15525,7 @@
           "time": "2015 to 2024",
           "variable": "gross ODA disbursements"
         }
-      ],
-      "question": "gross ODA disbursements 2015 to 2024",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-health-population-oda-all-donors",

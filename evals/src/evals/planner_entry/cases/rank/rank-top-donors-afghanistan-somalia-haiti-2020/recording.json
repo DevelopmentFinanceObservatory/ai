@@ -3718,9 +3718,7 @@
           "time": "2020",
           "variable": "aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-top-donors-afghanistan-somalia-haiti-2020",

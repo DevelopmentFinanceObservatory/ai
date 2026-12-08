@@ -73,12 +73,12 @@ from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_STATE_KEY,
+    PIN_SOURCES_SLOT,
+    WINDOWED_PINS_SLOT,
     PinSource,
     WindowedPin,
     current_recorded_identity,
     record_optional_decline,
-    save_pin_sources,
-    windowed_pins,
 )
 from harness.plan.terms.records import (
     MAX_ENTITIES,
@@ -222,7 +222,7 @@ def _context(
     if amendment is not None:
         state[AMENDMENT_ENTRY_STATE_KEY] = amendment
     if pins is not None:
-        save_pin_sources(state, pins)
+        PIN_SOURCES_SLOT.write(state, pins)
     return SimpleNamespace(
         state=state,
         function_call_id=None,
@@ -2763,7 +2763,7 @@ def test_the_one_year_each_refusal_offers_is_admitted(
         definition_lookup=None,
         narrowed=(),
     )
-    assert _windows_read(stored, windowed_pins(ctx.state), kept) == _windows_read(
+    assert _windows_read(stored, WINDOWED_PINS_SLOT.read(ctx.state), kept) == _windows_read(
         windowed, {copy.spec_id: copy for copy in minted}, kept
     )
 

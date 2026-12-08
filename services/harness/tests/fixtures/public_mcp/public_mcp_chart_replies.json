@@ -10,10 +10,121 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"dimensions\":[{\"name\":\"stat_var\",\"values\":[\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider\",\"values\":[\"AdaptationFund\",\"AfricanDevelopmentBankGroup\",\"AfricanDevelopmentFund\",\"ArcusFoundation\",\"BloombergPhilanthropies\",\"CentralEmergencyResponseFund\",\"ChildrensInvestmentFundFoundation\",\"ClimateInvestmentFunds\",\"ConradNHiltonFoundation\",\"DACCountriesTotal\",\"DACEUMembers\",\"DACEUMembersAndEUInstitutions\",\"DACMultilaterals\",\"DACNonDACCountries\",\"DACOfficialDonors\",\"DACOtherMultilateralOrganisations\",\"DACPrivateDonors\",\"DACRegionalDevelopmentBanks\",\"DACUnitedNations\",\"DACWorldBank\",\"DavidAndLucilePackardFoundation\",\"DutchPostcodeLottery\",\"EuropeanUnionInstitutions\",\"FoodAndAgricultureOrganization\",\"FordFoundation\",\"GatesFoundation\",\"Gavi\",\"GermanPostcodeLottery\",\"GlobalEnvironmentFacility\",\"GlobalFund\",\"GlobalGreenGrowthInstitute\",\"GroupOfSeven\",\"IKEAFoundation\",\"InternationalAtomicEnergyAgency\",\"InternationalCentreForGeneticEngineeringAndBiotechnology\",\"InternationalDevelopmentAssociation\",\"InternationalFundForAgriculturalDevelopment\",\"InternationalLabourOrganization\",\"InternationalTradeCentre\",\"IslamicDevelopmentBank\",\"JointUnitedNationsProgrammeOnHIVAIDS\",\"LEGOFoundation\",\"LaCaixaFoundation\",\"LeonaMAndHarryBHelmsleyCharitableTrust\",\"MastercardFoundation\",\"NordicDevelopmentFund\",\"OPECFundForInternationalDevelopment\",\"OakFoundation\",\"OpenSocietyFoundations\",\"PostcodeLotteryGroup\"],\"total_count\":111,\"truncated\":true,\"plural\":true},{\"name\":\"financingRecipient\",\"values\":[\"country/ETH\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"unit\",\"values\":[\"CurrencyUSD\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"measurementMethod\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false},{\"name\":\"provenance\",\"values\":[\"provenance/ONEDAC2aBilateral\"],\"total_count\":1,\"truncated\":false,\"plural\":false}],\"period_grain\":\"year\",\"coverage\":[\"2022\",\"2022\"],\"series_count\":111}"
+        "text": "Yearly data, 2022.\nstat_var: dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\nfinancingProvider: 111 values. Ask again with dimension \"financingProvider\" to list them, or with query to find values whose id contains your text.\nfinancingRecipient: country/ETH\nunit: CurrencyUSD\nprovenance: provenance/ONEDAC2aBilateral"
       }
     ],
-    "structured": null,
+    "structured": {
+      "dimensions": [
+        {
+          "name": "stat_var",
+          "values": [
+            "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider",
+          "values": [
+            "AdaptationFund",
+            "AfricanDevelopmentBankGroup",
+            "AfricanDevelopmentFund",
+            "ArcusFoundation",
+            "BloombergPhilanthropies",
+            "CentralEmergencyResponseFund",
+            "ChildrensInvestmentFundFoundation",
+            "ClimateInvestmentFunds",
+            "ConradNHiltonFoundation",
+            "DACCountriesTotal",
+            "DACEUMembers",
+            "DACEUMembersAndEUInstitutions",
+            "DACMultilaterals",
+            "DACNonDACCountries",
+            "DACOfficialDonors",
+            "DACOtherMultilateralOrganisations",
+            "DACPrivateDonors",
+            "DACRegionalDevelopmentBanks",
+            "DACUnitedNations",
+            "DACWorldBank",
+            "DavidAndLucilePackardFoundation",
+            "DutchPostcodeLottery",
+            "EuropeanUnionInstitutions",
+            "FoodAndAgricultureOrganization",
+            "FordFoundation",
+            "GatesFoundation",
+            "Gavi",
+            "GermanPostcodeLottery",
+            "GlobalEnvironmentFacility",
+            "GlobalFund",
+            "GlobalGreenGrowthInstitute",
+            "GroupOfSeven",
+            "IKEAFoundation",
+            "InternationalAtomicEnergyAgency",
+            "InternationalCentreForGeneticEngineeringAndBiotechnology",
+            "InternationalDevelopmentAssociation",
+            "InternationalFundForAgriculturalDevelopment",
+            "InternationalLabourOrganization",
+            "InternationalTradeCentre",
+            "IslamicDevelopmentBank",
+            "JointUnitedNationsProgrammeOnHIVAIDS",
+            "LEGOFoundation",
+            "LaCaixaFoundation",
+            "LeonaMAndHarryBHelmsleyCharitableTrust",
+            "MastercardFoundation",
+            "NordicDevelopmentFund",
+            "OPECFundForInternationalDevelopment",
+            "OakFoundation",
+            "OpenSocietyFoundations",
+            "PostcodeLotteryGroup"
+          ],
+          "total_count": 111,
+          "truncated": true,
+          "plural": true
+        },
+        {
+          "name": "financingRecipient",
+          "values": [
+            "country/ETH"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "unit",
+          "values": [
+            "CurrencyUSD"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "measurementMethod",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "provenance",
+          "values": [
+            "provenance/ONEDAC2aBilateral"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        }
+      ],
+      "period_grain": "year",
+      "coverage": [
+        "2022",
+        "2022"
+      ],
+      "series_count": 111
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -40,10 +151,14 @@
     "content": [
       {
         "type": "text",
-        "text": "rank: financingProvider by sum, window 2022, limit 5 (kept 5 of 96 ranked entities)\n\n5 ranked entit(y/ies):\n  #1 financingProvider=country/USA: 1437013379 [1 row, coverage=100%]\n  #2 financingProvider=InternationalDevelopmentAssociation: 1329939490 [1 row, coverage=100%]\n  #3 financingProvider=country/DEU: 252521504 [1 row, coverage=100%]\n  #4 financingProvider=EuropeanUnionInstitutions: 237734388 [1 row, coverage=100%]\n  #5 financingProvider=GlobalFund: 207216204 [1 row, coverage=100%]\n\nunit: CurrencyUSD\n\noverall coverage: 100.0%\n\nexclusions:\n  party_total (totals of other parties, left out so no figure counts twice): 15 row(s) [financingProvider=AfricanDevelopmentBankGroup, financingProvider=DACCountriesTotal, financingProvider=DACEUMembers, financingProvider=DACEUMembersAndEUInstitutions, financingProvider=DACMultilaterals]\n  beyond_limit (ranked beyond the limit): 91 row(s) [financingProvider=AdaptationFund, financingProvider=AfricanDevelopmentFund, financingProvider=ArcusFoundation, financingProvider=BloombergPhilanthropies, financingProvider=CentralEmergencyResponseFund]\n\nRolling: the latest year is 2022, the newest year at least half of the series counted hold; latest is 2022.\n\nframe reference: spec_id=ops_8d23d7e58c44c75a73d547b32fa7d6b3, content_version=ocv_f355d7a9eece3db8384ea0114eb056f4 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0"
+        "text": "rank: financingProvider by sum, window 2022, limit 5 (kept 5 of 96 ranked entities)\n\n5 ranked entit(y/ies):\n  #1 financingProvider=country/USA: 1437013379 [1 row, coverage=100%]\n  #2 financingProvider=InternationalDevelopmentAssociation: 1329939490 [1 row, coverage=100%]\n  #3 financingProvider=country/DEU: 252521504 [1 row, coverage=100%]\n  #4 financingProvider=EuropeanUnionInstitutions: 237734388 [1 row, coverage=100%]\n  #5 financingProvider=GlobalFund: 207216204 [1 row, coverage=100%]\n\nunit: CurrencyUSD\n\noverall coverage: 100.0%\n\nexclusions:\n  party_total (totals of other parties, left out so no figure counts twice): 15 row(s) [financingProvider=AfricanDevelopmentBankGroup, financingProvider=DACCountriesTotal, financingProvider=DACEUMembers, financingProvider=DACEUMembersAndEUInstitutions, financingProvider=DACMultilaterals]\n  beyond_limit (ranked beyond the limit): 91 row(s) [financingProvider=AdaptationFund, financingProvider=AfricanDevelopmentFund, financingProvider=ArcusFoundation, financingProvider=BloombergPhilanthropies, financingProvider=CentralEmergencyResponseFund]\n\nRolling: the latest year is 2022, the newest year at least half of the series counted hold; latest is 2022."
       }
     ],
-    "structured": null,
+    "structured": {
+      "spec_id": "ops_8d23d7e58c44c75a73d547b32fa7d6b3",
+      "content_version": "ocv_f355d7a9eece3db8384ea0114eb056f4"
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -57,10 +172,106 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"dimensions\":[{\"name\":\"stat_var\",\"values\":[\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider\",\"values\":[\"EuropeanUnionInstitutions\",\"GlobalFund\",\"InternationalDevelopmentAssociation\",\"country/DEU\",\"country/USA\"],\"total_count\":5,\"truncated\":false,\"plural\":true},{\"name\":\"financingProvider_party_class\",\"values\":[\"official\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider_party_kind\",\"values\":[\"party\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider_party_whole\",\"values\":[\"false\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider_type\",\"values\":[\"Country\",\"Country,Place\",\"Organization\",\"Organization,ProvisionalNode\"],\"total_count\":4,\"truncated\":false,\"plural\":true},{\"name\":\"unit\",\"values\":[\"CurrencyUSD\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"measurementMethod\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false},{\"name\":\"provenance\",\"values\":[\"provenance/ONEDAC2aBilateral\"],\"total_count\":1,\"truncated\":false,\"plural\":false}],\"period_grain\":\"year\",\"coverage\":[\"2022\",\"2022\"],\"series_count\":5}"
+        "text": "Yearly data, 2022.\nstat_var: dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\nfinancingProvider: EuropeanUnionInstitutions, GlobalFund, InternationalDevelopmentAssociation, country/DEU, country/USA\nfinancingProvider_party_class: official\nfinancingProvider_party_kind: party\nfinancingProvider_party_whole: false\nfinancingProvider_type: Country, Country,Place, Organization, Organization,ProvisionalNode\nunit: CurrencyUSD\nprovenance: provenance/ONEDAC2aBilateral"
       }
     ],
-    "structured": null,
+    "structured": {
+      "dimensions": [
+        {
+          "name": "stat_var",
+          "values": [
+            "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider",
+          "values": [
+            "EuropeanUnionInstitutions",
+            "GlobalFund",
+            "InternationalDevelopmentAssociation",
+            "country/DEU",
+            "country/USA"
+          ],
+          "total_count": 5,
+          "truncated": false,
+          "plural": true
+        },
+        {
+          "name": "financingProvider_party_class",
+          "values": [
+            "official"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider_party_kind",
+          "values": [
+            "party"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider_party_whole",
+          "values": [
+            "false"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider_type",
+          "values": [
+            "Country",
+            "Country,Place",
+            "Organization",
+            "Organization,ProvisionalNode"
+          ],
+          "total_count": 4,
+          "truncated": false,
+          "plural": true
+        },
+        {
+          "name": "unit",
+          "values": [
+            "CurrencyUSD"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "measurementMethod",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "provenance",
+          "values": [
+            "provenance/ONEDAC2aBilateral"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        }
+      ],
+      "period_grain": "year",
+      "coverage": [
+        "2022",
+        "2022"
+      ],
+      "series_count": 5
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -92,127 +303,126 @@
       {
         "type": "text",
         "text": "Bar chart of Official development assistance (net disbursements) by financingProvider for United States of America, International Development Assoc\u2026, Germany and 2 more, 2022 (`cmp_01M8EA999GF868N5Q31GJ6B9S2`, revision 1).\nTitle, written by the model: Top five donors to Ethiopia\n\n| financingProvider | Official development assistance\u2026 |\n| --- | --- |\n| United States of America | 1,437,013,379 |\n| International Development Assoc\u2026 | 1,329,939,490 |\n| Germany | 252,521,504 |\n| European Union institutions | 237,734,388 |\n| Global Fund | 207,216,204 |\n\nUnit: US Dollar.\n\nData through 2022.\nWarning, coverage gap: Data left out of the ranking.\nSource: OECD DAC2a (2026), processed by the Development Finance Observatory"
-      },
-      {
-        "type": "text",
-        "text": "{\"component_id\":\"cmp_01M8EA999GF868N5Q31GJ6B9S2\",\"revision\":1,\"fact_summary\":{\"changed\":[],\"series\":[{\"id\":\"s_0bdd17c849a6949b\",\"label\":\"United States of America\",\"coordinates\":{\"financingProvider\":\"country/USA\",\"financingProvider_party_class\":\"official\",\"financingProvider_party_kind\":\"party\",\"financingProvider_party_whole\":\"false\",\"financingProvider_type\":\"Country,Place\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":1,\"first_value\":\"1.44e+09\",\"last_value\":\"1.44e+09\"},{\"id\":\"s_4cdfcf5b75b478e9\",\"label\":\"International Development Association\",\"coordinates\":{\"financingProvider\":\"InternationalDevelopmentAssociation\",\"financingProvider_party_class\":\"official\",\"financingProvider_party_kind\":\"party\",\"financingProvider_party_whole\":\"false\",\"financingProvider_type\":\"Organization,ProvisionalNode\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":1,\"first_value\":\"1.33e+09\",\"last_value\":\"1.33e+09\"},{\"id\":\"s_b5e498a0f3fccbb1\",\"label\":\"Germany\",\"coordinates\":{\"financingProvider\":\"country/DEU\",\"financingProvider_party_class\":\"official\",\"financingProvider_party_kind\":\"party\",\"financingProvider_party_whole\":\"false\",\"financingProvider_type\":\"Country\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":1,\"first_value\":\"2.53e+08\",\"last_value\":\"2.53e+08\"},{\"id\":\"s_40c2a17763ee9b8f\",\"label\":\"European Union institutions\",\"coordinates\":{\"financingProvider\":\"EuropeanUnionInstitutions\",\"financingProvider_party_class\":\"official\",\"financingProvider_party_kind\":\"party\",\"financingProvider_party_whole\":\"false\",\"financingProvider_type\":\"Organization\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":1,\"first_value\":\"2.38e+08\",\"last_value\":\"2.38e+08\"},{\"id\":\"s_db893f0e76399981\",\"label\":\"Global Fund\",\"coordinates\":{\"financingProvider\":\"GlobalFund\",\"financingProvider_party_class\":\"official\",\"financingProvider_party_kind\":\"party\",\"financingProvider_party_whole\":\"false\",\"financingProvider_type\":\"Organization\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":1,\"first_value\":\"2.07e+08\",\"last_value\":\"2.07e+08\"}],\"series_cut\":0,\"window\":null,\"unit\":\"US Dollar\",\"change\":null,\"source_refs\":null,\"order\":{\"direction\":\"descending\",\"period\":\"2022\",\"detail\":null},\"defaults\":[]},\"changed\":[]}"
-      },
-      {
-        "type": "text",
-        "text": "A revise needs this write_token with the component_id. Use the token only in later tool calls and leave it out of replies to the user, since anyone who sees it can revise the component. Mention the component_id only when the user asks for it. Without the token, create a new component.\nwrite_token: cmw_GXTeNpHPy8z-uZC_gKq2bg"
       }
     ],
-    "structured": {
-      "component_id": "cmp_01M8EA999GF868N5Q31GJ6B9S2",
-      "revision": 1,
-      "fact_summary": {
-        "changed": [],
-        "series": [
-          {
-            "id": "s_0bdd17c849a6949b",
-            "label": "United States of America",
-            "coordinates": {
-              "financingProvider": "country/USA",
-              "financingProvider_party_class": "official",
-              "financingProvider_party_kind": "party",
-              "financingProvider_party_whole": "false",
-              "financingProvider_type": "Country,Place",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
+    "structured": null,
+    "meta": {
+      "org.one.dfo/component_reply": {
+        "component_id": "cmp_01M8EA999GF868N5Q31GJ6B9S2",
+        "revision": 1,
+        "fact_summary": {
+          "changed": [],
+          "series": [
+            {
+              "id": "s_0bdd17c849a6949b",
+              "label": "United States of America",
+              "coordinates": {
+                "financingProvider": "country/USA",
+                "financingProvider_party_class": "official",
+                "financingProvider_party_kind": "party",
+                "financingProvider_party_whole": "false",
+                "financingProvider_type": "Country,Place",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 1,
+              "first_value": "1.44e+09",
+              "last_value": "1.44e+09"
             },
-            "point_count": 1,
-            "first_value": "1.44e+09",
-            "last_value": "1.44e+09"
+            {
+              "id": "s_4cdfcf5b75b478e9",
+              "label": "International Development Association",
+              "coordinates": {
+                "financingProvider": "InternationalDevelopmentAssociation",
+                "financingProvider_party_class": "official",
+                "financingProvider_party_kind": "party",
+                "financingProvider_party_whole": "false",
+                "financingProvider_type": "Organization,ProvisionalNode",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 1,
+              "first_value": "1.33e+09",
+              "last_value": "1.33e+09"
+            },
+            {
+              "id": "s_b5e498a0f3fccbb1",
+              "label": "Germany",
+              "coordinates": {
+                "financingProvider": "country/DEU",
+                "financingProvider_party_class": "official",
+                "financingProvider_party_kind": "party",
+                "financingProvider_party_whole": "false",
+                "financingProvider_type": "Country",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 1,
+              "first_value": "2.53e+08",
+              "last_value": "2.53e+08"
+            },
+            {
+              "id": "s_40c2a17763ee9b8f",
+              "label": "European Union institutions",
+              "coordinates": {
+                "financingProvider": "EuropeanUnionInstitutions",
+                "financingProvider_party_class": "official",
+                "financingProvider_party_kind": "party",
+                "financingProvider_party_whole": "false",
+                "financingProvider_type": "Organization",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 1,
+              "first_value": "2.38e+08",
+              "last_value": "2.38e+08"
+            },
+            {
+              "id": "s_db893f0e76399981",
+              "label": "Global Fund",
+              "coordinates": {
+                "financingProvider": "GlobalFund",
+                "financingProvider_party_class": "official",
+                "financingProvider_party_kind": "party",
+                "financingProvider_party_whole": "false",
+                "financingProvider_type": "Organization",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 1,
+              "first_value": "2.07e+08",
+              "last_value": "2.07e+08"
+            }
+          ],
+          "series_cut": 0,
+          "window": null,
+          "unit": "US Dollar",
+          "change": null,
+          "source_refs": null,
+          "order": {
+            "direction": "descending",
+            "period": "2022",
+            "detail": null
           },
-          {
-            "id": "s_4cdfcf5b75b478e9",
-            "label": "International Development Association",
-            "coordinates": {
-              "financingProvider": "InternationalDevelopmentAssociation",
-              "financingProvider_party_class": "official",
-              "financingProvider_party_kind": "party",
-              "financingProvider_party_whole": "false",
-              "financingProvider_type": "Organization,ProvisionalNode",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 1,
-            "first_value": "1.33e+09",
-            "last_value": "1.33e+09"
-          },
-          {
-            "id": "s_b5e498a0f3fccbb1",
-            "label": "Germany",
-            "coordinates": {
-              "financingProvider": "country/DEU",
-              "financingProvider_party_class": "official",
-              "financingProvider_party_kind": "party",
-              "financingProvider_party_whole": "false",
-              "financingProvider_type": "Country",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 1,
-            "first_value": "2.53e+08",
-            "last_value": "2.53e+08"
-          },
-          {
-            "id": "s_40c2a17763ee9b8f",
-            "label": "European Union institutions",
-            "coordinates": {
-              "financingProvider": "EuropeanUnionInstitutions",
-              "financingProvider_party_class": "official",
-              "financingProvider_party_kind": "party",
-              "financingProvider_party_whole": "false",
-              "financingProvider_type": "Organization",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 1,
-            "first_value": "2.38e+08",
-            "last_value": "2.38e+08"
-          },
-          {
-            "id": "s_db893f0e76399981",
-            "label": "Global Fund",
-            "coordinates": {
-              "financingProvider": "GlobalFund",
-              "financingProvider_party_class": "official",
-              "financingProvider_party_kind": "party",
-              "financingProvider_party_whole": "false",
-              "financingProvider_type": "Organization",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 1,
-            "first_value": "2.07e+08",
-            "last_value": "2.07e+08"
-          }
-        ],
-        "series_cut": 0,
-        "window": null,
-        "unit": "US Dollar",
-        "change": null,
-        "source_refs": null,
-        "order": {
-          "direction": "descending",
-          "period": "2022",
-          "detail": null
+          "defaults": []
         },
-        "defaults": []
+        "changed": [],
+        "write_token": "cmw_GXTeNpHPy8z-uZC_gKq2bg"
       },
-      "changed": [],
-      "write_token": "cmw_GXTeNpHPy8z-uZC_gKq2bg"
+      "org.one.dfo/component": {
+        "component_id": "cmp_01M8EA999GF868N5Q31GJ6B9S2",
+        "revision": 1
+      }
     },
     "is_error": false
   },
@@ -227,10 +437,52 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"dimensions\":[{\"name\":\"stat_var\",\"values\":[\"dcid:ops_19a4dd890f208468998a2814447872f1\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"unit\",\"values\":[\"Percent\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"measurementMethod\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false},{\"name\":\"provenance\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false}],\"period_grain\":\"year\",\"coverage\":[\"2022\",\"2022\"],\"series_count\":1}"
+        "text": "Yearly data, 2022.\nstat_var: dcid:ops_19a4dd890f208468998a2814447872f1\nunit: Percent"
       }
     ],
-    "structured": null,
+    "structured": {
+      "dimensions": [
+        {
+          "name": "stat_var",
+          "values": [
+            "dcid:ops_19a4dd890f208468998a2814447872f1"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "unit",
+          "values": [
+            "Percent"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "measurementMethod",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "provenance",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        }
+      ],
+      "period_grain": "year",
+      "coverage": [
+        "2022",
+        "2022"
+      ],
+      "series_count": 1
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -244,10 +496,72 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"dimensions\":[{\"name\":\"stat_var\",\"values\":[\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider\",\"values\":[\"country/DEU\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingRecipient\",\"values\":[\"country/KEN\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"unit\",\"values\":[\"CurrencyUSD\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"measurementMethod\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false},{\"name\":\"provenance\",\"values\":[\"provenance/ONEDAC2aBilateral\"],\"total_count\":1,\"truncated\":false,\"plural\":false}],\"period_grain\":\"year\",\"coverage\":[\"2015\",\"2022\"],\"series_count\":1}"
+        "text": "Yearly data, 2015 to 2022.\nstat_var: dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\nfinancingProvider: country/DEU\nfinancingRecipient: country/KEN\nunit: CurrencyUSD\nprovenance: provenance/ONEDAC2aBilateral"
       }
     ],
-    "structured": null,
+    "structured": {
+      "dimensions": [
+        {
+          "name": "stat_var",
+          "values": [
+            "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider",
+          "values": [
+            "country/DEU"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingRecipient",
+          "values": [
+            "country/KEN"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "unit",
+          "values": [
+            "CurrencyUSD"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "measurementMethod",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "provenance",
+          "values": [
+            "provenance/ONEDAC2aBilateral"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        }
+      ],
+      "period_grain": "year",
+      "coverage": [
+        "2015",
+        "2022"
+      ],
+      "series_count": 1
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -269,51 +583,50 @@
       {
         "type": "text",
         "text": "Line chart of Official development assistance (net disbursements) for Germany / Kenya, 2015 to 2022 (`cmp_01M8EA9K7RHSEMB9KP4AMG1RE1`, revision 1).\nTitle, written by the model: Germany's ODA to Kenya\n\n| Period | Germany / Kenya |\n| --- | --- |\n| 2015 | 46,820,122 |\n| 2016 | 29,004,058 |\n| 2017 | 75,880,562 |\n| 2018 | 82,670,168 |\n| 2019 | 61,865,000 |\n| 2020 | 73,299,078 |\n| 2021 | 88,965,818 |\n| 2022 | 74,954,346 |\n\nUnit: US Dollar.\n\nData through 2022.\nSource: OECD DAC2A (2026), via the Development Finance Observatory"
-      },
-      {
-        "type": "text",
-        "text": "{\"component_id\":\"cmp_01M8EA9K7RHSEMB9KP4AMG1RE1\",\"revision\":1,\"fact_summary\":{\"changed\":[],\"series\":[{\"id\":\"s_74cb18b06a1f53c7\",\"label\":\"Germany / Kenya\",\"coordinates\":{\"financingProvider\":\"country/DEU\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"4.68e+07\",\"last_value\":\"7.5e+07\"}],\"series_cut\":0,\"window\":{\"start\":\"2015\",\"end\":\"2022\"},\"unit\":\"US Dollar\",\"change\":null,\"source_refs\":null,\"order\":null,\"defaults\":[]},\"changed\":[]}"
-      },
-      {
-        "type": "text",
-        "text": "A revise needs this write_token with the component_id. Use the token only in later tool calls and leave it out of replies to the user, since anyone who sees it can revise the component. Mention the component_id only when the user asks for it. Without the token, create a new component.\nwrite_token: cmw_Su0XPAJuAnbLHSi2OA4haA"
       }
     ],
-    "structured": {
-      "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
-      "revision": 1,
-      "fact_summary": {
-        "changed": [],
-        "series": [
-          {
-            "id": "s_74cb18b06a1f53c7",
-            "label": "Germany / Kenya",
-            "coordinates": {
-              "financingProvider": "country/DEU",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "4.68e+07",
-            "last_value": "7.5e+07"
-          }
-        ],
-        "series_cut": 0,
-        "window": {
-          "start": "2015",
-          "end": "2022"
+    "structured": null,
+    "meta": {
+      "org.one.dfo/component_reply": {
+        "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
+        "revision": 1,
+        "fact_summary": {
+          "changed": [],
+          "series": [
+            {
+              "id": "s_74cb18b06a1f53c7",
+              "label": "Germany / Kenya",
+              "coordinates": {
+                "financingProvider": "country/DEU",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "4.68e+07",
+              "last_value": "7.5e+07"
+            }
+          ],
+          "series_cut": 0,
+          "window": {
+            "start": "2015",
+            "end": "2022"
+          },
+          "unit": "US Dollar",
+          "change": null,
+          "source_refs": null,
+          "order": null,
+          "defaults": []
         },
-        "unit": "US Dollar",
-        "change": null,
-        "source_refs": null,
-        "order": null,
-        "defaults": []
+        "changed": [],
+        "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA"
       },
-      "changed": [],
-      "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA"
+      "org.one.dfo/component": {
+        "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
+        "revision": 1
+      }
     },
     "is_error": false
   },
@@ -328,10 +641,54 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"dimensions\":[{\"name\":\"stat_var\",\"values\":[\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"unit\",\"values\":[\"CurrencyUSD\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"measurementMethod\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false},{\"name\":\"provenance\",\"values\":[\"provenance/ONEDAC2aBilateral\"],\"total_count\":1,\"truncated\":false,\"plural\":false}],\"period_grain\":\"year\",\"coverage\":[\"2015/2022\",\"2015/2022\"],\"series_count\":1}"
+        "text": "Yearly data, 2015.\nstat_var: dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\nunit: CurrencyUSD\nprovenance: provenance/ONEDAC2aBilateral"
       }
     ],
-    "structured": null,
+    "structured": {
+      "dimensions": [
+        {
+          "name": "stat_var",
+          "values": [
+            "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "unit",
+          "values": [
+            "CurrencyUSD"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "measurementMethod",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "provenance",
+          "values": [
+            "provenance/ONEDAC2aBilateral"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        }
+      ],
+      "period_grain": "year",
+      "coverage": [
+        "2015/2022",
+        "2015/2022"
+      ],
+      "series_count": 1
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -347,54 +704,57 @@
       {
         "type": "text",
         "text": "title Germany's ODA to Kenya to German ODA to Kenya, values unchanged (`cmp_01M8EA9K7RHSEMB9KP4AMG1RE1`, revision 2)."
-      },
-      {
-        "type": "text",
-        "text": "{\"component_id\":\"cmp_01M8EA9K7RHSEMB9KP4AMG1RE1\",\"revision\":2,\"fact_summary\":{\"changed\":[\"title\"],\"series\":[{\"id\":\"s_74cb18b06a1f53c7\",\"label\":\"Germany / Kenya\",\"coordinates\":{\"financingProvider\":\"country/DEU\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"4.68e+07\",\"last_value\":\"7.5e+07\"}],\"series_cut\":0,\"window\":{\"start\":\"2015\",\"end\":\"2022\"},\"unit\":\"US Dollar\",\"change\":null,\"source_refs\":null,\"order\":null,\"defaults\":[]},\"changed\":[{\"field\":\"title\",\"prior\":\"Germany's ODA to Kenya\",\"new\":\"German ODA to Kenya\"}]}"
       }
     ],
-    "structured": {
-      "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
-      "revision": 2,
-      "fact_summary": {
-        "changed": [
-          "title"
-        ],
-        "series": [
-          {
-            "id": "s_74cb18b06a1f53c7",
-            "label": "Germany / Kenya",
-            "coordinates": {
-              "financingProvider": "country/DEU",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "4.68e+07",
-            "last_value": "7.5e+07"
-          }
-        ],
-        "series_cut": 0,
-        "window": {
-          "start": "2015",
-          "end": "2022"
+    "structured": null,
+    "meta": {
+      "org.one.dfo/component_reply": {
+        "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
+        "revision": 2,
+        "fact_summary": {
+          "changed": [
+            "title"
+          ],
+          "series": [
+            {
+              "id": "s_74cb18b06a1f53c7",
+              "label": "Germany / Kenya",
+              "coordinates": {
+                "financingProvider": "country/DEU",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "4.68e+07",
+              "last_value": "7.5e+07"
+            }
+          ],
+          "series_cut": 0,
+          "window": {
+            "start": "2015",
+            "end": "2022"
+          },
+          "unit": "US Dollar",
+          "change": null,
+          "source_refs": null,
+          "order": null,
+          "defaults": []
         },
-        "unit": "US Dollar",
-        "change": null,
-        "source_refs": null,
-        "order": null,
-        "defaults": []
+        "changed": [
+          {
+            "field": "title",
+            "prior": "Germany's ODA to Kenya",
+            "new": "German ODA to Kenya"
+          }
+        ]
       },
-      "changed": [
-        {
-          "field": "title",
-          "prior": "Germany's ODA to Kenya",
-          "new": "German ODA to Kenya"
-        }
-      ]
+      "org.one.dfo/component": {
+        "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
+        "revision": 2
+      }
     },
     "is_error": false
   },
@@ -409,10 +769,72 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"dimensions\":[{\"name\":\"stat_var\",\"values\":[\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider\",\"values\":[\"country/GBR\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingRecipient\",\"values\":[\"country/KEN\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"unit\",\"values\":[\"CurrencyUSD\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"measurementMethod\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false},{\"name\":\"provenance\",\"values\":[\"provenance/ONEDAC2aBilateral\"],\"total_count\":1,\"truncated\":false,\"plural\":false}],\"period_grain\":\"year\",\"coverage\":[\"2015\",\"2022\"],\"series_count\":1}"
+        "text": "Yearly data, 2015 to 2022.\nstat_var: dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\nfinancingProvider: country/GBR\nfinancingRecipient: country/KEN\nunit: CurrencyUSD\nprovenance: provenance/ONEDAC2aBilateral"
       }
     ],
-    "structured": null,
+    "structured": {
+      "dimensions": [
+        {
+          "name": "stat_var",
+          "values": [
+            "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider",
+          "values": [
+            "country/GBR"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingRecipient",
+          "values": [
+            "country/KEN"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "unit",
+          "values": [
+            "CurrencyUSD"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "measurementMethod",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "provenance",
+          "values": [
+            "provenance/ONEDAC2aBilateral"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        }
+      ],
+      "period_grain": "year",
+      "coverage": [
+        "2015",
+        "2022"
+      ],
+      "series_count": 1
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -430,7 +852,7 @@
     "content": [
       {
         "type": "text",
-        "text": "'frame_ref' is create-only and cannot be revised. Legal values: title, select.\n\n{\"code\":\"schema_invalid\",\"retry_mode\":\"correct_and_retry\",\"fix\":{\"pointer\":\"/frame_ref\"}}"
+        "text": "'frame_ref' is create-only and cannot be revised. Legal values: title, select."
       }
     ],
     "structured": {
@@ -439,6 +861,15 @@
       "message": "'frame_ref' is create-only and cannot be revised. Legal values: title, select.",
       "fix": {
         "pointer": "/frame_ref"
+      }
+    },
+    "meta": {
+      "org.one.dfo/refusal": {
+        "code": "schema_invalid",
+        "retry_mode": "correct_and_retry",
+        "fix": {
+          "pointer": "/frame_ref"
+        }
       }
     },
     "is_error": true
@@ -454,10 +885,121 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"dimensions\":[{\"name\":\"stat_var\",\"values\":[\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider\",\"values\":[\"AdaptationFund\",\"AfricanDevelopmentBank\",\"AfricanDevelopmentFund\",\"ArabBankForEconomicDevelopmentInAfrica\",\"ArcusFoundation\",\"BezosEarthFund\",\"BloombergPhilanthropies\",\"CentralEmergencyResponseFund\",\"ChildrensInvestmentFundFoundation\",\"CitiFoundation\",\"ClimateInvestmentFunds\",\"ComicRelief\",\"ConradNHiltonFoundation\",\"DavidAndLucilePackardFoundation\",\"DutchPostcodeLottery\",\"EuropeanUnionInstitutions\",\"FondationBotnar\",\"FoodAndAgricultureOrganization\",\"FordFoundation\",\"GatesFoundation\",\"GatsbyFoundation\",\"Gavi\",\"GermanPostcodeLottery\",\"GlobalEnvironmentFacility\",\"GlobalFund\",\"GoodVenturesFoundation\",\"GreenClimateFund\",\"HAndMFoundation\",\"IKEAFoundation\",\"InternationalAtomicEnergyAgency\",\"InternationalCentreForGeneticEngineeringAndBiotechnology\",\"InternationalDevelopmentAssociation\",\"InternationalFundForAgriculturalDevelopment\",\"InternationalLabourOrganization\",\"InternationalMonetaryFund\",\"InternationalTradeCentre\",\"IslamicDevelopmentBank\",\"JacobsFoundation\",\"JohnDAndCatherineTMacArthurFoundation\",\"JointSDGFund\",\"JointUnitedNationsProgrammeOnHIVAIDS\",\"LEGOFoundation\",\"LaCaixaFoundation\",\"LaudesFoundation\",\"LeonaMAndHarryBHelmsleyCharitableTrust\",\"MAVAFoundation\",\"MargaretACargillFoundation\",\"MastercardFoundation\",\"McKnightFoundation\",\"NordicDevelopmentFund\"],\"total_count\":117,\"truncated\":true,\"plural\":true},{\"name\":\"financingRecipient\",\"values\":[\"country/KEN\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"unit\",\"values\":[\"CurrencyUSD\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"measurementMethod\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false},{\"name\":\"provenance\",\"values\":[\"provenance/ONEDAC2aBilateral\"],\"total_count\":1,\"truncated\":false,\"plural\":false}],\"period_grain\":\"year\",\"coverage\":[\"2015\",\"2022\"],\"series_count\":117}"
+        "text": "Yearly data, 2015 to 2022.\nstat_var: dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\nfinancingProvider: 117 values. Ask again with dimension \"financingProvider\" to list them, or with query to find values whose id contains your text.\nfinancingRecipient: country/KEN\nunit: CurrencyUSD\nprovenance: provenance/ONEDAC2aBilateral"
       }
     ],
-    "structured": null,
+    "structured": {
+      "dimensions": [
+        {
+          "name": "stat_var",
+          "values": [
+            "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider",
+          "values": [
+            "AdaptationFund",
+            "AfricanDevelopmentBank",
+            "AfricanDevelopmentFund",
+            "ArabBankForEconomicDevelopmentInAfrica",
+            "ArcusFoundation",
+            "BezosEarthFund",
+            "BloombergPhilanthropies",
+            "CentralEmergencyResponseFund",
+            "ChildrensInvestmentFundFoundation",
+            "CitiFoundation",
+            "ClimateInvestmentFunds",
+            "ComicRelief",
+            "ConradNHiltonFoundation",
+            "DavidAndLucilePackardFoundation",
+            "DutchPostcodeLottery",
+            "EuropeanUnionInstitutions",
+            "FondationBotnar",
+            "FoodAndAgricultureOrganization",
+            "FordFoundation",
+            "GatesFoundation",
+            "GatsbyFoundation",
+            "Gavi",
+            "GermanPostcodeLottery",
+            "GlobalEnvironmentFacility",
+            "GlobalFund",
+            "GoodVenturesFoundation",
+            "GreenClimateFund",
+            "HAndMFoundation",
+            "IKEAFoundation",
+            "InternationalAtomicEnergyAgency",
+            "InternationalCentreForGeneticEngineeringAndBiotechnology",
+            "InternationalDevelopmentAssociation",
+            "InternationalFundForAgriculturalDevelopment",
+            "InternationalLabourOrganization",
+            "InternationalMonetaryFund",
+            "InternationalTradeCentre",
+            "IslamicDevelopmentBank",
+            "JacobsFoundation",
+            "JohnDAndCatherineTMacArthurFoundation",
+            "JointSDGFund",
+            "JointUnitedNationsProgrammeOnHIVAIDS",
+            "LEGOFoundation",
+            "LaCaixaFoundation",
+            "LaudesFoundation",
+            "LeonaMAndHarryBHelmsleyCharitableTrust",
+            "MAVAFoundation",
+            "MargaretACargillFoundation",
+            "MastercardFoundation",
+            "McKnightFoundation",
+            "NordicDevelopmentFund"
+          ],
+          "total_count": 117,
+          "truncated": true,
+          "plural": true
+        },
+        {
+          "name": "financingRecipient",
+          "values": [
+            "country/KEN"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "unit",
+          "values": [
+            "CurrencyUSD"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "measurementMethod",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "provenance",
+          "values": [
+            "provenance/ONEDAC2aBilateral"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        }
+      ],
+      "period_grain": "year",
+      "coverage": [
+        "2015",
+        "2022"
+      ],
+      "series_count": 117
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -484,10 +1026,14 @@
     "content": [
       {
         "type": "text",
-        "text": "rank: financingProvider by sum, window 2022, limit 8 (kept 8 of 96 ranked entities)\n\n8 ranked entit(y/ies):\n  #1 financingProvider=InternationalDevelopmentAssociation: 938795140 [1 row, coverage=100%]\n  #2 financingProvider=country/USA: 590766301 [1 row, coverage=100%]\n  #3 financingProvider=GlobalFund: 230162811 [1 row, coverage=100%]\n  #4 financingProvider=country/JPN: 185715457 [1 row, coverage=100%]\n  #5 financingProvider=EuropeanUnionInstitutions: 125575055 [1 row, coverage=100%]\n  #6 financingProvider=GatesFoundation (party_class=private): 100812689 [1 row, coverage=100%]\n  #7 financingProvider=MastercardFoundation (party_class=private): 100268479 [1 row, coverage=100%]\n  #8 financingProvider=country/DEU: 74954346 [1 row, coverage=100%]\n\nunit: CurrencyUSD\n\noverall coverage: 100.0%\n\nexclusions:\n  outside_window (outside the requested window): 566 row(s) [financingProvider=AdaptationFund, financingProvider=AfricanDevelopmentBank, financingProvider=AfricanDevelopmentFund, financingProvider=ArabBankForEconomicDevelopmentInAfrica, financingProvider=ArcusFoundation]\n  beyond_limit (ranked beyond the limit): 88 row(s) [financingProvider=AdaptationFund, financingProvider=AfricanDevelopmentBank, financingProvider=AfricanDevelopmentFund, financingProvider=BezosEarthFund, financingProvider=BloombergPhilanthropies]\n\nRolling: the latest year is 2022, the newest year at least half of the series counted hold; latest is 2022.\n\nframe reference: spec_id=ops_a50393b243bab973f3549fe91ef312ee, content_version=ocv_ab3c1db85fabc9c888395b00479ce4bd -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0"
+        "text": "rank: financingProvider by sum, window 2022, limit 8 (kept 8 of 96 ranked entities)\n\n8 ranked entit(y/ies):\n  #1 financingProvider=InternationalDevelopmentAssociation: 938795140 [1 row, coverage=100%]\n  #2 financingProvider=country/USA: 590766301 [1 row, coverage=100%]\n  #3 financingProvider=GlobalFund: 230162811 [1 row, coverage=100%]\n  #4 financingProvider=country/JPN: 185715457 [1 row, coverage=100%]\n  #5 financingProvider=EuropeanUnionInstitutions: 125575055 [1 row, coverage=100%]\n  #6 financingProvider=GatesFoundation (party_class=private): 100812689 [1 row, coverage=100%]\n  #7 financingProvider=MastercardFoundation (party_class=private): 100268479 [1 row, coverage=100%]\n  #8 financingProvider=country/DEU: 74954346 [1 row, coverage=100%]\n\nunit: CurrencyUSD\n\noverall coverage: 100.0%\n\nexclusions:\n  outside_window (outside the requested window): 566 row(s) [financingProvider=AdaptationFund, financingProvider=AfricanDevelopmentBank, financingProvider=AfricanDevelopmentFund, financingProvider=ArabBankForEconomicDevelopmentInAfrica, financingProvider=ArcusFoundation]\n  beyond_limit (ranked beyond the limit): 88 row(s) [financingProvider=AdaptationFund, financingProvider=AfricanDevelopmentBank, financingProvider=AfricanDevelopmentFund, financingProvider=BezosEarthFund, financingProvider=BloombergPhilanthropies]\n\nRolling: the latest year is 2022, the newest year at least half of the series counted hold; latest is 2022."
       }
     ],
-    "structured": null,
+    "structured": {
+      "spec_id": "ops_a50393b243bab973f3549fe91ef312ee",
+      "content_version": "ocv_ab3c1db85fabc9c888395b00479ce4bd"
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -501,10 +1047,110 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"dimensions\":[{\"name\":\"stat_var\",\"values\":[\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider\",\"values\":[\"EuropeanUnionInstitutions\",\"GatesFoundation\",\"GlobalFund\",\"InternationalDevelopmentAssociation\",\"MastercardFoundation\",\"country/DEU\",\"country/JPN\",\"country/USA\"],\"total_count\":8,\"truncated\":false,\"plural\":true},{\"name\":\"financingProvider_party_class\",\"values\":[\"official\",\"private\"],\"total_count\":2,\"truncated\":false,\"plural\":true},{\"name\":\"financingProvider_party_kind\",\"values\":[\"party\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider_party_whole\",\"values\":[\"false\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"financingProvider_type\",\"values\":[\"Country\",\"Country,Place\",\"Organization\",\"Organization,ProvisionalNode\"],\"total_count\":4,\"truncated\":false,\"plural\":true},{\"name\":\"unit\",\"values\":[\"CurrencyUSD\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"measurementMethod\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false},{\"name\":\"provenance\",\"values\":[\"provenance/ONEDAC2aBilateral\"],\"total_count\":1,\"truncated\":false,\"plural\":false}],\"period_grain\":\"year\",\"coverage\":[\"2022\",\"2022\"],\"series_count\":8}"
+        "text": "Yearly data, 2022.\nstat_var: dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\nfinancingProvider: EuropeanUnionInstitutions, GatesFoundation, GlobalFund, InternationalDevelopmentAssociation, MastercardFoundation, country/DEU, country/JPN, country/USA\nfinancingProvider_party_class: official, private\nfinancingProvider_party_kind: party\nfinancingProvider_party_whole: false\nfinancingProvider_type: Country, Country,Place, Organization, Organization,ProvisionalNode\nunit: CurrencyUSD\nprovenance: provenance/ONEDAC2aBilateral"
       }
     ],
-    "structured": null,
+    "structured": {
+      "dimensions": [
+        {
+          "name": "stat_var",
+          "values": [
+            "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider",
+          "values": [
+            "EuropeanUnionInstitutions",
+            "GatesFoundation",
+            "GlobalFund",
+            "InternationalDevelopmentAssociation",
+            "MastercardFoundation",
+            "country/DEU",
+            "country/JPN",
+            "country/USA"
+          ],
+          "total_count": 8,
+          "truncated": false,
+          "plural": true
+        },
+        {
+          "name": "financingProvider_party_class",
+          "values": [
+            "official",
+            "private"
+          ],
+          "total_count": 2,
+          "truncated": false,
+          "plural": true
+        },
+        {
+          "name": "financingProvider_party_kind",
+          "values": [
+            "party"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider_party_whole",
+          "values": [
+            "false"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "financingProvider_type",
+          "values": [
+            "Country",
+            "Country,Place",
+            "Organization",
+            "Organization,ProvisionalNode"
+          ],
+          "total_count": 4,
+          "truncated": false,
+          "plural": true
+        },
+        {
+          "name": "unit",
+          "values": [
+            "CurrencyUSD"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "measurementMethod",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "provenance",
+          "values": [
+            "provenance/ONEDAC2aBilateral"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        }
+      ],
+      "period_grain": "year",
+      "coverage": [
+        "2022",
+        "2022"
+      ],
+      "series_count": 8
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -534,156 +1180,155 @@
       {
         "type": "text",
         "text": "Line chart of Official development assistance (net disbursements) for European Union institutions / K\u2026, Gates Foundation / Kenya, Global Fund / Kenya and 5 more, 2015 to 2022 (`cmp_01M8EABGANAWMZXC88JAQPD0P2`, revision 1).\nTitle, written by the model: Official development assistance (net disbursements)\n\n| Period | European Union institutions / K\u2026 | Gates Foundation / Kenya | Global Fund / Kenya | International Development Assoc\u2026 | Mastercard Foundation / Kenya |\n| --- | --- | --- | --- | --- | --- |\n| 2015 | 124,052,180 | 52,502,456 | 113,002,870 | 422,482,415 | missing |\n| 2016 | 147,274,732 | 41,590,835 | 105,819,840 | 342,837,966 | missing |\n| 2017 | 159,006,234 | 47,859,727 | 167,771,285 | 463,038,495 | 12,775,000 |\n| 2018 | 91,815,933 | 68,979,956 | 86,845,759 | 637,044,380 | 22,302,604 |\n| 2019 | 80,495,903 | 69,660,018 | 113,643,810 | 1,357,452,310 | 51,056,369 |\n| 2020 | 142,517,949 | 73,096,038 | 124,033,555 | 1,570,237,409 | 80,383,720 |\n| 2021 | 128,715,409 | 88,395,540 | 116,278,306 | 1,151,749,460 | 58,902,977 |\n| 2022 | 125,575,055 | 100,812,689 | 230,162,811 | 938,795,140 | 100,268,479 |\n\nUnit: US Dollar.\n\nShowing 5 of 8 series; the full data is in frame `spec_28638d32538a8783857fafd607ea9249` at `cv_b4ba7956cb023db6e79adc207f91aec5`.\n\nData through 2022.\nSource: OECD DAC2A (2026), via the Development Finance Observatory"
-      },
-      {
-        "type": "text",
-        "text": "{\"component_id\":\"cmp_01M8EABGANAWMZXC88JAQPD0P2\",\"revision\":1,\"fact_summary\":{\"changed\":[],\"series\":[{\"id\":\"s_c37b1b648fcd342f\",\"label\":\"European Union institutions / Kenya\",\"coordinates\":{\"financingProvider\":\"EuropeanUnionInstitutions\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"1.24e+08\",\"last_value\":\"1.26e+08\"},{\"id\":\"s_2f8756b00f27380b\",\"label\":\"Gates Foundation / Kenya\",\"coordinates\":{\"financingProvider\":\"GatesFoundation\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"5.25e+07\",\"last_value\":\"1.01e+08\"},{\"id\":\"s_f3ff97c3c3292793\",\"label\":\"Global Fund / Kenya\",\"coordinates\":{\"financingProvider\":\"GlobalFund\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"1.13e+08\",\"last_value\":\"2.3e+08\"},{\"id\":\"s_d45223fe9346346a\",\"label\":\"International Development Association / Kenya\",\"coordinates\":{\"financingProvider\":\"InternationalDevelopmentAssociation\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"4.22e+08\",\"last_value\":\"9.39e+08\"},{\"id\":\"s_1ee925b2022bca71\",\"label\":\"Mastercard Foundation / Kenya\",\"coordinates\":{\"financingProvider\":\"MastercardFoundation\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":6,\"first_value\":\"1.28e+07\",\"last_value\":\"1e+08\"},{\"id\":\"s_74cb18b06a1f53c7\",\"label\":\"Germany / Kenya\",\"coordinates\":{\"financingProvider\":\"country/DEU\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"4.68e+07\",\"last_value\":\"7.5e+07\"},{\"id\":\"s_a6db2c20dd1588c4\",\"label\":\"Japan / Kenya\",\"coordinates\":{\"financingProvider\":\"country/JPN\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"1.63e+08\",\"last_value\":\"1.86e+08\"},{\"id\":\"s_5009f73eeb295e4e\",\"label\":\"United States of America / Kenya\",\"coordinates\":{\"financingProvider\":\"country/USA\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"7.12e+08\",\"last_value\":\"5.91e+08\"}],\"series_cut\":0,\"window\":{\"start\":\"2015\",\"end\":\"2022\"},\"unit\":\"US Dollar\",\"change\":null,\"source_refs\":null,\"order\":null,\"defaults\":[]},\"changed\":[]}"
-      },
-      {
-        "type": "text",
-        "text": "A revise needs this write_token with the component_id. Use the token only in later tool calls and leave it out of replies to the user, since anyone who sees it can revise the component. Mention the component_id only when the user asks for it. Without the token, create a new component.\nwrite_token: cmw_W1JsyisNp3V8DCIT_zkTVw"
       }
     ],
-    "structured": {
-      "component_id": "cmp_01M8EABGANAWMZXC88JAQPD0P2",
-      "revision": 1,
-      "fact_summary": {
-        "changed": [],
-        "series": [
-          {
-            "id": "s_c37b1b648fcd342f",
-            "label": "European Union institutions / Kenya",
-            "coordinates": {
-              "financingProvider": "EuropeanUnionInstitutions",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
+    "structured": null,
+    "meta": {
+      "org.one.dfo/component_reply": {
+        "component_id": "cmp_01M8EABGANAWMZXC88JAQPD0P2",
+        "revision": 1,
+        "fact_summary": {
+          "changed": [],
+          "series": [
+            {
+              "id": "s_c37b1b648fcd342f",
+              "label": "European Union institutions / Kenya",
+              "coordinates": {
+                "financingProvider": "EuropeanUnionInstitutions",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "1.24e+08",
+              "last_value": "1.26e+08"
             },
-            "point_count": 8,
-            "first_value": "1.24e+08",
-            "last_value": "1.26e+08"
+            {
+              "id": "s_2f8756b00f27380b",
+              "label": "Gates Foundation / Kenya",
+              "coordinates": {
+                "financingProvider": "GatesFoundation",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "5.25e+07",
+              "last_value": "1.01e+08"
+            },
+            {
+              "id": "s_f3ff97c3c3292793",
+              "label": "Global Fund / Kenya",
+              "coordinates": {
+                "financingProvider": "GlobalFund",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "1.13e+08",
+              "last_value": "2.3e+08"
+            },
+            {
+              "id": "s_d45223fe9346346a",
+              "label": "International Development Association / Kenya",
+              "coordinates": {
+                "financingProvider": "InternationalDevelopmentAssociation",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "4.22e+08",
+              "last_value": "9.39e+08"
+            },
+            {
+              "id": "s_1ee925b2022bca71",
+              "label": "Mastercard Foundation / Kenya",
+              "coordinates": {
+                "financingProvider": "MastercardFoundation",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 6,
+              "first_value": "1.28e+07",
+              "last_value": "1e+08"
+            },
+            {
+              "id": "s_74cb18b06a1f53c7",
+              "label": "Germany / Kenya",
+              "coordinates": {
+                "financingProvider": "country/DEU",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "4.68e+07",
+              "last_value": "7.5e+07"
+            },
+            {
+              "id": "s_a6db2c20dd1588c4",
+              "label": "Japan / Kenya",
+              "coordinates": {
+                "financingProvider": "country/JPN",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "1.63e+08",
+              "last_value": "1.86e+08"
+            },
+            {
+              "id": "s_5009f73eeb295e4e",
+              "label": "United States of America / Kenya",
+              "coordinates": {
+                "financingProvider": "country/USA",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "7.12e+08",
+              "last_value": "5.91e+08"
+            }
+          ],
+          "series_cut": 0,
+          "window": {
+            "start": "2015",
+            "end": "2022"
           },
-          {
-            "id": "s_2f8756b00f27380b",
-            "label": "Gates Foundation / Kenya",
-            "coordinates": {
-              "financingProvider": "GatesFoundation",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "5.25e+07",
-            "last_value": "1.01e+08"
-          },
-          {
-            "id": "s_f3ff97c3c3292793",
-            "label": "Global Fund / Kenya",
-            "coordinates": {
-              "financingProvider": "GlobalFund",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "1.13e+08",
-            "last_value": "2.3e+08"
-          },
-          {
-            "id": "s_d45223fe9346346a",
-            "label": "International Development Association / Kenya",
-            "coordinates": {
-              "financingProvider": "InternationalDevelopmentAssociation",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "4.22e+08",
-            "last_value": "9.39e+08"
-          },
-          {
-            "id": "s_1ee925b2022bca71",
-            "label": "Mastercard Foundation / Kenya",
-            "coordinates": {
-              "financingProvider": "MastercardFoundation",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 6,
-            "first_value": "1.28e+07",
-            "last_value": "1e+08"
-          },
-          {
-            "id": "s_74cb18b06a1f53c7",
-            "label": "Germany / Kenya",
-            "coordinates": {
-              "financingProvider": "country/DEU",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "4.68e+07",
-            "last_value": "7.5e+07"
-          },
-          {
-            "id": "s_a6db2c20dd1588c4",
-            "label": "Japan / Kenya",
-            "coordinates": {
-              "financingProvider": "country/JPN",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "1.63e+08",
-            "last_value": "1.86e+08"
-          },
-          {
-            "id": "s_5009f73eeb295e4e",
-            "label": "United States of America / Kenya",
-            "coordinates": {
-              "financingProvider": "country/USA",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "7.12e+08",
-            "last_value": "5.91e+08"
-          }
-        ],
-        "series_cut": 0,
-        "window": {
-          "start": "2015",
-          "end": "2022"
+          "unit": "US Dollar",
+          "change": null,
+          "source_refs": null,
+          "order": null,
+          "defaults": []
         },
-        "unit": "US Dollar",
-        "change": null,
-        "source_refs": null,
-        "order": null,
-        "defaults": []
+        "changed": [],
+        "write_token": "cmw_W1JsyisNp3V8DCIT_zkTVw"
       },
-      "changed": [],
-      "write_token": "cmw_W1JsyisNp3V8DCIT_zkTVw"
+      "org.one.dfo/component": {
+        "component_id": "cmp_01M8EABGANAWMZXC88JAQPD0P2",
+        "revision": 1
+      }
     },
     "is_error": false
   },
@@ -698,10 +1343,54 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"dimensions\":[{\"name\":\"stat_var\",\"values\":[\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"unit\",\"values\":[\"CurrencyUSD\"],\"total_count\":1,\"truncated\":false,\"plural\":false},{\"name\":\"measurementMethod\",\"values\":[],\"total_count\":0,\"truncated\":false,\"plural\":false},{\"name\":\"provenance\",\"values\":[\"provenance/ONEDAC2aBilateral\"],\"total_count\":1,\"truncated\":false,\"plural\":false}],\"period_grain\":\"year\",\"coverage\":[\"2015\",\"2022\"],\"series_count\":1}"
+        "text": "Yearly data, 2015 to 2022.\nstat_var: dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\nunit: CurrencyUSD\nprovenance: provenance/ONEDAC2aBilateral"
       }
     ],
-    "structured": null,
+    "structured": {
+      "dimensions": [
+        {
+          "name": "stat_var",
+          "values": [
+            "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "unit",
+          "values": [
+            "CurrencyUSD"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "measurementMethod",
+          "values": [],
+          "total_count": 0,
+          "truncated": false,
+          "plural": false
+        },
+        {
+          "name": "provenance",
+          "values": [
+            "provenance/ONEDAC2aBilateral"
+          ],
+          "total_count": 1,
+          "truncated": false,
+          "plural": false
+        }
+      ],
+      "period_grain": "year",
+      "coverage": [
+        "2015",
+        "2022"
+      ],
+      "series_count": 1
+    },
+    "meta": null,
     "is_error": false
   },
   {
@@ -723,51 +1412,50 @@
       {
         "type": "text",
         "text": "Line chart of Official development assistance (net disbursements) for Germany / Kenya, 2015 to 2022 (`cmp_01M8EAB06YRWBS25BP419FR6NW`, revision 1).\nTitle, written by the model: Bilateral ODA to Kenya\n\n| Period | Germany / Kenya |\n| --- | --- |\n| 2015 | 46,820,122 |\n| 2016 | 29,004,058 |\n| 2017 | 75,880,562 |\n| 2018 | 82,670,168 |\n| 2019 | 61,865,000 |\n| 2020 | 73,299,078 |\n| 2021 | 88,965,818 |\n| 2022 | 74,954,346 |\n\nUnit: US Dollar.\n\nData through 2022.\nSource: OECD DAC2A (2026), via the Development Finance Observatory"
-      },
-      {
-        "type": "text",
-        "text": "{\"component_id\":\"cmp_01M8EAB06YRWBS25BP419FR6NW\",\"revision\":1,\"fact_summary\":{\"changed\":[],\"series\":[{\"id\":\"s_74cb18b06a1f53c7\",\"label\":\"Germany / Kenya\",\"coordinates\":{\"financingProvider\":\"country/DEU\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"4.68e+07\",\"last_value\":\"7.5e+07\"}],\"series_cut\":0,\"window\":{\"start\":\"2015\",\"end\":\"2022\"},\"unit\":\"US Dollar\",\"change\":null,\"source_refs\":null,\"order\":null,\"defaults\":[]},\"changed\":[]}"
-      },
-      {
-        "type": "text",
-        "text": "A revise needs this write_token with the component_id. Use the token only in later tool calls and leave it out of replies to the user, since anyone who sees it can revise the component. Mention the component_id only when the user asks for it. Without the token, create a new component.\nwrite_token: cmw_MDTOf7Fz73I4K55hE928rg"
       }
     ],
-    "structured": {
-      "component_id": "cmp_01M8EAB06YRWBS25BP419FR6NW",
-      "revision": 1,
-      "fact_summary": {
-        "changed": [],
-        "series": [
-          {
-            "id": "s_74cb18b06a1f53c7",
-            "label": "Germany / Kenya",
-            "coordinates": {
-              "financingProvider": "country/DEU",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "4.68e+07",
-            "last_value": "7.5e+07"
-          }
-        ],
-        "series_cut": 0,
-        "window": {
-          "start": "2015",
-          "end": "2022"
+    "structured": null,
+    "meta": {
+      "org.one.dfo/component_reply": {
+        "component_id": "cmp_01M8EAB06YRWBS25BP419FR6NW",
+        "revision": 1,
+        "fact_summary": {
+          "changed": [],
+          "series": [
+            {
+              "id": "s_74cb18b06a1f53c7",
+              "label": "Germany / Kenya",
+              "coordinates": {
+                "financingProvider": "country/DEU",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "4.68e+07",
+              "last_value": "7.5e+07"
+            }
+          ],
+          "series_cut": 0,
+          "window": {
+            "start": "2015",
+            "end": "2022"
+          },
+          "unit": "US Dollar",
+          "change": null,
+          "source_refs": null,
+          "order": null,
+          "defaults": []
         },
-        "unit": "US Dollar",
-        "change": null,
-        "source_refs": null,
-        "order": null,
-        "defaults": []
+        "changed": [],
+        "write_token": "cmw_MDTOf7Fz73I4K55hE928rg"
       },
-      "changed": [],
-      "write_token": "cmw_MDTOf7Fz73I4K55hE928rg"
+      "org.one.dfo/component": {
+        "component_id": "cmp_01M8EAB06YRWBS25BP419FR6NW",
+        "revision": 1
+      }
     },
     "is_error": false
   },
@@ -790,51 +1478,50 @@
       {
         "type": "text",
         "text": "Line chart of Official development assistance (net disbursements) for United Kingdom / Kenya, 2015 to 2022 (`cmp_01M8EAB14Y15ZC8GF1NZSQNVEJ`, revision 1).\nTitle, written by the model: Bilateral ODA to Kenya\n\n| Period | United Kingdom / Kenya |\n| --- | --- |\n| 2015 | 237,699,810 |\n| 2016 | 180,584,080 |\n| 2017 | 196,763,693 |\n| 2018 | 154,892,418 |\n| 2019 | 171,432,044 |\n| 2020 | 117,940,243 |\n| 2021 | 99,027,953 |\n| 2022 | 55,388,349 |\n\nUnit: US Dollar.\n\nData through 2022.\nSource: OECD DAC2A (2026), via the Development Finance Observatory"
-      },
-      {
-        "type": "text",
-        "text": "{\"component_id\":\"cmp_01M8EAB14Y15ZC8GF1NZSQNVEJ\",\"revision\":1,\"fact_summary\":{\"changed\":[],\"series\":[{\"id\":\"s_fc7a1a1af029295f\",\"label\":\"United Kingdom / Kenya\",\"coordinates\":{\"financingProvider\":\"country/GBR\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"2.38e+08\",\"last_value\":\"5.54e+07\"}],\"series_cut\":0,\"window\":{\"start\":\"2015\",\"end\":\"2022\"},\"unit\":\"US Dollar\",\"change\":null,\"source_refs\":null,\"order\":null,\"defaults\":[]},\"changed\":[]}"
-      },
-      {
-        "type": "text",
-        "text": "A revise needs this write_token with the component_id. Use the token only in later tool calls and leave it out of replies to the user, since anyone who sees it can revise the component. Mention the component_id only when the user asks for it. Without the token, create a new component.\nwrite_token: cmw_qAdtkaOkqA7Nutu5nrthKA"
       }
     ],
-    "structured": {
-      "component_id": "cmp_01M8EAB14Y15ZC8GF1NZSQNVEJ",
-      "revision": 1,
-      "fact_summary": {
-        "changed": [],
-        "series": [
-          {
-            "id": "s_fc7a1a1af029295f",
-            "label": "United Kingdom / Kenya",
-            "coordinates": {
-              "financingProvider": "country/GBR",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "2.38e+08",
-            "last_value": "5.54e+07"
-          }
-        ],
-        "series_cut": 0,
-        "window": {
-          "start": "2015",
-          "end": "2022"
+    "structured": null,
+    "meta": {
+      "org.one.dfo/component_reply": {
+        "component_id": "cmp_01M8EAB14Y15ZC8GF1NZSQNVEJ",
+        "revision": 1,
+        "fact_summary": {
+          "changed": [],
+          "series": [
+            {
+              "id": "s_fc7a1a1af029295f",
+              "label": "United Kingdom / Kenya",
+              "coordinates": {
+                "financingProvider": "country/GBR",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "2.38e+08",
+              "last_value": "5.54e+07"
+            }
+          ],
+          "series_cut": 0,
+          "window": {
+            "start": "2015",
+            "end": "2022"
+          },
+          "unit": "US Dollar",
+          "change": null,
+          "source_refs": null,
+          "order": null,
+          "defaults": []
         },
-        "unit": "US Dollar",
-        "change": null,
-        "source_refs": null,
-        "order": null,
-        "defaults": []
+        "changed": [],
+        "write_token": "cmw_qAdtkaOkqA7Nutu5nrthKA"
       },
-      "changed": [],
-      "write_token": "cmw_qAdtkaOkqA7Nutu5nrthKA"
+      "org.one.dfo/component": {
+        "component_id": "cmp_01M8EAB14Y15ZC8GF1NZSQNVEJ",
+        "revision": 1
+      }
     },
     "is_error": false
   },
@@ -851,54 +1538,57 @@
       {
         "type": "text",
         "text": "title Germany's ODA to Kenya to German bilateral ODA to Kenya, values unchanged (`cmp_01M8EAB1NX7JP7ZJRT2BZR7MPD`, revision 2)."
-      },
-      {
-        "type": "text",
-        "text": "{\"component_id\":\"cmp_01M8EAB1NX7JP7ZJRT2BZR7MPD\",\"revision\":2,\"fact_summary\":{\"changed\":[\"title\"],\"series\":[{\"id\":\"s_74cb18b06a1f53c7\",\"label\":\"Germany / Kenya\",\"coordinates\":{\"financingProvider\":\"country/DEU\",\"financingRecipient\":\"country/KEN\",\"measurementMethod\":null,\"provenance\":\"provenance/ONEDAC2aBilateral\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\",\"unit\":\"CurrencyUSD\"},\"point_count\":8,\"first_value\":\"4.68e+07\",\"last_value\":\"7.5e+07\"}],\"series_cut\":0,\"window\":{\"start\":\"2015\",\"end\":\"2022\"},\"unit\":\"US Dollar\",\"change\":null,\"source_refs\":null,\"order\":null,\"defaults\":[]},\"changed\":[{\"field\":\"title\",\"prior\":\"Germany's ODA to Kenya\",\"new\":\"German bilateral ODA to Kenya\"}]}"
       }
     ],
-    "structured": {
-      "component_id": "cmp_01M8EAB1NX7JP7ZJRT2BZR7MPD",
-      "revision": 2,
-      "fact_summary": {
-        "changed": [
-          "title"
-        ],
-        "series": [
-          {
-            "id": "s_74cb18b06a1f53c7",
-            "label": "Germany / Kenya",
-            "coordinates": {
-              "financingProvider": "country/DEU",
-              "financingRecipient": "country/KEN",
-              "measurementMethod": null,
-              "provenance": "provenance/ONEDAC2aBilateral",
-              "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
-              "unit": "CurrencyUSD"
-            },
-            "point_count": 8,
-            "first_value": "4.68e+07",
-            "last_value": "7.5e+07"
-          }
-        ],
-        "series_cut": 0,
-        "window": {
-          "start": "2015",
-          "end": "2022"
+    "structured": null,
+    "meta": {
+      "org.one.dfo/component_reply": {
+        "component_id": "cmp_01M8EAB1NX7JP7ZJRT2BZR7MPD",
+        "revision": 2,
+        "fact_summary": {
+          "changed": [
+            "title"
+          ],
+          "series": [
+            {
+              "id": "s_74cb18b06a1f53c7",
+              "label": "Germany / Kenya",
+              "coordinates": {
+                "financingProvider": "country/DEU",
+                "financingRecipient": "country/KEN",
+                "measurementMethod": null,
+                "provenance": "provenance/ONEDAC2aBilateral",
+                "stat_var": "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal",
+                "unit": "CurrencyUSD"
+              },
+              "point_count": 8,
+              "first_value": "4.68e+07",
+              "last_value": "7.5e+07"
+            }
+          ],
+          "series_cut": 0,
+          "window": {
+            "start": "2015",
+            "end": "2022"
+          },
+          "unit": "US Dollar",
+          "change": null,
+          "source_refs": null,
+          "order": null,
+          "defaults": []
         },
-        "unit": "US Dollar",
-        "change": null,
-        "source_refs": null,
-        "order": null,
-        "defaults": []
+        "changed": [
+          {
+            "field": "title",
+            "prior": "Germany's ODA to Kenya",
+            "new": "German bilateral ODA to Kenya"
+          }
+        ]
       },
-      "changed": [
-        {
-          "field": "title",
-          "prior": "Germany's ODA to Kenya",
-          "new": "German bilateral ODA to Kenya"
-        }
-      ]
+      "org.one.dfo/component": {
+        "component_id": "cmp_01M8EAB1NX7JP7ZJRT2BZR7MPD",
+        "revision": 2
+      }
     },
     "is_error": false
   },
@@ -915,7 +1605,7 @@
     "content": [
       {
         "type": "text",
-        "text": "The arguments to rank do not match its input schema: rank_by: Missing required argument; over: Unexpected keyword argument. Correct them and call again.\n\n{\"code\":\"request_invalid\",\"retry_mode\":\"correct_and_retry\",\"fix\":{\"tool\":\"rank\",\"problems\":[\"rank_by: Missing required argument\",\"over: Unexpected keyword argument\"],\"accepted\":[\"frame_ref\",\"rank_by\",\"partition_by\",\"aggregation\",\"window_start\",\"window_end\",\"unit\",\"ascending\",\"per_period\",\"limit\",\"allow_sparse_breakdowns\",\"place_level\"]}}"
+        "text": "The arguments to rank do not match its input schema: rank_by: Missing required argument; over: Unexpected keyword argument. Correct them and call again."
       }
     ],
     "structured": {
@@ -943,6 +1633,33 @@
         ]
       },
       "message": "The arguments to rank do not match its input schema: rank_by: Missing required argument; over: Unexpected keyword argument. Correct them and call again."
+    },
+    "meta": {
+      "org.one.dfo/refusal": {
+        "code": "request_invalid",
+        "retry_mode": "correct_and_retry",
+        "fix": {
+          "tool": "rank",
+          "problems": [
+            "rank_by: Missing required argument",
+            "over: Unexpected keyword argument"
+          ],
+          "accepted": [
+            "frame_ref",
+            "rank_by",
+            "partition_by",
+            "aggregation",
+            "window_start",
+            "window_end",
+            "unit",
+            "ascending",
+            "per_period",
+            "limit",
+            "allow_sparse_breakdowns",
+            "place_level"
+          ]
+        }
+      }
     },
     "is_error": true
   }

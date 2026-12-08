@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import copy
 import functools
@@ -27,7 +28,7 @@ from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, Min
 from common.materialisation.rendering import record_bare_read
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.moves.rules import MOVES_META_KEY
+from common.mcp.meta_keys import FRAME_REF_META_KEY, MINT_ADMISSION_META_KEY, MOVES_META_KEY
 from common.service.call_limit import CallDeadline
 from common.service.caller import conversation_caller, supplied_caller
 from common.service.supplied_call import supplying_call
@@ -50,16 +51,18 @@ from data_mcp.get_data.admission import (
     BACKGROUND_MINT_SPAN_ATTRIBUTE,
     BACKGROUND_OUTCOME_KEY,
     MINT_ADMISSION_HEADER,
-    MINT_ADMISSION_META_KEY,
     Admission,
     background_outcome,
 )
-from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
+from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE, NOTE_CHAR_BUDGET
 from data_mcp.get_data.ledger import HeldMint
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.mint import RootMint
+from data_mcp.get_data.statistics_digest import STATISTICS_UNFETCHED
+from data_mcp.refusals.refusal import ToolRefusal
+from data_mcp.server import _lifespan as data_mcp_lifespan
 from data_mcp.server import mcp
-from data_mcp.settings import Settings
+from data_mcp.settings import Settings, settings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import (
@@ -77,7 +80,7 @@ from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from fastmcp.exceptions import ResourceError
 from fastmcp.tools import ToolResult
-from mcp.types import ResourceLink, TextContent
+from mcp.types import TextContent
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
@@ -88,6 +91,7 @@ from ..support.get_data_tool import (
     _SECTOR_BREAKDOWN,
     _SECTOR_BREAKDOWN_GROUPBY,
     _SUM_GROUPBY,
+    NODES_PATH,
     Handler,
     _as_the_harness,
     _call_get_data,
@@ -96,12 +100,19 @@ from ..support.get_data_tool import (
     _stored_definition,
     _StubStore,
     _summed_manifest_response,
+    answering_nodes,
     mint_pair,
+    not_held_nodes,
     stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
 )
 from ..support.node_fixtures import load_node_fixture
 from ..support.resolve_results import members_result, resolve_result, resolved_result
 from ..support.upstream_client import _client, _problem_body, _settings, id_token_auth, text_of
+
+
+def _frame_ref(result: Any) -> dict[str, str]:
+    """The `{spec_id, content_version}` a get_data result names in `_meta`."""
+    return dict((result.meta or {})[FRAME_REF_META_KEY])
 
 
 @pytest.fixture(autouse=True)
@@ -293,8 +304,8 @@ async def test_successful_mint_returns_a_frame_reference_and_stripped_manifest()
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
-    assert stored.spec_id in text_of(result)
-    assert "cv_1" in text_of(result)
+    assert _frame_ref(result) == {"spec_id": stored.spec_id, "content_version": "cv_1"}
+    assert stored.spec_id not in text_of(result)
 
 
 async def test_mint_request_body_matches_exactly() -> None:
@@ -398,7 +409,10 @@ async def test_mint_request_body_matches_exactly_with_a_scope_override(
     ]
 
 
-async def test_mint_call_uses_retry_false_and_a_125s_timeout() -> None:
+async def test_mint_call_uses_retry_false_and_a_125s_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_data_tool, "_deadline_clock", FakeClock())
     stored = _stored_definition()
     timeouts: list[float] = []
 
@@ -410,7 +424,10 @@ async def test_mint_call_uses_retry_false_and_a_125s_timeout() -> None:
 
     await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
-    assert timeouts == [pytest.approx(125.0)]
+    # The deadline's clock stands still, so the read timeout is the POST's 125 s bound
+    # less only the microseconds the client's own retry budget, on the real clock,
+    # spends between its start and the attempt.
+    assert timeouts == [pytest.approx(125.0, abs=0.01)]
 
 
 @pytest.mark.parametrize(
@@ -512,11 +529,9 @@ async def test_202_operation_polled_to_done_returns_the_same_result_as_a_sync_mi
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
-    assert stored.spec_id in text_of(result)
-    assert "cv_1" in text_of(result)
+    assert _frame_ref(result) == {"spec_id": stored.spec_id, "content_version": "cv_1"}
     assert [request.url.path for request in calls] == ["/api/datasets", _OPERATION_POLL_PATH]
-    assert _OPERATION_ID in text_of(result)
-    assert "queued operation" in text_of(result)
+    assert _OPERATION_ID not in text_of(result)
 
 
 _HARNESS_CALLER = conversation_caller("principal/conversation")
@@ -576,6 +591,8 @@ class _ApisStillMinting(httpx2.AsyncBaseTransport):
         self.answered = False
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == NODES_PATH:
+            return not_held_nodes(request)
         assert request.url.path == "/api/datasets", request.url.path
         self.posts += 1
         await _body_written(request)
@@ -592,6 +609,11 @@ class _ApisStillMinting(httpx2.AsyncBaseTransport):
                 headers={"Retry-After": "1"},
             )
         return httpx2.Response(200, json=_manifest_response(spec_id=self.spec_id))
+
+
+def _background_mints() -> list[asyncio.Task[Any]]:
+    """The background mints running now (`get_data_mint.posted_in_background`)."""
+    return [task for task in asyncio.all_tasks() if task.get_name().startswith("background mint")]
 
 
 async def _background_call(apis: _ApisStillMinting, store: Any, *, answer: bool) -> CallToolResult:
@@ -613,7 +635,7 @@ async def _background_call(apis: _ApisStillMinting, store: Any, *, answer: bool)
                     timeout=5,
                 )
                 assert not apis.answered
-                (posting,) = get_data_mint._background_mints
+                (posting,) = _background_mints()
                 assert not posting.done()
                 if answer:
                     apis.answer.set()
@@ -635,7 +657,7 @@ async def test_a_background_call_answers_posted_once_its_post_is_out_and_keeps_i
     assert (result.structured_content or {})[BACKGROUND_OUTCOME_KEY] == "posted"
     assert apis.answered
     assert apis.posts == 1
-    assert not get_data_mint._background_mints
+    assert not _background_mints()
 
 
 async def test_apis_declining_a_posted_background_mint_is_logged_as_declined(
@@ -825,7 +847,7 @@ async def _open_post(
 
 async def test_a_foreground_mint_out_of_time_on_an_open_post_refuses_without_posting() -> None:
     """A foreground call joined to an open POST of the same request waits up to its own
-    deadline. When that runs out first it refuses `mint_unanswered`, retryable, and
+    deadline. When that runs out first it refuses `mint_rejoinable`, retryable, and
     sends nothing, so apis never runs the mint twice. The open POST answers its caller."""
     apis = _ApisFirstPostOpen(httpx2.Response(200, json={}))
 
@@ -974,15 +996,18 @@ async def test_a_foreground_mint_joined_to_a_post_whose_caller_went_away_takes_i
 
 class _ApisAnswersAfter(httpx2.AsyncBaseTransport):
     """apis answering 200 to each mint POST `answer_s` after its body is written out,
-    recording each POST closed before it answered."""
+    `write_after_s` after the POST opens, recording each POST closed before it
+    answered."""
 
-    def __init__(self, answer_s: float) -> None:
+    def __init__(self, answer_s: float, *, write_after_s: float = 0.0) -> None:
         self.answer_s = answer_s
+        self.write_after_s = write_after_s
         self.posts = 0
         self.closed = 0
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.posts += 1
+        await asyncio.sleep(self.write_after_s)
         await _body_written(request)
         try:
             await asyncio.sleep(self.answer_s)
@@ -1003,14 +1028,14 @@ _LONG_POST_BUDGET = CallBudget(
 
 
 def _post_mint_within(
-    upstream: UpstreamClient, seconds: float
+    upstream: UpstreamClient, seconds: float, *, body: Mapping[str, Any] = _REQUEST_BODY
 ) -> asyncio.Task[httpx2.Response | ToolResult]:
-    """A `_post_mint` of `_REQUEST_BODY` under `_LONG_POST_BUDGET` with `seconds` left."""
+    """A `_post_mint` of `body` under `_LONG_POST_BUDGET` with `seconds` left."""
     with use_call_budget(_LONG_POST_BUDGET):
         return asyncio.create_task(
             get_data_mint._post_mint(
                 upstream,
-                _REQUEST_BODY,
+                body,
                 spec_id="spec",
                 settings=_settings(),
                 deadline=CallDeadline.after(seconds),
@@ -1018,10 +1043,17 @@ def _post_mint_within(
         )
 
 
-async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_deadline() -> None:
+@pytest.mark.parametrize("write", ["before_the_senders_deadline", "after_it"])
+async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_deadline(
+    write: str,
+) -> None:
     """The call that sent the POST refuses at its own deadline, while the call that
-    joined it, with time left, takes apis' answer that arrives after."""
-    apis = _ApisAnswersAfter(0.6)
+    joined it, with time left, takes apis' answer that arrives after. The POST is still
+    open when the sender leaves, whether or not its body was written yet, so the sender
+    is told a short wait, and a repeat it sends at once joins the POST."""
+    apis = _ApisAnswersAfter(
+        0.6, write_after_s=0.0 if write == "before_the_senders_deadline" else 0.6
+    )
 
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
         async with asyncio.timeout(5):
@@ -1029,15 +1061,377 @@ async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_d
             while apis.posts == 0:
                 await asyncio.sleep(0.01)
             joined = _post_mint_within(upstream, 5.0)
-            refused, answered = await asyncio.gather(sender, joined)
+            refused = await sender
+            repeat = _post_mint_within(upstream, 5.0)
+            answered, repeated = await asyncio.gather(joined, repeat)
 
     assert isinstance(refused, ToolResult)
-    assert (refused.structured_content or {})["code"] == "service_unavailable"
-    assert isinstance(answered, httpx2.Response), answered
-    assert answered.status_code == 200
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["retry_after_s"] == DEADLINE_RETRY_AFTER_S
+    assert "waited_s" in refusal["fix"]
+    assert "elapsed_s" not in refusal["fix"]
+    for response in (answered, repeated):
+        assert isinstance(response, httpx2.Response), response
+        assert response.status_code == 200
     assert apis.posts == 1
     assert apis.closed == 0
     assert not get_data_mint._open_mint_posts
+
+
+async def test_a_joiner_that_closes_a_written_post_refuses_for_its_ledger_window() -> None:
+    """The last call waiting on a written POST closes it when it stops waiting, and the
+    ledger then holds the request for its window. That call is told the window, as a
+    sender that closes its own POST is, and a repeat sent at once is refused for it."""
+    apis = _ApisAnswersAfter(3.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            sender = _post_mint_within(upstream, 0.4)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            joined = _post_mint_within(upstream, 0.8)
+            await sender
+            closed = await joined
+            repeat = await _post_mint_within(upstream, 5.0)
+
+    assert isinstance(closed, ToolResult) and isinstance(repeat, ToolResult)
+    refusal = closed.structured_content or {}
+    repeated = repeat.structured_content or {}
+    assert refusal["code"] == repeated["code"] == "service_unavailable"
+    assert "elapsed_s" in refusal["fix"]
+    assert abs(refusal["retry_after_s"] - repeated["retry_after_s"]) < 1.0
+    assert apis.closed == 1
+
+
+class _ApisAnswersOnRelease(httpx2.AsyncBaseTransport):
+    """apis answering 200 to the mint POST once `release` is set, after its body is
+    written out."""
+
+    def __init__(self) -> None:
+        self.release = asyncio.Event()
+        self.posts = 0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.posts += 1
+        await _body_written(request)
+        await self.release.wait()
+        return httpx2.Response(200, json={})
+
+
+async def test_a_joiner_takes_the_answer_of_a_post_that_ended_before_its_done_callback_ran(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A joiner that stops waiting once the POST's task has ended, before the task's
+    done callback (`_post_ended`) has run, takes apis' answer, as the sender does. The
+    test holds the callback until both calls have returned, so the joiner always meets
+    that order."""
+    held_callbacks: list[Callable[[], None]] = []
+    post_ended = get_data_mint._post_ended
+
+    def hold(task: asyncio.Task[Any], **kwargs: Any) -> None:
+        held_callbacks.append(functools.partial(post_ended, task, **kwargs))
+
+    monkeypatch.setattr(get_data_mint, "_post_ended", hold)
+    apis = _ApisAnswersOnRelease()
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            sender = _post_mint_within(upstream, 0.6)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            joined = _post_mint_within(upstream, 0.6)
+            while not any(post.waiting == 2 for post in get_data_mint._open_mint_posts.values()):
+                await asyncio.sleep(0.01)
+            apis.release.set()
+            results = await asyncio.gather(sender, joined)
+            assert len(held_callbacks) == 1
+            held_callbacks[0]()
+
+    for result in results:
+        assert isinstance(result, httpx2.Response), result
+        assert result.status_code == 200
+    assert apis.posts == 1
+    assert not get_data_mint._open_mint_posts
+
+
+class _ApisCutAfterTheWrite(httpx2.AsyncBaseTransport):
+    """apis whose connection breaks once the mint POST's body is written out."""
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        await _body_written(request)
+        raise httpx2.ReadError("connection broke before the answer")
+
+
+@pytest.mark.parametrize("how", ["left", "cut"])
+async def test_an_unanswered_post_past_its_ledger_window_is_told_the_short_wait(
+    how: str,
+) -> None:
+    """A call that leaves a written POST (`left`), or whose written POST broke (`cut`),
+    after its ledger slot's window ended is told `DEADLINE_RETRY_AFTER_S`, the least
+    wait any unanswered mint names, since the ledger's window for the request has ended."""
+    clock = FakeClock()
+    deadline = CallDeadline(expires_at=60.0, clock=clock)
+    held = HeldMint(request_key="k", started_at=0.0, answer_by=50.0, expires_at=-30.0)
+    written = get_data_mint._WrittenOut(on_sent=None, held=held, clock=clock)
+    if how == "left":
+        written.mark()
+        closed = asyncio.create_task(asyncio.sleep(60, httpx2.Response(200)))
+        closed.cancel()
+        await asyncio.wait({closed})
+        post = get_data_mint._OpenPost(
+            task=closed,
+            written=written,
+            held=held,
+            started_at=0.0,
+            waits_out_sync_mint=False,
+        )
+        refusal = post.left_unanswered(spec_id="spec", waited_s=1.0, now=clock.now)
+    else:
+        async with UpstreamClient(
+            settings=_settings(), transport=_ApisCutAfterTheWrite()
+        ) as upstream:
+            refusal = await get_data_mint._send_mint(
+                upstream,
+                _REQUEST_BODY,
+                held=held,
+                spec_id="spec",
+                deadline=deadline,
+                admission=None,
+                written=written,
+            )
+
+    assert isinstance(refusal, ToolRefusal)
+    assert "elapsed_s" in (refusal.fix or {})
+    assert refusal.retry_after_s == DEADLINE_RETRY_AFTER_S
+
+
+async def test_the_shutdown_closes_every_open_post_before_the_client_closes() -> None:
+    """At shutdown data-mcp's lifespan closes a background POST a foreground call
+    joined, which kept it open past its background caller, so no POST is left running
+    when the upstream client closes. The foreground call refuses, retryable."""
+    apis = _ApisAnswersAfter(5.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+
+        async def background(on_sent: Callable[[], None]) -> ToolResult:
+            result = await get_data_mint._post_mint(
+                upstream,
+                _REQUEST_BODY,
+                spec_id="spec",
+                settings=_settings(),
+                deadline=CallDeadline.after(60.0),
+                admission="background",
+                on_sent=on_sent,
+            )
+            assert isinstance(result, ToolResult)
+            return result
+
+        async with asyncio.timeout(5):
+            async with data_mcp_lifespan(mcp):
+                await get_data_mint.posted_in_background(background, spec_id="spec")
+                foreground = asyncio.create_task(
+                    get_data_mint._post_mint(
+                        upstream,
+                        _REQUEST_BODY,
+                        spec_id="spec",
+                        settings=_settings(),
+                        deadline=CallDeadline.after(60.0),
+                    )
+                )
+                while not any(
+                    post.waiting == 2 for post in get_data_mint._open_mint_posts.values()
+                ):
+                    await asyncio.sleep(0.01)
+            assert not get_data_mint._open_mint_posts
+            closed_before_the_client = apis.closed
+            refused = await foreground
+
+    assert closed_before_the_client == 1
+    assert isinstance(refused, ToolResult)
+    assert (refused.structured_content or {})["code"] == "service_unavailable"
+
+
+@pytest.mark.parametrize("waiting", ["joined", "queued"])
+async def test_the_shutdown_leaves_no_call_to_post_after_it(waiting: str) -> None:
+    """At shutdown data-mcp's lifespan closes a POST whose body was not yet written out,
+    which frees its ledger slot. The calls it wakes send nothing after the drain: a
+    call joined to that POST (`joined`) and one queued for the slot it held (`queued`)
+    each refuse `mint_not_sent`, retryable, as its sender does."""
+    apis = _ApisAnswersAfter(5.0, write_after_s=5.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            async with data_mcp_lifespan(mcp):
+                sender = _post_mint_within(upstream, 5.0)
+                while apis.posts == 0:
+                    await asyncio.sleep(0.01)
+                if waiting == "joined":
+                    other = _post_mint_within(upstream, 5.0)
+                    while not any(
+                        post.waiting == 2 for post in get_data_mint._open_mint_posts.values()
+                    ):
+                        await asyncio.sleep(0.01)
+                else:
+                    other = _post_mint_within(upstream, 5.0, body={"input": {"spec_id": "other"}})
+                    while not get_data_mint._mint_ledger._queue:
+                        await asyncio.sleep(0.01)
+            await asyncio.wait({sender, other}, timeout=0.5)
+            posts_after_the_drain = apis.posts
+            # A call that posted again waits on that POST: end it.
+            other.cancel()
+            ended = await asyncio.gather(sender, other, return_exceptions=True)
+
+    assert posts_after_the_drain == 1
+    for result in ended:
+        assert isinstance(result, ToolResult), result
+        refusal = result.structured_content or {}
+        assert refusal["code"] == "service_unavailable"
+        assert refusal["retry_mode"] == "retry_after_delay"
+        assert "elapsed_s" not in refusal["fix"]
+    assert not get_data_mint._open_mint_posts
+    assert not get_data_mint._mint_ledger._held
+
+
+async def test_a_call_after_the_shutdown_posts_nothing_until_the_lifespan_starts_again() -> None:
+    """A call that reaches `_post_mint` after data-mcp's lifespan has shut down, before
+    the next one starts, sends no POST, since the upstream client closes after the
+    drain: it refuses `mint_not_sent`, retryable. Once the lifespan starts again, calls
+    post."""
+    apis = _ApisAnswersAfter(0.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            async with data_mcp_lifespan(mcp):
+                pass
+            refused = await _post_mint_within(upstream, 5.0)
+            posts_after_the_drain = apis.posts
+            async with data_mcp_lifespan(mcp):
+                answered = await _post_mint_within(upstream, 5.0)
+
+    assert posts_after_the_drain == 0
+    assert isinstance(refused, ToolResult)
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["retry_mode"] == "retry_after_delay"
+    assert "elapsed_s" not in refusal["fix"]
+    assert isinstance(answered, httpx2.Response)
+    assert answered.status_code == 200
+    assert apis.posts == 1
+
+
+async def test_a_background_call_whose_mint_the_drain_closes_unwritten_refuses_not_sent() -> None:
+    """data-mcp's lifespan cancels a background mint whose POST was not yet written out,
+    while its caller waits in `posted_in_background` and nothing cancels the caller. The
+    caller refuses `mint_not_sent`, retryable, as a call made after the drain does."""
+    mint_started = asyncio.Event()
+
+    async def unwritten(on_sent: Callable[[], None]) -> ToolResult:
+        del on_sent
+        mint_started.set()
+        await asyncio.Event().wait()
+        raise AssertionError("the drain cancels the mint before it answers")
+
+    async with data_mcp_lifespan(mcp):
+        caller = asyncio.create_task(get_data_mint.posted_in_background(unwritten, spec_id="spec"))
+        await mint_started.wait()
+    (ended,) = await asyncio.gather(caller, return_exceptions=True)
+
+    assert isinstance(ended, ToolResult), ended
+    refusal = ended.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["retry_mode"] == "retry_after_delay"
+    assert "elapsed_s" not in refusal["fix"]
+
+
+class _ApisUnwindsWhenClosed(httpx2.AsyncBaseTransport):
+    """apis holding each mint POST open before its body is written out. A POST closed
+    under it sets `unwinding` and ends only once `unwind` is set, however often it is
+    cancelled meanwhile."""
+
+    def __init__(self) -> None:
+        self.posts = 0
+        self.posted = asyncio.Event()
+        self.unwinding = asyncio.Event()
+        self.unwind = asyncio.Event()
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        del request
+        self.posts += 1
+        self.posted.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.unwinding.set()
+            while not self.unwind.is_set():
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self.unwind.wait()
+            raise
+        raise AssertionError("the POST is held until it is closed")
+
+
+@pytest.mark.parametrize("late", ["background", "foreground"])
+async def test_a_call_made_while_the_shutdown_unwinds_a_post_neither_joins_it_nor_posts(
+    monkeypatch: pytest.MonkeyPatch, late: str
+) -> None:
+    """data-mcp's shutdown closes a background mint whose POST is not yet written out,
+    and the POST takes a while to unwind. A call of the same request made meanwhile
+    refuses `mint_not_sent`, retryable, at once: a background call does not answer
+    `joined` and a foreground call does not wait on the closing POST, and neither
+    posts."""
+    apis = _ApisUnwindsWhenClosed()
+    joined = asyncio.Event()
+    joined_outcome = get_data_mint._joined_outcome
+
+    async def joining(*args: Any, **kwargs: Any) -> Any:
+        joined.set()
+        apis.unwind.set()
+        return await joined_outcome(*args, **kwargs)
+
+    monkeypatch.setattr(get_data_mint, "_joined_outcome", joining)
+    answered: list[tuple[ToolResult | httpx2.Response, bool]] = []
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+
+        def call(*, admission: Admission, on_sent: Callable[[], None] | None = None) -> Any:
+            return get_data_mint._post_mint(
+                upstream,
+                _REQUEST_BODY,
+                spec_id="spec",
+                settings=_settings(),
+                deadline=CallDeadline.after(_DIRECT_DEADLINE_S),
+                admission=admission,
+                on_sent=on_sent,
+            )
+
+        def background(on_sent: Callable[[], None]) -> Any:
+            return call(admission="background", on_sent=on_sent)
+
+        async def made_while_unwinding() -> None:
+            await apis.unwinding.wait()
+            if late == "background":
+                answer = await get_data_mint.posted_in_background(background, spec_id="spec")
+            else:
+                answer = await call(admission=None)
+            answered.append((answer, apis.unwind.is_set()))
+            apis.unwind.set()
+
+        async with data_mcp_lifespan(mcp):
+            first = asyncio.create_task(
+                get_data_mint.posted_in_background(background, spec_id="spec")
+            )
+            await apis.posted.wait()
+            second = asyncio.create_task(made_while_unwinding())
+        await asyncio.gather(first, second)
+
+    ((answer, unwound_before),) = answered
+    assert isinstance(answer, ToolResult), answer
+    refusal = answer.structured_content or {}
+    assert refusal.get("code") == "service_unavailable", refusal
+    assert refusal["retry_mode"] == "retry_after_delay"
+    assert "elapsed_s" not in refusal["fix"]
+    assert (joined.is_set(), unwound_before) == (False, False)
+    assert apis.posts == 1
 
 
 @pytest.mark.parametrize("how", ["deadline", "cancelled"])
@@ -1230,7 +1624,7 @@ async def test_shutdown_closes_a_background_post_apis_has_not_answered() -> None
     await _background_call(apis, _StubStore(stored), answer=False)
 
     assert not apis.answered
-    assert not get_data_mint._background_mints
+    assert not _background_mints()
 
 
 @pytest.mark.parametrize("supplied", [False, True], ids=["client", "supplied"])
@@ -1248,7 +1642,7 @@ async def test_get_data_reports_progress_during_a_polled_mint(supplied: bool) ->
     async def progress_handler(progress: float, total: float | None, message: str | None) -> None:
         progress_reports.append((progress, total, message))
 
-    async with _client(handler) as upstream:
+    async with _client(answering_nodes(handler)) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             set_store(_StubStore(stored))
@@ -1482,7 +1876,7 @@ async def test_registry_fallback_reports_no_dropped_roles() -> None:
     )
 
     assert result.is_error is False
-    assert "no longer bound" not in text_of(result)
+    assert "did not restate" not in text_of(result)
 
 
 # Mint upstream failure
@@ -1612,7 +2006,9 @@ async def test_a_refused_mint_names_the_spec_and_places_it_was_minting(path: str
         "entities": {"observationAbout": ["africa"]},
     }
     assert result.structured_content["message"] == (
-        "The platform refused the requested data for 1 place."
+        f"The platform refused {stored.spec_id} for 1 place. One or more facet axes could"
+        " not be resolved. Facet axis 'unit' is unbound, no default policy is declared, and"
+        " no probed candidate has any observations. Repeating the request will not help."
     )
 
 
@@ -2206,7 +2602,7 @@ async def test_duplicate_dcids_across_a_region_and_its_member_are_deduped_before
 
 async def test_dropping_a_role_is_named_in_the_acknowledgement() -> None:
     stored = _stored_definition(
-        entities={"provider": ["country/FRA"], "recipient": ["country/TGO"]}
+        entities={"origin": ["country/FRA"], "destination": ["country/TGO"]}
     )
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -2219,7 +2615,7 @@ async def test_dropping_a_role_is_named_in_the_acknowledgement() -> None:
             return httpx2.Response(
                 200,
                 json=_manifest_response(
-                    spec_id=stored.spec_id, entities={"recipient": ["country/TGO"]}
+                    spec_id=stored.spec_id, entities={"destination": ["country/TGO"]}
                 ),
             )
         raise AssertionError(f"unexpected call to {request.url.path}")
@@ -2227,12 +2623,14 @@ async def test_dropping_a_role_is_named_in_the_acknowledgement() -> None:
     result = await _call_get_data(
         handler,
         _StubStore(stored),
-        {"spec_id": stored.spec_id, "scope": {"entities": {"recipient": ["Togo"]}}},
+        {"spec_id": stored.spec_id, "scope": {"entities": {"destination": ["Togo"]}}},
     )
 
     assert result.is_error is False
-    assert "provider" in text_of(result)
-    assert "no longer bound" in text_of(result)
+    assert (
+        "Note: this call's entities did not restate the providers the definition named,"
+        " so the new definition covers every provider."
+    ) in text_of(result).split("\n\n")
 
 
 async def test_an_open_role_the_scope_leaves_out_is_not_named_dropped() -> None:
@@ -2250,7 +2648,7 @@ async def test_an_open_role_the_scope_leaves_out_is_not_named_dropped() -> None:
     )
 
     assert result.is_error is False
-    assert "no longer bound" not in text_of(result)
+    assert "did not restate" not in text_of(result)
 
 
 async def test_explicit_empty_entities_map_does_not_warn_and_clears_entities() -> None:
@@ -2272,7 +2670,7 @@ async def test_explicit_empty_entities_map_does_not_warn_and_clears_entities() -
     )
 
     assert result.is_error is False
-    assert "no longer bound" not in text_of(result)
+    assert "did not restate" not in text_of(result)
     assert requests[0]["input"]["scope"]["entities"] == {}
 
 
@@ -2291,7 +2689,7 @@ async def test_remint_returns_the_manifests_own_spec_id_never_the_argument() -> 
     result = await _call_get_data(handler, _RecordingStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
-    assert new_spec_id in text_of(result)
+    assert _frame_ref(result)["spec_id"] == new_spec_id
     assert result.structured_content is not None
     assert result.structured_content["definition"]["spec_id"] == new_spec_id
 
@@ -2388,7 +2786,7 @@ async def test_remint_persist_failure_still_returns_the_result_with_a_warning() 
     result = await _call_get_data(handler, _PutFailsStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
-    assert new_spec_id in text_of(result)
+    assert _frame_ref(result)["spec_id"] == new_spec_id
     assert "could not confirm that the definition store holds it" in text_of(result)
 
 
@@ -2431,7 +2829,7 @@ async def test_remint_persist_past_its_deadline_reserve_degrades_the_same_way(
     result = await _call_get_data(handler, _SlowPutStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
-    assert new_spec_id in text_of(result)
+    assert _frame_ref(result)["spec_id"] == new_spec_id
     assert "could not confirm that the definition store holds it" in text_of(result)
     assert frame_remaining == [pytest.approx(30.05, abs=0.01)]
 
@@ -2574,7 +2972,7 @@ async def test_a_long_stat_var_list_is_left_out_of_the_result_and_read_back_whol
     assert structured["trace"]["family_member_count"] == member_count
     assert ("resolved_stat_vars" in structured["trace"]) is not omitted
     assert structured.get(STAT_VARS_OMITTED_KEY) == (member_count if omitted else None)
-    async with _client(handler) as upstream:
+    async with _client(answering_nodes(handler)) as upstream:
         client_holder.set_client(upstream)
         restored = await with_stat_var_list(structured)
     assert restored["trace"]["resolved_stat_vars"] == response["trace"]["resolved_stat_vars"]
@@ -2609,7 +3007,7 @@ async def test_a_composite_s_long_member_lists_are_left_out_of_the_result_and_re
     listed = [len(c["stat_vars"]) for c in structured["trace"]["components"]]
     assert listed == ([0, 0] if omitted else [bilateral, 16])
     assert structured.get(COMPONENT_STAT_VARS_OMITTED_KEY) == (bilateral + 16 if omitted else None)
-    async with _client(handler) as upstream:
+    async with _client(answering_nodes(handler)) as upstream:
         client_holder.set_client(upstream)
         restored = await with_stat_var_list(structured)
     assert restored["trace"]["components"] == response["trace"]["components"]
@@ -2627,7 +3025,7 @@ async def test_a_snapshot_listing_other_stat_vars_than_the_result_left_out_is_re
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json={"trace": {"resolved_stat_vars": _stat_var_entries(299)}})
 
-    async with _client(handler) as upstream:
+    async with _client(answering_nodes(handler)) as upstream:
         client_holder.set_client(upstream)
         with pytest.raises(ResourceError):
             await with_stat_var_list(result)
@@ -2654,10 +3052,12 @@ async def test_remint_identity_mismatch_refuses_rather_than_serving_an_unverifie
     assert result.structured_content["code"] == "capability_unavailable"
 
 
-# Resource links on a successful mint
+# Content blocks on a successful mint
 
 
-async def test_successful_mint_carries_a_text_block_first_then_one_resource_link() -> None:
+async def test_a_successful_mint_returns_one_text_block_and_names_the_frame_in_meta() -> None:
+    """The digest is the one content block; the frame is named in `_meta`, which the
+    public parent prints as the frame line."""
     stored = _stored_definition()
 
     result = await _call_get_data(
@@ -2667,35 +3067,11 @@ async def test_successful_mint_carries_a_text_block_first_then_one_resource_link
     )
 
     assert result.is_error is False
-    assert isinstance(result.content[0], TextContent)
-    resource_links = [b for b in result.content if isinstance(b, ResourceLink)]
-    assert len(resource_links) == 1
-    assert str(resource_links[0].uri) == (
-        f"dfo://artifact/{stored.spec_id}/cv_1/sha256:" + "1" * 64
-    )
+    assert [type(block) for block in result.content] == [TextContent]
+    assert _frame_ref(result) == {"spec_id": stored.spec_id, "content_version": "cv_1"}
 
 
-@pytest.mark.parametrize(
-    ("rendering", "title"),
-    [
-        ({"format": "parquet", "layout": "frame"}, "parquet artifact"),
-        ({"statistics": "series"}, "series statistics artifact"),
-    ],
-)
-def test_a_resource_link_title_names_its_artifact_once(
-    rendering: dict[str, Any], title: str
-) -> None:
-    response = _manifest_response(spec_id="spec_" + "a" * 32)
-    response["artifacts"][0].update(rendering=rendering)
-
-    (link,) = get_data_mint._artifact_resource_links(Manifest.model_validate(response))
-
-    assert link.title == title
-    # The link resolves to the JSON document holding the download URL.
-    assert link.mime_type == "application/json"
-
-
-async def test_a_sibling_rendering_gets_no_resource_link_and_leaves_the_manifest() -> None:
+async def test_a_sibling_rendering_is_left_out_of_the_manifest() -> None:
     stored = _stored_definition()
 
     result = await _call_get_data(
@@ -2705,16 +3081,12 @@ async def test_a_sibling_rendering_gets_no_resource_link_and_leaves_the_manifest
     )
 
     assert result.is_error is False
-    requested = "sha256:" + "1" * 64
-    resource_links = [b for b in result.content if isinstance(b, ResourceLink)]
-    assert [str(link.uri) for link in resource_links] == [
-        f"dfo://artifact/{stored.spec_id}/cv_1/{requested}"
-    ]
     assert result.structured_content is not None
+    requested = "sha256:" + "1" * 64
     assert [a["artifact_digest"] for a in result.structured_content["artifacts"]] == [requested]
 
 
-async def test_no_resource_link_carries_a_signed_url() -> None:
+async def test_no_content_block_carries_a_signed_url() -> None:
     stored = _stored_definition()
 
     result = await _call_get_data(
@@ -2727,19 +3099,6 @@ async def test_no_resource_link_carries_a_signed_url() -> None:
     for block in result.content:
         dumped = json.dumps(block.model_dump(mode="json"))
         assert "/links/should-not-leak" not in dumped
-        assert "/links/should-not-leak-either" not in dumped
-
-
-async def test_a_refusal_result_carries_no_resource_links() -> None:
-    async with Client(mcp) as client:
-        result = await client.call_tool(
-            "get_data",
-            {"spec_id": "spec_" + "a" * 32, "scope": {"entities": {"recipient": ["x" * 201]}}},
-            raise_on_error=False,
-        )
-
-    assert result.is_error is True
-    assert not any(isinstance(block, ResourceLink) for block in result.content)
 
 
 # No artifact URL leaks
@@ -3134,7 +3493,7 @@ async def test_a_frame_request_reads_the_frame_artifact_past_a_long_layout_one_l
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The mint asks for `layout: "frame"`, and of a manifest listing the long-layout
-    file under the same pair first, the frame file is the one linked. The frame
+    file under the same pair first, the frame file is the one the result names. The frame
     registered is the version's canonical frame."""
     monkeypatch.undo()  # remove this module's own autouse stub for this one test
     stored = _stored_definition()
@@ -3175,10 +3534,8 @@ async def test_a_frame_request_reads_the_frame_artifact_past_a_long_layout_one_l
         {"format": "parquet", "bundle": False, "layout": "frame"}
     ]
     assert fetched_digests == [digest_of(data)]
-    resource_links = [b for b in result.content if isinstance(b, ResourceLink)]
-    assert [str(link.uri) for link in resource_links] == [
-        f"dfo://artifact/{stored.spec_id}/{content_version}/{frame_digest}"
-    ]
+    assert result.structured_content is not None
+    assert [a["artifact_digest"] for a in result.structured_content["artifacts"]] == [frame_digest]
     assert (
         await frame_store.get(FrameRef(spec_id=stored.spec_id, content_version=content_version))
         is not None
@@ -3216,18 +3573,22 @@ async def test_statistics_are_fetched_and_rendered_in_the_digest(
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
             return httpx2.Response(200, json=mint)
-        if request.url.path == _NODES_PATH:
+        if request.url.path == NODES_PATH:
             assert json.loads(request.content)["dcids"] == [country["ref"]]
             return httpx2.Response(200, json={"nodes": [country]})
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id}, routes_nodes=True
+    )
 
     assert result.is_error is False
-    assert "MalariaGrantDisbursements" in text_of(result)
-    assert "first 1.0k (2015)" in text_of(result)
-    # The place a series is keyed on is named, with its dcid after it.
-    assert "recipient Kenya (country/KEN)" in text_of(result)
+    # The place bound in the identity is named by its label, and one series reads as
+    # its figure and period.
+    assert text_of(result).split("\n\n")[:2] == [
+        "The data on flows to Kenya, 2015, in US dollars.",
+        "US$1,000 (2015)",
+    ]
 
 
 @pytest.mark.parametrize("statistics_spent_their_share", [False, True])
@@ -3263,33 +3624,33 @@ async def test_a_breakdown_code_cell_is_named_by_its_label_and_a_label_cell_stay
         ]
 
     monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fake_fetch)
-    code = load_node_fixture("node_code")
+    held = {node["ref"]: node for node in map(load_node_fixture, ("node_code", "node_country"))}
     node_requests: list[list[str]] = []
     mint = _manifest_response_with_statistics(spec_id=stored.spec_id, series_count=len(cells))
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
             return httpx2.Response(200, json=mint)
-        if request.url.path == _NODES_PATH:
+        if request.url.path == NODES_PATH:
             dcids = json.loads(request.content)["dcids"]
             node_requests.append(dcids)
-            entries = [
-                code if dcid == code["ref"] else {"ref": dcid, "status": "not_held"}
-                for dcid in dcids
-            ]
+            entries = [held.get(dcid, {"ref": dcid, "status": "not_held"}) for dcid in dcids]
             return httpx2.Response(200, json={"nodes": entries})
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id}, routes_nodes=True
+    )
 
     assert result.is_error is False
     text = text_of(result)
-    assert (
-        "stat_var_crsPurpose civilian peace-building, conflict prevention and resolution "
-        "(CRSPurposeCode15220) · " in text
-    )
-    assert "stat_var_crsPurpose agriculture · " in text
-    # Codes and places are read in batches of their own.
+    assert text.split("\n\n")[1].splitlines() == [
+        "civilian peace-building, conflict prevention and resolution (CRSPurposeCode15220):"
+        " US$1,000 (2015)",
+        "agriculture: US$1,000 (2015)",
+    ]
+    # The identity's place is read once, with the digest's other refs; the codes in a
+    # batch of their own.
     assert sorted(node_requests) == [list(cells), ["country/KEN"]]
 
 
@@ -3343,7 +3704,7 @@ async def test_a_label_read_fault_is_a_warning_only_when_the_answer_was_invalid(
     assert [record.levelno for record in caplog.records] == levels
 
 
-async def test_a_statistics_fetch_failure_degrades_to_a_count_only_line(
+async def test_a_statistics_fetch_failure_says_the_figures_could_not_be_fetched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stored = _stored_definition()
@@ -3357,8 +3718,7 @@ async def test_a_statistics_fetch_failure_degrades_to_a_count_only_line(
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
-    assert "could not fetch or decode" in text_of(result)
-    assert "MalariaGrantDisbursements" not in text_of(result).split("Statistics:")[-1]
+    assert STATISTICS_UNFETCHED in text_of(result).split("\n\n")
 
 
 async def test_statistics_past_the_cap_never_fetches(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3371,15 +3731,20 @@ async def test_statistics_past_the_cap_never_fetches(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fake_fetch)
 
-    handler = _mint_only_handler(
-        200,
-        _manifest_response_with_statistics(spec_id=stored.spec_id, series_count=9),
-    )
+    response = _manifest_response_with_statistics(spec_id=stored.spec_id, series_count=9)
+    response["trace"] = {
+        "resolved_stat_vars": [
+            {"ref": f"dcid:Var{index}", "observation_count": 1} for index in range(9)
+        ]
+    }
+    handler = _mint_only_handler(200, response)
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
     assert calls == []
-    assert "9 series retrieved" in text_of(result)
+    # Over the cap, the digest says what the data is split by and names no series.
+    assert "The data is split by 9 measures." in text_of(result).split("\n\n")
+    assert "MalariaGrantDisbursements" not in text_of(result)
 
 
 # The call deadline: every step takes its bound from what remains of one deadline
@@ -3398,7 +3763,7 @@ async def test_a_direct_call_takes_its_deadline_from_settings(
     """An override between the 165s default and the 170s cap takes effect."""
     clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
-    monkeypatch.setattr(get_data_tool, "Settings", lambda: Settings(get_data_deadline_s=168.0))
+    settings.set(Settings(get_data_deadline_s=168.0))
     stored = _stored_definition()
     expires_at: list[float] = []
 
@@ -3426,7 +3791,7 @@ async def test_entity_resolution_past_its_share_of_the_deadline_refuses_before_m
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A 50.05s deadline leaves pre-mint work 0.05s before the 50s it must keep."""
-    monkeypatch.setattr(get_data_tool, "Settings", lambda: Settings(get_data_deadline_s=50.05))
+    settings.set(Settings(get_data_deadline_s=50.05))
     stored = _stored_definition()
     paths: list[str] = []
 
@@ -3654,7 +4019,7 @@ async def test_an_external_call_refuses_a_202_inside_42s_and_a_repeat_returns_th
         first_ended_at <= EXTERNAL_CALL_BUDGET.deadline_s - EXTERNAL_CALL_BUDGET.post_mint_reserve_s
     )
     assert second.is_error is False
-    assert stored.spec_id in text_of(second)
+    assert _frame_ref(second)["spec_id"] == stored.spec_id
     assert clock.now - second_started_at < 45.0
 
 
@@ -3901,7 +4266,7 @@ async def test_an_external_mint_waits_for_a_slot_a_running_post_frees(
         return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        async with _client(handler) as upstream:
+        async with _client(answering_nodes(handler)) as upstream:
             client_holder.set_client(upstream)
             async with Client(mcp) as client:
                 set_store(_StoreById(first, second))
@@ -3944,7 +4309,7 @@ async def test_a_call_waiting_for_a_slot_opens_no_post_for_others_to_join(
             await release.wait()
         return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
 
-    async with _client(handler) as upstream:
+    async with _client(answering_nodes(handler)) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as direct:
             direct_context = contextvars.copy_context()
@@ -3987,7 +4352,7 @@ async def test_a_post_sent_that_breaks_unanswered_keeps_its_slot_and_ends_the_wa
         return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        async with _client(handler) as upstream:
+        async with _client(answering_nodes(handler)) as upstream:
             client_holder.set_client(upstream)
             async with Client(mcp) as client:
                 set_store(_StoreById(holder, wanted))
@@ -4060,7 +4425,7 @@ async def test_a_mint_post_cancelled_frees_its_slot_only_when_nothing_was_sent(
         raise AssertionError("the POST is cancelled first")
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        async with _client(handler) as upstream:
+        async with _client(answering_nodes(handler)) as upstream:
             posting = asyncio.create_task(
                 get_data_mint._post_mint(
                     upstream,
@@ -4101,7 +4466,7 @@ async def test_a_mint_post_that_fails_frees_its_slot_only_when_its_write_never_b
         raise failure("failed", request=request)
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        async with _client(handler) as upstream:
+        async with _client(answering_nodes(handler)) as upstream:
             refused = await get_data_mint._post_mint(
                 upstream,
                 {"input": {"kind": "spec_id", "spec_id": spec_id}},
@@ -4158,7 +4523,7 @@ async def test_a_call_waiting_for_a_slot_joins_a_post_of_its_request_that_opens_
             )
         )
 
-    async with _client(handler) as upstream:
+    async with _client(answering_nodes(handler)) as upstream:
         async with asyncio.timeout(4.0):
             with use_call_budget(EXTERNAL_CALL_BUDGET):
                 holding = post(upstream, holder_body)
@@ -4197,7 +4562,7 @@ async def test_a_call_that_joined_a_post_never_sent_waits_only_what_is_left_of_i
         clock.now += 4.8
         raise httpx2.ConnectError("refused", request=request)
 
-    async with _client(handler) as upstream:
+    async with _client(answering_nodes(handler)) as upstream:
         with use_call_budget(EXTERNAL_CALL_BUDGET):
             waiting = asyncio.create_task(
                 get_data_mint._post_mint(
@@ -4253,7 +4618,7 @@ async def test_a_slot_won_too_late_to_mint_is_given_back(
         return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        async with _client(handler) as upstream:
+        async with _client(answering_nodes(handler)) as upstream:
             client_holder.set_client(upstream)
             async with Client(mcp) as client:
                 set_store(_StoreById(holder, wanted))
@@ -4710,7 +5075,7 @@ async def _call_get_data_in_one_process(
     handler: Handler, store: Any, calls: list[dict[str, object]]
 ) -> list[CallToolResult]:
     """Every call in `calls`, in order, against one data-mcp server session."""
-    async with _client(handler) as upstream:
+    async with _client(answering_nodes(handler)) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             set_store(store)
@@ -5045,8 +5410,9 @@ async def test_a_file_apis_lists_only_as_incomplete_is_read_under_its_own_digest
     assert [
         [warning["code"] for warning in content["warnings"]] for content in contents if content
     ] == [[], [get_data_mint.INCOMPLETE_METADATA_WARNING], []]
-    assert get_data_mint.INCOMPLETE_METADATA_WARNING in text_of(results[1])
-    assert get_data_mint.INCOMPLETE_METADATA_WARNING not in text_of(results[2])
+    incomplete = get_data_mint._incomplete_metadata_warning().message
+    assert incomplete in text_of(results[1])
+    assert incomplete not in text_of(results[2])
 
 
 async def test_a_sole_contributor_summed_call_returns_the_raw_frame_without_error(
@@ -5522,7 +5888,7 @@ async def _mint_recorded_root(
     handler: Handler, stored: StoredDefinition, record: MintRecord
 ) -> RootMint | QueuedOperation | ToolResult:
     """`mint_recorded_root` for `record` against `handler` as apis."""
-    async with _client(handler) as upstream:
+    async with _client(answering_nodes(handler)) as upstream:
         client_holder.set_client(upstream)
         set_store(_StubStore(stored))
         return await get_data_mint.mint_recorded_root(record, deadline=CallDeadline.after(165.0))
@@ -5967,8 +6333,7 @@ async def test_a_typed_and_a_plain_read_of_one_mint_are_two_frames(
             (upstream.content_version, upstream.digest_by_rendering[True]),
         ]
     )
-    typed_text = text_of(results[order.index(True)])
-    assert f"content_version={typed_ref.content_version}" in typed_text
+    assert _frame_ref(results[order.index(True)])["content_version"] == typed_ref.content_version
     plain_frame = await frame_store.get(plain_ref)
     typed_frame = await frame_store.get(typed_ref)
     assert plain_frame is not None
@@ -6156,6 +6521,45 @@ class _FlowMint:
         return next(data for data in self.artifacts.values() if digest_of(data) == artifact_digest)
 
 
+class _MisshapenTotalsMint(_FlowMint):
+    """`_FlowMint` whose cut lists its left-out totals as a mapping, not a list."""
+
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
+        response = super().handler(request)
+        body = json.loads(response.content)
+        body["trace"] = {"party_totals_left_out": {"financingProvider": ["G7"]}}
+        return httpx2.Response(200, json=body)
+
+
+async def test_a_mint_whose_left_out_totals_are_misshapen_refuses_without_their_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The refusal counts the fields that did not match; pydantic's text, the values it
+    read and its docs link stay out of the message and `fix`."""
+    monkeypatch.undo()  # the real `materialise_and_register`
+    stored = _stored_definition(**_FLOW_OPEN_PROVIDER)
+    upstream = _MisshapenTotalsMint(spec_id=stored.spec_id)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
+    set_frame_store(InMemoryMaterialisationStore())
+
+    (result,) = await _call_get_data_in_one_process(
+        upstream.handler,
+        _StubStore(stored),
+        [{"spec_id": stored.spec_id, "without_party_totals": True}],
+    )
+
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "upstream_error"
+    detail = result.structured_content["fix"]["detail"]
+    assert detail == "1 field in the mint response did not match the shape this service expects"
+    shown = json.dumps(result.structured_content) + "".join(
+        block.text for block in result.content if isinstance(block, TextContent)
+    )
+    for leaked in ("G7", "financingProvider", "pydantic", "input_value", "validation error"):
+        assert leaked not in shown
+
+
 async def test_a_frame_without_party_totals_is_dfo_apis_cut_version_held_and_served_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -6224,9 +6628,8 @@ async def test_a_frame_without_party_totals_is_dfo_apis_cut_version_held_and_ser
     }
     # The digest names the totals the manifest's trace lists, on the fresh mint and the hit.
     for result in (left_out, left_out_again):
-        assert (
-            "Left out of the frame: 2 group totals on financingProvider (DACTotal, G7)"
-            in text_of(result)
+        assert "Left out of the frame: 2 group totals among providers (DACTotal and G7)" in text_of(
+            result
         )
     assert "Left out of the frame" not in text_of(with_totals)
 
@@ -6770,7 +7173,6 @@ def test_a_refusal_names_a_place_by_its_label_and_only_counts_one_without() -> N
 
 # Warning refs: every warning's refs labelled by one node lookup
 
-_NODES_PATH = "/api/graph/nodes"
 
 # Two warnings naming three distinct refs between them, `country/KEN` in both, and one
 # naming none.
@@ -6785,9 +7187,9 @@ _REF_WARNINGS: list[dict[str, Any]] = [
     {
         "code": "deflator_missing_omitted",
         "severity": "warn",
-        "message": "It left out 3 entities.",
+        "message": "It left out 2 entities.",
         "omitted_entity_years": {
-            "count": 3,
+            "count": 2,
             "entities": [
                 {"ref": "dcid:country/KEN", "years": ["2004"]},
                 {"ref": "dcid:country/TCD", "years": ["2010-2012"]},
@@ -6828,7 +7230,7 @@ def _ref_warnings_handler(
         if request.url.path == "/api/datasets":
             on_mint()
             return httpx2.Response(200, json=payload)
-        if request.url.path == _NODES_PATH:
+        if request.url.path == NODES_PATH:
             node_requests.append(json.loads(request.content)["dcids"])
             response = nodes(request)
             return response if isinstance(response, httpx2.Response) else await response
@@ -6863,21 +7265,88 @@ async def test_every_warnings_refs_are_labelled_by_one_node_lookup() -> None:
         _ref_warnings_handler(stored.spec_id, _labelled_nodes, node_requests),
         _StubStore(stored),
         {"spec_id": stored.spec_id},
+        routes_nodes=True,
     )
 
     assert result.is_error is False
     assert node_requests == [["country/KEN", "country/UGA", "country/TCD"]]
     text = text_of(result)
-    assert "Series at another frequency: Kenya, Uganda." in text
-    assert "Entities left out: Kenya (2004), country/TCD (2010-2012), and 1 more." in text
+    assert "Series at another frequency: Kenya and Uganda." in text
+    assert "Entities left out: Kenya (2004) and country/TCD (2010-2012)." in text
     # The harness copies the returned messages into card warnings.
     assert _returned_warnings(result) == _with_messages(
         "2 of 14 series report at a different frequency. "
-        "Series at another frequency: Kenya, Uganda.",
-        "It left out 3 entities. "
-        "Entities left out: Kenya (2004), country/TCD (2010-2012), and 1 more.",
+        "Series at another frequency: Kenya and Uganda.",
+        "It left out 2 entities. Entities left out: Kenya (2004) and country/TCD (2010-2012).",
         "Fell back.",
     )
+
+
+async def test_a_mint_with_hundreds_of_long_warnings_succeeds_with_them_counted() -> None:
+    """300 warnings of 2,500 characters, about 750 KB, which the returned manifest keeps
+    whole. Printed in full in the digest as well, they would carry the result past
+    `MAX_RESULT_BYTES` and the call would be refused as `over_ceiling`."""
+    stored = _stored_definition()
+    payload = _manifest_response(spec_id=stored.spec_id)
+    payload["warnings"] = [
+        {
+            "code": ("date_coverage_partial", "slot_defaulted")[i % 2],
+            "severity": "warn",
+            "message": f"Warning {i}.".ljust(2_500, "x"),
+        }
+        for i in range(300)
+    ]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=payload)
+        raise AssertionError(f"unexpected call to {request.url.path}")
+
+    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+
+    assert result.is_error is False
+    sections = text_of(result).split("\n\n")
+    shown = [section for section in sections if section.startswith("Warning ")]
+    assert sum(len(section) for section in shown) <= NOTE_CHAR_BUDGET
+    # Warnings 0 and 1 fit the character budget, one of each code.
+    assert shown == [message.ljust(2_500, "x") for message in ("Warning 0.", "Warning 1.")]
+    assert sections[-1] == "And 298 more warnings."
+    assert len(_returned_warnings(result)) == 300
+
+
+async def test_the_group_totals_left_out_of_the_frame_are_named_by_label() -> None:
+    stored = _stored_definition()
+    payload = _manifest_response(spec_id=stored.spec_id)
+    payload["trace"] = {
+        "party_totals_left_out": [{"role": "financingProvider", "entities": ["GroupOfSeven"]}]
+    }
+    node_requests: list[list[str]] = []
+
+    def nodes(request: httpx2.Request) -> httpx2.Response:
+        node_requests.append(json.loads(request.content)["dcids"])
+        country = load_node_fixture("node_country")
+        entries = [
+            {**country, "ref": dcid, "label": "G7"}
+            if dcid == "GroupOfSeven"
+            else {"ref": dcid, "status": "not_held"}
+            for dcid in node_requests[-1]
+        ]
+        return httpx2.Response(200, json={"nodes": entries})
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=payload)
+        if request.url.path == NODES_PATH:
+            return nodes(request)
+        raise AssertionError(f"unexpected call to {request.url.path}")
+
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id}, routes_nodes=True
+    )
+
+    assert result.is_error is False
+    assert "GroupOfSeven" in node_requests[0]
+    assert "Left out of the frame: 1 group total among providers (G7);" in text_of(result)
 
 
 @pytest.mark.parametrize(
@@ -6893,12 +7362,16 @@ async def test_every_warnings_refs_are_labelled_by_one_node_lookup() -> None:
         # The mint answers with 3.05s of the call deadline left, so the label read, which
         # must leave 3s unspent, gets 0.05s: its request is sent and cut unanswered.
         (_never_answers, get_data_mint._STATISTICS_RESERVE_S + 0.05),
+        # With the whole call deadline left, the read still stops at its own wait cap.
+        (_never_answers, None),
     ],
-    ids=["refused", "unparsable", "past_its_reserve"],
+    ids=["refused", "unparsable", "past_its_reserve", "past_its_wait_cap"],
 )
 async def test_a_failed_label_lookup_names_the_warnings_refs_bare(
     monkeypatch: pytest.MonkeyPatch, nodes: Handler, seconds_left: float | None
 ) -> None:
+    # A short cap, so the hung route stops inside the guard below.
+    monkeypatch.setattr(get_data_mint, "LABELS_READ_DEADLINE_S", 0.05)
     clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
@@ -6915,17 +7388,18 @@ async def test_a_failed_label_lookup_names_the_warnings_refs_bare(
             _ref_warnings_handler(stored.spec_id, nodes, node_requests, on_mint=on_mint),
             _StubStore(stored),
             {"spec_id": stored.spec_id},
+            routes_nodes=True,
         )
 
     assert result.is_error is False
     assert len(node_requests) == 1
     text = text_of(result)
-    assert "Series at another frequency: country/KEN, country/UGA." in text
-    assert "Entities left out: country/KEN (2004), country/TCD (2010-2012), and 1 more." in text
+    assert "Series at another frequency: country/KEN and country/UGA." in text
+    assert "Entities left out: country/KEN (2004) and country/TCD (2010-2012)." in text
     assert _returned_warnings(result) == _with_messages(
         "2 of 14 series report at a different frequency. "
-        "Series at another frequency: country/KEN, country/UGA.",
-        "It left out 3 entities. "
-        "Entities left out: country/KEN (2004), country/TCD (2010-2012), and 1 more.",
+        "Series at another frequency: country/KEN and country/UGA.",
+        "It left out 2 entities. "
+        "Entities left out: country/KEN (2004) and country/TCD (2010-2012).",
         "Fell back.",
     )

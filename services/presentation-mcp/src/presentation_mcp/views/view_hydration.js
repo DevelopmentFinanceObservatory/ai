@@ -7,13 +7,16 @@
 // message from the host before Prefab does and edits `event.data` in place.
 //
 // A result can also arrive with no shell to draw: claude.ai drops
-// `structuredContent` from some results (anthropics/claude-ai-mcp#1158). The
-// script then reads the component again through the host and hands Prefab
-// that result in place of the broken one, or, where it cannot, a notice.
+// `structuredContent` and `_meta` from some results
+// (anthropics/claude-ai-mcp#1158). The script then reads the component again
+// through the host, pinned by `_meta`, `structuredContent`, the lead's text or
+// the call's arguments, and hands Prefab that result in place of the broken
+// one, or, where it cannot, a notice.
 //
 // `theme.py` replaces the config placeholder below with a JSON object:
 //   viewStateKey      the `_meta` key whose object merges into the view's state
-//   viewShellKey      the `_meta` key a re-read's reply may carry its shell under
+//   viewShellKey      the `_meta` key a result carries its shell under
+//   componentKey      the `_meta` key naming a result's `{component_id, revision}`
 //   reread            the call that reads a stored component, on the surface the
 //                     page was read from: `tool`, `id` (the argument taking the
 //                     component id), and `extra` (the arguments sent beside it)
@@ -69,15 +72,27 @@
     Object.assign(content.state, incoming);
   };
 
-  // Everything a tool result needs before Prefab parses it.
-  const prepareResult = (params) => {
-    dropNulls(params, true);
-    mergeViewState(params);
-  };
-
   const hasView = (params) =>
     isObject(params.structuredContent) &&
     isObject(params.structuredContent.view);
+
+  // DFO sends a result's shell in `_meta[viewShellKey]` and leaves
+  // `structuredContent` empty, since a client that does not draw views sends
+  // `structuredContent` to its model in place of the text. Prefab draws from
+  // `structuredContent`, so the shell moves there.
+  const liftViewShell = (params) => {
+    const shell = isObject(params._meta)
+      ? params._meta[DFO.viewShellKey]
+      : undefined;
+    if (!hasView(params) && isObject(shell)) params.structuredContent = shell;
+  };
+
+  // Everything a tool result needs before Prefab parses it.
+  const prepareResult = (params) => {
+    dropNulls(params, true);
+    liftViewShell(params);
+    mergeViewState(params);
+  };
 
   // Tool results the script hands Prefab itself. Its own listener passes
   // them through untouched.
@@ -94,33 +109,53 @@
   const deliverNotice = () =>
     deliver({ content: [], structuredContent: structuredClone(DFO.notice) });
 
-  // The `component_id` and `revision` of the payload, the JSON text block
-  // that write_component and describe_component results carry in `content`.
-  const pinFromContent = (content) => {
+  // The `component_id` and `revision` a write_component or describe_component
+  // result names in `_meta[componentKey]`.
+  const pinFromMeta = (meta) => {
+    const pin = isObject(meta) ? meta[DFO.componentKey] : undefined;
+    if (
+      isObject(pin) &&
+      typeof pin.component_id === "string" &&
+      Number.isInteger(pin.revision)
+    ) {
+      return { component_id: pin.component_id, revision: pin.revision };
+    }
+    return null;
+  };
+
+  // The `component_id` and `revision` a result's `structuredContent` names at
+  // its top level.
+  const pinFromStructured = (structured) => {
+    if (
+      isObject(structured) &&
+      typeof structured.component_id === "string" &&
+      Number.isInteger(structured.revision)
+    ) {
+      return {
+        component_id: structured.component_id,
+        revision: structured.revision,
+      };
+    }
+    return null;
+  };
+
+  // A fallback for a host bug: claude.ai drops both `structuredContent` and
+  // `_meta` from a result it replays after a conversation reload
+  // (anthropics/claude-ai-mcp#1158), leaving only the text. The chart's lead
+  // names its revision as `cmp_1`, revision 3 in backticks, written by
+  // `common.mcp.component_pin.component_pin` alone, and the first such pin in
+  // the text is read here. Delete this fallback once claude.ai replays full
+  // results.
+  const TEXT_PIN = /`([^`\s]+)`, revision (\d+)/;
+
+  const pinFromText = (content) => {
     if (!Array.isArray(content)) return null;
     for (const block of content) {
-      if (
-        !isObject(block) ||
-        block.type !== "text" ||
-        typeof block.text !== "string"
-      )
-        continue;
-      if (!block.text.startsWith("{")) continue;
-      let payload;
-      try {
-        payload = JSON.parse(block.text);
-      } catch {
-        continue;
-      }
-      if (
-        isObject(payload) &&
-        typeof payload.component_id === "string" &&
-        Number.isInteger(payload.revision)
-      ) {
-        return {
-          component_id: payload.component_id,
-          revision: payload.revision,
-        };
+      if (!isObject(block) || block.type !== "text") continue;
+      if (typeof block.text !== "string") continue;
+      const match = TEXT_PIN.exec(block.text);
+      if (match !== null) {
+        return { component_id: match[1], revision: Number(match[2]) };
       }
     }
     return null;
@@ -203,12 +238,6 @@
       deliverNotice();
       return;
     }
-    // `/mcp`'s `describe` declares no view, so the server drops its
-    // `structuredContent` and carries the shell in `_meta` instead.
-    const shell = isObject(result._meta)
-      ? result._meta[DFO.viewShellKey]
-      : undefined;
-    if (!hasView(result) && isObject(shell)) result.structuredContent = shell;
     prepareResult(result);
     if (hasView(result)) deliver(result);
     else deliverNotice();
@@ -221,7 +250,10 @@
     const pin =
       params.isError === true
         ? null
-        : (pinFromContent(params.content) ?? pinFromArguments());
+        : (pinFromMeta(params._meta) ??
+          pinFromStructured(params.structuredContent) ??
+          pinFromText(params.content) ??
+          pinFromArguments());
     if (pin === null) deliverNotice();
     else reread(pin);
   };

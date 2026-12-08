@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.cards.records.text import CandidateReading, SearchReading, WindowReading
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 

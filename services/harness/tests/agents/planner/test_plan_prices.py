@@ -21,9 +21,9 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
@@ -63,11 +63,11 @@ from harness.plan.model.requirements import (
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    PIN_SOURCES_SLOT,
     SCOPE_UNREAD_BLOCK_KEY,
+    WINDOWED_PINS_SLOT,
     PinSource,
-    save_pin_sources,
     windowed_origins,
-    windowed_pins,
 )
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.records import GroupBy, Period, Reduction
@@ -340,7 +340,7 @@ class _Conversation:
     def identity(self, spec_id: str) -> Mapping[str, Any]:
         """The identity `spec_id` names: a copy's, one posted to data-mcp, or a
         block's on record."""
-        if (copied := windowed_pins(self.state).get(spec_id)) is not None:
+        if (copied := WINDOWED_PINS_SLOT.read(self.state).get(spec_id)) is not None:
             return copied.identity
         for posted in (*self.translation.posted, *self.fetch_search.posted):
             if posted["spec_id"] == spec_id:
@@ -378,7 +378,7 @@ async def _conversation(
     # The planner runs on the session state the fetch wrote.
     cast("Any", planner).state = ctx.state
     if shown:
-        save_pin_sources(
+        PIN_SOURCES_SLOT.write(
             planner.state,
             {
                 part["spec_id"]: PinSource(block=dict(part), settled=True, warnings=warnings)
@@ -533,7 +533,7 @@ async def test_a_plan_over_the_fetched_series_window_reuses_its_block() -> None:
     assert conversation.retrieved("us_oda") == series
     assert conversation.translation.posted == []
     assert conversation.translation.searched == 0
-    assert series not in windowed_pins(conversation.state)
+    assert series not in WINDOWED_PINS_SLOT.read(conversation.state)
     stated = statement(
         conversation.plan, to_origin=windowed_origins(conversation.state), alignments={}
     )
@@ -1272,7 +1272,7 @@ async def test_a_moved_pin_replaces_the_copy_it_held() -> None:
 
     await conversation.propose([_dataset(period=_OTHER_YEARS), _totals()])
 
-    assert set(windowed_pins(conversation.state)) == {conversation.retrieved("us_oda")}
+    assert set(WINDOWED_PINS_SLOT.read(conversation.state)) == {conversation.retrieved("us_oda")}
 
 
 async def test_a_later_round_of_the_entry_reuses_a_resolved_series() -> None:

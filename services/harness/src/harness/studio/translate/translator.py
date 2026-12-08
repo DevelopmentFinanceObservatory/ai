@@ -5,7 +5,11 @@ The translator reads the events a turn segment emits
 (`harness.turn.events`: a node done, the turn paused, the turn failed) and
 the graph's nodes' (`harness.agents.host.events`). A pause carries its kind and
 payload, which is everything `plan.proposed` / `elicitation.request` need,
-and the wire interrupt id the loop minted for it.
+and the wire interrupt id the loop minted for it. The request's budget emits
+one more (`harness.turn.budget.ModelSwitched`) when a model call misses its
+first-chunk deadline and the request switches to the fallback model. The
+running status line notes it until that model's response arrives, or a line
+opens to say it when none runs.
 
 Tool-call progress (`activity.step`, `component.created`) comes from the
 `RecordingExecutor` wrapper around the injected executor and the
@@ -82,11 +86,13 @@ from harness.graph.nodes.orchestrate import HAND_OFF_EDGES
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
 from harness.plan.model.plan import Plan as PlannerPlan
-from harness.plan.state.plan_slots import PLAN_STATE_KEY
+from harness.plan.state.plan_slots import PLAN_SLOT
 from harness.studio.translate.closing import closing_frames
 from harness.studio.translate.details import (
     CHART_TYPES,
     LINE_DETAIL_CAP,
+    MODEL_SWITCH_LABEL,
+    MODEL_SWITCH_NOTE,
     READING_ABOUT_DFO,
     READING_CANVAS,
     READING_DFO_HOLDINGS,
@@ -104,7 +110,6 @@ from harness.studio.translate.details import (
     cut_at_word,
     data_phrase,
     is_canvas_listing,
-    offered_text,
     plan_approved,
     plan_step_detail,
     search_limits,
@@ -133,6 +138,7 @@ from harness.studio.translate.retries import (
 )
 from harness.tools.call import HANDED_OFF
 from harness.tools.charts import cut_cards
+from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
     land_component as state_land_component,
@@ -213,8 +219,9 @@ class _StatusLine:
     note: str | None = None
 
 
-# The events a turn segment emits: the loop's own and the graph's nodes'.
-type SegmentEvent = GraphEvent | TurnEvent
+# The events a turn segment emits: the loop's own, the graph's nodes' and the
+# request budget's switch to the fallback model.
+type SegmentEvent = GraphEvent | TurnEvent | ModelSwitched
 
 # How many records each recorder held for the conversation when an event was
 # emitted, the executor's and the surface's (`None` with no surface), or
@@ -373,9 +380,6 @@ class Translator:
         # has closed yet, by step id: its wire step id, label, tool and the
         # monotonic time of its first report.
         self._running_plan_steps: dict[str, tuple[str, str, str, float]] = {}
-        # Each search part a result this segment offered a search with the
-        # user's words for (`retry_with_text`), as `_part_key` reads it.
-        self._offered_text: set[str] = set()
         self._streamed_text = False
         # Each open call's wire step id, label, arguments, monotonic start
         # and running detail, by call id.
@@ -454,7 +458,7 @@ class Translator:
                 # A `full` turn's conversation as its run closed on the reply
                 # (`harness.graph.nodes.orchestrate.carried_record`), handed on once
                 # the write that closed the turn committed.
-                self._conversation.turn_carried = carried
+                self._conversation.turn.carried = carried
             case NodeDone(node="orchestrate", label=label) if label in HAND_OFF_EDGES.values():
                 # A hand-off no `ToolsAnswered` drew: the response made the
                 # hand-off call alone.
@@ -469,6 +473,9 @@ class Translator:
                 frames.extend(self._agent_text(text))
             case ModelResponded(parts=parts):
                 frames.extend(self._agent_response(parts))
+                frames.extend(self._end_switch_note())
+            case ModelSwitched():
+                frames.extend(self._model_switched())
             case _:
                 frames.extend(self._plan_path_frames(event))
         return frames
@@ -492,14 +499,13 @@ class Translator:
                     if call.name in _PLAN_CALLS and place != runs:
                         continue
                     frames.extend(self._planner_call_status(call.name or ""))
+                frames.extend(self._end_switch_note())
             case PlannerAnswers(answers=answers, state=state, ended=ended):
                 runs = _running_plan_call([answer.name or "" for answer in answers])
                 for place, answer in enumerate(answers):
                     if answer.name == PROPOSE_PLAN:
                         frames.extend(
-                            self._proposal_answered(
-                                answer.response or {}, state.get(PLAN_STATE_KEY)
-                            )
+                            self._proposal_answered(answer.response or {}, PLAN_SLOT.read(state))
                         )
                     elif answer.name == PLAN_NAME and place == runs:
                         response = answer.response or {}
@@ -511,7 +517,7 @@ class Translator:
                             if response.get("outcome") == NOT_RUN
                             or (ended and response.get("outcome") != Outcome.OK.value)
                             else self._proposal_answered(
-                                _minimal_plan_answer(response), state.get(PLAN_STATE_KEY)
+                                _minimal_plan_answer(response), PLAN_SLOT.read(state)
                             )
                         )
                 if any(answer.name in _SKILL_READS for answer in answers):
@@ -527,7 +533,7 @@ class Translator:
                 # (`_node_done`).
                 self._pick_replan = pick
                 if not pick:
-                    self._conversation.turn_choice_baseline = {}
+                    self._conversation.turn.choice_baseline = {}
                 frames.extend(
                     self._open_status("Revising the plan" if revising else WORKING_ON_PLAN)
                 )
@@ -550,7 +556,7 @@ class Translator:
                 approved = plan_approved(
                     self._approving,
                     seq=self._conversation.next_seq(),
-                    baseline=self._conversation.turn_choice_baseline,
+                    baseline=self._conversation.turn.choice_baseline,
                 )
                 self._conversation.record_approved(approved)
                 frames.append(approved)
@@ -564,11 +570,11 @@ class Translator:
                 # named by its slot and its options by their labels, so a
                 # pick's replan keeps those rows' labels, and the row the
                 # user switched names the label it was switched from.
-                self._conversation.turn_choice_baseline = (
+                self._conversation.turn.choice_baseline = (
                     {
                         choice_id: choice_label
                         for choice_id, choice_label in (
-                            self._conversation.turn_choice_baseline.items()
+                            self._conversation.turn.choice_baseline.items()
                         )
                         if choice_id.startswith(plan_display.DECISION_CHOICE_PREFIX)
                     }
@@ -598,7 +604,7 @@ class Translator:
         """The plan step whose frame the card `record` wrote draws, as
         `make_charts` read it off the frame's registration
         (`ExecutorRecord.plan_step`): the wire id of the approved plan of its
-        revision (`ConversationState.turn_approved`) and the step's id. `None`
+        revision (`TurnDraft.approved`) and the step's id. `None`
         for a card on a frame of no plan step, and for one whose plan the turn
         approved no card of, as a frame registered in an earlier turn has."""
         step = record.plan_step
@@ -607,7 +613,7 @@ class Translator:
         approved = next(
             (
                 kept
-                for kept in self._conversation.turn_approved
+                for kept in self._conversation.turn.approved
                 if kept.get("revision") == step.revision
             ),
             None,
@@ -733,6 +739,28 @@ class Translator:
             return []
         self._status.note = None
         return [self._status_frame(self._status.detail or "")]
+
+    def _model_switched(self) -> list[ActivityStep]:
+        """Say on the running status line that the request switched to a faster
+        model (`MODEL_SWITCH_NOTE`), or open a line saying so
+        (`MODEL_SWITCH_LABEL`) when none runs. The note stays until the
+        fallback model's response arrives (`_end_switch_note`)."""
+        if self._status is None:
+            return self._open_status(MODEL_SWITCH_LABEL)
+        return self._note_status(MODEL_SWITCH_NOTE)
+
+    def _end_switch_note(self) -> list[ActivityStep]:
+        """End the switch's status when a model response arrives. A line
+        carrying `MODEL_SWITCH_NOTE` gets its own detail back, and the line
+        the switch opened (`MODEL_SWITCH_LABEL`) is completed. A line that is
+        closed or carries another note has nothing to end."""
+        if self._status is None:
+            return []
+        if self._status.label == MODEL_SWITCH_LABEL:
+            return self._close_status()
+        if self._status.note != MODEL_SWITCH_NOTE:
+            return []
+        return self._end_note()
 
     def _status_frame(self, detail: str) -> ActivityStep:
         assert self._status is not None
@@ -1068,7 +1096,7 @@ class Translator:
         (`harness.cards.units.changes.kept_card`). The encoding is the one `intent`, the card's
         written intent, fixes (`harness.cards.units.card.encoded`)."""
         c = self._conversation
-        blocks = ConversationBlocks(c.turn_specs, c.turns)
+        blocks = ConversationBlocks(c.turn.specs, c.turns)
         card = unit_card(component, lineage, blocks, total=total)
         if card is None:
             return None
@@ -1387,9 +1415,7 @@ class Translator:
                 measure_of(self._conversation, args.get("spec_id")) if name == "fetch" else None
             )
             label = tool_call_label(name, args, measure)
-            detail = call_detail(
-                name, args, offered=self._offered_text, retries=self._retries, calls=self._calls
-            )
+            detail = call_detail(name, args, retries=self._retries, calls=self._calls)
             frame = self._step(None, label, StepStatus.RUNNING, tool=name, detail=detail)
             self._open_calls[call.id or frame.step_id] = (
                 frame.step_id,
@@ -1524,8 +1550,6 @@ class Translator:
                 status, detail = StepStatus.FAILED, answer_failure(answer)
             else:
                 status, detail = call_outcome(response.name or "", args, answer)
-                if response.name == "search":
-                    self._offered_text |= offered_text(args, answer)
             # Studio closes a `pending` line only on a frame with a duration;
             # every other status closes it by itself.
             timed = (

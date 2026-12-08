@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, override
 
 import pytest
+from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode
 from harness.public_mcp.ops.answers import as_tool_result
 from harness.public_mcp.ops.executor import OpResult
@@ -124,12 +125,18 @@ def serve_recorded_release(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def envelope_of(result: Any) -> dict[str, Any]:
-    """The refusal envelope a model reads: the last line of the result's text. A
-    child's refusal `ChildExecutor` answers is read as a public tool of the child's
-    name answers it (`as_tool_result`)."""
+    """The refusal envelope of `result`: `code`, `retry_mode`, `fix` and
+    `retry_after_s` when set, from its `_meta` (`REFUSAL_META_KEY`), or from its
+    `structuredContent` where a result read before the public parent shapes it holds
+    them there alone. A child's refusal `ChildExecutor` answers is read as a public
+    tool of the child's name answers it (`as_tool_result`)."""
     if isinstance(result, OpResult):
         result = as_tool_result(result, tool=result.op, accepted=())
-    return json.loads(result.content[0].text.splitlines()[-1])
+    meta = (getattr(result, "meta", None) or {}).get(REFUSAL_META_KEY) or {}
+    stated = meta if "fix" in meta else getattr(result, "structured_content", None) or {}
+    return {
+        key: stated[key] for key in ("code", "retry_mode", "fix", "retry_after_s") if key in stated
+    }
 
 
 _DATA_FIXTURES = _SERVICES / "data-mcp" / "tests" / "fixtures"

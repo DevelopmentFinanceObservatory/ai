@@ -35,7 +35,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -59,14 +59,15 @@ from harness.plan.model.requirements import DatasetRequirement, UnsupportedOpera
 from harness.plan.search.envelope import readable_source
 from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
     PLAN_STATE_KEY,
-    alignments,
-    load_asks,
-    load_asks_across_years,
     windowed_origins,
 )
+from harness.plan.state.slot import Slot, tuple_of_list
 from harness.plan.terms.workflow import SelectedSource
-from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
 __all__ = [
     "PICKED_FIXES",
@@ -353,6 +354,9 @@ class ProviderChoice:
 # turn's transcript holds them for the readers of what the user answered
 # (`harness.agents.planner.call.Step`).
 SESSION_STEPS_KEY = "planner:draft_session_steps"
+SESSION_STEPS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    SESSION_STEPS_KEY, load=tuple_of_list
+)
 
 
 def session_steps(state: Mapping[str, Any]) -> tuple[SessionStep, ...]:
@@ -368,7 +372,7 @@ def session_steps(state: Mapping[str, Any]) -> tuple[SessionStep, ...]:
             name=held.get("name"),
             record=index,
         )
-        for index, held in enumerate(state.get(SESSION_STEPS_KEY) or ())
+        for index, held in enumerate(SESSION_STEPS_SLOT.read(state))
     )
 
 
@@ -377,7 +381,7 @@ def note_step(state: dict[str, Any], step: SessionStep) -> None:
     held = {"kind": step.kind, "call_id": step.call_id, "args": step.args, "body": dict(step.body)}
     if step.name is not None:
         held["name"] = step.name
-    state[SESSION_STEPS_KEY] = [*(state.get(SESSION_STEPS_KEY) or ()), held]
+    SESSION_STEPS_SLOT.write(state, [*SESSION_STEPS_SLOT.read(state), held])
 
 
 @dataclass(frozen=True)
@@ -433,7 +437,9 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
     session = cast(Any, state)
     view = CallSession(cast(PlannerCall, _SessionCall(session_steps(state), state)))
     previous = (
-        statement(plan, to_origin=windowed_origins(session), alignments=alignments(session))
+        statement(
+            plan, to_origin=windowed_origins(session), alignments=ALIGNMENTS_SLOT.read(session)
+        )
         if plan is not None
         else None
     )
@@ -513,10 +519,10 @@ class Readings:
         (`harness.agents.planner.reads.reading_pins.HeldReadings`), read from `state` when not
         given."""
         session = dict(state)
-        marked = set(load_asks_across_years(session))
+        marked = set(ASKS_ACROSS_YEARS_SLOT.read(session))
         asks = tuple(
             Ask(text=text, across_years=number in marked)
-            for number, text in enumerate(load_asks(session))
+            for number, text in enumerate(ASKS_SLOT.read(session))
         )
         held = held if held is not None else HeldReadings.from_state(session)
         parsed = held.readings
@@ -541,7 +547,7 @@ class Readings:
         record = stated_scope_record(session)
         words = record.readings.get(record.words) if record is not None else None
         return cls(
-            question=str(state.get(ORCHESTRATOR_BRIEF_KEY) or ""),
+            question=str(ORCHESTRATOR_BRIEF_SLOT.read(state) or ""),
             asks=asks,
             readings=found,
             picks={**combine_picks(state), **(picks or {})},

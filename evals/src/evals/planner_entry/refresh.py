@@ -95,14 +95,11 @@ def today() -> datetime.date:
 
 def asked(recording: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The searches `recording` made, as a replay compares them
-    (`entry.RecordedResolver`): parts, raw-text flag and context, and the question
-    of a raw-text search alone."""
+    (`entry.RecordedResolver`): parts and context."""
     return [
         {
             "parts": call.get("parts"),
-            "raw_text": call.get("raw_text"),
             "context": call.get("context"),
-            **({"question": call.get("question")} if call.get("raw_text") else {}),
         }
         for call in recording["searches"]
     ]

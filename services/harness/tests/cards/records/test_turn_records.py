@@ -492,21 +492,21 @@ def test_plan_record_loses_steps_then_measures_then_sources_before_any_decision(
 _KENYA = """\
 Search readings (oldest first):
 1. "aid by sector" no_data
-   warnings: retrieval_score_weak, time_text_not_parsed, !role_text_not_recognised, skills_not_matchable
+   warnings: time_text_not_parsed, !role_text_not_recognised
 2. "official development assistance by sector" definite spec_ab788eeca3bf5fc6bddb31cef15936e3
    Gross disbursements (nominal; US dollar) for official development assistance to Kenya, latest values, 1990 to 2024, according to OECD Creditor Reporting System (CRS). In 2024, the latest year with data, there are 1,852 observations across 1,852 series, covering 75 donors and 1 recipient. No year was named.
    wide
-   warnings: retrieval_score_weak, role_scope_defaulted
+   warnings: role_scope_defaulted
    fetched: 2982 observations, 1990\u20132024 · OECD Creditor Reporting System (CRS) · 2982 series
 3. "aid by sector" definite spec_171f6e6af278db843fb67e29ec117d20
    Gross disbursements (nominal; US dollar) for social infrastructure and services, economic infrastructure and services, productive sector, commodity aid and general programme assistance, multisector, humanitarian aid, administrative costs of donors, unallocated and unspecified, action relating to debt, and support for refugees and asylum seekers in donor countries for official development assistance to Kenya, latest values, 1990 to 2024, according to OECD Creditor Reporting System (CRS). In 2024, the latest year with data, there are 1,852 observations across 1,852 series, covering 75 donors and 1 recipient. No year was named.
    wide
-   warnings: retrieval_score_weak, role_scope_defaulted
+   warnings: role_scope_defaulted
    fetched: 2982 observations, 1990\u20132024 · OECD Creditor Reporting System (CRS) · 2982 series
 4. "official development assistance" definite spec_ab788eeca3bf5fc6bddb31cef15936e3
    Gross disbursements (nominal; US dollar) for official development assistance to Kenya, latest values, 1990 to 2024, according to OECD Creditor Reporting System (CRS). In 2024, the latest year with data, there are 1,852 observations across 1,852 series, covering 75 donors and 1 recipient. No year was named.
    wide
-   warnings: retrieval_score_weak, role_scope_defaulted
+   warnings: role_scope_defaulted
 Skills named (* = already read): oda-crs*, oda-concepts, oda-dataset-selection"""
 
 _FRANCE = """\
@@ -514,11 +514,10 @@ Search readings (oldest first):
 1. "bilateral official development assistance" candidates
    candidate spec_75ddf108608eadff0b7918ae26e529c7 Outbound official development assistance (ODA) from OECD-DAC countries on grant equivalent basis (united states dollars at constant prices) in France and Guatemala, 2018 to 2023, according to SDG Global Database. This series starts in 2018.
    candidate spec_8517f68e739983ff59327b2becb2d0f4 Net outbound official development assistance (ODA) from OECD-DAC countries (united states dollars at constant prices) in France and Guatemala, 2010 to 2023, according to SDG Global Database.
-   warnings: retrieval_score_weak, direction_discarded, query_qualifier_dropped
+   warnings: direction_discarded, query_qualifier_dropped
 2. "official development assistance" definite spec_4b23d29a5d384574e1a40d2ffb22e952
    Gross disbursements (nominal; US dollar) for official development assistance to Guatemala from France, 2010 to 2023, according to OECD Creditor Reporting System (CRS). In 2023, the latest year with data in the years asked, there are 15 observations across 15 series, covering 1 donor and 1 recipient. The question names 2010 to 2023. These counts are for 2023 alone.
    window 2010-2023 (requested); wide
-   warnings: retrieval_score_weak
    fetched: 14 observations, 2010\u20132023 · OECD Creditor Reporting System (CRS)
 Skills named (* = already read): oda-crs*"""
 
@@ -1708,8 +1707,7 @@ def test_readings_fold_the_oldest_first_and_keep_ids_and_blocking_codes() -> Non
 
     lines = text.splitlines()
     assert lines[1] == (
-        '1. "aid by sector" no_data; warnings: retrieval_score_weak, '
-        "time_text_not_parsed, !role_text_not_recognised, skills_not_matchable"
+        '1. "aid by sector" no_data; warnings: time_text_not_parsed, !role_text_not_recognised'
     )
     assert lines[2].startswith(
         '2. "official development assistance by sector" definite '
@@ -1815,11 +1813,8 @@ _LOOSE_BLOCK = {
         pytest.param(
             {"warnings": [_WEAK], "fetch": {"summary": "6 observations"}},
             False,
-            [
-                'The closest series to "aid for health" is a loose match: Health aid, 2015 to '
-                "2020 (US dollars, OECD CRS), with no donor or recipient detail."
-            ],
-            id="weak-and-fetched",
+            [],
+            id="a-weak-score-alone-marks-nothing",
         ),
         pytest.param(
             {"status": "definite", "departures": [_CLOSEST], "fetch": {"summary": "6"}},
@@ -1831,7 +1826,7 @@ _LOOSE_BLOCK = {
             id="closest-match-departure",
         ),
         pytest.param(
-            {"warnings": [_WEAK], "roles": ["destination"], "fetch": {"summary": "6"}},
+            {"departures": [_CLOSEST], "roles": ["destination"], "fetch": {"summary": "6"}},
             False,
             [
                 'The closest series to "aid for health" is a loose match: Health aid, 2015 to '
@@ -1840,7 +1835,11 @@ _LOOSE_BLOCK = {
             id="a-flow-side-is-bound",
         ),
         pytest.param(
-            {"warnings": [_WEAK], "open_axes": [{"column": "origin"}], "fetch": {"summary": "6"}},
+            {
+                "departures": [_CLOSEST],
+                "open_axes": [{"column": "origin"}],
+                "fetch": {"summary": "6"},
+            },
             False,
             [
                 'The closest series to "aid for health" is a loose match: Health aid, 2015 to '
@@ -1849,26 +1848,20 @@ _LOOSE_BLOCK = {
             id="a-flow-side-is-open",
         ),
         pytest.param(
-            {"warnings": [_WEAK]},
+            {"departures": [_CLOSEST]},
             True,
             [
                 'The closest series to "aid for health" is a loose match: Health aid, 2015 to '
                 "2020 (US dollars, OECD CRS), with no donor or recipient detail."
             ],
-            id="weak-and-planned",
+            id="closest-match-and-planned",
         ),
-        pytest.param({"warnings": [_WEAK]}, False, [], id="weak-and-unused"),
+        pytest.param({"departures": [_CLOSEST]}, False, [], id="closest-match-and-unused"),
         pytest.param(
-            {"status": "definite", "warnings": [_WEAK], "fetch": {"summary": "6"}},
-            True,
-            [],
-            id="weak-but-definite",
-        ),
-        pytest.param(
-            {"warnings": [_WEAK], "fetch": {"refusal_code": "empty_result"}},
+            {"departures": [_CLOSEST], "fetch": {"refusal_code": "empty_result"}},
             False,
             [],
-            id="weak-and-refused",
+            id="closest-match-and-refused",
         ),
         pytest.param({"fetch": {"summary": "6 observations"}}, False, [], id="a-close-match"),
     ],
@@ -1983,7 +1976,7 @@ def test_a_loose_match_states_what_its_series_lacks(
         "text": "health spending",
         "status": "chosen",
         "spec_id": "spec_h",
-        "warnings": [_WEAK],
+        "departures": [_CLOSEST],
         "asked_roles": asked_roles,
         "fetch": {"summary": "6 observations"},
     }
@@ -2000,7 +1993,7 @@ def test_a_loose_match_with_no_block_is_described_by_its_resolved_sentence() -> 
         "status": "chosen",
         "spec_id": "spec_h",
         "sentence": "Health aid, 2015 to 2020. US dollars · OECD CRS.",
-        "warnings": [_WEAK],
+        "departures": [_CLOSEST],
         "fetch": {"summary": "6 observations"},
     }
 

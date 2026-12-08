@@ -9,14 +9,15 @@ import itertools
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import pytest
-from analysis_mcp.digest.shared import result_warnings_block
+from analysis_mcp.digest.shared import LEAD_CHARS
 from analysis_mcp.frames.seed import seed_fixture_store
 from common.materialisation.stores.holder import get_store as get_frame_store
-from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
+from common.mcp.meta_keys import REFUSAL_META_KEY, RESULT_CAVEATS_META_KEY, STEPS_META_KEY
+from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline, use_call_deadline
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
@@ -27,17 +28,14 @@ from harness.public_mcp.ops.answers import refused_op
 from harness.public_mcp.ops.executor import OpExecutor, OpHandler, OpResult, note_write, op_result
 from harness.public_mcp.server.admission import AdmissionCost, PublicLimits
 from harness.public_mcp.server.middleware import public_tool
-from harness.public_mcp.tools.steps.run import (
-    STEPS_META_KEY,
-    StepResult,
-    plan_cost,
-    render_plan,
-    run_steps,
-)
-from harness.public_mcp.tools.steps.validate import validate_plan
+from harness.public_mcp.tools.chart import reply as chart_reply
+from harness.public_mcp.tools.steps import run as run_module
+from harness.public_mcp.tools.steps.run import StepResult, plan_cost, render_plan, run_steps
+from harness.public_mcp.tools.steps.validate import Plan, validate_plan
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
+from presentation_mcp.tools import ViewSupport
 from testkit.clock import until
 
 from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # the autouse fixture
@@ -116,7 +114,11 @@ class _Held:
                     content=[TextContent(type="text", text=f"{step} digest")],
                     structured_content={
                         **_frame_of(step),
-                        "warnings": [{"code": "reporters_summed"}],
+                        # A harness-only code never reaches a step line.
+                        "warnings": [
+                            {"code": "origin_catalogue_stale"},
+                            {"code": "reporters_summed"},
+                        ],
                     },
                 ),
             )
@@ -135,8 +137,14 @@ def _text(result: ToolResult) -> str:
     return block.text
 
 
+def _frame_line(step: str) -> str:
+    frame = _frame_of(step)
+    return f"Frame: spec_id={frame['spec_id']}, content_version={frame['content_version']}"
+
+
 def _envelope(result: ToolResult) -> dict[str, Any]:
-    return json.loads(_text(result).splitlines()[-1])
+    assert result.structured_content is not None
+    return result.structured_content
 
 
 class _NoteSchema(Catalogue):
@@ -193,10 +201,12 @@ async def test_every_problem_comes_back_and_nothing_runs(catalogue: Catalogue) -
     # A repeated id names each step that carries it by its place.
     assert ("steps[3]", "args.frame_ref", "request_invalid", "names") in found
     assert ("steps[5]", "id", "request_invalid", "duplicate") in found
-    assert list(envelope["fix"]["schemas"]) == ["rank", "top_n"]
+    # The listing holds each op's signature and `describe` its schema, so the
+    # refusal repeats neither.
+    assert "schemas" not in envelope["fix"]
     rank_problem = next(p for p in problems if (p["step"], p["field"]) == ("r", "args.rank_by"))
     assert f"r.args.rank_by: {rank_problem['say']}" in _text(result).splitlines()
-    assert rank_problem["signature"].startswith("rank(frame_ref: frame, rank_by: [str]")
+    assert "signature" not in rank_problem
     assert executor.calls == []
 
 
@@ -287,7 +297,7 @@ async def test_every_problem_of_a_step_whose_op_is_known_names_its_op(
     catalogue: Catalogue,
 ) -> None:
     """A step's own problems, an unexpected key or a malformed id, name its op as its
-    argument problems do, so each shows the op's signature."""
+    argument problems do."""
     plan = {"steps": [{"id": "Bad!", "op": "filter", "args": {"frame_ref": PAIR}, "x": 1}]}
 
     result = await run_steps(
@@ -297,7 +307,6 @@ async def test_every_problem_of_a_step_whose_op_is_known_names_its_op(
     problems = _envelope(result)["fix"]["problems"]
     assert {p["field"] for p in problems} == {"x", "id"}
     assert all(p["op"] == "filter" for p in problems), problems
-    assert all(p["signature"].startswith("filter(") for p in problems), problems
 
 
 @pytest.mark.parametrize("step_id", [["a"], {"a": 1}, 7])
@@ -440,9 +449,12 @@ async def test_steps_run_in_dependency_order_two_at_a_time(catalogue: Catalogue)
     assert held.sent["d"]["frame_ref"] == _frame_of("a")
     assert held.sent["c"]["frame_ref"] == OPS_PAIR
     text = _text(result)
-    assert text.startswith("run_steps: 4 ok.\n- a filter ok: a digest · spec_id=ops_")
-    assert "warnings: reporters_summed" in text.splitlines()[1]
-    assert "[d] filter:\nd digest" in text and "[a] filter:" not in text
+    # An all-ok plan opens with no count line, and each frame pair prints once.
+    assert text.startswith(f"- a (filter): a digest. {_frame_line('a')}\n")
+    assert "run_steps:" not in text
+    assert "reporters_summed" not in text and "origin_catalogue_stale" not in text
+    assert f"[d]\nd digest\n{_frame_line('d')}" in text and "[a]" not in text
+    assert all(text.count(_frame_line(step)) == 1 for step in "abcd")
     assert result.is_error is False
 
 
@@ -470,9 +482,24 @@ async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Cata
             "state": "refused",
             "code": "frame_not_held",
             "expansion": ["filter"],
+            "handle": None,
         },
-        {"id": "b", "op": "filter", "state": "skipped", "code": None, "expansion": []},
-        {"id": "c", "op": "filter", "state": "ok", "code": None, "expansion": ["filter"]},
+        {
+            "id": "b",
+            "op": "filter",
+            "state": "skipped",
+            "code": None,
+            "expansion": [],
+            "handle": None,
+        },
+        {
+            "id": "c",
+            "op": "filter",
+            "state": "ok",
+            "code": None,
+            "expansion": ["filter"],
+            "handle": _frame_of("c"),
+        },
     ]
     assert (result.meta or {})[REFUSAL_META_KEY]["code"] == "frame_not_held"
     envelope = _envelope(result)
@@ -483,7 +510,14 @@ async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Cata
         ("b", "skipped"),
     ]
     assert envelope["steps"][1]["reason"] == "reads a (refused)"
-    assert "- a filter refused (frame_not_held): a refused." in _text(result)
+    text = _text(result)
+    assert text.splitlines()[:3] == [
+        "run_steps: 1 ok, 1 refused, 1 skipped.",
+        "- a (filter) refused: a refused.",
+        "- b (filter) skipped: Resend it with a, which it reads.",
+    ]
+    # No resent step reads a finished one, so the closing line asks for no frame.
+    assert text.endswith("\n\nResend a and b, corrected as their lines say.")
 
 
 async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
@@ -529,7 +563,7 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
         "c": "the call's deadline passed before it started",
     }
     assert envelope["completed"] == {"a": _frame_of("a")}
-    assert "[a] filter:\na digest" in _text(result)
+    assert f"\n\n[a]\na digest\n{_frame_line('a')}\n\n" in _text(result)
     assert result.is_error is True
 
 
@@ -826,6 +860,7 @@ _SHAPES = {
 _OUTCOMES: tuple[tuple[str, RetryMode | None, float | None], ...] = (
     ("ok", None, None),
     ("refused", RetryMode.CORRECT_AND_RETRY, None),
+    ("refused", RetryMode.RETRY_AFTER_DELAY, 0.0),
     ("refused", RetryMode.RETRY_AFTER_DELAY, 5.0),
     ("refused", RetryMode.RETRY_AFTER_DELAY, 30.0),
     ("refused", RetryMode.REFRESH_THEN_RETRY, None),
@@ -917,6 +952,106 @@ async def _ok_chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpRes
     )
 
 
+def _closing_plan(
+    catalogue: Catalogue, firsts: Sequence[str], *, failed: bool
+) -> tuple[Plan, list[StepResult]]:
+    """A plan of a chart step per line in `firsts`, each its step's first line and its
+    component's handles `cmp_<n>` and `cmw_<n>`, then a filter that ran or refused."""
+    ids = [f"s{index}" for index in range(len(firsts))]
+    steps = [{"id": step, "op": "chart", "args": {"frame_ref": PAIR}} for step in ids] + [
+        {"id": "c", "op": "filter", "args": {"frame_ref": PAIR, "predicates": []}}
+    ]
+    plan, problems = validate_plan(
+        {"steps": steps, "return": []}, catalogue=catalogue, ops={"filter", "chart"}
+    )
+    assert problems == []
+    results = [
+        StepResult(
+            id=step,
+            op="chart",
+            state="ok",
+            result=OpResult(
+                op="chart",
+                content=[TextContent(type="text", text=first)],
+                component={"component_id": f"cmp_{index}", "write_token": f"cmw_{index}"},
+            ),
+        )
+        for index, (step, first) in enumerate(zip(ids, firsts, strict=True))
+    ]
+    outcome = ("refused", RetryMode.DO_NOT_RETRY, None) if failed else ("ok", None, None)
+    return plan, [*results, _outcome("c", "filter", outcome)]
+
+
+_MADE = "Line chart made (component_id=`cmp_{n}`, private write_token=cmw_{n}). {state}"
+_REVISED = "Line chart revised (component_id=`cmp_{n}`). {state}"
+
+
+@pytest.mark.parametrize("failed", [False, True], ids=["ran", "failed"])
+@pytest.mark.parametrize(
+    ("views", "show"),
+    [
+        (
+            ViewSupport.DECLARED,
+            "To show a chart, pass its component_id and write_token alone to chart.",
+        ),
+        (
+            ViewSupport.UNDECLARED,
+            "To show a chart, pass its component_id and write_token alone to chart.",
+        ),
+        (
+            ViewSupport.UNKNOWN,
+            "To show a chart where views draw, pass its component_id and write_token alone "
+            "to chart; otherwise describe it.",
+        ),
+    ],
+    ids=["views", "png", "unknown"],
+)
+@pytest.mark.parametrize(
+    ("firsts", "shows", "tokens"),
+    [
+        ([], False, False),
+        ([_MADE.format(n=0, state=chart_reply.STEP_NOT_SHOWN)], True, True),
+        (
+            [
+                _MADE.format(n=0, state=chart_reply.STEP_NOT_SHOWN),
+                _REVISED.format(n=1, state=chart_reply.STEP_NOT_SHOWN),
+            ],
+            True,
+            True,
+        ),
+        ([_REVISED.format(n=0, state=chart_reply.STEP_NOT_SHOWN)], True, False),
+        ([_MADE.format(n=0, state=chart_reply.STEP_NO_VIEW)], False, True),
+    ],
+    ids=["no-chart", "one-made", "made-and-revised", "revised", "no-view"],
+)
+def test_a_plan_closes_once_with_how_to_show_its_charts_and_keep_tokens_private(
+    monkeypatch: pytest.MonkeyPatch,
+    catalogue: Catalogue,
+    views: ViewSupport,
+    show: str,
+    failed: bool,
+    firsts: list[str],
+    shows: bool,
+    tokens: bool,
+) -> None:
+    """Chart step lines state a fact, not shown yet or no view, and mark a token
+    private; the plan's answer closes with one line: how to show a chart on this client
+    where a step's is not shown yet, and to keep write tokens out of replies where a
+    step names one. Each sentence comes once, however many steps call for it."""
+    monkeypatch.setattr(run_module, "current_view_support", lambda: views)
+    plan, results = _closing_plan(catalogue, firsts, failed=failed)
+
+    text = render_plan(plan, results, catalogue=catalogue).content[0].text
+
+    closing = " ".join(
+        [*([show] if shows else []), *(["Keep write tokens out of replies."] if tokens else [])]
+    )
+    if closing:
+        assert text.endswith(f"\n\n{closing}"), text
+    assert text.count("To show a chart") == int(shows)
+    assert text.count("Keep write tokens out of replies.") == int(tokens)
+
+
 async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
     catalogue: Catalogue,
 ) -> None:
@@ -989,8 +1124,13 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
                 case
             )
             assert (mode == "do_not_retry") is (not resend), case
-            delays = [outcomes[s][2] for s in resend if outcomes[s][2] is not None]
+            # A zero wait (`Retry-After: 0`) is no wait, and states none.
+            delays = [outcomes[s][2] for s in resend if (outcomes[s][2] or 0) > 0]
             assert envelope.get("retry_after_s") == (max(delays) if delays else None), case
+            said = {5.0: "Wait 5 seconds first.", 30.0: "Wait 30 seconds first."}
+            assert (said[max(delays)] in envelope["message"]) if delays else True, case
+            assert ("seconds first." in envelope["message"]) is bool(delays), case
+            assert "Wait 1 second " not in envelope["message"], case
             finished = {s for s in reads if outcomes[s][0] == "ok"}
             uncertain = {s for s in reads if outcomes[s][0].startswith("may_have_")}
             never = {s for s in reads if outcomes[s][1] == RetryMode.DO_NOT_RETRY}
@@ -1068,17 +1208,20 @@ async def test_a_step_the_plan_does_not_return_carries_its_caveats_on_its_line(
     catalogue: Catalogue,
 ) -> None:
     """An intermediate compare's facet caveat sits in its digest, which the answer does
-    not carry, so its step line names it beside its warning codes."""
-    caveat = "facet 'provenance' auto-selected 'dcid:OECD'"
+    not carry, so its step line names it beside its warning codes, read from the
+    caveats the result states in `_meta` whatever its text says. Every caveat prints,
+    however many there are."""
+    caveats = [f"facet 'provenance' auto-selected 'dcid:OECD{at}'" for at in range(4)]
 
     async def compare(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         step = arguments["note"]
-        digest = f"compare: 1 row\n\n{result_warnings_block([caveat])}\n\nframe reference: x"
+        digest = "compare: 1 row"
         return op_result(
             "filter",
             ToolResult(
                 content=[TextContent(type="text", text=digest)],
                 structured_content={**_frame_of(step), "warnings": [{"code": "reporters_summed"}]},
+                meta={RESULT_CAVEATS_META_KEY: caveats},
             ),
         )
 
@@ -1090,9 +1233,60 @@ async def test_a_step_the_plan_does_not_return_carries_its_caveats_on_its_line(
         executor=_NoExecutor(),
     )
 
-    line_a, line_b = _text(result).splitlines()[1:3]
-    assert line_a.endswith(f"warnings: reporters_summed · caveats: {caveat}")
-    assert "caveats:" not in line_b
+    line_a, *rest = _text(result).splitlines()
+    assert line_a == (
+        f"- a (filter): compare: 1 row. Caveats: {' | '.join(caveats)}. {_frame_line('a')}"
+    )
+    assert "Caveats:" not in "\n".join(rest)
+
+
+async def _ranking(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+    step = arguments["note"]
+    digest = f"Top 2 of 141 recipients, 2022 ({step}):\n  1. India: US$3.0 billion\n  2. Kenya: US$2.0 billion"
+    return op_result(
+        "filter",
+        ToolResult(
+            content=[TextContent(type="text", text=digest)],
+            structured_content=_frame_of(step),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("plan", "whole", "lead"),
+    [
+        pytest.param({"steps": [_step("a", PAIR), _step("b", PAIR)]}, "ab", "", id="two-leaves"),
+        pytest.param({"steps": [_step("a", PAIR), _step("b", "a")]}, "b", "a", id="a-feeds-b"),
+        pytest.param(
+            {"steps": [_step("a", PAIR), _step("b", PAIR)], "return": ["b"]},
+            "b",
+            "a",
+            id="return-named",
+        ),
+    ],
+)
+async def test_a_step_no_step_reads_prints_its_whole_digest(
+    plan: dict[str, Any], whole: str, lead: str, catalogue: Catalogue
+) -> None:
+    """With no `return`, every step no other step reads is an answer the caller asked
+    for, so its ranking prints whole whatever its position; a step another step reads
+    prints its lead, and a named `return` is followed as named."""
+    result = await run_steps(
+        plan,
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={"filter": _ranking},
+        executor=_NoExecutor(),
+    )
+
+    text = _text(result)
+    for step in whole:
+        assert f"[{step}]\nTop 2 of 141 recipients, 2022 ({step}):\n  1. India" in text
+    for step in lead:
+        assert text.startswith(
+            f"- {step} (filter): Top 2 of 141 recipients, 2022 ({step}). {_frame_line(step)}"
+        )
+        assert f"[{step}]" not in text
+    assert all(text.count(_frame_line(step)) == 1 for step in "ab")
 
 
 @pytest.mark.parametrize("ended_by", ["client-disconnect", "outer-timeout"])
@@ -1222,7 +1416,7 @@ async def test_a_plan_whose_tokens_do_not_fit_is_refused_whole_and_draws_none() 
             for count in (3, 2, 1)
         ]
 
-    codes = [json.loads(a.content[0].text.splitlines()[-1])["code"] for a in answers]
+    codes = [(a.meta or {})[REFUSAL_META_KEY]["code"] for a in answers]
     assert codes == ["rate_limited", "steps_invalid", "rate_limited"]
     assert all(answer.is_error for answer in answers)
 
@@ -1268,7 +1462,8 @@ async def test_a_plan_runs_through_mcp_on_the_recorded_runner(
     assert run_steps_tool.input_schema["required"] == ["steps"]
     assert result.is_error is False
     assert result.structured_content is None
-    assert (result.meta or {})[STEPS_META_KEY] == [
+    steps = (result.meta or {})[STEPS_META_KEY]
+    assert [{k: v for k, v in step.items() if k != "handle"} for step in steps] == [
         {
             "id": "by_reporter",
             "op": "aggregate",
@@ -1278,8 +1473,69 @@ async def test_a_plan_runs_through_mcp_on_the_recorded_runner(
         },
         {"id": "total", "op": "aggregate", "state": "ok", "code": None, "expansion": ["aggregate"]},
     ]
+    # Each step names the frame it made, which the next step read.
+    assert [sorted(step["handle"]) for step in steps] == [["content_version", "spec_id"]] * 2
     text = result.content[0].text
-    assert text.startswith("run_steps: 2 ok.\n- by_reporter aggregate ok: ")
-    assert "\n\n[total] aggregate:\n" in text
-    # The returned frame's digest ends with its line, offering `run_steps` operations.
-    assert text.endswith("\n\nNext: filter, chart")
+    assert text.startswith("- by_reporter (aggregate): Sum by reporter value, 2021 to 2023: ")
+    assert "\n\n[total]\n" in text
+    # The returned frame's block ends with its frame line; a one-row total admits no
+    # move, so no `Next:` line follows it.
+    assert text.splitlines()[-1].startswith("Frame: spec_id=ops_")
+
+
+def test_a_held_back_steps_line_states_its_whole_refusal_before_why_it_waits() -> None:
+    """The model reads no envelope, so a refused step's line carries its whole message,
+    however long, and a step held back from the resend keeps its own reason before the
+    one that holds it back."""
+    own = "The frame mixes place levels. " + "Set place_level to Country. " * 15
+    assert len(own) > 300
+    result = StepResult(id="c", op="filter", state="refused")
+    entry = run_module._held_back(
+        {"code": "place_levels_mixed", "retry_mode": "correct_and_retry", "message": own},
+        result=result,
+        resend=set(),
+        reads_finished=False,
+    )
+
+    assert run_module._failed_line(result, entry) == (
+        f"- c (filter) refused: {own} A step it reads is not resent, so neither is this one."
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "lead"),
+    [
+        ("Sum by provider, 2024: US$125.4 million.", "Sum by provider, 2024: US$125.4 million."),
+        ("Kept " + "x" * 190 + " US$125.4 million.", "Kept " + "x" * 190 + " ..."),
+    ],
+    ids=["whole", "cut"],
+)
+def test_a_step_lead_cut_at_its_bound_reads_as_cut(first: str, lead: str) -> None:
+    """A lead past `LEAD_CHARS` ends at a word with " ...", the mark a chart step's
+    cut line ends in too, so a figure it cuts never reads as a whole one."""
+    outcome = OpResult(op="filter", content=[TextContent(type="text", text=f"{first}\nmore")])
+
+    assert run_module._lead(outcome) == lead
+
+
+def test_a_chart_step_lead_keeps_its_handles_and_clause_whole() -> None:
+    """Ids as long as the grammar allows push a chart's handles and the clause naming
+    the call that shows it past `LEAD_CHARS`; the chart bounds its own line, so the
+    step keeps it whole."""
+    component_id, write_token = "cmp_" + "a" * 64, "cmw_" + "b" * 64
+    first = chart_reply._step_lead(
+        kind="Line chart",
+        action="create",
+        component_id=component_id,
+        write_token=write_token,
+        tail="It shows disbursements for Ethiopia, 2015 to 2024.",
+    )
+    assert len(first) > LEAD_CHARS
+    outcome = OpResult(
+        op="chart",
+        content=[TextContent(type="text", text=f"{first}\nmore")],
+        component={"component_id": component_id, "write_token": write_token},
+    )
+
+    assert run_module._lead(outcome) == first
+    assert first.endswith(chart_reply.STEP_NOT_SHOWN)

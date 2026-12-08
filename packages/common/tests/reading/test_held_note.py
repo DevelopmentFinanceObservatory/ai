@@ -12,8 +12,10 @@ from common.reading.held_note import (
     held_period,
     held_period_notes,
     held_runs,
+    held_sentence,
     holds_projections,
     include_hint,
+    pertinent,
     reaches,
     served_note,
 )
@@ -390,3 +392,51 @@ def test_served_window_ends_at_the_newest_year_no_run_left_out_holds(
     """A window ending inside runs left out ends the year before the earliest
     of them it runs into. A window wholly inside one keeps its end."""
     assert served_window(window, runs)["end_year"] == end
+
+
+@pytest.mark.parametrize(
+    ("window", "kept"),
+    [
+        ({"kind": "range", "start_year": 2015, "end_year": 2024}, False),
+        ({"kind": "range", "start_year": 2015, "end_year": 2025}, True),
+        ({"kind": "range", "start_year": 2026, "end_year": 2030}, False),
+        ({"kind": "range", "start_year": 2015}, True),
+        ({"kind": "latest"}, True),
+        ({"kind": "all"}, True),
+        (None, True),
+    ],
+)
+def test_pertinent_drops_a_run_wholly_outside_a_closed_range(
+    window: dict[str, object] | None, kept: bool
+) -> None:
+    assert pertinent(_partial(), window) is kept
+
+
+@pytest.mark.parametrize(
+    ("run", "sentence"),
+    [
+        (
+            _partial({"basis": "value", "share": 0.000166, "against": 2024}),
+            "2025 is partly reported: 0.0166% of 2024's value so far, and is left out."
+            ' To include it, set scope.window to a range ending 2025 and add "include": ["partial"].',
+        ),
+        (
+            _partial(),
+            "2025 is partly reported, and is left out."
+            ' To include it, set scope.window to a range ending 2025 and add "include": ["partial"].',
+        ),
+        (
+            _projected(),
+            "World Bank IDS also publishes projections for 2026 to 2030, which are left out."
+            ' To include it, set scope.window to a range ending 2030 and add "include": ["projected"].',
+        ),
+    ],
+)
+def test_held_sentence_of_a_left_out_run(run: HeldBack, sentence: str) -> None:
+    assert held_sentence(run) == sentence
+
+
+def test_held_sentence_of_a_served_run_is_the_served_note() -> None:
+    run = _projected().model_copy(update={"served": True})
+
+    assert held_sentence(run) == served_note(run)

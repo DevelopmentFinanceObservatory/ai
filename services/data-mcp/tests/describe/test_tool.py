@@ -86,7 +86,7 @@ def test_cap_and_grammar_refusal_rejects_an_empty_ids_list() -> None:
     assert refusal.is_error is True
     assert refusal.structured_content is not None
     assert refusal.structured_content["code"] == "request_invalid"
-    assert "at least one dcid per call" in text_of(refusal)
+    assert "At least one dcid per call." in text_of(refusal)
 
 
 def test_cap_and_grammar_refusal_rejects_an_over_cap_ids_list() -> None:
@@ -98,7 +98,7 @@ def test_cap_and_grammar_refusal_rejects_an_over_cap_ids_list() -> None:
     assert refusal.is_error is True
     assert refusal.structured_content is not None
     assert refusal.structured_content["code"] == "request_invalid"
-    assert "at most 8 dcids per call, got 9" in text_of(refusal)
+    assert "At most 8 dcids per call, got 9." in text_of(refusal)
 
 
 # 4. A malformed id refuses request_invalid and issues no upstream request.

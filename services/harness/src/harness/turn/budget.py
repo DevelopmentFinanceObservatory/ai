@@ -10,10 +10,18 @@ each meters):
 - model time, 90 s;
 - a cap of 30 model calls;
 - a wall-clock bound of 600 s from the request's start, tool time included;
-- a first-chunk deadline of 12 s, after which the call is resent once. Only
-  the first call in the request to miss it is resent, and only before any
-  chunk reached the caller. A provider slow period defeats a retry, so later
-  calls wait under the budget alone.
+- a first-chunk deadline of 10 s. Only the first call in the request to miss
+  it, and only before any chunk reached the caller, is sent again. A provider
+  slow period defeats a retry, so later calls wait under the budget alone.
+
+With a fallback model set (`Settings.studio_fallback_model`), the call that
+misses the deadline switches the request to it. `bounded_by` closes the
+stream, calls `TurnBudget.switch` and raises `FirstChunkLate`, which the model
+catches to send the same messages to the fallback. `TurnBudget.on_fallback`
+sends every later call in the request to the fallback, and the next request
+starts on the configured model. `TurnBudget.listener` hears the switch as a
+`ModelSwitched`. With no fallback set, `bounded_by` resends the call to the
+same model itself.
 
 `bounded_by` applies them around one streamed google-genai call, starting the
 clock before genai's own HTTP retries so it covers them. The budget cuts a call
@@ -44,6 +52,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
@@ -59,6 +68,8 @@ from opentelemetry.trace import Status, StatusCode
 from harness.cards.plan_card.sentence_tables import StopCode, refusal_sentence
 from harness.settings import Settings
 
+logger = logging.getLogger(__name__)
+
 # `langfuse.LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME`: Langfuse
 # reads a generation's time to first token from it. Spelled out so this module
 # does not import the Langfuse client.
@@ -67,9 +78,31 @@ COMPLETION_START_TIME = "langfuse.observation.completion_start_time"
 type Chunk = types.GenerateContentResponse
 
 
+@dataclass(frozen=True, slots=True)
+class ModelSwitched:
+    """The request switched to the fallback `model` after a call waited
+    `waited_s` seconds for its first chunk."""
+
+    model: str
+    waited_s: float
+
+
+class FirstChunkLate(Exception):  # noqa: N818 - names the event, as `TimeoutError` does
+    """Raised by `bounded_by` when a call missed its first-chunk deadline and
+    the request switched to the fallback model (`TurnBudget.switch`). The
+    call's stream is closed and nothing reached the caller, so the caller
+    sends the same messages to `TurnBudget.fallback_model`."""
+
+
 class TurnBudget:
     """The model-time budget, call cap, wall-clock bound and first-chunk
     deadline of one request, and what its calls have spent of them.
+
+    `fallback_model` is the model a call that misses its first-chunk deadline
+    switches the request to, or None to resend to the same model.
+    `on_fallback` is set by that switch and stays set, so every later call
+    in the request goes to the fallback. `fallback_waited_s` is how long the
+    switched call waited. `listener`, when set, hears each `ModelSwitched`.
 
     `clock` stands in for `time.monotonic` in a test that moves time without
     sleeping. The cuts themselves wait on the event loop's clock, which is
@@ -83,12 +116,14 @@ class TurnBudget:
         model_calls_max: int,
         wall_s: float,
         first_chunk_s: float,
+        fallback_model: str | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.model_time_s = model_time_s
         self.model_calls_max = model_calls_max
         self.wall_s = wall_s
         self.first_chunk_s = first_chunk_s
+        self.fallback_model = fallback_model
         self.clock = clock
         self.started_at = clock()
         self.model_time_spent = 0.0
@@ -98,16 +133,26 @@ class TurnBudget:
         self.retry_spent = False
         # The refusal of the bound that closed a call, once one has.
         self.closed: dict[str, Any] | None = None
+        self.on_fallback = False
+        self.fallback_waited_s: float | None = None
+        self.listener: Callable[[ModelSwitched], None] | None = None
 
     @classmethod
     def from_settings(
-        cls, settings: Settings, *, clock: Callable[[], float] = time.monotonic
+        cls,
+        settings: Settings,
+        *,
+        fallback_model: str | None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> TurnBudget:
+        """The budget `settings` sizes, with `fallback_model` as its fallback:
+        the resolved name, or None for no fallback."""
         return cls(
             model_time_s=settings.turn_model_time_s,
             model_calls_max=settings.turn_model_calls_max,
             wall_s=settings.turn_wall_s,
             first_chunk_s=settings.model_first_chunk_s,
+            fallback_model=fallback_model,
             clock=clock,
         )
 
@@ -129,6 +174,27 @@ class TurnBudget:
             return StopCode.TURN_MODEL_CALLS_SPENT
         return None
 
+    def switch(self, *, waited_s: float) -> None:
+        """Move the request to `fallback_model` after a call waited `waited_s`
+        seconds for its first chunk, and tell `listener`.
+
+        The abandoned call is not counted, because the fallback call counts
+        itself when `bounded_by` opens it. No later call in the request
+        is resent. A listener that raises is logged, so the status line cannot
+        fail the call.
+        """
+        assert self.fallback_model is not None
+        self.on_fallback = True
+        self.retry_spent = True
+        self.fallback_waited_s = waited_s
+        self.model_calls -= 1
+        if self.listener is None:
+            return
+        try:
+            self.listener(ModelSwitched(model=self.fallback_model, waited_s=waited_s))
+        except Exception:
+            logger.warning("telling the listener of a model switch failed", exc_info=True)
+
     def close(self, code: StopCode) -> None:
         """Record `code` as the bound that closed a call, unless one already has."""
         if self.closed is None:
@@ -138,14 +204,15 @@ class TurnBudget:
 current_turn_budget: ContextVar[TurnBudget | None] = ContextVar("current_turn_budget", default=None)
 
 
-def start_turn_budget(settings: Settings) -> TurnBudget:
-    """Build this request's budget from `settings` and make it current.
+def start_turn_budget(settings: Settings, *, fallback_model: str | None) -> TurnBudget:
+    """Build this request's budget from `settings`, with `fallback_model` as its
+    fallback (None for none), and make it current.
 
     Called in the route's own task before the stream starts, as the route sets
     the conversation's other context. The streamed run and every task it
     spawns inherit it, and each request gets its own.
     """
-    budget = TurnBudget.from_settings(settings)
+    budget = TurnBudget.from_settings(settings, fallback_model=fallback_model)
     current_turn_budget.set(budget)
     return budget
 
@@ -183,6 +250,10 @@ async def bounded_by(
     `request` opens the call afresh each time it is invoked, so a first-chunk
     retry sends it again. With no budget the call runs unbounded. A call a
     bound closes ends on one `Closing`, after the chunks it delivered.
+
+    Raises:
+        FirstChunkLate: the call missed its first-chunk deadline, the
+            budget has a fallback model, and the request is on it.
     """
     if budget is None:
         async with aclosing(request()) as responses:
@@ -261,6 +332,18 @@ async def bounded_by(
         except asyncio.CancelledError:
             _mark_failed(span, "cancelled")
             raise
+        if retry and budget.fallback_model is not None:
+            waited = round(budget.clock() - opened, 3)
+            budget.switch(waited_s=waited)
+            if span.is_recording():
+                span.add_event(
+                    "dfo.model.fallback",
+                    {
+                        "dfo.model.to": budget.fallback_model,
+                        "dfo.model.first_chunk_s": budget.first_chunk_s,
+                    },
+                )
+            raise FirstChunkLate
         if retry:
             budget.retry_spent = True
             if span.is_recording():
@@ -347,6 +430,8 @@ __all__ = [
     "COMPLETION_START_TIME",
     "Chunk",
     "Closing",
+    "FirstChunkLate",
+    "ModelSwitched",
     "TurnBudget",
     "bounded_by",
     "chunk_parts",

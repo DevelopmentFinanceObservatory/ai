@@ -4,8 +4,8 @@ realignments a referral asks for.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any, NamedTuple, cast
+from collections.abc import Mapping, Sequence
+from typing import Any, Final, NamedTuple, cast
 
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.discovery.describe import requirement_revision
@@ -19,13 +19,13 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.search.scope_choices import PROVIDER_AXIS, ProviderMoney
 from harness.plan.state.plan_slots import (
-    ALIGNED_PIN_WARNINGS_STATE_KEY,
-    ALIGNED_PINS_STATE_KEY,
+    ALIGNED_PIN_WARNINGS_SLOT,
+    ALIGNED_PINS_SLOT,
     AlignedPin,
     CompileWarnings,
-    SessionState,
     aligned_pins,
 )
+from harness.plan.state.slot import SessionState, Slot, tuple_of_list
 from harness.plan.state.standing import compile_warnings
 from harness.plan.terms.records import StrictModel
 
@@ -73,20 +73,26 @@ def save_aligned_pin(state: SessionState, pin: AlignedPin, *, warnings: tuple[st
     with `warnings`, its origin's codes when it was compiled
     (`compile_warnings`), empty included."""
     kept = [held for held in aligned_pins(state) if held.key != pin.key]
-    state[ALIGNED_PINS_STATE_KEY] = [held.model_dump(mode="json") for held in (*kept, pin)]
+    ALIGNED_PINS_SLOT.write(state, (*kept, pin))
     recorded = {**compile_warnings(state), pin.key: warnings}
-    state[ALIGNED_PIN_WARNINGS_STATE_KEY] = [
-        CompileWarnings(
-            origin=origin, option_ids=option_ids, whole_axis=whole_axis, warnings=codes
-        ).model_dump(mode="json")
-        for (origin, option_ids, whole_axis), codes in recorded.items()
-    ]
+    ALIGNED_PIN_WARNINGS_SLOT.write(
+        state,
+        [
+            CompileWarnings(
+                origin=origin, option_ids=option_ids, whole_axis=whole_axis, warnings=codes
+            ).model_dump(mode="json")
+            for (origin, option_ids, whole_axis), codes in recorded.items()
+        ],
+    )
 
 
 # The session slot holding each search code made for a calculation's input
 # the planner pinned no dataset for (`SearchedPin`), which `aligned_bases`
 # reads and `harness.agents.planner.reads.source_reads.with_source_reads` writes.
 SEARCHED_PINS_STATE_KEY = "planner:searched_pins"
+SEARCHED_PINS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    SEARCHED_PINS_STATE_KEY, load=tuple_of_list
+)
 
 
 class SearchedPin(StrictModel):
@@ -119,15 +125,13 @@ class SearchedPin(StrictModel):
 
 def searched_pins(state: SessionState) -> tuple[SearchedPin, ...]:
     """The searches `SEARCHED_PINS_STATE_KEY` holds, oldest first; empty when unset."""
-    return tuple(
-        SearchedPin.model_validate(raw) for raw in state.get(SEARCHED_PINS_STATE_KEY) or ()
-    )
+    return tuple(SearchedPin.model_validate(raw) for raw in SEARCHED_PINS_SLOT.read(state))
 
 
 def save_searched_pin(state: SessionState, pin: SearchedPin) -> None:
     """Hold `pin`, in place of any search of the same requirement content."""
     kept = [held for held in searched_pins(state) if held.requirement_key != pin.requirement_key]
-    state[SEARCHED_PINS_STATE_KEY] = [held.model_dump(mode="json") for held in (*kept, pin)]
+    SEARCHED_PINS_SLOT.write(state, [held.model_dump(mode="json") for held in (*kept, pin)])
 
 
 class Unpinned(StrictModel):

@@ -40,7 +40,7 @@ from harness.plan.model.decisions import (
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement, Unit
 from harness.plan.search.scope_choices import PROVIDER_AXIS
-from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS, pin_sources
+from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS, PIN_SOURCES_SLOT
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import MAX_IDENTIFIER_CHARS
 from harness.turn.slots.units import units_reread, units_served
@@ -66,7 +66,7 @@ def held_units(view: SessionView, previous: Plan | None) -> dict[str, Unit]:
         return {}
     sources = SourceReadings.of_shown(held_sources(view.state))
     parts = Parts.of_shown(
-        pin_sources(view.state), sources.get, sources.block, pinned=list(chosen)
+        PIN_SOURCES_SLOT.read(view.state), sources.get, sources.block, pinned=list(chosen)
     ).priced_by(chosen)
     units: dict[str, Unit] = {}
     for part, choice in chosen.items():

@@ -13,7 +13,6 @@ from data_mcp.sources import catalogue as sources_catalogue
 from data_mcp.sources import named
 from data_mcp.sources import tool as sources_tool
 from data_mcp.sources.named import RESULT_CAP_CHARS
-from data_mcp.sources.render import NOT_READABLE
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from fastmcp import Client
@@ -131,7 +130,7 @@ async def test_an_exclusion_superseded_by_dfo_is_counted_under_its_publisher() -
     result = await _call_sources(_serving(_catalogue()))
 
     assert (
-        "- 1 dataset(s) from this publisher are served through DFO's own version instead."
+        "- 1 dataset from this publisher is served through DFO's own version instead."
         in text_of(result)
     )
 
@@ -183,7 +182,9 @@ async def test_a_catalogue_of_the_wrong_shape_refuses_upstream_response_unusable
 
     assert result.is_error is True
     assert result.structured_content is not None
-    assert "did not match the shape this service expects" in result.structured_content["message"]
+    detail = result.structured_content["fix"]["detail"]
+    assert detail == "2 fields in the source catalogue did not match the shape this service expects"
+    assert detail in result.structured_content["message"]
 
 
 # One dataset's documentation
@@ -212,10 +213,7 @@ async def test_documentation_reads_the_documentation_door_for_the_ref() -> None:
         "How DFO transforms it:\n- Download the source data: The complete CRS file is "
         "downloaded each run." in text
     )
-    assert (
-        "Releases, newest first:\n- 2026-09-22: Exclude donor core contributions (1 change(s))"
-        in text
-    )
+    assert "One release, 2026-09-22: Exclude donor core contributions (1 change)." in text
     assert "Data download: https://webfs-dcd.oecd.org/files/dotStat/DSD_CRS/CRS.parquet." in text
 
 
@@ -403,7 +401,7 @@ async def test_a_catalogue_description_is_cut_at_its_earliest_sentence_end() -> 
     assert "-- Is it aid?\n" in text_of(result)
 
 
-async def test_documentation_caps_its_lists_and_counts_the_rest() -> None:
+async def test_documentation_lists_its_notes_and_steps_whole_and_counts_its_releases() -> None:
     doc = _documentation(
         methodology={"description": "m" * 7_000},
         data_notes=[f"note {i}" for i in range(12)],
@@ -422,10 +420,11 @@ async def test_documentation_caps_its_lists_and_counts_the_rest() -> None:
     assert (
         "Methodology:\n" + "m" * 6_000 + "\n[Methodology cut at 6,000 of 7,000 characters.]" in text
     )
-    assert "- note 9\n- and 2 more" in text
-    assert "- step 9: does 9.\n- and 2 more steps" in text
-    assert "- 2026-03-01: release 3 (0 change(s))" in text
-    assert "release 4" not in text
+    assert "- note 11\n" in text
+    assert "- step 11: does 11.\n" in text
+    assert " more" not in text
+    assert "5 releases; the newest, 2026-01-01: release 1 (0 changes)." in text
+    assert "release 2" not in text
 
 
 async def test_a_request_invalid_with_no_detail_names_the_ref_itself() -> None:
@@ -453,20 +452,39 @@ def _wide_catalogue(datasets: int) -> dict[str, Any]:
             **entry["datasets"][0],
             "ref": f"provenance/Dataset{i}",
             "label": f"Dataset {i}",
-            "description": "word " * 100 + "end. Second sentence.",
+            "description": "word " * 100 + "e.g. end. Second sentence.",
         }
         for i in range(datasets)
     ]
     return catalogue
 
 
-async def test_a_description_sentence_is_cut_at_240_characters() -> None:
-    result = await _call_sources(_serving(_wide_catalogue(1)))
+@pytest.mark.parametrize(
+    ("description", "shown"),
+    [
+        pytest.param(
+            "word " * 30 + "e.g. end. Second sentence.",
+            "word " * 30 + "e.g. end.",
+            id="whole-first-sentence",
+        ),
+        pytest.param(
+            # About 600 characters with no sentence end.
+            " ".join(["runon"] * 100),
+            " ".join(["runon"] * 40) + " ...",
+            id="run-on-cut-at-a-word",
+        ),
+    ],
+)
+async def test_a_description_keeps_its_first_sentence_up_to_its_word_cap(
+    description: str, shown: str
+) -> None:
+    body = _wide_catalogue(1)
+    body["sources"][0]["datasets"][0]["description"] = description
+
+    result = await _call_sources(_serving(body))
 
     line = next(row for row in text_of(result).splitlines() if row.startswith("- Dataset 0 "))
-    sentence = line.split(" -- ", 1)[1]
-    assert len(sentence) == 240
-    assert sentence.endswith("…")
+    assert line.split(" -- ", 1)[1] == shown
 
 
 async def test_a_catalogue_over_the_result_cap_drops_its_descriptions_first() -> None:
@@ -503,225 +521,6 @@ async def test_a_catalogue_under_the_cap_keeps_its_descriptions() -> None:
     assert "descriptions_left_out" not in result.structured_content
     assert "cut" not in result.structured_content
     assert sources_catalogue.CUT_CATALOGUE_NOTE not in text_of(result)
-
-
-# Named sources a catalogue answer carries
-
-
-def _publisher(ref: str, label: str) -> dict[str, str]:
-    return {"ref": ref, "label": label, "kind": "source"}
-
-
-async def _named_reads(handler: SyncHandler, *sources: dict[str, str]) -> named.NamedSourceReads:
-    envelope = {"kind": "catalogue", "scope": {"sources": list(sources)}}
-    async with _client(handler) as upstream:
-        client_holder.set_client(upstream)
-        return await sources_tool.named_source_documents(envelope)
-
-
-async def _named_documents(handler: SyncHandler, *sources: dict[str, str]) -> dict[str, str]:
-    return (await _named_reads(handler, *sources)).documents
-
-
-def _busy(_request: httpx2.Request) -> httpx2.Response:
-    return httpx2.Response(
-        503,
-        headers={"retry-after": "0"},
-        content=_problem_body(code="service_unavailable", retryable=True),
-    )
-
-
-async def test_a_named_source_the_graph_refuses_keeps_its_refusal_code() -> None:
-    """A refusal a retry would not change keeps its code, a ref or kind the door
-    could never serve is marked never read, and a server error keeps no code."""
-    codes = {
-        "dc/d/Gone": _refusing(404, "node_not_held"),
-        "dc/d/NotSource": _refusing(400, "request_invalid"),
-        "dc/d/Broken": _refusing(500, "internal_error"),
-        "dc/d/Busy": _busy,
-    }
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return codes[request.url.path.rsplit("/api/graph/documentation/", 1)[1]](request)
-
-    reads = await _named_reads(
-        handler,
-        *({"ref": ref, "label": ref, "kind": "dataset"} for ref in codes),
-        {"ref": "dc/d/NoKind", "label": "No Kind"},
-        {"ref": "dc/d/Bad ref", "label": "Bad", "kind": "dataset"},
-    )
-
-    assert reads.documents == {}
-    assert reads.refused == {
-        "dc/d/Gone": "node_not_held",
-        "dc/d/NotSource": "request_invalid",
-        "dc/d/Broken": "upstream_error",
-        "dc/d/NoKind": NOT_READABLE,
-        "dc/d/Bad ref": NOT_READABLE,
-    }
-
-
-@pytest.mark.parametrize(
-    ("handler", "code"),
-    [
-        pytest.param(_refusing(500, "internal_error"), "upstream_error", id="permanent"),
-        pytest.param(_refusing(404, "node_not_held"), "upstream_error", id="not-held"),
-        pytest.param(_busy, None, id="retryable"),
-    ],
-)
-async def test_a_final_refusal_of_the_catalogue_read_carries_its_code_to_each_publisher(
-    handler: SyncHandler, code: str | None
-) -> None:
-    """A final refusal of the one catalogue read lands its code on every named
-    publisher, so the digest states each as unknown without "just now"; a retryable
-    failure leaves them unread."""
-    reads = await _named_reads(
-        handler,
-        _publisher("dc/s/WorldBank", "World Bank"),
-        _publisher("dc/s/Other", "Other"),
-    )
-
-    assert reads.documents == {}
-    assert reads.refused == ({} if code is None else {"dc/s/WorldBank": code, "dc/s/Other": code})
-
-
-# The real Kenya Census document on dev, which names no years or methodology.
-_KENYA_CENSUS_REF = "dc/d/OpenDataForAfrica_KenyaCensus"
-_KENYA_CENSUS_DOC = {
-    "details": {
-        "name_of_source": "Kenya Census",
-        "publisher": "Open Data for Africa",
-        "source": {"ref": "dc/s/OpenDataForAfrica", "label": "Open Data for Africa"},
-        "data_commons": {"id": "base", "label": "Data Commons by Google"},
-        "description": (
-            "Kenya Demographics, Health and Education data from Kenya National Bureau Of "
-            "Statistics by country, county and towns and suburbs."
-        ),
-        "source_url": "https://kenya.opendataforafrica.org/",
-        "source_data_url": "https://kenya.opendataforafrica.org/",
-        "citation": None,
-    },
-    "license": {
-        "type": "Creative Commons Attribution License",
-        "url": "https://kenya.opendataforafrica.org/gdlkmgb",
-        "update_cadence": None,
-        "last_update": "2026-09-18",
-        "next_expected_update": None,
-    },
-    "scope_and_units": {"countries": [], "years_covered": None, "granularity": None},
-    "methodology": {"description": None},
-    "gaps": ["scope_and_units.years_covered", "methodology.description"],
-}
-
-
-async def test_a_named_dataset_carries_a_summary_naming_no_tool() -> None:
-    documents = await _named_documents(
-        _serving(_KENYA_CENSUS_DOC),
-        {"ref": _KENYA_CENSUS_REF, "label": "Kenya Census", "kind": "dataset"},
-    )
-
-    assert documents == {
-        _KENYA_CENSUS_REF: "\n".join(
-            [
-                f"# Kenya Census [{_KENYA_CENSUS_REF}]",
-                "Publisher: Open Data for Africa.",
-                _KENYA_CENSUS_DOC["details"]["description"],
-                "Licence: Creative Commons Attribution License.",
-                "Downloaded by DFO 2026-09-18.",
-            ]
-        )
-    }
-
-
-async def test_a_named_dataset_summary_leaves_the_full_documentation_out() -> None:
-    documents = await _named_documents(
-        _serving(_documentation(methodology={"description": "word " * 5_000})),
-        {"ref": CRS, "label": "CRS", "kind": "dataset"},
-    )
-
-    summary = documents[CRS]
-    assert "Coverage: 1973-2024; Annual, by provider and recipient; USD." in summary
-    assert "word" not in summary
-    assert "Download the source data" not in summary
-
-
-async def test_a_named_publisher_the_catalogue_does_not_list_reads_as_empty() -> None:
-    documents = await _named_documents(
-        _serving(_catalogue()),
-        _publisher("dc/s/WorldBank", "World Bank"),
-        _publisher("dc/s/NotListed", "Not Listed"),
-    )
-
-    assert documents["dc/s/NotListed"] == ""
-    assert documents["dc/s/WorldBank"].startswith("# Datasets DFO holds from World Bank")
-
-
-async def test_a_publisher_listed_under_two_data_commons_keeps_a_heading_for_each() -> None:
-    body = _catalogue()
-    second = {
-        **body["sources"][1],
-        "data_commons": {"id": "dfo", "label": "Development Finance Observatory"},
-    }
-    body["sources"].append(second)
-
-    documents = await _named_documents(_serving(body), _publisher("dc/s/WorldBank", "World Bank"))
-
-    text = documents["dc/s/WorldBank"]
-    assert "## World Bank [Data Commons by Google]" in text
-    assert "## World Bank [Development Finance Observatory]" in text
-
-
-async def test_a_named_publisher_lists_its_first_datasets_without_descriptions() -> None:
-    body = _wide_catalogue(30)
-    ref = body["sources"][0]["source"]["ref"]
-
-    documents = await _named_documents(_serving(body), _publisher(ref, "Wide"))
-
-    summary = documents[ref]
-    assert len(summary) <= named.NAMED_SOURCE_CAP
-    assert " -- " not in summary
-    assert "- Dataset 19 [provenance/Dataset19]" in summary
-    assert "- Dataset 20 " not in summary
-    assert summary.endswith("- and 10 more.")
-    assert "`sources`" not in summary
-
-
-async def test_a_named_publisher_drops_the_headings_of_entries_past_its_dataset_lines() -> None:
-    """Entries past the line limit lose their sub-headings and count in the tail,
-    unless one names a superseded edition."""
-    body = _wide_catalogue(20)
-    first = body["sources"][0]
-    hidden = {**first, "data_commons": {"id": "base", "label": "Base"}}
-    superseded = {
-        **first,
-        "data_commons": {"id": "older", "label": "Older"},
-        "exclusions": [{"ref": "provenance/Old", "reason": "superseded_by_dfo"}],
-    }
-    body["sources"] += [hidden, superseded]
-    ref = first["source"]["ref"]
-
-    summary = (await _named_documents(_serving(body), _publisher(ref, "Wide")))[ref]
-
-    assert f"## {first['source']['label']} [Base]" not in summary
-    assert f"## {first['source']['label']} [Older]" in summary
-    assert "served through DFO's own version instead." in summary
-    assert summary.endswith("- and 40 more.")
-
-
-async def test_a_publisher_with_only_superseded_entries_says_dfo_serves_it_through_its_own_version() -> (
-    None
-):
-    """No dataset of its own, but a superseded edition: the summary carries the
-    superseded line, not `""`, which the digest would read as unlisted."""
-    body = _catalogue()
-    first = body["sources"][0]
-    first["datasets"] = []
-    first["exclusions"] = [{"ref": "provenance/Old", "reason": "superseded_by_dfo"}]
-    ref = first["source"]["ref"]
-
-    documents = await _named_documents(_serving(body), _publisher(ref, "Superseded"))
-
-    assert "served through DFO's own version instead." in documents[ref]
 
 
 def test_a_result_with_no_line_break_under_the_cap_is_cut_at_the_cap() -> None:

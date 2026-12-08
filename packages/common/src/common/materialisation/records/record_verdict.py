@@ -50,6 +50,7 @@ from common.materialisation.stores.holder import (
     StoreUnread,
     frame_mint_record,
 )
+from common.service.lifecycle import LIFECYCLE
 
 # The verdict of each frame pair read in the call running now, `None` outside one
 # (`lookups_for_call`). Work several requests join starts with none
@@ -147,7 +148,11 @@ def lookups_for_call() -> Generator[None]:
     in-process child call included, reads the frame once and answers the same verdict,
     whatever a record write does meanwhile. Inside an enclosing call it keeps that
     call's verdicts. On leaving the outermost, a read still running, which only a reader
-    that stopped waiting leaves, is cancelled."""
+    that stopped waiting leaves, is cancelled and handed to the process lifecycle
+    (`common.service.lifecycle.LIFECYCLE`). A read handed over before the shutdown's
+    drain ends is waited for, up to its deadline, before the store and the dfo-apis
+    client it reads through close; one handed over after the drain ended, as a call
+    still unwinding then hands it, is cancelled at once and logged (`Lifecycle.keep`)."""
     if call_verdicts.get() is not None:
         yield
         return
@@ -159,6 +164,7 @@ def lookups_for_call() -> Generator[None]:
         call_verdicts.reset(token)
         for read in held.values():
             read.cancel()
+            LIFECYCLE.keep(read)
 
 
 async def frame_verdict(

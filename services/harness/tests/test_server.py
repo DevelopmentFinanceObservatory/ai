@@ -12,12 +12,16 @@ from typing import Any, cast
 import asyncpg
 import httpx2
 import pytest
+from common.apis.client import LiveApisClient
+from common.service.lifecycle import LIFECYCLE
 from common.telemetry import tracing as telemetry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from harness import __version__
 from harness import server as server_module
 from harness.agents.models.surface import ModelNameRefusedError
+from harness.cards.rolling.cards import WindowUnread
+from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
 from harness.server import create_app
 from harness.settings import (
     PRESENTATION_MCP_MOUNT_PATH,
@@ -62,14 +66,17 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
     finishes before `_lifespan` closes the database it writes to
     (`harness.studio.stream.stream.LiveOwners`). The early mints are cancelled
     first, which ends an owner's wait for its stream's mints, so the wait
-    for the owners is spent on closing writes."""
+    for the owners is spent on closing writes. The process's gate has shut before
+    the mints are cancelled."""
     app = create_app(settings=Settings(database_url=pg_database_url))
     order: list[str] = []
+    admitting: list[bool] = []
     close_database = app.state.database_aclose
     cancelled = asyncio.Event()
 
     class Mints:
         async def aclose(self) -> None:
+            admitting.append(LIFECYCLE.admitting)
             order.append("mints cancelled")
             cancelled.set()
 
@@ -90,6 +97,89 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
         app.state.studio.owners.start(settling())
 
     assert order == ["mints cancelled", "owner finished", "database closed"]
+    assert admitting == [False]
+
+
+@pytest.mark.parametrize("surface", ["studio", "mcp"])
+async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_closes_its_apis_client(
+    monkeypatch: pytest.MonkeyPatch, pg_database_url: str, surface: str
+) -> None:
+    """A rolling card's work runs on past the request that started it, and its replay
+    calls through the refresh's apis client. The shutdown ends that work, on Studio's
+    cards and on `/mcp`'s, before the refresh releases the client."""
+    built: dict[str, Any] = {}
+    build_combined_mcp = server_module.build_combined_mcp
+
+    def capturing(**kwargs: Any) -> Any:
+        built["mcp"] = kwargs.get("rolling_cards")
+        return build_combined_mcp(**kwargs)
+
+    order: list[str] = []
+    close_client = LiveApisClient.aclose
+
+    async def recorded_close(client: LiveApisClient) -> None:
+        order.append("apis client closed")
+        await close_client(client)
+
+    monkeypatch.setattr(server_module, "build_combined_mcp", capturing)
+    monkeypatch.setattr(LiveApisClient, "aclose", recorded_close)
+    app = create_app(settings=Settings(database_url=pg_database_url))
+    built["studio"] = app.state.studio.recorder._executor._rolling_cards
+    started = asyncio.Event()
+
+    async def hung() -> Any:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            order.append("read ended")
+
+    async with run_lifespan(app):
+        reading = asyncio.create_task(
+            built[surface].kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, hung)
+        )
+        await started.wait()
+
+    assert order[:2] == ["read ended", "apis client closed"]
+    with pytest.raises(WindowUnread):
+        await reading
+
+
+async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
+    pg_database_url: str,
+) -> None:
+    """Once the lifespan has shut down, a place read refuses `PlacesUnavailableError`
+    and reads nothing, even for a key whose places a read before the shutdown kept."""
+
+    class _Apis:
+        def __init__(self) -> None:
+            self.reads = 0
+
+        async def read_entity_options(
+            self, *, identity: Any, role: str
+        ) -> tuple[tuple[tuple[str, str], ...], bool]:
+            del identity, role
+            self.reads += 1
+            return ((("country/USA", "United States"),), False)
+
+        async def aclose(self) -> None:
+            pass
+
+    apis = _Apis()
+    app = create_app(settings=Settings(database_url=pg_database_url))
+    built = app.state.place_options
+    places = ApisPlaceOptions(base_url="http://apis.test", client=cast(LiveApisClient, apis))
+    app.state.place_options = places
+    identity = {"spec_id": "spec_a"}
+
+    async with run_lifespan(app):
+        kept = await places(identity=identity, role="recipient")
+    await built.aclose()
+
+    assert kept == ((("country/USA", "United States"),), False)
+    with pytest.raises(PlacesUnavailableError):
+        await places(identity=identity, role="recipient")
+    assert apis.reads == 1
 
 
 async def test_the_app_starts_presentation_mcps_chart_worker_once_and_stops_it(

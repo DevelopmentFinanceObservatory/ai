@@ -3307,9 +3307,7 @@
           "time": "2022",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -6615,9 +6613,7 @@
           "time": "2022 to 2022",
           "variable": "Official development assistance grant equivalents across all donors in 2022"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-saudi-arabia-of-all-donors-oda-2022",

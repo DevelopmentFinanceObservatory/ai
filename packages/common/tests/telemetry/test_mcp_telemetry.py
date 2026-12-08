@@ -14,6 +14,12 @@ from typing import Any
 
 import mcp.types as mt
 import pytest
+from common.mcp.meta_keys import (
+    COMPONENT_REPLY_META_KEY,
+    SESSION_META_KEY,
+    TAGS_META_KEY,
+    USER_META_KEY,
+)
 from common.service.supplied_call import supplying_call
 from common.telemetry import mcp_middleware as mcp_telemetry
 from common.telemetry.mcp_middleware import (
@@ -24,7 +30,6 @@ from common.telemetry.mcp_middleware import (
     LangfuseSessionMiddleware,
     LangfuseToolIoMiddleware,
 )
-from common.telemetry.tracing import SESSION_META_KEY, TAGS_META_KEY, USER_META_KEY
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import fastmcp_request_ctx
 from fastmcp.tools import ToolResult
@@ -263,11 +268,6 @@ async def test_arguments_that_cannot_be_serialised_leave_the_call_running() -> N
 
 
 TOKEN = "cmw_Abc-123_xyz"
-# presentation-mcp's create text block: the token is its last line.
-TOKEN_TEXT = (
-    "Keep this write_token with the component_id. Revising the component needs both.\n"
-    f"write_token: {TOKEN}"
-)
 
 
 async def test_a_goal_is_exported_in_no_form() -> None:
@@ -298,15 +298,12 @@ async def test_a_goal_is_exported_in_no_form() -> None:
         pytest.param(
             {"intent": {"type": "bar_chart"}},
             ToolResult(
-                content=[
-                    mt.TextContent(type="text", text='{"component_id":"cmp_1"}'),
-                    mt.TextContent(type="text", text=TOKEN_TEXT),
-                ]
+                content=[mt.TextContent(type="text", text="Bar chart created.")],
+                meta={COMPONENT_REPLY_META_KEY: {"component_id": "cmp_1", "write_token": TOKEN}},
             ),
             {"intent": {"type": "bar_chart"}},
-            '{"component_id":"cmp_1"}\n'
-            "Keep this write_token with the component_id. Revising the component needs both.",
-            id="create-text",
+            {"component_id": "cmp_1"},
+            id="create-payload-in-meta",
         ),
         pytest.param(
             {"intent": {"title": "t"}, "component_id": "cmp_1", "write_token": TOKEN},

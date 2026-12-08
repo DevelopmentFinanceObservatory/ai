@@ -5086,9 +5086,7 @@
           "time": "latest",
           "variable": "ODA for health"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -8669,9 +8667,7 @@
           "time": "latest",
           "variable": "total ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -14731,9 +14727,7 @@
           "time": "2024 to 2024",
           "variable": "Total gross ODA disbursements"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-kenya-health-of-oda-2024",

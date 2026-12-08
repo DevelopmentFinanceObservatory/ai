@@ -1,57 +1,55 @@
 """Renders each verb's result into its own model-facing digest.
 
-The harness reads `structuredContent` in code, so a model only ever sees
-this digest. The harness's step runner reads a verb's declared shape and row count out
-of it, keeps this digest text as its step's `StepRecord.digest`, and
-`harness.graph` carries that into `narrate`'s `step_summaries`. Everything
-the model needs to act on has to be in this text: the result's own
-`{spec_id, content_version}` pair, the computed numbers, units, coverage,
-warnings, and trace identity. Each `render_*_digest` function reads only
-its own verb's result facts, as dfo-apis' analysis runner states them in a
-call's `summary` (`GroupSummary`, `EntityGrowth`, `PeriodComparison`,
-`PeriodSum`, `PeriodQuotient`, `EntityRank` and the rest), never
-`frame.rows`. The frame itself never appears in a digest.
-`render_summary_digest` renders a runner summary (`summary.VerbSummary`) with
-its verb's renderer.
+The harness reads `structuredContent` in code, so a model only ever sees this digest.
+The harness's step runner reads a verb's declared shape and row count out of it, keeps
+this digest text as its step's `StepRecord.digest`, and `harness.graph` carries that
+into `narrate`'s `step_summaries`. Everything the model needs to act on has to be in
+this text: the computed numbers, what is missing and the caveats. The result's own
+`{spec_id, content_version}` pair rides in `structuredContent`
+(`analysis_mcp.summary.result.VerbResult`), and a `run_steps` answer prints it once
+per returned block. Each `render_*_digest` function reads only its own verb's result
+facts, as dfo-apis' analysis runner states them in a call's `summary`, never
+`frame.rows`. `render_summary_digest` renders a runner summary
+(`summary.VerbSummary`) with its verb's renderer.
 
-Every list is capped at `LIST_CAP` entries, following `data_mcp.search.digest`'s
-own discipline of bounding the model-facing text while the full result stays
-reachable, here by resolving the same `{spec_id, content_version}` pair as a
-downstream verb's `frame_ref`. `tests/digest/test_digest_budget.py` catches a leak
-of that bound. The facts hold only the entries the bounded summary shows,
-each list a `summary.Bounded` beside the count of the whole list, and a
-renderer reads those and states the counts. A rank digest shows the head of
-each block of the caller-ordered ranks within the limit, since `ascending`
-states which end of the ranking the caller wants. Every other renderer lists
-its entries in an order the framework sets (canonical, chronological, or by
-grain), which says nothing about what the caller wants, so those show the
-entries of largest magnitude, as the shared rule picks them.
-Each renderer's `truncation_note` call names which rule it used. A list with
-one entry per period shows its first and its latest periods, and a digest
-names the periods it leaves out by their count. A list of lists (a keyed
-`share_of`, a `rank` per period) shows one heading per outer entry with its
-count and endpoints, and its inner lines share one allowance of `LIST_CAP`
-lines. A digest still past `DIGEST_MAX_CHARS` renders as its header.
+A digest opens with a plain sentence saying what the result covers. Every number
+prints through `common.reading.figures`, its unit inside the figure. Every cell reads
+as its label alone where one was read, else as its value (`key_text`). A list prints
+whole or not at all: a list the bounded summary holds whole, within `LIST_CAP`, prints
+one line per entry; a longer one prints its count and what it varies by
+(`cut_list_sentence`). A ranking prints its head in rank order, since rank order is
+what the caller asked for, and says the data holds the rest. What a result leaves out
+prints as one sentence per reason with its count (`exclusions_sentences`), missing
+periods as one sentence (`missing_periods_sentence`), and coverage only below full.
+
+Studio's verb calls ask for lists as counts (`DigestLists`, read from the request's
+`_meta` by `analysis_mcp.runner.pipeline`): each list prints its heading and totals
+without its lines, except a limited ranking within both of the request's bounds.
+A digest still past `DIGEST_MAX_CHARS` renders as its header.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar
-from decimal import ROUND_HALF_UP, Context, Decimal
-from typing import Literal
+from dataclasses import dataclass
+from typing import Any, Literal
 
+from common.apis.move_facts import MoveFacts
 from common.mcp.echoed_text import escape_control_chars, truncate_value
-from common.reading.breakdown_labels import NO_LABELS, cell_text
+from common.reading.breakdown_labels import NO_LABELS
+from common.reading.figures import Printed, UnitReading, printed_operands, unit_reading
+from common.reading.figures import printed as printed_figure
 from common.reading.lists import joined
+from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
 from dfo_analysis_engine.artifact import Exclusion, Interval, Time
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.place_type import party_roles_on
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
-from dfo_client_contract.analysis_summary import NAMED_CAP
+from dfo_client_contract.analysis_summary import LIST_CAP, NAMED_CAP
 from dfo_frame_grammar.grammar import UnitCell
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from analysis_mcp.opspec.units import unit_name
 from analysis_mcp.summary.models import (
     Bounded,
     ExclusionCount,
@@ -65,106 +63,290 @@ from analysis_mcp.summary.models import (
     stat_var_pairing,
 )
 
-# The prefixes of the two lines in the identity block every digest ends with.
-# `harness.graph` drops lines starting with either from a plan step's summary.
-FRAME_REFERENCE_PREFIX = "frame reference: spec_id="
-EXECUTION_IDENTITY_PREFIX = "execution_identity: "
-
-
-def format_number(value: float) -> str:
-    """Exact, minimal, reproducible: `repr`'s own round-trip string, with a
-    bare trailing `.0` dropped. `-0.0` normalises to `0.0` first, since
-    IEEE-754 `-0.0 + 0.0` is positive zero.
-    """
-    value = value + 0.0
-    text = repr(value)
-    return text[:-2] if text.endswith(".0") else text
-
-
-def unit_text(unit: UnitCell | None) -> str:
-    """`unit` named as `units.unit_name` names it (a converted unit as
-    "converted to <price basis>", a composed unit as "<numerator> per
-    <denominator>"), capped the same way `truncate_value` caps
-    a key value, or `'(none declared)'` when unbound. `unit` is read straight
-    off input rows and carries the same unbounded-length risk as any key
-    value."""
-    if unit is None:
-        return "(none declared)"
-    return truncate_value(unit_name(unit))
-
-
-# The label `_cell` names a cell by, from `render_summary_digest`'s labels while it renders.
+# The label `cell_name` names a cell by, from `render_summary_digest`'s labels while it renders.
 cell_label: ContextVar[Callable[[str, str], str | None]] = ContextVar(
     "cell_label", default=NO_LABELS.label
 )
 
 
+# ----------------------------------------------------------------------------
+# How lists print
+
+
+class DigestLists(BaseModel):
+    """How a caller asks a digest to print its lists, sent on a verb call's request
+    `_meta` under `common.mcp.meta_keys.DIGEST_LISTS_META_KEY`. `lines="counts"` prints
+    each list's heading and totals without its lines, except a limited ranking of at
+    most `whole_ranking_rows` rows whose lines fit `whole_ranking_chars`."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    lines: Literal["counts", "all"] = "all"
+    whole_ranking_rows: int = Field(default=0, ge=0)
+    whole_ranking_chars: int = Field(default=0, ge=0)
+
+    @classmethod
+    def of(cls, stated: object) -> DigestLists | None:
+        """`stated`, a request's `_meta` value, as `DigestLists`; `None` for none or
+        for one outside this shape."""
+        if not isinstance(stated, Mapping):
+            return None
+        try:
+            return cls.model_validate(stated)
+        except ValidationError:
+            return None
+
+
+_digest_lists: ContextVar[DigestLists | None] = ContextVar("digest_lists", default=None)
+
+
+@contextmanager
+def listing(lists: DigestLists | None) -> Generator[None]:
+    """Render the digests within the block with their lists as `lists` asks."""
+    token = _digest_lists.set(lists)
+    try:
+        yield
+    finally:
+        _digest_lists.reset(token)
+
+
+def counts_only() -> bool:
+    """Whether the caller asked for each list's heading and totals alone."""
+    lists = _digest_lists.get()
+    return lists is not None and lists.lines == "counts"
+
+
+def whole_ranking_kept(rows: int, lines: Sequence[str]) -> bool:
+    """Whether a limited ranking's `lines`, `rows` of them, print under `counts_only`:
+    within both of the caller's bounds."""
+    lists = _digest_lists.get()
+    if lists is None:
+        return True
+    return rows <= lists.whole_ranking_rows and len("\n".join(lines)) <= lists.whole_ranking_chars
+
+
+# The move facts over the result the digest now renders (`summary.VerbSummary.move_facts`),
+# which a cut list reads its per-column counts from.
+_move_facts: ContextVar[MoveFacts | None] = ContextVar("digest_move_facts", default=None)
+
+
+@contextmanager
+def stating_move_facts(facts: MoveFacts | None) -> Generator[None]:
+    """Render within the block with `facts` as the result's move facts."""
+    token = _move_facts.set(facts)
+    try:
+        yield
+    finally:
+        _move_facts.reset(token)
+
+
+# ----------------------------------------------------------------------------
+# Caveats
+
+
 # The heading of the section listing the caveats a verb's result states
-# (`result_warnings_block`), which `result_warnings` reads back.
+# (`result_warnings_block`).
 RESULT_WARNINGS_HEADING = "warnings:"
 _RESULT_WARNING_BULLET = "  - "
+
+# The caveats the digest rendering now lists (`stating_caveats`), `None` outside one.
+_stated_caveats: ContextVar[list[str] | None] = ContextVar("stated_caveats", default=None)
 
 
 def result_warnings_block(warnings: Sequence[str]) -> str:
     """The section of a digest listing `warnings`, the caveats a verb's result states,
     such as a facet `compare` chose on its own, each on one line, capped
-    (`truncate_value`)."""
+    (`truncate_value`). Inside `stating_caveats` the lines it lists are its caveats."""
+    lines = [truncate_value(warning) for warning in warnings]
+    if (stated := _stated_caveats.get()) is not None:
+        stated[:] = lines
     return "\n".join(
-        [
-            RESULT_WARNINGS_HEADING,
-            *(f"{_RESULT_WARNING_BULLET}{truncate_value(warning)}" for warning in warnings),
-        ]
+        [RESULT_WARNINGS_HEADING, *(f"{_RESULT_WARNING_BULLET}{line}" for line in lines)]
     )
 
 
-def result_warnings(digest: str) -> tuple[str, ...]:
-    """The caveats `digest` lists in its `result_warnings_block`, as that block writes
-    them, or none. A run_steps step the plan does not return carries them on its line,
-    since its digest is not shown."""
-    for section in digest.split("\n\n"):
-        heading, *lines = section.split("\n")
-        if heading == RESULT_WARNINGS_HEADING:
-            return tuple(
-                line.removeprefix(_RESULT_WARNING_BULLET)
-                for line in lines
-                if line.startswith(_RESULT_WARNING_BULLET)
-            )
-    return ()
+@contextmanager
+def stating_caveats() -> Generator[list[str]]:
+    """The caveats the digest rendered within the block lists under its `warnings:`
+    heading, as `result_warnings_block` writes them, filled as it renders: the analysis
+    runner carries them in `_meta` (`common.mcp.meta_keys.RESULT_CAVEATS_META_KEY`), so
+    a `run_steps` step line names them for a step whose digest the answer leaves out.
+    A digest rendered again in place of one past `DIGEST_MAX_CHARS` lists its own
+    (`forget_caveats`)."""
+    stated: list[str] = []
+    token = _stated_caveats.set(stated)
+    try:
+        yield stated
+    finally:
+        _stated_caveats.reset(token)
 
 
-def _cell(column: str, value: str) -> str:
-    """The text of the cell `value` of `column`: a cell's label with its value after it
-    where one was read (`cell_label`), else the value, escaped and capped
-    (`common.reading.breakdown_labels.cell_text`)."""
-    return cell_text(cell_label.get()(column, value), value)
+def forget_caveats() -> None:
+    """Forget the caveats a digest dropped in favour of another listed, inside
+    `stating_caveats`."""
+    if (stated := _stated_caveats.get()) is not None:
+        stated.clear()
+
+
+# ----------------------------------------------------------------------------
+# Cells, nouns and counts
+
+
+def cell_name(column: str, value: str) -> str:
+    """The text of the cell `value` of `column`: its label alone where one was read
+    (`cell_label`), else the value, escaped and capped."""
+    label = cell_label.get()(column, value)
+    return truncate_value(value if label is None else label)
 
 
 # Follows a rank key pair whose party the frame's `{role}_party_class` column marks
 # `private`, a member or a whole total alike (`dfo_analysis_engine.engine.common.private_parties`).
-PRIVATE_TAG = " (party_class=private)"
+PRIVATE_TAG = " (private)"
 
 
 def key_text(
     key: Sequence[tuple[str, str]], *, private: frozenset[tuple[str, str]] = frozenset()
 ) -> str:
-    """The `column=value, ...` text for an entity/group key tuple, each cell
-    named by `_cell`. Each column name is left uncapped, since a column name
-    is schema, not a per-row data value. A pair in `private` is followed by
-    `PRIVATE_TAG`."""
+    """An entity or group key as its cells' labels (`cell_name`), `separated`, each pair
+    in `private` followed by `PRIVATE_TAG`. An empty key reads "all rows"."""
     if not key:
-        return "(all rows)"
-    return ", ".join(
-        f"{column}={_cell(column, value)}{PRIVATE_TAG if (column, value) in private else ''}"
-        for column, value in key
+        return "all rows"
+    return separated(
+        [
+            f"{cell_name(column, value)}{PRIVATE_TAG if (column, value) in private else ''}"
+            for column, value in key
+        ]
     )
 
 
-# How a flow party role's pooled parties are named in a sum's private-party line, one and
-# several: its members, its private members, its whole totals and its private whole totals.
-# A pool of members beside whole totals names the totals `whole total` on every role. The
-# origin-axis roles share their nouns: CRS's `financingProvider` and IATI's
-# `financingExtender`, the agency that extends the funds.
+def separated(texts: Sequence[str]) -> str:
+    """`texts` joined by commas, or by semicolons when one of them holds a comma, so a
+    label such as "Gavi, the Vaccine Alliance" reads as one."""
+    return ("; " if any("," in text for text in texts) else ", ").join(texts)
+
+
+def listed(items: Sequence[str], *, conjunction: Literal["and", "or"] = "and") -> str:
+    """`items` as an English list (`common.reading.lists.joined`), in their order, or,
+    when one of them holds a comma, separated by semicolons: "Gavi, the Vaccine
+    Alliance; International Development Association; or Germany"."""
+    if not any("," in item for item in items) or len(items) < 2:
+        return joined(items, conjunction=conjunction)
+    return f"{'; '.join(items[:-1])}; {conjunction} {items[-1]}"
+
+
+# The origin-axis party roles: CRS's `financingProvider` and IATI's `financingExtender`,
+# the agency that extends the funds.
 ORIGIN_ROLES = party_roles_on("origin")
+_PERIOD_COLUMN = "time_period"
+_STAT_VAR_COLUMN = "stat_var"
+
+
+def column_nouns(column: str) -> tuple[str, str]:
+    """The singular and plural nouns a key column's members are called by: `period`
+    for the period, `measure` for the StatVar, a flow role's nouns (`role_nouns`:
+    `provider` for an origin role, `recipient` for a destination role, `place` for
+    `observationAbout`), else the column's values under the name the call gave it."""
+    if column == _STAT_VAR_COLUMN:
+        return "measure", "measures"
+    if column == _PERIOD_COLUMN:
+        return "period", "periods"
+    nouns = role_nouns(column)
+    if nouns != MEMBER_NOUNS:
+        return nouns
+    return f"{column} value", f"{column} values"
+
+
+def counted(count: int, nouns: tuple[str, str], *, qualifier: str = "") -> str:
+    """`3 providers`, `1 provider`, or `3 listed providers` with `qualifier` `listed `."""
+    return f"{count:,} {qualifier}{nouns[count != 1]}"
+
+
+def period_nouns(labels: Sequence[str]) -> tuple[str, str]:
+    """`year` and `years` when every label of `labels` is a year, else `period`."""
+    if labels and all(len(label) == 4 and label.isdigit() for label in labels):
+        return "year", "years"
+    return "period", "periods"
+
+
+def span_text(first: str, last: str) -> str:
+    """`2010 to 2023`, or the one period."""
+    return first if first == last else f"{first} to {last}"
+
+
+def period_range_text(periods: Bounded[str]) -> str:
+    """`first to last` of sorted `periods`, or the one period alone. A list of periods
+    shows its first and its latest however it is cut."""
+    shown = periods.shown
+    if not shown:
+        return "no period"
+    return span_text(shown[0], shown[-1])
+
+
+def axes_text(columns: Sequence[str], *, by_period: bool = False) -> str:
+    """What a cut list varies by: `by provider (29) and year (5)`, each count from the
+    result's move facts where it states one."""
+    facts = _move_facts.get()
+    roles = {role.column: role.count for role in (facts.roles or ())} if facts is not None else {}
+    parts = []
+    for column in columns:
+        if column == _PERIOD_COLUMN:
+            continue
+        noun = column_nouns(column)[0]
+        parts.append(f"{noun} ({roles[column]:,})" if column in roles else noun)
+    if by_period or _PERIOD_COLUMN in columns:
+        count = facts.periods.count if facts is not None else None
+        parts.append(f"period ({count:,})" if count else "period")
+    return f"by {joined(parts)}" if parts else ""
+
+
+def cut_list_sentence(
+    count: int, nouns: tuple[str, str], *, columns: Sequence[str], by_period: bool = False
+) -> str:
+    """The sentence a list too long to print reads as: its count, what it varies by, and
+    the calls that show it."""
+    axes = axes_text(columns, by_period=by_period)
+    head = f"{counted(count, nouns)}, {axes}" if axes else counted(count, nouns)
+    return f"{head}. top_n ranks them and chart draws them."
+
+
+def list_prints(listed: Bounded[Any]) -> bool:
+    """Whether a list prints line by line: held whole, within `LIST_CAP`, and the caller
+    did not ask for counts."""
+    return listed.complete and listed.count <= LIST_CAP and not counts_only()
+
+
+# ----------------------------------------------------------------------------
+# Units
+
+
+def unit_of(unit: UnitCell | None, derived: Mapping[str, object] | None = None) -> UnitReading:
+    """How a value in `unit` prints. A value with no unit on a `dimensionless` input is
+    a relative change stated without its unit, so it reads as one."""
+    if unit is None and derived is not None and derived.get("dimensionless"):
+        return unit_reading(RELATIVE_CHANGE_UNIT)
+    return unit_reading(unit)
+
+
+def points_unit(unit: UnitReading) -> tuple[UnitReading, float, str]:
+    """How a difference of two values in `unit` prints: a per cent or a relative change
+    as a plain number of percentage points, with the scale that turns it into them and
+    the word that follows it; any other unit in itself."""
+    if unit.kind == "percent":
+        return unit_reading(None), 1.0, " percentage points"
+    if unit.kind == "relative_change":
+        return unit_reading(None), 100.0, " percentage points"
+    return unit, 1.0, ""
+
+
+def shared_unit(left: UnitCell | None, right: UnitCell | None) -> UnitReading:
+    """How a value comparing the sides reads: their unit when they share one, else as
+    a plain number."""
+    return unit_reading(left) if left == right else unit_reading(None)
+
+
+# ----------------------------------------------------------------------------
+# Pooled parties
+
 _MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(ORIGIN_ROLES, ("provider", "providers"))
 OTHER_MEMBER_NOUNS = ("party", "parties")
 _PRIVATE_MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
@@ -181,23 +363,18 @@ _PRIVATE_TOTAL_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
 _OTHER_PRIVATE_TOTAL_NOUNS = ("private total", "private totals")
 
 
-def _counted(count: int, nouns: tuple[str, str], *, qualifier: str = "") -> str:
-    """`3 providers`, or `3 listed providers` with `qualifier` `listed `."""
-    return f"{count} {qualifier}{nouns[count != 1]}"
-
-
 def _pool_text(pooled: PooledParties, *, qualifier: str = "") -> str:
     """`3 providers`, `2 whole totals of providers`, or `1 whole total and 1 provider`: the
     parties a sum pooled, members and whole totals counted apart."""
     members = pooled.count - pooled.total_count
     member_nouns = _MEMBER_NOUNS.get(pooled.role, OTHER_MEMBER_NOUNS)
     if not pooled.total_count:
-        return _counted(members, member_nouns, qualifier=qualifier)
+        return counted(members, member_nouns, qualifier=qualifier)
     if not members:
         nouns = _WHOLE_TOTAL_NOUNS.get(pooled.role, _WHOLE_TOTALS)
-        return _counted(pooled.count, nouns, qualifier=qualifier)
-    totals = _counted(pooled.total_count, _WHOLE_TOTALS, qualifier=qualifier)
-    return f"{totals} and {_counted(members, member_nouns)}"
+        return counted(pooled.count, nouns, qualifier=qualifier)
+    totals = counted(pooled.total_count, _WHOLE_TOTALS, qualifier=qualifier)
+    return f"{totals} and {counted(members, member_nouns)}"
 
 
 def _private_count_text(pooled: PooledParties, count: int) -> str:
@@ -207,11 +384,11 @@ def _private_count_text(pooled: PooledParties, count: int) -> str:
     parts = []
     if totals:
         parts.append(
-            _counted(totals, _PRIVATE_TOTAL_NOUNS.get(pooled.role, _OTHER_PRIVATE_TOTAL_NOUNS))
+            counted(totals, _PRIVATE_TOTAL_NOUNS.get(pooled.role, _OTHER_PRIVATE_TOTAL_NOUNS))
         )
     if count - totals:
         parts.append(
-            _counted(
+            counted(
                 count - totals,
                 _PRIVATE_MEMBER_NOUNS.get(pooled.role, _OTHER_PRIVATE_MEMBER_NOUNS),
             )
@@ -219,23 +396,23 @@ def _private_count_text(pooled: PooledParties, count: int) -> str:
     return " and ".join(parts)
 
 
-def _private_clause(pooled: PooledParties, count: int) -> str:
-    """`24 private donors (311400000)`: the `count` private parties a sum pooled and their
-    value, over the periods when the sum spans several. A value past the finite range is left
-    out, and the count stands alone."""
+def _private_clause(pooled: PooledParties, count: int, *, unit: UnitReading) -> str:
+    """`24 private donors (US$311.4 million)`: the `count` private parties a sum pooled and
+    their value, over the periods when the sum spans several."""
     if pooled.private_value is None:
         return _private_count_text(pooled, count)
-    value = format_number(pooled.private_value)
+    value = printed_figure(pooled.private_value, unit=unit).text
     over = f" over {pooled.periods} periods" if pooled.periods > 1 else ""
     return f"{_private_count_text(pooled, count)} ({value}{over})"
 
 
-def private_lines(pooled: Sequence[PooledParties], *, subject: str) -> list[str]:
+def private_lines(pooled: Sequence[PooledParties], *, subject: str, unit: UnitReading) -> list[str]:
     """One line per pooled role that held private parties: `subject` is the sum the line
     describes, and the private parties are in it because they sum like any other. A role whose
     frame carries no class column gets no line."""
     return [
-        f"{subject} of {_pool_text(entry)} includes {_private_clause(entry, entry.private_count)}."
+        f"{subject} of {_pool_text(entry)} includes "
+        f"{_private_clause(entry, entry.private_count, unit=unit)}."
         for entry in pooled
         if entry.private_count
     ]
@@ -246,7 +423,8 @@ def unshown_pools_lines(pooled: Bounded[PooledParties], *, subject: str) -> list
     over its shown roles never reads as every role the sum pooled; no line when it is whole."""
     if pooled.complete:
         return []
-    return [f"{subject} pools {pooled.count - len(pooled.shown)} more role(s) not shown."]
+    more = counted(pooled.count - len(pooled.shown), ("role", "roles"))
+    return [f"{subject} pools {more} more, not described here."]
 
 
 def two_sided_pooled_lines(
@@ -255,346 +433,297 @@ def two_sided_pooled_lines(
     """The private-party lines of a two-input verb's sums. A denominator that pools a role the
     numerator is keyed by ("each donor's share") divides by the sum of the listed parties, and
     says so, whether or not private parties are among them."""
+    words = two_input_words(result)
+    part_unit = unit_reading(result.numerator_resolved_unit)
+    whole_unit = unit_reading(result.denominator_resolved_unit)
     lines = [
-        *private_lines(result.numerator_pooled.shown, subject="The numerator sum"),
-        *unshown_pools_lines(result.numerator_pooled, subject="The numerator sum"),
+        *private_lines(
+            result.numerator_pooled.shown, subject=f"The {words.part}'s sum", unit=part_unit
+        ),
+        *unshown_pools_lines(result.numerator_pooled, subject=f"The {words.part}'s sum"),
     ]
     listed = [entry for entry in result.denominator_pooled.shown if entry.role in keyed_roles]
     for entry in listed:
-        text = f"Shares of the sum of the {_pool_text(entry, qualifier='listed ')}"
+        text = f"Shares are of the sum of the {_pool_text(entry, qualifier='listed ')}"
         if entry.private_count:
             text += f", which includes {_private_count_text(entry, entry.private_count)}"
         lines.append(f"{text}.")
     lines.extend(
         private_lines(
             [entry for entry in result.denominator_pooled.shown if entry not in listed],
-            subject="The denominator sum",
+            subject=f"The {words.whole}'s sum",
+            unit=whole_unit,
         )
     )
-    lines.extend(unshown_pools_lines(result.denominator_pooled, subject="The denominator sum"))
+    lines.extend(unshown_pools_lines(result.denominator_pooled, subject=f"The {words.whole}'s sum"))
     return lines
 
 
-MAGNITUDE_SELECTION = "kept the largest-magnitude entries"
+# ----------------------------------------------------------------------------
+# What a result leaves out
 
+# `entity_not_selected` and `period_unmatched` are left out: a caller's own `entity`
+# binding asked for those rows to go, and an unmatched period already reads in the
+# verb's own overlap sentence. `beyond_limit` is the ranking's heading.
+_DIGEST_HIDDEN_EXCLUSION_REASONS = frozenset(
+    {"entity_not_selected", "period_unmatched", "beyond_limit"}
+)
 
-def truncation_note(shown: Sequence[object], total: int, *, selection: str) -> str:
-    """A fixed-shape truncation note, at constant cost regardless of the
-    true count. A larger candidate pool still changes *which* entries a
-    magnitude-selecting renderer keeps, and a wider-magnitude entry costs
-    more to render; `tests/digest/test_digest_budget.py`'s truncation-cost gate
-    measures that growth and holds it bounded.
-
-    `selection` names which rule picked `shown` for this renderer; each
-    call site passes its own rather than this function guessing from
-    `shown` alone, since a single hardcoded string would misstate a
-    positional renderer's selection (`render_rank_digest`'s).
-    """
-    if total <= len(shown):
-        return ""
-    return (
-        f"\n  ... more entries not shown ({selection}); the header's own count is the true total."
-    )
-
-
-_EXCLUSION_REASON_TEXT: dict[str, str] = {
-    "unit_unbound": "left unit unbound",
-    "unit_not_selected": "declared a unit other than the one selected",
-    "outside_window": "outside the requested window",
-    "endpoint_missing": "had no row in window_start or window_end",
-    "zero_or_sign_crossing_base": "had a zero or sign-crossing base, so a relative change is undefined",
-    "non_finite": "computed to a non-finite value",
-    "predicate": "removed by the predicate",
-    "unmatched_key": "had no matching key on the other side",
-    "beyond_limit": "ranked beyond the limit",
-    "party_total": "totals of other parties, left out so no figure counts twice",
-    "party_residual": "unallocated residuals, left out of a ranking of members",
+# Each reason's sentence, from the count it states, the nouns of what it counts and the
+# window: `{n}` the count with its noun, `{plural}` the role's plural noun.
+_EXCLUSION_SENTENCES: dict[str, tuple[str, str]] = {
+    # reason: (sentence for one, sentence for several)
+    "party_total": (
+        "{n}, which adds up {plural} already listed, is left out.",
+        "{n}, which add up {plural} already listed, are left out.",
+    ),
+    "party_residual": (
+        "{n} of unallocated funds is left out of a ranking of members.",
+        "{n} of unallocated funds are left out of a ranking of members.",
+    ),
+    "endpoint_missing": (
+        "{n} had no value at {ends}, so no change is given for it.",
+        "{n} had no value at {ends}, so no change is given for them.",
+    ),
+    "zero_or_sign_crossing_base": (
+        "{n} started at zero or crossed zero, so no relative change is given for it.",
+        "{n} started at zero or crossed zero, so no relative change is given for them.",
+    ),
+    "unit_unbound": ("{n} with no unit is left out.", "{n} with no unit are left out."),
+    "unit_not_selected": (
+        "{n} in another unit is left out.",
+        "{n} in another unit are left out.",
+    ),
+    "outside_window": (
+        "{n} outside the window is left out.",
+        "{n} outside the window are left out.",
+    ),
+    "non_finite": (
+        "{n} could not be computed and is left out.",
+        "{n} could not be computed and are left out.",
+    ),
+    "predicate": ("{n} did not pass the filter.", "{n} did not pass the filter."),
+    "unmatched_key": (
+        "{n} had no match on the other side and is left out.",
+        "{n} had no match on the other side and are left out.",
+    ),
+    "zero_denominator": (
+        "{n} had a denominator of zero, so no figure is given for it.",
+        "{n} had a denominator of zero, so no figure is given for them.",
+    ),
 }
-
-# `entity_not_selected` and `period_unmatched` are excluded here: a
-# caller's own `entity` binding asked for those rows to go, and an
-# unmatched period already has its own representation on the coverage line
-# (`render_compare_digest`, `render_sum_of_digest`).
-_DIGEST_HIDDEN_EXCLUSION_REASONS = frozenset({"entity_not_selected", "period_unmatched"})
-
-# Cap on how many distinct entity names an exclusion line lists before
-# falling back to the bare row count.
-_EXCLUSION_ENTITY_NAME_CAP = 5
+_GROUP_TOTALS = ("group total", "group totals")
+_RESIDUALS = ("residual", "residuals")
+_ROWS = ("row", "rows")
 
 
-def _exclusion_group_label(reason: str, side: str | None) -> str:
-    """`reason (reason_text)`, or `reason, side (reason_text)` when `side`
-    names one of a two-input verb's two sides."""
-    reason_text = _EXCLUSION_REASON_TEXT.get(reason, reason)
+def _exclusion_sentence(
+    reason: str,
+    side: str | None,
+    *,
+    entities: Collection[tuple[str, str]],
+    truncated: bool = False,
+    rows: int,
+    ends: str,
+) -> str:
+    """One reason's sentence: how many distinct `entities` it names, in their role's
+    nouns, else how many `rows`, and why. `truncated` entities are the first
+    `dfo_analysis_engine.artifact.ENTITY_CAP` of a role's, so their count reads as a floor
+    ("At least 20 residuals")."""
+    roles = {role for role, _ in entities}
+    role = next(iter(roles)) if len(roles) == 1 else None
+    plural = column_nouns(role)[1] if role is not None else "members"
+    if entities:
+        count = len(entities)
+        nouns = column_nouns(role) if role is not None else ("member", "members")
+    else:
+        count, nouns = rows, _ROWS
+    if reason == "party_total":
+        nouns = _GROUP_TOTALS
+    elif reason == "party_residual":
+        nouns = _RESIDUALS
+    templates = _EXCLUSION_SENTENCES.get(reason)
+    n = counted(count, nouns)
+    if truncated and entities:
+        n = f"at least {n}"
+    if templates is None:
+        # A reason this service does not word is named as dfo-apis states it.
+        sentence = f"{n} {'is' if count == 1 else 'are'} left out ({reason})."
+    else:
+        sentence = templates[count != 1].format(n=n, plural=plural, ends=ends)
     if side is None:
-        return f"{reason} ({reason_text})"
-    return f"{reason}, {side} ({reason_text})"
+        return sentence[0].upper() + sentence[1:]
+    return f"On the {side} side, {sentence}"
 
 
-def _exclusion_entities_text(group: Sequence[Exclusion]) -> str | None:
-    """`role=value, role=value, ...` for up to `_EXCLUSION_ENTITY_NAME_CAP`
-    names total across every role column `group`'s exclusions declare
-    entities for, sorted by role. `None` when no exclusion in `group` names
-    any entity.
-    """
-    by_role: dict[str, list[str]] = {}
-    for exclusion in group:
-        for role, values in exclusion.entities.items():
-            by_role.setdefault(role, []).extend(values)
-    cells = [(role, value) for role in sorted(by_role) for value in by_role[role]]
-    if not cells:
-        return None
-    return ", ".join(
-        f"{role}={_cell(role, value)}" for role, value in cells[:_EXCLUSION_ENTITY_NAME_CAP]
-    )
-
-
-def _exclusions_block(
+def exclusions_sentences(
     exclusions: Sequence[Exclusion] | None,
     exclusion_counts: Sequence[ExclusionCount] | None = None,
-) -> str | None:
-    """One line per (reason, side) pair: the total row count dropped for
-    that reason on that side, summed across every narrowing step that
-    raised it, plus up to `_EXCLUSION_ENTITY_NAME_CAP` of the entities
-    affected, keyed by role column. When `exclusions` is `None`, as a minimal
-    header states them, the lines are `exclusion_counts`' rows per reason and
-    side, naming no entity. `None` when there is no line to show: no exclusion,
-    or every one's reason in `_DIGEST_HIDDEN_EXCLUSION_REASONS`.
-    """
+    *,
+    window: tuple[str, str] | None = None,
+) -> list[str]:
+    """One sentence per reason and side a result left rows out for, with its count and
+    why, naming no entity. A minimal header states `exclusion_counts` alone, rows per
+    reason and side. `window` names the ends a change reads between."""
+    ends = f"{window[0]} or {window[1]}" if window else "the start or the end of the window"
     if exclusions is None:
-        lines = [
-            f"  {_exclusion_group_label(entry.reason, entry.side)}: {entry.rows} row(s)"
+        return [
+            _exclusion_sentence(entry.reason, entry.side, entities=(), rows=entry.rows, ends=ends)
             for entry in exclusion_counts or ()
             if entry.reason not in _DIGEST_HIDDEN_EXCLUSION_REASONS
         ]
-        return "\n".join(["exclusions:", *lines]) if lines else None
-    shown = [
-        exclusion
-        for exclusion in exclusions
-        if exclusion.reason not in _DIGEST_HIDDEN_EXCLUSION_REASONS
-    ]
-    if not shown:
-        return None
     by_group: dict[tuple[str, str | None], list[Exclusion]] = {}
-    for exclusion in shown:
-        by_group.setdefault((exclusion.reason, exclusion.side), []).append(exclusion)
-    lines = []
-    for (reason, side), group in by_group.items():
-        total_rows = sum(exclusion.rows for exclusion in group)
-        label = _exclusion_group_label(reason, side)
-        line = f"  {label}: {total_rows} row(s)"
-        entities_text = _exclusion_entities_text(group)
-        if entities_text is not None:
-            line += f" [{entities_text}]"
-        lines.append(line)
-    return "\n".join(["exclusions:", *lines])
+    for exclusion in exclusions:
+        if exclusion.reason in _DIGEST_HIDDEN_EXCLUSION_REASONS:
+            continue
+        # A zero denominator leaves out the same cells on both sides, so it is stated
+        # once, for neither side, its rows counted on the side stating the most.
+        side = None if exclusion.reason == "zero_denominator" else exclusion.side
+        by_group.setdefault((exclusion.reason, side), []).append(exclusion)
+
+    def rows(group: list[Exclusion]) -> int:
+        per_side: dict[str | None, int] = {}
+        for exclusion in group:
+            per_side[exclusion.side] = per_side.get(exclusion.side, 0) + exclusion.rows
+        return max(per_side.values())
+
+    return [
+        _exclusion_sentence(
+            reason,
+            side,
+            entities={
+                (role, value)
+                for exclusion in group
+                for role, values in exclusion.entities.items()
+                for value in values
+            },
+            truncated=any(exclusion.entities_truncated for exclusion in group),
+            rows=rows(group),
+            ends=ends,
+        )
+        for (reason, side), group in by_group.items()
+    ]
 
 
-def absent_clause(interval: Interval) -> str:
-    """`; every period in the span is present` when `interval.contiguous`,
-    `; contiguity is unknown` when it's `None`, else `; {absent, and absent} absent`
-    -- with a trailing `(N total)` whenever `absent` is a
-    truncated sample of `absent_count`, so a capped list can never read as
-    exhaustive. Every `time:` line ends with this clause."""
-    if interval.contiguous is None:
-        return "; contiguity is unknown"
-    if interval.contiguous:
-        return "; every period in the span is present"
-    clause = f"; {joined(interval.absent, oxford=False)} absent"
-    if interval.absent_count > len(interval.absent):
-        clause += f" ({interval.absent_count} total)"
-    return clause
-
-
-def time_line(time: Time | None, *, per_item_note: str = "") -> str | None:
-    """`time: labels stand for the span {start} to {end}...` when `time` is
-    an `Interval`, covering which periods the union spans and, via
-    `absent_clause`, which are missing. `per_item_note` points to a
-    per-group window shown elsewhere on the digest, when the renderer has
-    one. `None` for a plain `Observation` or an absent `time`.
-    """
-    if not isinstance(time, Interval):
+def missing_periods_sentence(time: Time | None) -> str | None:
+    """`No data for 2016 and 2019.`, or past `NAMED_CAP` periods `No data for 7 years
+    between 2001 and 2014.`: the periods inside the result's span it holds no row for,
+    bounded by the first and last of them when the result lists them all, else by the
+    span. `None` when every period is present or the result does not say."""
+    if not isinstance(time, Interval) or time.contiguous is not False:
         return None
-    text = f"time: labels stand for the span {time.start} to {time.end}"
-    if per_item_note:
-        text += f"; {per_item_note}"
-    return text + absent_clause(time)
-
-
-def artifact_sections(
-    *,
-    exclusions: Sequence[Exclusion] | None,
-    exclusion_counts: Sequence[ExclusionCount] | None = None,
-    time_line: str | None,
-) -> list[str]:
-    """The `exclusions:`/`time:` sections every renderer appends after its
-    own `warnings:` block and before `derived_note`, in that order. The
-    exclusions are `exclusion_counts` when `exclusions` is `None`
-    (`_exclusions_block`). `time_line` is pre-rendered by the caller:
-    `time_line`, or `_rank_time_line` for rank."""
-    sections: list[str] = []
-    exclusions_block = _exclusions_block(exclusions, exclusion_counts)
-    if exclusions_block is not None:
-        sections.append(exclusions_block)
-    if time_line is not None:
-        sections.append(time_line)
-    return sections
+    absent = list(time.absent)
+    count = max(time.absent_count, len(absent))
+    if not absent:
+        return None
+    nouns = period_nouns(absent)
+    whole = count == len(absent)
+    if count <= NAMED_CAP and whole:
+        return f"No data for {joined(absent)}."
+    first, last = (absent[0], absent[-1]) if whole else (time.start, time.end)
+    return f"No data for {counted(count, nouns)} between {first} and {last}."
 
 
 def derived_note(derived: Mapping[str, object] | None) -> str | None:
-    """A fixed-size statement naming which of this result's own inherited
-    fields have become unreliable after transformation, or `None` when the
-    result carries no derived marker or none of its flags makes a field
-    unreliable.
+    """The sentence saying the values are rank positions, when the result's derived
+    marker says so (`analysis_mcp.frames.resolution.DerivedMarker`); `None` otherwise."""
+    if derived and derived.get("ordinal"):
+        return "Values are rank positions, so a ratio or relative change of them means nothing."
+    return None
 
-    `derived` is `applied_policy.detail["derived"]` (see
-    `analysis_mcp.frames.resolution.DerivedMarker`), written to the trace by every
-    producer verb. Every flag that's set folds into one `"; "`-joined
-    sentence rather than a line per flag. `dimensionless` names no field,
-    since a share states its unit (per cent) and a relative growth rate
-    its own (`RELATIVE_CHANGE_UNIT`), and both are true of the result.
-    """
-    if not derived:
-        return None
-    dishonest: list[str] = []
-    if derived.get("inherited_stat_var"):
-        dishonest.append("stat_var (inherited; no longer names what this value measures)")
-    if derived.get("ordinal"):
-        dishonest.append(
-            "value (a rank position, or a difference of positions -- not a measured "
-            "quantity; a ratio or a relative growth rate over it is meaningless)"
+
+def unit_sentence(units: Sequence[UnitReading]) -> str | None:
+    """`Values are in constant 2020 prices, euros.`: the units whose figures do not
+    carry their whole reading, a money unit's price basis or a composed unit's
+    denominator, which a symbol alone leaves out. `None` when every figure reads whole."""
+    labels = list(
+        dict.fromkeys(
+            truncate_value(unit.label)
+            for unit in units
+            if unit.label
+            and (
+                unit.kind in ("other", "rate")
+                or (unit.kind == "money" and unit.label != unit.currency_noun)
+            )
         )
-    if not dishonest:
-        return None
-    return "derived result -- do not reuse as if genuine: " + "; ".join(dishonest) + "."
-
-
-def identity_block(
-    *, op_spec_hash: str, content_version: str, execution_identity: ExecutionIdentity
-) -> str:
-    """The identity block every verb's digest ends with, in the same shape
-    and order every other renderer here uses."""
-    return "\n".join(
-        [
-            f"{FRAME_REFERENCE_PREFIX}{op_spec_hash}, content_version={content_version} "
-            "-- pass both to downstream tools.",
-            f"{EXECUTION_IDENTITY_PREFIX}{execution_identity.canonical_string()}",
-        ]
     )
+    return f"Values are in {joined(labels)}." if labels else None
 
 
 def finish_sections(
     sections: Sequence[str],
     *,
     exclusions: Sequence[Exclusion] | None,
-    time_line: str | None,
+    time: Time | None,
     derived: Mapping[str, object] | None,
-    op_spec_hash: str,
-    content_version: str,
-    execution_identity: ExecutionIdentity,
+    window: tuple[str, str] | None = None,
+    units: Sequence[UnitReading] = (),
 ) -> str:
-    """The digest of `sections` followed by the `artifact_sections`, the `derived_note`
-    when there is one, and the `identity_block`, joined by blank lines."""
-    finished = [*sections, *artifact_sections(exclusions=exclusions, time_line=time_line)]
-    note = derived_note(derived)
-    if note is not None:
+    """The digest of `sections` followed by the `unit_sentence` of `units`, what the
+    result leaves out (`exclusions_sentences`, `missing_periods_sentence`) and the
+    `derived_note`, each section a line of its own."""
+    finished = [section for section in sections if section]
+    if (stated := unit_sentence(units)) is not None:
+        finished.append(stated)
+    finished.extend(exclusions_sentences(exclusions, window=window))
+    if (missing := missing_periods_sentence(time)) is not None:
+        finished.append(missing)
+    if (note := derived_note(derived)) is not None:
         finished.append(note)
-    finished.append(
-        identity_block(
-            op_spec_hash=op_spec_hash,
-            content_version=content_version,
-            execution_identity=execution_identity,
-        )
-    )
-    return "\n\n".join(finished)
+    return "\n".join(finished)
 
 
-def rows(count: int) -> str:
-    """How many input rows a line's value sums or ranks over, as "1 row" or "3 rows"."""
-    return f"{count} row" if count == 1 else f"{count} rows"
-
-
-def points_places(unit: UnitCell | None, derived: Mapping[str, object] | None) -> int | None:
-    """How many places a difference of two values in `unit` moves to read in percentage
-    points: 2 for a fraction in `RELATIVE_CHANGE_UNIT`, or with no unit on a
-    `dimensionless` input, a relative growth stated without its unit; 0 for
-    a value in `PERCENT_UNIT`; `None` for any other unit, whose difference is no
-    percentage."""
-    if unit == RELATIVE_CHANGE_UNIT or (
-        unit is None and derived is not None and derived.get("dimensionless")
-    ):
-        return 2
-    return 0 if unit == PERCENT_UNIT else None
-
-
-# Wide enough to round any finite float's exact expansion without a signal.
-_EXACT = Context(prec=400)
-
-
-def per_cent_figure(value: float, *, places: int) -> str:
-    """The figure a per cent or a percentage-point difference reads as: `value` moved
-    `places` places on its shortest decimal form, rounded half away from zero to one
-    decimal, a trailing ".0" dropped. This is presentation-mcp's `per_cent_text` rule
-    without its thousands separators, since the digest groups no number. 0.3158 moved
-    two places reads `31.6`, 0.0035 moved two places `0.4`, 25 moved two places
-    `2500`, and a value that rounds to zero, such as 0.00003 moved two places or float
-    noise, an unsigned `0`."""
-    moved = Decimal(repr(value + 0.0)).scaleb(places)
-    figure = moved.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP, context=_EXACT)
-    text = f"{figure:f}".removesuffix(".0")
-    return "0" if text == "-0" else text
-
-
-def signed_figure(figure: str) -> str:
-    """`figure` with a leading `+` unless it is negative or zero, so the sign comes
-    from the rounded figure: a rise that rounds to zero reads `0`."""
-    return figure if figure == "0" or figure.startswith("-") else f"+{figure}"
-
-
-def points_text(difference: float, *, places: int, signed: bool = False) -> str:
-    """A difference of two per-cent-kind values in percentage points, its figure read
-    by `per_cent_figure` after moving `places` places (`points_places`), with its
-    sign where `signed` asks (`signed_figure`). The stored number follows in
-    `(value ...)` where it differs from that figure, which is where a reader finds the
-    exact number: 0.4 between two relative growths reads `40 percentage points (value 0.4)`,
-    12.3456 between two shares `12.3 percentage points (value 12.3456)`, -7e-15
-    `0 percentage points (value -7e-15)`, and 5 `5 percentage points`."""
-    points = per_cent_figure(difference, places=places)
-    stored = format_number(difference)
-    suffix = "" if stored == points else f" (value {stored})"
-    figure = signed_figure(points) if signed else points
-    return f"{figure} percentage points{suffix}"
-
-
-def compared_points_places(left: UnitCell | None, right: UnitCell | None) -> int | None:
-    """`points_places` of a compare's two sides when they share a per-cent-kind unit,
-    else `None`."""
-    return points_places(left, None) if left == right else None
+# ----------------------------------------------------------------------------
+# Two sides
 
 
 type _SideKeys = tuple[frozenset[str], frozenset[str]]
 
 
-def sides_label(result: SidedFacts, *, summed: bool, keys: _SideKeys) -> str:
-    """What `result`'s StatVar measures, from two facts read apart: the entity columns
-    on which the sides differ (`_differing_entities`), named whenever any does, and
+@dataclass(frozen=True)
+class SideNames:
+    """How each side of a two-sided result is named: `left` and `right` by the entity
+    cells they differ on, or "the left side" and "the right side"; `label` the
+    operation in words, such as "Uganda minus Kenya (right minus left)"."""
+
+    left: str
+    right: str
+    label: str
+
+
+# The most characters a side's name takes where a line names it beside a value; past
+# it the line names the side "the left side" or "the right side" and only the heading
+# reads the names whole (`short_sides`).
+_SIDE_NAME_CHARS = 40
+
+
+def short_sides(names: SideNames) -> SideNames:
+    """`names` for the lines after a heading: as they are when both are short, else
+    "the left side" and "the right side", the heading's `label` kept whole."""
+    if max(len(names.left), len(names.right)) <= _SIDE_NAME_CHARS:
+        return names
+    return SideNames(left="the left side", right="the right side", label=names.label)
+
+
+def sentence_case(text: str) -> str:
+    """`text` opening a sentence: "the right side" upper-cased, a name as it is, since a
+    place or an id keeps its own case."""
+    return "T" + text[1:] if text.startswith("the ") else text
+
+
+def side_names(result: SidedFacts, *, summed: bool, keys: _SideKeys) -> SideNames:
+    """What `result` measures, from two facts read apart: the entity columns on which
+    the sides differ (`_differing_entities`), each side named by its cells there, and
     whether each cell pairs one StatVar with itself (`stat_var_pairing`).
 
-    When every cell does, the label names the StatVars once: "difference in X,
-    donor=FRA minus donor=GBR", or "difference in each of 3 StatVars (...)", and a sum
-    reads "sum of" with the sides joined by "plus". Otherwise each side is named by
-    its StatVars and entities and the verb's operation joins them, "Y (donor=FRA)
-    minus X (donor=GBR)". When a side measures more than one StatVar, or some cells
-    pair one StatVar with itself, the label adds that each cell pairs one StatVar
-    from each side, and how often it is the same one (`_pairing_clause`). A result
-    that does not state the count reads per side, which claims nothing it does not
-    state.
+    When every cell does, the sides read by their cells alone: "Uganda minus Kenya
+    (right minus left)", or for a sum "Kenya plus Uganda". Otherwise, or when the result
+    does not say, each side is named by its StatVars beside its cells, since the cells
+    alone may not tell what each side measures.
 
     `keys` are the left and the right side's key columns, empty for an un-keyed call.
-    A side's key varies from member to member by design and each cell names its
-    member, so a side states no value of its own key columns, whatever its slice holds
-    of them; the other side's narrowing to one value of a column of that name is
-    still named. A side left with nothing else to name reads `column=each member`."""
+    A side's key varies from member to member by design, so a side states no value of
+    its own key columns; a side left with nothing else to name reads `each provider`."""
     named_cap = result.caps.named_cap
     left_keys, right_keys = keys
     left = {
@@ -604,49 +733,25 @@ def sides_label(result: SidedFacts, *, summed: bool, keys: _SideKeys) -> str:
         column: value for column, value in result.right_entities.items() if column not in right_keys
     }
     columns = _differing_entities(left, right)
-    held = [(result.left_stat_vars, left, left_keys), (result.right_stat_vars, right, right_keys)]
-    if not summed:
-        held.reverse()
-    # Each side's text in label order, so its cells are read in the order shown.
-    sides = [
-        (stat_vars, _entities_text(entities, columns, keys=own))
-        for stat_vars, entities, own in held
-    ]
-    joiner = " plus " if summed else " minus "
+    left_text = _entities_text(left, columns, keys=left_keys)
+    right_text = _entities_text(right, columns, keys=right_keys)
     pairing = stat_var_pairing(result)
-    if pairing == "all":
-        measured = _stat_vars_text(result.left_stat_vars, named_cap=named_cap)
-        each = "" if result.left_stat_vars.count == 1 else "each of "
-        label = f"{'sum of' if summed else 'difference in'} {each}{measured}"
-        if not columns:
-            return label
-        texts = [text for _, text in sides]
-        # One column both sides hold reads bare; anything more is grouped per side.
-        if len(columns) > 1 or not (columns[0] in left and columns[0] in right):
-            texts = [f"({text})" for text in texts]
-        return f"{label}, {joiner.join(texts)}"
-    label = joiner.join(
-        _stat_vars_text(stat_vars, named_cap=named_cap) + (f" ({text})" if columns else "")
-        for stat_vars, text in sides
+    # A result that does not say how its cells pair names each side's StatVars.
+    if pairing != "all":
+        left_text = _with_stat_vars(result.left_stat_vars, left_text, named_cap=named_cap)
+        right_text = _with_stat_vars(result.right_stat_vars, right_text, named_cap=named_cap)
+    if not (left_text or right_text):
+        label = "Left plus right" if summed else "Right minus left"
+        return SideNames(left="the left side", right="the right side", label=label)
+    left_text = left_text or "the left side"
+    right_text = right_text or "the right side"
+    if summed:
+        return SideNames(left=left_text, right=right_text, label=f"{left_text} plus {right_text}")
+    return SideNames(
+        left=left_text,
+        right=right_text,
+        label=f"{right_text} minus {left_text} (right minus left)",
     )
-    return label + _pairing_clause(result, pairing)
-
-
-def _pairing_clause(result: SidedFacts, pairing: Literal["none", "some"] | None) -> str:
-    """What a per-side label adds of how each cell pairs StatVars: nothing for sides
-    of one StatVar each that never pair one with itself or do not say, else that each
-    cell pairs one StatVar from each side, never the same one or the same one in
-    `k of n` cells as the result states."""
-    several = max(result.left_stat_vars.count, result.right_stat_vars.count) > 1
-    if pairing == "some":
-        same = f", the same one in {result.same_stat_var_cell_count} of {cell_count(result)} cells"
-    elif pairing == "none" and several:
-        same = ", never the same one"
-    elif several:
-        same = ""
-    else:
-        return ""
-    return f"; each cell pairs one StatVar from each side{same}"
 
 
 def _differing_entities(
@@ -664,42 +769,56 @@ def _differing_entities(
 def _entities_text(
     entities: Mapping[str, str], columns: Sequence[str], *, keys: Collection[str]
 ) -> str:
-    """Each of `columns` as a side holds it: `column=value` with the cell named by
-    `_cell`; nothing for one of the side's own key columns `keys`; else
-    `not narrowed to one column`, for one the side holds several values of or does not hold at all.
-    A side naming none of `columns`, all of them its keys, names each as
-    `column=each member`."""
+    """Each of `columns` as a side holds it: its cell's label (`cell_name`); nothing for one
+    of the side's own key columns `keys`; else `all providers`, for one the side holds
+    several values of or does not hold at all. A side naming none of `columns`, all of
+    them its keys, names each as `each provider`."""
     named = [
-        f"{column}={_cell(column, entities[column])}"
+        cell_name(column, entities[column])
         if column in entities
-        else f"not narrowed to one {column}"
+        else f"all {column_nouns(column)[1]}"
         for column in columns
         if column in entities or column not in keys
     ]
-    return ", ".join(named) or ", ".join(f"{column}=each member" for column in columns)
+    if named:
+        return separated(named)
+    return ", ".join(f"each {column_nouns(column)[0]}" for column in columns)
+
+
+def _with_stat_vars(refs: Bounded[str], text: str, *, named_cap: int) -> str:
+    """A side named by its StatVars, with its cells in brackets when it has any."""
+    measured = _stat_vars_text(refs, named_cap=named_cap)
+    return f"{measured} ({text})" if text else measured
 
 
 def _stat_vars_text(refs: Bounded[str], *, named_cap: int) -> str:
-    """A side's StatVars: the one it measures, up to `named_cap` named in full beside
-    their count, or past it the first and how many more. A list of up to `named_cap`
-    is whole under any cap the rule stamps, so every name is shown."""
+    """A side's StatVars: the one it measures, up to `named_cap` named in full, or past it
+    how many it measures."""
     if not refs.shown:
-        return "no StatVar"
+        return "no measure"
     if refs.count == 1:
-        return truncate_value(refs.shown[0])
+        return truncate_value(refs.shown[0].removeprefix("dcid:"))
     if refs.count <= named_cap:
-        named = joined([truncate_value(ref) for ref in refs.shown[: refs.count]], oxford=False)
-    else:
-        named = f"{truncate_value(refs.shown[0])} and {refs.count - 1} more"
-    return f"{refs.count} StatVars ({named})"
+        return joined([truncate_value(ref.removeprefix("dcid:")) for ref in refs.shown])
+    return f"{refs.count} measures"
 
 
-def period_range_text(periods: Bounded[str]) -> str:
-    """`first to last` of sorted `periods`, or the one period alone. A list of periods
-    shows its first and its latest however it is cut."""
-    shown = periods.shown
-    return shown[0] if periods.count == 1 else f"{shown[0]} to {shown[-1]}"
+def pairing_sentence(result: SidedFacts) -> str | None:
+    """How often a cell pairs one StatVar with itself, when the sides measure several
+    and the result says some or none; `None` otherwise."""
+    pairing = stat_var_pairing(result)
+    if pairing == "none":
+        return "The two sides measure different things in every cell."
+    if pairing != "some":
+        return None
+    return (
+        f"The two sides measure the same thing in {result.same_stat_var_cell_count} of "
+        f"{cell_count(result)} cells."
+    )
 
+
+# ----------------------------------------------------------------------------
+# Two-input verbs (share_of, quotient_of)
 
 # The facet axis naming the source a side was read from.
 PROVENANCE_AXIS = "provenance"
@@ -725,7 +844,7 @@ def _two_sources(result: QuotientOfFacts | ShareOfFacts) -> tuple[str, str] | No
 
 def _source_text(source: str) -> str:
     """`source` on one line, cut to `_SOURCE_CHARS`."""
-    text = escape_control_chars(source)
+    text = escape_control_chars(source.removeprefix("dc/base/"))
     if len(text) <= _SOURCE_CHARS:
         return text
     return text[: _SOURCE_CHARS - len(_CUT)] + _CUT
@@ -733,15 +852,16 @@ def _source_text(source: str) -> str:
 
 def sources_clause(result: QuotientOfFacts | ShareOfFacts, *, head: str) -> str:
     """The clause a two-sided header puts after `head`, its start, when its sides were
-    read from different sources (`_two_sources`), such as a sector's flows over another
-    dataset's total, naming each. Empty when they share one, when the names as shown no
-    longer tell the sources apart, or when `head` and the clause pass `LEAD_CHARS`: the
-    result's warnings then keep the engine's own statement (`shown_warnings`)."""
+    read from different sources (`_two_sources`), naming each. Empty when they share
+    one, when the names as shown no longer tell the sources apart, or when `head` and
+    the clause pass `LEAD_CHARS`: the result's warnings then keep the engine's own
+    statement (`shown_warnings`)."""
     sources = _two_sources(result)
     if sources is None:
         return ""
     numerator, denominator = (_source_text(source) for source in sources)
-    clause = f" (numerator from {numerator}, denominator from {denominator})"
+    words = two_input_words(result)
+    clause = f" (the {words.part} from {numerator}, the {words.whole} from {denominator})"
     if numerator == denominator or len(head) + len(clause) > LEAD_CHARS:
         return ""
     return clause
@@ -762,98 +882,136 @@ def shown_warnings(result: QuotientOfFacts | ShareOfFacts, *, clause: str) -> tu
     )
 
 
-def dropped_line_covers(exclusion: Exclusion) -> bool:
-    """Whether a `share_of` or `quotient_of` digest's own left-out lines
-    cover `exclusion`, so its exclusions block leaves the record out. The
-    dropped-keys line names the first `NAMED_CAP` unmatched keys and gives
-    their count, and an `unmatched_key` record would name the same first
-    keys again. The zero-denominator line gives cells and periods and no
-    key, so it covers a `zero_denominator` record only when that record names
-    no key either; a `share_of` call records none, since it refuses a zero
-    denominator."""
+def dropped_line_covers(exclusion: Exclusion, *, zero_counted: bool) -> bool:
+    """Whether a `share_of`, `quotient_of` or `join` digest's own left-out sentences
+    cover `exclusion`, so the exclusion sentences leave it out: an `unmatched_key`
+    record, which the dropped-keys sentence counts, and, when the digest counts the
+    cells with a zero denominator (`zero_counted`), every `zero_denominator` record."""
     return exclusion.reason == "unmatched_key" or (
-        exclusion.reason == "zero_denominator" and not any(exclusion.entities.values())
+        zero_counted and exclusion.reason == "zero_denominator"
     )
 
 
 def named[T](
     items: Sequence[T], text: Callable[[T], str] = str, *, total: int | None = None
-) -> str:
-    """Up to `NAMED_CAP` of `items`, each as its `text`, then how many there are in
-    all, `total` when `items` is the head of a longer list. Only the items named are
-    rendered, so a digest's cells (`digest_cells`) are those it shows."""
+) -> str | None:
+    """Every one of `items`, each as its `text`, when there are at most `NAMED_CAP`;
+    `None` when there are more, `total` when `items` is the head of a longer list, so
+    the caller counts them. Only the items named are rendered, so a digest's cells
+    (`digest_cells`) are those it shows."""
     count = len(items) if total is None else total
-    named = ", ".join(text(item) for item in items[:NAMED_CAP])
-    return f"{named} ({count} total)" if count > NAMED_CAP else named
+    if count > NAMED_CAP or count > len(items):
+        return None
+    return listed([text(item) for item in items])
 
 
 def periods_left_out_lines(result: QuotientOfFacts | ShareOfFacts) -> list[str]:
-    """A line for the periods one side reports and the other reports under
-    no key, and one for the (key, period) pairs one side alone reports under
-    a key that has rows, when there are any. A key's one-sided period goes
-    to the pairs line when the other side reports that period under another
-    key, and to the periods line otherwise, so each is named once. The summary
-    states both (`numerator_unmatched_periods`, `numerator_only_periods` and the
-    denominator's), so no line is worked out from period lists that may be cut."""
+    """A sentence for the periods one side reports and the other reports under no key,
+    and one for the (key, period) pairs one side alone reports under a key that has
+    rows, when there are any."""
+    words = two_input_words(result)
     sides = (
-        ("numerator", result.numerator_unmatched_periods, result.numerator_only_periods),
-        ("denominator", result.denominator_unmatched_periods, result.denominator_only_periods),
+        (words.part, result.numerator_unmatched_periods, result.numerator_only_periods),
+        (words.whole, result.denominator_unmatched_periods, result.denominator_only_periods),
     )
-    one_sided = [
-        f"only the {side} reports {named(periods.shown, total=periods.count)}"
-        for side, periods, _ in sides
-        if periods.count
-    ]
-    one_sided_pairs = [
-        f"only the {side} reports {named(pairs.shown, pair_text, total=pairs.count)}"
-        for side, _, pairs in sides
-        if pairs.count
-    ]
     lines = []
-    if one_sided:
-        lines.append(f"periods left out: {'; '.join(one_sided)}")
-    if one_sided_pairs:
-        lines.append(f"pairs left out: {'; '.join(one_sided_pairs)}")
+    for side, periods, pairs in sides:
+        if periods.count:
+            nouns = period_nouns(periods.shown)
+            text = named(periods.shown, total=periods.count) or counted(periods.count, nouns)
+            lines.append(f"Only the {side} has data for {text}, so no figure is given there.")
+        if pairs.count:
+            text = (
+                listed([pair_text(pair) for pair in pairs.shown])
+                if pairs.count <= NAMED_CAP and pairs.complete
+                else counted(pairs.count, words.keys)
+            )
+            lines.append(f"Only the {side} has data for {text}, so no figure is given there.")
     return lines
 
 
 def pair_text(pair: OneSidedPair) -> str:
     """A key and the periods one side alone reports under it: the first and the last,
-    or the one alone, and how many."""
-    span = pair.first if pair.period_count == 1 else f"{pair.first} to {pair.last}"
-    return f"{key_text(pair.key)} {span} ({pair.period_count})"
+    or the one alone."""
+    return f"{key_text(pair.key)} in {span_text(pair.first, pair.last)}"
 
 
-def coverage_line(result: QuotientOfFacts | ShareOfFacts, *, keyed: bool) -> str:
-    """The periods divided over, each side's offered periods, and each
-    side's coverage. A keyed call's coverage counts cells, so a period some
-    keys lack lowers it while every period still appears in the ranges."""
-    coverage_of = "coverage of (key, period) cells:" if keyed else "coverage"
-    return (
-        f"divided over {period_range_text(result.matched_periods)}, the periods both sides "
-        f"report (numerator offered {period_range_text(result.numerator_periods)}, denominator "
-        f"{period_range_text(result.denominator_periods)}); {coverage_of} numerator "
-        f"{result.numerator_coverage_fraction:.1%}, denominator "
-        f"{result.denominator_coverage_fraction:.1%}"
+def coverage_line(result: QuotientOfFacts | ShareOfFacts) -> str | None:
+    """The periods both sides report, when either side reports fewer than it offers;
+    `None` when both cover every period they offer."""
+    if result.numerator_coverage_fraction >= 1 and result.denominator_coverage_fraction >= 1:
+        return None
+    words = two_input_words(result)
+    both, part, whole = (
+        period_range_text(periods)
+        for periods in (
+            result.matched_periods,
+            result.numerator_periods,
+            result.denominator_periods,
+        )
     )
+    # Ranges that read alike say nothing; the one-sided period sentences name the gaps.
+    if both == part == whole:
+        return None
+    return f"Both have data for {both}; the {words.part} has {part} and the {words.whole} {whole}."
 
 
-def dropped_keys_lines(dropped: Sequence[tuple[str, Bounded[KeyPairs]]]) -> list[str]:
-    """A line naming the numerator keys a two-sided result holds no row for,
-    each `(why, keys)` of `dropped` that has keys, or no line when none has."""
-    names = [
-        f"{keys.count} {why} ({named(keys.shown, key_text, total=keys.count)})"
-        for why, keys in dropped
-        if keys.count
+@dataclass(frozen=True)
+class TwoInputWords:
+    """What a two-input verb calls its sides and its keys: a share's part and whole, a
+    quotient's numerator and denominator."""
+
+    part: str
+    whole: str
+    keys: tuple[str, str]
+
+
+_SHARE_WORDS = TwoInputWords(part="part", whole="whole", keys=("member", "members"))
+_QUOTIENT_WORDS = TwoInputWords(part="numerator", whole="denominator", keys=("key", "keys"))
+
+
+def two_input_words(result: QuotientOfFacts | ShareOfFacts) -> TwoInputWords:
+    """The words `result`'s verb reads its sides in."""
+    return _SHARE_WORDS if isinstance(result, ShareOfFacts) else _QUOTIENT_WORDS
+
+
+def dropped_keys_lines(
+    result: QuotientOfFacts | ShareOfFacts, *, zero_whole: Bounded[KeyPairs] | None = None
+) -> list[str]:
+    """A sentence per kind of key the result holds no row for, naming the keys when
+    there are at most `NAMED_CAP`: with no matching whole, sharing no period with it,
+    and, for a quotient, `zero_whole`, with a zero denominator in every period."""
+    words = two_input_words(result)
+    dropped = [
+        (f"with no matching {words.whole}", result.unmatched_keys),
+        (f"sharing no period with the {words.whole}", result.keys_without_shared_period),
     ]
-    return [f"numerator keys left out: {'; '.join(names)}"] if names else []
+    if zero_whole is not None:
+        dropped.append((f"with a zero {words.whole} in every period", zero_whole))
+    lines = []
+    for why, keys in dropped:
+        if not keys.count:
+            continue
+        text = named(keys.shown, key_text, total=keys.count) or counted(keys.count, words.keys)
+        lines.append(f"Left out, {why}: {text}.")
+    return lines
 
 
-# Why `dropped_keys_lines` names a key with no denominator group, and one
-# sharing no period with its group.
-NO_DENOMINATOR_MATCH = "with no denominator match"
-NO_SHARED_PERIOD = "sharing no period with the denominator"
+def percent_unit() -> UnitReading:
+    """The unit a share prints in."""
+    return unit_reading(PERCENT_UNIT)
 
 
-def side_text(stat_var: str, unit: UnitCell | None) -> str:
-    return f"{truncate_value(stat_var)} (unit: {unit_text(unit)})"
+def printed_values(values: Sequence[float], *, unit: UnitReading) -> dict[float, Printed]:
+    """Each of `values` printed once through the printing layer, keyed by the value, for
+    a digest that derives figures, such as a share or a total, from the printed ones."""
+    return {value: printed_figure(value, unit=unit) for value in values}
+
+
+def printed(values: Sequence[float], *, unit: UnitReading) -> dict[float, str]:
+    """Each of `values` as text, printed together as one set of operands
+    (`printed_operands`), keyed by the value: a list read side by side, whose values
+    within ten times of the largest share its precision."""
+    unique = list(dict.fromkeys(values))
+    shown = printed_operands(unique, unit=unit).operands
+    return {value: figure.text for value, figure in zip(unique, shown, strict=True)}

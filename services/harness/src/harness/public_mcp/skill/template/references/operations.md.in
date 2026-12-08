@@ -14,15 +14,13 @@ Arguments, plan rules and worked plans for `run_steps`, with the calls before an
 - `operations`: `{verb, phrase, over?}`, such as `{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}`.
 - `separate: true` on each part of a comparison, so search does not merge parts that differ in one place or category.
 
-Leave `parts` out and send `raw_query` to have search read one question itself.
-
 ## get_data
 
 `get_data(spec_id, scope?, stat_vars?, breakdown?)` returns the frame a plan reads.
 
 - `scope.entities`, `scope.window` and `scope.facets` each replace that whole member. To add Ghana beside Togo with France as provider, send `{"provider": ["France"], "recipient": ["Togo", "Ghana"]}`.
 - `scope.window`: `{"kind": "range", "start_year": 2015, "end_year": 2024}`, with `"include": ["partial"]` or `["projected"]` for held-back years the user asked about.
-- `stat_vars`: `"separate"` (default) keeps one series per StatVar; `"sum"` totals the family.
+- `stat_vars`: `"separate"` (default) keeps each measure on its own; `"sum"` totals them.
 - `breakdown`: `{"code_system": "crsPurpose", "level": 0}` rolls a CRS family up to the ten sector groups.
 
 ## Plans
@@ -34,10 +32,10 @@ run_steps {"steps": [{"id": ..., "op": ..., "args": {...}}, ...], "return": [...
 - At most {{max_steps}} steps. An `id` matches `{{step_id_pattern}}`.
 - A frame argument (`{{frame_arguments}}`) is an earlier step's id, or a `{spec_id, content_version}` pair a `get_data` or analysis result printed. A step reads only earlier steps. `get_data` is no op: fetch each frame with the `get_data` tool first.
 - `chart`'s `show` takes a list of values to draw, or a frame whose members to draw, such as a `top_n` step's id.
-- Every step is checked before any runs. `steps_invalid` lists every problem with its `step`, `field` and `code`, such as step `top`, field `args.rank_by`, and the full schema of the first failing operations. Nothing runs.
-- Steps run as their references allow, {{concurrency}} at a time, within {{deadline_s}} seconds. Each ends `ok`, `refused`, `skipped` (a step it reads ended `refused`, `skipped` or `not_run`; the reason names which) or `not_run` (the time ran out). Steps that read no failed step still run. Nothing is retried.
-- If any step does not end `ok`, the call is an error. `completed` holds each finished step's handle: its frame, or a chart's `component_id` and `write_token`. A retry sends only the steps in `fix.resend`, each by its own entry's `retry_mode` and `fix`, with those handles in place of the ids of finished steps not resent. Steps left out of `fix.resend` need your judgement: a step marked `may_have_written` may have made its chart already, and one marked `may_have_patched` needs its component read before any further edit.
-- The reply has one line per step with its frame, then the full digest and `Next:` line of each `return` step (the last step when `return` is left out).
+- Every step is checked before any runs. If any step is malformed, nothing runs, and the reply lists every problem by step and field, such as `top.args.rank_by`. `describe("op:<name>")` gives an operation's full schema.
+- Steps run as their references allow, {{concurrency}} at a time, within {{deadline_s}} seconds. Each ends `ok`, `refused`, `skipped` (a step it reads did not end `ok`; its line names which) or `not_run` (the time ran out). Steps that read no failed step still run. Nothing is retried.
+- If any step does not end `ok`, the call is an error. The reply opens with how many steps ended each way, gives one line per step that did not end `ok` with what to do, and closes with the steps to resend and any wait. A retry sends only those steps, corrected as their lines say, with each finished step's frame, printed on its line, in place of its id. A step not resent says why on its line: one whose chart may already exist is not sent again, and one whose edit may have landed needs its component read before any further edit.
+- The reply has one line per finished step that is not returned, with its result's first line and its frame. Each `return` step (the last step when `return` is left out) follows as a block: `[id]`, its full digest, its frame and its `Next:` line.
 
 ## Operations
 
@@ -47,21 +45,21 @@ run_steps {"steps": [{"id": ..., "op": ..., "args": {...}}, ...], "return": [...
 
 {{types}}
 
-A step's `args` take the names its signature lists; a wrong name refuses `steps_invalid` with its field. The macros take a column name or a role word for `by`, `over` and the key of `part`:
+A step's `args` take the names its signature lists; a wrong name refuses the plan, naming its field. The macros take a column name or a role word for `by`, `over` and the key of `part`:
 
 {{role_words}}
 
-A word that names none of the columns the frame's facts state calls over refuses `role_unresolved` and lists those columns.
+A word that names none of the columns the frame's facts state calls over refuses and lists those columns.
 
 - `top_n` ranks the `by` side at the latest complete period, as the frame's facts state that rank, and keeps the top `n`. Group totals such as DAC Countries Total are left out and counted as exclusions.
 - `share_of_total` divides the `part` by the whole of the `over` side, per period. `part` names one party, and its role must name the same column as `over`. With `whole_frame_ref`, the whole is that frame, such as the "all donors" published total. Without it, the whole is the side's published whole total where the frame holds one, else the sum of its members with group totals left out, which differs from the published total; the digest's last line names the divisor.
-- `change_over` is the `growth` the frame's facts state, per `by` value, from the first period to the latest complete one. `window_start` and `window_end` narrow it to calendar years inside that span. Several StatVars are summed per period first.
+- `change_over` is the `growth` the frame's facts state, per `by` value, from the first period to the latest complete one. `window_start` and `window_end` narrow it to calendar years inside that span. Several measures are summed per period first.
 - `total_by` is a `sum` per period, by at most one side. Over a frame of each African country this is the sum of the members, which differs from the source's own Africa total.
-- The macros run only a call the frame's facts state and say runs, with two changes the engine judges when the call runs: a window narrowed inside the stated one, and `place_level` set on a `top_n` or `total_by` whose stated call refuses `place_levels_mixed`. `total_by` and `share_of_total` sum across entities, so they also need the facts to say the values add up. Otherwise a macro refuses: `role_unresolved` where a word names none of the columns the facts state calls over; `move_unstated` where the facts state no such rank or growth, or the window named lies outside the one they state; `sum_unstated` where they state no such sum; `sum_not_additive` where the values do not add up; `facts_unavailable` where they cannot be read; `service_unavailable` where the frame's record could not be read just now, so wait and repeat the call; `rendering_not_recorded` where the frame was fetched with options no analysis reads, so call `get_data` again without the options in `fix.options`; `frame_expired` or `snapshot_revoked` where the frame's data is no longer held or was taken down, so call `get_data` again and pass the new `frame_ref`; and the stated call's own code, such as `place_levels_mixed`, where the facts state that call refuses. `move_unstated`, `sum_unstated` and `facts_unavailable` name the verb to call instead in `fix.verb`.
-- `growth`: `relative` (default) is the change as a fraction of the start value, in `RelativeChange` (0.316 for +31.6%), `absolute` the difference in the input's unit, which over a share is percentage points. A frame whose rows hold a span (`2018/2022`), such as a `rank` result, refuses `derived_input_unusable`; run `growth` on the frame before it.
-- `share_of` within one frame binds the sides with `numerator_entity` and `denominator_entity`, such as `{"financingProvider": "country/DEU"}`. Across two units it refuses `cross_frame_unit_mismatch` with the units in `fix.numerator` and `fix.denominator`; when `fix.operation` names `quotient`, repeat it with `operation="quotient"` to divide one by the other. A side whose unit is converted, composed or a per cent carries no `fix.operation`.
+- The macros run only a call the frame's facts state and say runs, with two changes the engine judges when the call runs: a window narrowed inside the stated one, and `place_level` set on a `top_n` or `total_by` whose stated call refuses mixed place levels. `total_by` and `share_of_total` sum across entities, so they also need the facts to say the values add up. Otherwise a macro refuses, and its message says why and what to send instead: the verb to call where the facts state no such rank, growth or sum, or the window named lies outside the one they state; `get_data` again where the frame was fetched with options no analysis reads, or its data is no longer held or was taken down; a wait and the same call where the frame's record could not be read just now; and the stated call's own refusal where the facts state that call refuses.
+- `growth`: `relative` (default) is the change as a fraction of the start value, in `RelativeChange` (0.316 for +31.6%), `absolute` the difference in the input's unit, which over a share is percentage points. A frame whose rows hold a span (`2018/2022`), such as a `rank` result, is refused; run `growth` on the frame before it.
+- `share_of` within one frame binds the sides with `numerator_entity` and `denominator_entity`, such as `{"financingProvider": "country/DEU"}`. Across two units it refuses and names both; where the refusal offers a quotient, repeat it with `operation="quotient"` to divide one by the other. A side whose unit is converted, composed or a per cent gets no such offer.
 - `filter` predicates: `ordered_threshold` (`column`, `op` of `gt`, `gte`, `lt`, `lte`, `eq`, `ne`, `value`), `category_match` (`column`, `values`) and `place_level` (`column`, `level`). `category_match` on `unit` narrows a frame of mixed units.
-- A `unit_heterogeneous` refusal lists `fix.units`; pass one as the verb's `unit` (or `numerator_unit`, `left_unit`).
+- A refusal over mixed units lists them; pass one as the verb's `unit` (or `numerator_unit`, `left_unit`).
 
 ## Worked plans
 

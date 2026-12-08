@@ -352,7 +352,7 @@ async def test_a_growth_holds_one_scale_across_its_answer_its_frame_and_a_replay
 ) -> None:
     """A relative growth of 100 to 131.58 is the fraction 0.3158 under `RelativeChange`
     in the runner's summary and in the frame it stored, and the digest reads it as
-    +31.6% beside that stored number. A threshold of `value >= 0.30` saved over it keeps
+    +31.6% and says rates are held as fractions. A threshold of `value >= 0.30` saved over it keeps
     France when the recipe is replayed on moved data, and the same filter at `>= 30`
     keeps no row."""
     services.upstream.move(_GROWING)
@@ -385,10 +385,11 @@ async def test_a_growth_holds_one_scale_across_its_answer_its_frame_and_a_replay
     assert france["growth_rate"] == cells["dcid:FRA"]["value"]
     assert cells["dcid:FRA"]["unit"]["ref"] == "RelativeChange"
     assert cells["dcid:FRA"]["value"] == pytest.approx(0.3158)
-    # The digest prints the stored cell exactly, as analysis-mcp's `format_number`
-    # writes it, so a filter can compare against the number it reads.
-    stored = repr(cells["dcid:FRA"]["value"]).removesuffix(".0")
-    assert f"+31.6% (value {stored})" in answered.text
+    # The digest reads the growth in per cent and states the scale the frame holds it
+    # at, so a filter written from the digest compares against the stored fraction.
+    lines = answered.text.splitlines()
+    assert "  dcid:FRA: +31.6% (+9.59% a year compounded), from US$100.0 to US$131.6" in lines
+    assert "Rates are held as fractions, so +31.6% is 0.316." in lines
 
     kept, recipe = await services.published(
         await services.call(

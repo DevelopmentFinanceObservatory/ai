@@ -11,7 +11,9 @@ from __future__ import annotations
 import copy
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Final
+
+from harness.plan.state.slot import Slot
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,7 @@ class NodeDone:
 # `approve` node paused on offers, which the node records beside its pause
 # (`harness.turn.slots.units.save_card_unit_offers`).
 APPROVE_UNIT_OFFERS_KEY = "approve:unit_offers"
+APPROVE_UNIT_OFFERS_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(APPROVE_UNIT_OFFERS_KEY)
 # The turn-state keys a pause's report carries (`Paused.state`).
 _REPORTED_KEYS = (APPROVE_UNIT_OFFERS_KEY,)
 

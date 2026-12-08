@@ -1,0 +1,236 @@
+"""Which warnings a model reads, by warning code.
+
+`WARNING_AUDIENCE` gives each warning code dfo-apis or dfo-ai states an
+`Audience`: `MODEL` when the warning changes what an answer means or names
+something the model can fix, `HARNESS` when it describes internal read state,
+deployment state or a signal measured to predict nothing. Every text a model
+reads filters its warnings through `for_model`; storage, harness logic,
+`structuredContent` and `_meta` keep every warning, since harness code reads
+them there.
+
+A code the table lacks, or a warning with no code, shows to the model and logs
+once per code per process, so a caveat dfo-apis adds is never hidden before it
+is classified. Severity plays no part. The model reads dfo-apis's own message;
+the table holds no wording.
+
+On a Search part that refused (`refused=True`), only the codes marked
+`on_refusal` show, since each states something about the caller's own input or
+the reason for the refusal, and the part's other warnings belong to steps the
+refusal never reached. An unknown code shows there too.
+
+`services/harness/tests/public_mcp/test_warning_audience.py` checks that every
+warning code of the spec-kit registry dfo-ai pins has a row.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
+
+logger = logging.getLogger(__name__)
+
+
+class Audience(StrEnum):
+    """Who reads a warning: the model, or only the harness and its logs."""
+
+    MODEL = "model"
+    HARNESS = "harness"
+
+
+@dataclass(frozen=True)
+class Rule:
+    """A warning code's audience, and whether it shows on a refused Search part."""
+
+    audience: Audience
+    on_refusal: bool = False
+
+
+_MODEL = Rule(Audience.MODEL)
+_REFUSAL = Rule(Audience.MODEL, on_refusal=True)
+_HARNESS = Rule(Audience.HARNESS)
+
+
+def _rows(rule: Rule, *codes: str) -> dict[str, Rule]:
+    return dict.fromkeys(codes, rule)
+
+
+WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
+    {
+        # Partial coverage, defaulted scope, or an answer to another question
+        # than the one asked: each changes what the answer means.
+        **_rows(
+            _MODEL,
+            "date_coverage_partial",
+            "time_window_defaulted",
+            "place_scope_defaulted",
+            "role_scope_defaulted",
+            "slot_defaulted",
+            "slot_default_not_applied",
+            "variable_text_entity_like",
+            "query_qualifier_dropped",
+            "stated_choice_not_applied",
+            "bilateral_reading_unavailable",
+            "whole_total_available",
+            "family_total_absent",
+            "members_absent_from_graph",
+            "organisation_read_as_source",
+            "organisation_read_as_party",
+            "direction_discarded",
+            "elected_shape_no_data",
+            "binding_folded",
+            "variables_clamped",
+            "denominator_unverified",
+            "coverage_below_scope",
+            "empty_result",
+            "stat_vars_summed",
+            "reporters_summed",
+            "reporters_combined",
+            "official_donors_read",
+            "currency_unmapped_omitted",
+            "deflator_missing_omitted",
+            "deflator_projected",
+            "withheld_by_registry",
+            "un_system_unavailable",
+            # dfo-ai's own: a file rendered after a failed graph read
+            # (`data_mcp.get_data.mint.INCOMPLETE_METADATA_WARNING`).
+            "metadata_incomplete",
+        ),
+        # Caller input the model can fix, and the reason a part refused, which
+        # is the only statement of why.
+        **_rows(
+            _REFUSAL,
+            "default_not_declared",
+            "role_text_not_recognised",
+            "time_text_not_parsed",
+            "facet_binding_unsupported",
+            # dfo-ai's own reasons for a refused Studio search part
+            # (`harness.pipeline.contracts`).
+            "no_data",
+            "unsupported",
+        ),
+        # Internal read state, deployment state, build state, or a signal
+        # measured to predict nothing; the answer stands without it.
+        **_rows(
+            _HARNESS,
+            "skills_index_incomplete",
+            # Wrong 4.5% of the time when fired against 4.8% when silent.
+            "retrieval_score_weak",
+            "skills_index_unavailable",
+            "skills_not_matchable",
+            "membership_unverified",
+            "role_declaration_unverified",
+            "availability_probe_failed",
+            "alternates_unevaluated",
+            "degenerate_binding_detected",
+            "entity_label_unresolved",
+            "candidates_collapsed_definite",
+            "candidates_collapsed_no_data",
+            "observations_omitted",
+            "observations_probe_failed",
+            "observations_timed_out",
+            "observations_bulk_fetch_failed",
+            "observations_no_dispatchable_facet",
+            "observations_no_matching_source",
+            "observations_scope_partial",
+            "observations_series_truncated",
+            "observations_preview_too_large",
+            "observations_windowed_scope_unsupported",
+            "observations_converted_scope_unsupported",
+            "observations_clients_unavailable",
+            "observations_no_points",
+            "observations_nothing_to_probe",
+            "option_coverage_probe_failed",
+            "option_coverage_timed_out",
+            "place_constraint_seam_off",
+            "entity_role_disabled",
+            "artifact_pair_stale",
+            "catalogue_index_drift",
+            "origin_catalogue_stale",
+            "unit_conversion_unavailable",
+            "facet_default_selected",
+            "enrichment_unavailable",
+            "processing_level_undeclared",
+            "observation_attributes_in_notes",
+            "revision_unavailable",
+            # Registered, with no stage that emits them.
+            "near_neighbor_ambiguous",
+            "near_neighbor_pool_widened",
+            "redundant_binding_dropped",
+            "part_restated",
+            # Retired in the registry.
+            "child_places_clamped",
+            "conjunction_cross_shape",
+            "conjunction_part_ambiguous",
+            "conjunction_part_no_data",
+            "constraint_filter_fell_back",
+            "multi_recipient_truncated",
+            "standard_probe_places_clamped",
+            "starved_axis_binding_restored",
+            "members_deduplicated",
+            # The skills API's index build issues, which no tool result carries.
+            "skill_attachment_kind_unconfirmed",
+            "skill_attachment_rejected",
+            "skill_breadth_high",
+            "skill_build_unconfirmed",
+            "skill_content_absent",
+            "skill_content_too_large",
+            "skill_content_undecodable",
+            "skill_frontmatter_invalid",
+            "skill_reach_read_truncated",
+            "skill_reach_too_deep",
+            "skill_reach_too_large",
+            "skill_resource_rejected",
+            "skills_corpus_budget_exhausted",
+            "skills_roster_entry_unaddressable",
+            "skills_roster_truncated",
+        ),
+    }
+)
+
+# The codes `shows_to_model` has logged as missing from `WARNING_AUDIENCE`.
+_LOGGED_UNKNOWN: set[str | None] = set()
+
+
+def shows_to_model(code: str | None, *, refused: bool = False) -> bool:
+    """Whether a warning of `code` shows to the model.
+
+    A code with no row, or no code, shows and logs once per process. With
+    `refused`, only `on_refusal` codes and unknown codes show.
+    """
+    rule = WARNING_AUDIENCE.get(code) if code else None
+    if rule is None:
+        if code not in _LOGGED_UNKNOWN:
+            _LOGGED_UNKNOWN.add(code)
+            logger.warning(
+                "warning code %r has no audience in common.mcp.warning_audience; "
+                "shown to the model",
+                code,
+            )
+        return True
+    if refused:
+        return rule.on_refusal
+    return rule.audience is Audience.MODEL
+
+
+def warning_code(warning: object) -> str | None:
+    """The `code` of `warning`, a mapping or an object with a `code` attribute."""
+    code = warning.get("code") if isinstance(warning, Mapping) else getattr(warning, "code", None)
+    return str(code) if code else None
+
+
+def for_model[T](warnings: Iterable[T], *, refused: bool = False) -> list[T]:
+    """The warnings of `warnings` that show to the model, in order (`shows_to_model`)."""
+    return [w for w in warnings if shows_to_model(warning_code(w), refused=refused)]
+
+
+def withheld_codes(warnings: Iterable[object], *, refused: bool = False) -> list[str]:
+    """The distinct codes of `warnings` that `for_model` leaves out, in first-seen order."""
+    codes: dict[str, None] = {}
+    for warning in warnings:
+        code = warning_code(warning)
+        if code and not shows_to_model(code, refused=refused):
+            codes.setdefault(code, None)
+    return list(codes)

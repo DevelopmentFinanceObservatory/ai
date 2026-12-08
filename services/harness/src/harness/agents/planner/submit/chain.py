@@ -52,7 +52,7 @@ from itertools import chain
 from typing import Annotated, Any, NamedTuple, cast
 
 from common.reading.lists import joined
-from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.settings import settings as data_mcp_settings
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
 
@@ -215,33 +215,33 @@ from harness.plan.search.scope_choices import (
 from harness.plan.shapes.rules import PLACE_PHRASE
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    AMENDMENT_ENTRY_SLOT,
+    ASK_BREAKDOWNS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
+    FULL_HISTORIES_SLOT,
+    PIN_SOURCES_SLOT,
+    PLAN_ROUNDS_SLOT,
+    SPEC_SEARCHED_SLOT,
+    WINDOWED_PINS_SLOT,
     AlignedPin,
     CompileKey,
     FullHistory,
     PinSource,
     PinVerdict,
     RecordedDefinition,
-    SessionState,
     WindowedPin,
     aligned_input,
     aligned_pins,
-    alignments,
-    amendment_entry,
-    full_histories,
     full_history,
     identity_on_record,
     identity_or_refusal,
-    load_ask_breakdowns,
-    load_asks,
-    load_asks_across_years,
-    load_plan_rounds,
     load_refused_specs,
     period_window,
-    pin_sources,
-    spec_searched_at,
     windowed_pin,
-    windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources, include_block
 from harness.plan.terms.parties import PARTY_ROLES, across_party, party_role
 from harness.plan.terms.records import (
@@ -329,7 +329,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     """Run the chain over `proposal`, answering the plan to record or the refusal that stops it.
 
     The planner reads the user's own words only in an entry the user's
-    amendment opened (`amendment_entry`). Only there does
+    amendment opened (`AMENDMENT_ENTRY_SLOT`). Only there does
     `proposal.across_years` count: each step it names takes a licence to
     combine its years (`period_licences_held`). Elsewhere it is
     ignored (`_across_years_read`).
@@ -374,15 +374,15 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                     amended,
                     to_origin={
                         copy.spec_id: copy.windowed_from
-                        for copy in windowed_pins(view.state).values()
+                        for copy in WINDOWED_PINS_SLOT.read(view.state).values()
                     },
-                    alignments=alignments(view.state),
+                    alignments=ALIGNMENTS_SLOT.read(view.state),
                 )
                 if amended is not None
                 else None,
             ),
             parts=Parts.of_shown(
-                pin_sources(view.state),
+                PIN_SOURCES_SLOT.read(view.state),
                 readings.get,
                 readings.block,
                 pinned=[
@@ -394,7 +394,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             ),
             propose=proposer.call,
         ) or _invalid_data(exc, proposer)
-    in_amendment_entry = amendment_entry(view.state)
+    in_amendment_entry = AMENDMENT_ENTRY_SLOT.read(view.state)
     question = proposal.question
     answer_mode = proposal.answer_mode
     removed_evidence_requirements = patch.removed_evidence_requirements
@@ -404,10 +404,10 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     if isinstance(resolved, dict):
         return resolved
     previous, rounds = resolved
-    held_copies = windowed_pins(view.state)
+    held_copies = WINDOWED_PINS_SLOT.read(view.state)
     to_origin = {copy.spec_id: copy.windowed_from for copy in held_copies.values()}
     # Alignments belong to the plan this call amends. A fresh plan states its own pins.
-    held_alignments = alignments(view.state) if previous is not None else {}
+    held_alignments = ALIGNMENTS_SLOT.read(view.state) if previous is not None else {}
     patch = _unwindowed_patch(patch, to_origin)
     removed_decisions = patch.removed_decisions
     drafts = without_user_prices(patch.decisions)
@@ -417,7 +417,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     ]
     if previous is not None:
         previous = statement(previous, to_origin=to_origin, alignments=held_alignments)
-    pins = pin_sources(view.state)
+    pins = PIN_SOURCES_SLOT.read(view.state)
     on_record = held_sources(view.state)
     sources = SourceReadings.of_shown(on_record)
     measures = measure_choices(
@@ -441,7 +441,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         evidence_requirements,
         graph=written,
         first_years=_first_years_on_record(
-            written, shown=on_record, read=full_histories(view.state)
+            written, shown=on_record, read=FULL_HISTORIES_SLOT.read(view.state)
         ),
     )
     written = _requirements_after(previous, evidence_requirements, removed_evidence_requirements)
@@ -656,7 +656,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             previous = previous.model_copy(
                 update={"decisions": tuple(d for d in previous.decisions if d.slot not in gone)}
             )
-    read = full_histories(view.state)
+    read = FULL_HISTORIES_SLOT.read(view.state)
     definition_lookup = load_log(view.state).recorded_definition
     settled = [
         *settled,
@@ -738,9 +738,9 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 removed_decisions=removed_decisions,
                 removed_evidence_requirements=removed_evidence_requirements,
                 declined=patch.declined,
-                asks=load_asks(view.state),
-                ask_breakdowns=load_ask_breakdowns(view.state),
-                asks_across_years=load_asks_across_years(view.state),
+                asks=ASKS_SLOT.read(view.state),
+                ask_breakdowns=ASK_BREAKDOWNS_SLOT.read(view.state),
+                asks_across_years=ASKS_ACROSS_YEARS_SLOT.read(view.state),
                 answered=patch.answered,
                 first_years=_first_years_on_record(requirements_after, shown=on_record, read=read),
                 dropped=sorted(set(patch.removed_asks)),
@@ -755,9 +755,9 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 decisions=settled,
                 evidence_requirements=evidence_requirements,
                 declined=patch.declined,
-                asks=load_asks(view.state),
-                ask_breakdowns=load_ask_breakdowns(view.state),
-                asks_across_years=load_asks_across_years(view.state),
+                asks=ASKS_SLOT.read(view.state),
+                ask_breakdowns=ASK_BREAKDOWNS_SLOT.read(view.state),
+                asks_across_years=ASKS_ACROSS_YEARS_SLOT.read(view.state),
                 answered=patch.answered,
                 first_years=_first_years_on_record(requirements_after, shown=on_record, read=read),
             )
@@ -872,7 +872,7 @@ def _intent(view: SessionView, proposal: Proposal) -> tuple[Plan | None, int] | 
     return resolve_intent(
         load_plan(view.state),
         amends_version=proposal.amends_version,
-        rounds_so_far=load_plan_rounds(view.state),
+        rounds_so_far=PLAN_ROUNDS_SLOT.read(view.state),
         question=proposal.question,
     )
 
@@ -1233,7 +1233,7 @@ def _removed_asks_refused(
 ) -> dict[str, object] | None:
     """Return the `INVALID_PLAN` refusal of a patch's `removed_asks`, or of its answer to a dropped ask, or `None`.
 
-    Only the user's own amendment of a recorded plan (`amendment_entry`)
+    Only the user's own amendment of a recorded plan (`AMENDMENT_ENTRY_SLOT`)
     removes an ask, so `removed_asks` is refused elsewhere, as is an ask the
     same patch answers or declines. `Plan` validation refuses a number past
     the asks the brief lists. Outside such an entry a patch may neither
@@ -1244,7 +1244,7 @@ def _removed_asks_refused(
     accounted = {answer.ask for answer in patch.answered} | {
         decline.ask_ref for decline in patch.declined if decline.ask_ref is not None
     }
-    amending = amendment_entry(view.state)
+    amending = AMENDMENT_ENTRY_SLOT.read(view.state)
     if not amending or previous is None:
         if patch.removed_asks:
             why = (
@@ -1264,7 +1264,7 @@ def _removed_asks_refused(
             )
         restored = sorted(
             accounted & set(previous.dropped_asks)
-            if previous is not None and tuple(load_asks(view.state)) == previous.asks
+            if previous is not None and tuple(ASKS_SLOT.read(view.state)) == previous.asks
             else ()
         )
         if restored:
@@ -1291,14 +1291,14 @@ def refused_in_force(
 
     A search settles a spec_id as a reading of the conversation (`readings`),
     or as a Search call the planner made for a pin
-    (`spec_searched_at`), each at the time it was made.
+    (`SPEC_SEARCHED_SLOT`), each at the time it was made.
     """
     refused = load_refused_specs(state)
     if not refused:
         return frozenset()
     return refusals_in_force(
         refused,
-        itertools.chain(settled_by_readings(readings), spec_searched_at(state).items()),
+        itertools.chain(settled_by_readings(readings), SPEC_SEARCHED_SLOT.read(state).items()),
     )
 
 
@@ -1609,7 +1609,7 @@ def _first_year_on_record(
 
     Read from the Search answer the planner was shown for `pin`
     (`full_history`), or else from what `propose_plan` read for
-    it over no window (`read`, `full_histories`). A first year
+    it over no window (`read`, `FULL_HISTORIES_SLOT`). A first year
     outside the years a plan states (`Year`) is none.
     """
     source = shown.get(pin)
@@ -1648,7 +1648,7 @@ def _first_years_on_record(
     (`over_ceiling`). A requirement with none that the split reads from
     its first year is refused (`_first_year_refusal`).
     """
-    ceiling = DataMcpSettings().max_frame_rows
+    ceiling = data_mcp_settings().max_frame_rows
     years = []
     for requirement in requirements:
         if not isinstance(requirement, DatasetRequirement) or not requirement.period_end_open:
@@ -1766,7 +1766,7 @@ def _first_year_refusal(
             fault=OpenPeriodFault.FIRST_YEAR_UNKNOWN,
             spec_id=pin,
         )
-    ceiling = DataMcpSettings().max_frame_rows
+    ceiling = data_mcp_settings().max_frame_rows
     assert history.rows is not None and history.rows > ceiling, history
     return RollingPlanError(
         RollingIssue.FRAME_TOO_LARGE,
@@ -1823,7 +1823,7 @@ def first_year_reads(state: SessionState) -> list[Mapping[str, Any]]:
     (`first_year_identity`), has not been read, and whose block states no first year.
     """
     held = held_sources(state)
-    read = full_histories(state)
+    read = FULL_HISTORIES_SLOT.read(state)
     definition_lookup = load_log(state).recorded_definition
     reads = []
     for pin in held:
@@ -1850,7 +1850,7 @@ def _pin_verdicts(
     pinned its requirement to among `compiled`, by the codes
     `recorded_warnings` holds for it (`compile_warnings`), else
     the search part it was shown from among `shown`
-    (`pin_sources`), else the compiles answered as it.
+    (`PIN_SOURCES_SLOT`), else the compiles answered as it.
     `_window_pins` moves no such pin, and the translator reads the verdict
     recorded with the plan, so the two never disagree.
     """

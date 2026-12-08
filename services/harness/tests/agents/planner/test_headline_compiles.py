@@ -17,7 +17,7 @@ from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import pin_sources
+from harness.plan.state.plan_slots import PIN_SOURCES_SLOT
 from harness.plan.terms.workflow import Workflow
 
 from ...support.agents.decision_drafts import drafts
@@ -49,7 +49,7 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
         found = await discover_source(requirement_id=requirement_id, state=ctx.state)
         assert found["status"] == "definite", (requirement_id, found)
     assert refused.calls == []
-    shown = pin_sources(ctx.state)
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
     discovered = {
         rid: source_from_spec_block(cast(Any, shown[spec_id].spec_block(spec_id)))
         for rid, spec_id in pins.items()

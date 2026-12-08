@@ -16,10 +16,11 @@ from typing import Any
 
 import pytest
 from common.apis.errors import LiveApisError
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from evals.planner_entry import entry, minimal_entry, recordings, replay_drafts, run_types, validate
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner import carried
 from harness.agents.planner import run as agent
 from harness.agents.planner.draft.model import InexpressibleError, Readings
@@ -354,7 +355,11 @@ def test_every_reading_parameter_of_the_adapter_is_a_door_the_replay_replaces() 
     and of the classes it passes the rest to, is a door (`minimal_entry.DOORS`) or reads
     nothing outside the run (`minimal_entry.NOT_DOORS`), so a parameter added is named
     in one of them."""
-    served = type(build_planner(settings=Settings(), surface=FixtureSurface(schemas=[])))
+    served = type(
+        build_planner(
+            settings=Settings(), agent_settings=AgentSettings(), surface=FixtureSurface(schemas=[])
+        )
+    )
     named = {
         name
         for init in (

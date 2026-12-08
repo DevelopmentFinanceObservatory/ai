@@ -4699,9 +4699,7 @@
           "time": "2020 to 2024",
           "variable": "gross ODA disbursements for health and population policies / reproductive health"
         }
-      ],
-      "question": "Gross ODA disbursements to Kenya for health, including the population policy and reproductive health sector, 2020 to 2024",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -10921,9 +10919,7 @@
           "time": "2020 to 2024",
           "variable": "gross ODA disbursements"
         }
-      ],
-      "question": "gross ODA disbursements to Kenya 2020 to 2024",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-health-population-oda-kenya-by-sector",

@@ -32,8 +32,8 @@ import logging
 import ssl
 import time
 import typing
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -45,6 +45,7 @@ from common.service.logging import JSON_FIELDS
 from fastapi.responses import JSONResponse
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
+from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.plan import PlanRecord, RecordedIdentity
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import whole_unit_options, whole_units
@@ -57,7 +58,9 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.workflow import SelectedSource
 from harness.studio.answers import _answers_refusal, resume_answer
 from harness.studio.edit.decide import record_revision, refresh_block
+from harness.studio.translate.fatal import stream_fatal
 from harness.turn import segment
+from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation import digest as digest_
 from harness.turn.conversation import state as studio_state
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
@@ -194,9 +197,9 @@ def test_a_turn_that_recorded_no_one_takes_the_resuming_users_identity(recorded)
         account=_ACCOUNT, visitor=None, caller="conversation:" + "c" * 32, surface="studio"
     )
 
-    assert state.turn_usage.user_id == (recorded or _ACCOUNT)
-    assert state.turn_usage.caller == "conversation:" + "c" * 32
-    assert state.turn_usage.surface == "studio"
+    assert state.turn.usage.user_id == (recorded or _ACCOUNT)
+    assert state.turn.usage.caller == "conversation:" + "c" * 32
+    assert state.turn.usage.surface == "studio"
 
 
 # --- land_component: the one place a card lands on the canvas -------------
@@ -578,7 +581,7 @@ def _canvas(entries: dict[str, dict[str, Any]], *, turn: int | None = None) -> C
     state.components.update(entries)
     cards = [{"component_id": component_id, "action": "created"} for component_id in entries]
     if turn is None:
-        state.turn_components = cards
+        state.turn.components = cards
     else:
         state.turns = [{"user": "u", "assistant": "a"} for _ in range(turn - 1)]
         state.turns.append({"user": "u", "assistant": "a", "cards": cards})
@@ -847,7 +850,7 @@ def _largest_canvas() -> ConversationState:
                     )
                 )
         if turn == len(sizes) - 1:
-            state.turn_components = cards
+            state.turn.components = cards
         else:
             state.turns.append({"user": "u", "assistant": "a", "cards": cards})
     state.composition = next_manifest(None, blocks, actor=CompositionActor.MODEL)
@@ -981,7 +984,7 @@ def _turns_of_cards(
             pinned.update(ids)
         cards = [{"component_id": cid} for cid in ids]
         if turn == len(groups):
-            state.turn_components = cards
+            state.turn.components = cards
         else:
             state.turns.append({"user": "u", "assistant": "a", "cards": cards})
     state.composition = next_manifest(
@@ -1300,7 +1303,7 @@ def test_a_component_id_a_type_and_a_title_of_any_size_are_cut_to_their_caps():
         ],
         actor=CompositionActor.MODEL,
     )
-    state.turn_components = [{"component_id": huge_id}, {"component_id": "cmp_02"}]
+    state.turn.components = [{"component_id": huge_id}, {"component_id": "cmp_02"}]
 
     digest = state.canvas_listing_state()
 
@@ -1342,11 +1345,11 @@ _READING_JSON = SearchReading.from_part(
 
 def test_a_closed_turn_keeps_its_plans_and_readings_and_reads_each_unsearched_source():
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_user_message = "top donors to guatemala since 2020"
-    state.turn_plans = [_PLAN_JSON]
-    state.turn_readings = [_READING_JSON]
+    state.turn.user_message = "top donors to guatemala since 2020"
+    state.turn.plans = [_PLAN_JSON]
+    state.turn.readings = [_READING_JSON]
     used = _PLAN.sources[0].spec_id
-    state.turn_specs = {used: {"spec_id": used}, _READING_JSON["spec_id"]: {"spec_id": "a"}}
+    state.turn.specs = {used: {"spec_id": used}, _READING_JSON["spec_id"]: {"spec_id": "a"}}
 
     state.close_turn(final_text="The top donor was the United States.")
 
@@ -1394,25 +1397,25 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
         ).model_dump(mode="json")
 
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_plans = [plan]
-    state.turn_specs = {part: _FAMILY_BLOCK}
-    state.turn_readings = [reading("US ODA", searched)]
+    state.turn.plans = [plan]
+    state.turn.specs = {part: _FAMILY_BLOCK}
+    state.turn.readings = [reading("US ODA", searched)]
     state.close_turn(final_text="German ODA to Kenya.")
     state.begin_turn()
-    state.turn_card_change = {"component_id": "cmp_1", "kind": "unit", "role": "user"}
-    state.turn_identities = {
+    state.turn.card_change = {"component_id": "cmp_1", "kind": "unit", "role": "user"}
+    state.turn.identities = {
         drawn: RecordedIdentity(identity=_ONE_STAT_VAR_BLOCK["definition"]["identity"]).model_dump(
             mode="json"
         )
     }
     state.close_turn(final_text="")
     state.begin_turn()
-    state.turn_readings = [reading("US ODA", read_again)]
+    state.turn.readings = [reading("US ODA", read_again)]
     state.close_turn(final_text="US ODA in constant prices.")
     for record in state.turns:
         record.pop("price_decisions")
     state.begin_turn()
-    state.turn_specs = {window["spec_id"]: window}
+    state.turn.specs = {window["spec_id"]: window}
 
     specs = [part, window["spec_id"], drawn, searched, read_again]
     assert {spec: state.price_decision(spec) for spec in specs} == dict.fromkeys(specs)
@@ -1443,7 +1446,7 @@ def test_a_conversation_with_a_turn_recorded_before_price_decisions_is_marked_fo
     later turn's ledger marks the conversation, so none of its parts takes
     a default. A conversation of new records alone carries no mark."""
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_readings = [
+    state.turn.readings = [
         SearchReading.from_part(
             {"variable": "aid", "status": "definite", "spec_id": _US_TOTAL["spec_id"]}
         ).model_dump(mode="json")
@@ -1466,7 +1469,7 @@ def test_a_conversation_with_a_turn_recorded_before_price_decisions_is_marked_fo
 def test_a_closed_turn_keeps_no_block_for_a_spec_id_only_offered_as_a_candidate():
     candidate = "spec_" + "d" * 32
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_readings = [
+    state.turn.readings = [
         SearchReading.model_validate(
             {
                 "text": "aid",
@@ -1475,7 +1478,7 @@ def test_a_closed_turn_keeps_no_block_for_a_spec_id_only_offered_as_a_candidate(
             }
         ).model_dump(mode="json")
     ]
-    state.turn_specs = {candidate: {"spec_id": candidate}}
+    state.turn.specs = {candidate: {"spec_id": candidate}}
 
     state.close_turn(final_text="Which aid measure?")
 
@@ -1507,12 +1510,12 @@ def test_a_source_a_turn_only_fetched_keeps_its_identity_and_nothing_else_of_its
     spec_id = block["spec_id"]
     identity = block["definition"]["identity"]
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_readings = [
+    state.turn.readings = [
         SearchReading.from_part(
             {"variable": "x", "status": "definite", "spec_id": spec_id}
         ).model_dump(mode="json")
     ]
-    state.turn_specs = {spec_id: block}
+    state.turn.specs = {spec_id: block}
 
     assert state.recorded_identity(spec_id) == RecordedIdentity(identity=identity)
     state.close_turn(final_text="Done.")
@@ -1561,9 +1564,9 @@ def _gdp_plan_json() -> dict[str, Any]:
 def test_a_search_block_and_a_plan_source_record_the_same_identity(block):
     spec_id = block["spec_id"]
     searched = ConversationState(conversation_id=CONVERSATION)
-    searched.turn_specs = {spec_id: block}
+    searched.turn.specs = {spec_id: block}
     planned = ConversationState(conversation_id=CONVERSATION)
-    planned.turn_plans = [_plan_json_retrieving(source_from_spec_block(block))]
+    planned.turn.plans = [_plan_json_retrieving(source_from_spec_block(block))]
 
     assert searched.recorded_identity(spec_id) == planned.recorded_identity(spec_id) is not None
 
@@ -1573,7 +1576,7 @@ def test_a_source_only_the_translator_found_keeps_its_identity_into_the_next_tur
     (source,) = plan_json["sources"]
     assert source["origin"] == "translator" and source["identity"] is not None
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_plans = [plan_json]
+    state.turn.plans = [plan_json]
 
     state.close_turn(final_text="Done.")
     state.begin_turn()
@@ -1590,13 +1593,13 @@ def test_a_closed_turn_keeps_the_block_of_the_source_a_windowed_copy_copies():
     origin, copy_spec = _GDP_ALL_YEARS["spec_id"], _GDP_1960_2024["spec_id"]
     origin_block = {"spec_id": origin, "definition": {"identity": _GDP_ALL_YEARS["identity"]}}
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_plans = [_gdp_plan_json()]
-    state.turn_readings = [
+    state.turn.plans = [_gdp_plan_json()]
+    state.turn.readings = [
         SearchReading.from_part(
             {"variable": "Guatemala's GDP", "status": "definite", "spec_id": origin}
         ).model_dump(mode="json")
     ]
-    state.turn_specs = {
+    state.turn.specs = {
         origin: origin_block,
         copy_spec: {"spec_id": copy_spec, "definition": {"identity": _GDP_1960_2024["identity"]}},
     }
@@ -1622,7 +1625,7 @@ def test_an_identity_resolve_definition_would_refuse_is_not_recorded(identity):
     block = _ONE_STAT_VAR_BLOCK
     spec_id = block["spec_id"]
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_specs = {
+    state.turn.specs = {
         spec_id: {**block, "definition": {**block["definition"], "identity": identity}}
     }
 
@@ -1634,13 +1637,13 @@ def test_an_identity_resolve_definition_would_refuse_is_not_recorded(identity):
 
 def test_begin_turn_clears_the_previous_turns_plans_and_readings():
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_plans = [_PLAN_JSON]
-    state.turn_readings = [_READING_JSON]
-    state.turn_specs = {"spec_a": {}}
+    state.turn.plans = [_PLAN_JSON]
+    state.turn.readings = [_READING_JSON]
+    state.turn.specs = {"spec_a": {}}
 
     state.begin_turn()
 
-    assert (state.turn_plans, state.turn_readings, state.turn_specs) == ([], [], {})
+    assert (state.turn.plans, state.turn.readings, state.turn.specs) == ([], [], {})
 
 
 def test_begin_turn_and_a_new_plan_lineage_reset_the_lineage_fields_together():
@@ -1649,11 +1652,11 @@ def test_begin_turn_and_a_new_plan_lineage_reset_the_lineage_fields_together():
     for reset in (state.begin_turn, state.start_plan_lineage):
         state.plan_version_ids = {1: "plan_a", 2: "plan_b"}
         state.latest_plan_version = 2
-        state.turn_choice_baseline = {"aid:sector": "health"}
+        state.turn.choice_baseline = {"aid:sector": "health"}
 
         reset()
 
-        assert (state.plan_version_ids, state.latest_plan_version, state.turn_choice_baseline) == (
+        assert (state.plan_version_ids, state.latest_plan_version, state.turn.choice_baseline) == (
             {},
             None,
             {},
@@ -1752,8 +1755,8 @@ def test_every_reader_of_stored_turn_records_skips_one_that_no_longer_validates(
             "readings": [{**_READING_JSON, **_MALFORMED}, _READING_JSON],
         }
     ]
-    state.turn_plans = [{**_PLAN_JSON, **_MALFORMED_PLAN}, _PLAN_JSON]
-    state.turn_readings = [_READING_JSON]
+    state.turn.plans = [{**_PLAN_JSON, **_MALFORMED_PLAN}, _PLAN_JSON]
+    state.turn.readings = [_READING_JSON]
 
     with caplog.at_level(logging.WARNING, logger="harness.turn.conversation.digest"):
         served = read(state)
@@ -1768,12 +1771,12 @@ def test_the_prior_ledger_describes_the_skills_its_readings_name():
     named = {**_READING_JSON, "skills": ["dac-oda"]}
     state = ConversationState(conversation_id=CONVERSATION)
     state.begin_turn()
-    state.turn_readings = [named]
-    state.turn_skills = {"dac-oda": "How DAC counts ODA.", "unread": "Named by no reading."}
+    state.turn.readings = [named]
+    state.turn.skills = {"dac-oda": "How DAC counts ODA.", "unread": "Named by no reading."}
     state.close_turn(final_text="a1")
     state.begin_turn()
-    state.turn_readings = [named]
-    state.turn_skills = {"dac-oda": "How DAC counts ODA, again."}
+    state.turn.readings = [named]
+    state.turn.skills = {"dac-oda": "How DAC counts ODA, again."}
     state.close_turn(final_text="a2")
 
     assert [turn["skills"] for turn in state.turns] == [
@@ -2308,7 +2311,7 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
         adk_id="adk_1", kind="plan", card=unit_card, frames=(note, proposed, unit_card)
     )
     state.record_approved(approved)
-    state.turns = [{"user": "q", "approved": list(state.turn_approved)}]
+    state.turns = [{"user": "q", "approved": list(state.turn.approved)}]
 
     stored = json.loads(json.dumps(serialize.serialize_durable(state)))
     reloaded = ConversationState(conversation_id=CONVERSATION)
@@ -2351,25 +2354,101 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     assert refused == []
     (pause,) = reloaded.pending.values()
     assert (pause.card, pause.frames) == (unit_card, (note, proposed, unit_card))
-    assert reloaded.turn_approved == state.turn_approved
+    assert reloaded.turn.approved == state.turn.approved
     assert reloaded.turns == state.turns
     # A save that changes only the members kept beside the approved plans carries
     # those alone, and the load puts them back on the plans it holds.
-    first = state.turn_approved[0]
-    state.turn_approved = [
+    first = state.turn.approved[0]
+    state.turn.approved = [
         {**first, "steps": [{**step, "id": f"x{n}"} for n, step in enumerate(first["steps"])]}
     ]
     changed = serialize.changed_since(
         json.loads(json.dumps(serialize.serialize_durable(state))), stored
     )
     serialize.apply_delta(reloaded, changed)
-    assert reloaded.turn_approved == state.turn_approved
+    assert reloaded.turn.approved == state.turn.approved
     # A rolled-back release that approves another plan rewrites the approved
     # plans and leaves the members kept beside them, which stay off its plan.
     other = {**stored["turn_approved"][0], "revision": "rev_other"}
     after_rollback = ConversationState(conversation_id=CONVERSATION)
     serialize.apply_delta(after_rollback, {**stored, "turn_approved": [other]})
-    assert after_rollback.turn_approved == [other]
+    assert after_rollback.turn.approved == [other]
+
+
+def _durable_entry(key: str, **changes: Any) -> Any:
+    """A `TurnDraft` field's durable entry stored under `key`, as one added to
+    `serialize._DURABLE` would be, with `changes` applied."""
+    return dataclasses.replace(serialize._DURABLE[-1], key=key, name="turn.synthetic", **changes)
+
+
+@pytest.mark.parametrize(
+    ("stored_in", "refused"),
+    [("turn_state", []), ("seq_next", ["turn_synthetic"]), ("lease", ["turn_synthetic"])],
+)
+def test_a_durable_key_the_delta_write_does_not_route_is_refused_at_import(
+    monkeypatch: pytest.MonkeyPatch, stored_in: str, refused: list[str]
+) -> None:
+    """The check `writes` runs at import names a durable entry placed in a
+    column of its own that `_delta_write` writes no such key to; an entry in
+    `turn_state` is routed there with no declaration of its own."""
+    assert writes._misrouted_keys() == []
+    added = _durable_entry("turn_synthetic", stored_in=stored_in)
+    monkeypatch.setattr(serialize, "_DURABLE", (*serialize._DURABLE, added))
+    assert writes._misrouted_keys() == refused
+    assert serialize.stored_in()["turn_synthetic"] == stored_in
+
+
+def test_a_column_the_table_stops_declaring_is_refused_at_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`_delta_write` writes `seq` to `seq_next`; a table that places it in
+    `turn_state` would write it to both, so the import check names it."""
+    monkeypatch.setattr(
+        serialize,
+        "_DURABLE",
+        tuple(
+            dataclasses.replace(entry, stored_in="turn_state")
+            if entry.key == serialize.KEY_SEQ
+            else entry
+            for entry in serialize._DURABLE
+        ),
+    )
+    assert writes._misrouted_keys() == [serialize.KEY_SEQ]
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        serialize.KEY_TURN_USAGE,
+        serialize.KEY_TURN_APPROVED,
+        f"{serialize.KEY_TURN_APPROVED}_added",
+        serialize.KEY_COMPOSITION,
+        f"{serialize.TURN_ITEM_PREFIX}9",
+    ],
+)
+def test_a_durable_key_stored_for_two_fields_is_refused_at_import(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """The check `serialize` runs at import names a key the durable table
+    holds twice, or one the store also uses apart from the table."""
+    assert serialize._clashing_keys() == []
+    monkeypatch.setattr(serialize, "_DURABLE", (*serialize._DURABLE, _durable_entry(key)))
+    assert serialize._clashing_keys() == [key]
+
+
+@pytest.mark.parametrize("side", ["prefix", "table"])
+def test_a_per_item_prefix_without_its_table_is_refused_at_import(
+    monkeypatch: pytest.MonkeyPatch, side: str
+) -> None:
+    """The check `writes` runs at import names a per-item prefix with no
+    `ITEM_TABLES` row, and a row whose prefix `serialize` does not export."""
+    assert writes._unmatched_item_prefixes() == []
+    if side == "prefix":
+        monkeypatch.setattr(writes, "ITEM_PREFIXES", (*writes.ITEM_PREFIXES, "synthetic:"))
+    else:
+        row = writes.ITEM_TABLES[serialize.APPROVAL_ITEM_PREFIX]
+        monkeypatch.setitem(writes.ITEM_TABLES, "synthetic:", row)
+    assert writes._unmatched_item_prefixes() == ["synthetic:"]
 
 
 def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
@@ -2506,8 +2585,8 @@ async def test_the_ledger_stores_a_turns_blocks_only_when_the_turn_closes(
     store_a.claim_segment("principal", CONVERSATION)
     state.begin_turn()
     await store_a.save("principal", CONVERSATION)
-    state.turn_specs = dict(blocks)
-    state.turn_plans = [_PLAN_JSON]
+    state.turn.specs = dict(blocks)
+    state.turn.plans = [_PLAN_JSON]
 
     await store_a.save("principal", CONVERSATION)
 
@@ -2516,7 +2595,7 @@ async def test_the_ledger_stores_a_turns_blocks_only_when_the_turn_closes(
 
     resumed = await new_store().load("principal", CONVERSATION)
     assert resumed is not None
-    resumed.turn_specs = dict(blocks)
+    resumed.turn.specs = dict(blocks)
     resumed.close_turn(final_text="The top donor was the United States.")
 
     assert resumed.turns[-1]["specs"] == {used: blocks[used]}
@@ -2547,8 +2626,8 @@ async def test_a_readings_scope_choices_survive_the_turns_close_and_a_reload(
     store_a = new_store()
     state = await store_a.create("principal", CONVERSATION)
     state.begin_turn()
-    state.turn_user_message = "health aid to Africa, CRS 120 alone"
-    state.turn_readings = [scoped.model_dump(mode="json")]
+    state.turn.user_message = "health aid to Africa, CRS 120 alone"
+    state.turn.readings = [scoped.model_dump(mode="json")]
     state.close_turn(final_text="Health aid to Africa was $1.2bn.")
     await store_a.save("principal", CONVERSATION)
 
@@ -2572,17 +2651,20 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     state.trace_id = "tr_seed"
     state.auto_add = False
     state.client_features = frozenset({ClientFeature.MULTI_SELECT})
-    state.turn_user_message = "how much aid did Kenya receive?"
-    state.turn_final_text = "Kenya received $1.2B in 2023."
-    state.turn_recorded = True
-    state.turn_components = [{"component_id": "cmp_1", "type": "line_chart", "action": "created"}]
-    state.turn_plans = [_PLAN_JSON]
-    state.turn_readings = [_READING_JSON]
-    state.turn_skills = {"dac-oda": "How DAC counts ODA."}
-    state.turn_price_decisions = {
+    state.turn.user_message = "how much aid did Kenya receive?"
+    state.turn.final_text = "Kenya received $1.2B in 2023."
+    state.turn.recorded = True
+    state.turn.usage = TurnUsage(
+        trace_id="tr_seed", stop="turn_model_time_spent", fallback="gemini-3.8-flash"
+    )
+    state.turn.components = [{"component_id": "cmp_1", "type": "line_chart", "action": "created"}]
+    state.turn.plans = [_PLAN_JSON]
+    state.turn.readings = [_READING_JSON]
+    state.turn.skills = {"dac-oda": "How DAC counts ODA."}
+    state.turn.price_decisions = {
         "spec_a": {"unit": None, "route": None, "sibling": None, "source": "user", "reason": None}
     }
-    state.turn_unit_defaults = {
+    state.turn.unit_defaults = {
         "spec_b": [{"part": "spec_a", "unit": None, "sibling": None, "facets": None}]
     }
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
@@ -2636,15 +2718,16 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.trace_id == "tr_seed"
     assert loaded.auto_add is False
     assert loaded.client_features == {ClientFeature.MULTI_SELECT}
-    assert loaded.turn_user_message == state.turn_user_message
-    assert loaded.turn_final_text == state.turn_final_text
-    assert loaded.turn_recorded is True
-    assert loaded.turn_components == state.turn_components
-    assert loaded.turn_plans == [_PLAN_JSON]
-    assert loaded.turn_readings == [_READING_JSON]
-    assert loaded.turn_skills == {"dac-oda": "How DAC counts ODA."}
-    assert loaded.turn_price_decisions == state.turn_price_decisions
-    assert loaded.turn_unit_defaults == state.turn_unit_defaults
+    assert loaded.turn.user_message == state.turn.user_message
+    assert loaded.turn.final_text == state.turn.final_text
+    assert loaded.turn.recorded is True
+    assert loaded.turn.usage == state.turn.usage
+    assert loaded.turn.components == state.turn.components
+    assert loaded.turn.plans == [_PLAN_JSON]
+    assert loaded.turn.readings == [_READING_JSON]
+    assert loaded.turn.skills == {"dac-oda": "How DAC counts ODA."}
+    assert loaded.turn.price_decisions == state.turn.price_decisions
+    assert loaded.turn.unit_defaults == state.turn.unit_defaults
     assert loaded.timed_out_calls == state.timed_out_calls
     assert loaded.plan_version_ids == {1: "plan_a", 2: "plan_b"}
     assert loaded.latest_plan_version == 2
@@ -2707,7 +2790,7 @@ async def test_save_appends_only_the_keys_that_changed(new_store) -> None:
     store._write = recording_write
     state = await store.create("principal", CONVERSATION)
     state.turn_index = 1
-    state.turn_user_message = "first save touches many fields"
+    state.turn.user_message = "first save touches many fields"
 
     await store.save("principal", CONVERSATION)
 
@@ -2730,7 +2813,7 @@ async def test_save_appends_only_the_keys_that_changed(new_store) -> None:
 async def test_a_non_json_value_raises_rather_than_being_silently_coerced(new_store) -> None:
     store = new_store()
     state = await store.create("principal", CONVERSATION)
-    state.turn_components = [{"bad": object()}]
+    state.turn.components = [{"bad": object()}]
 
     with pytest.raises(TypeError):
         await store.save("principal", CONVERSATION)
@@ -2767,14 +2850,14 @@ async def test_a_lease_less_save_during_another_instances_live_lease_is_refused(
     await store_a.save("principal", CONVERSATION)
     state_b = await store_b.load("principal", CONVERSATION)
 
-    state_b.turn_final_text = "b's write"
+    state_b.turn.final_text = "b's write"
     with pytest.raises(ConversationStale):
         await store_b.save("principal", CONVERSATION)
 
     await clock.advance(segment.SEGMENT_TTL_S + 1)
     await store_b.save("principal", CONVERSATION)
     reloaded = await new_store(clock=clock).load("principal", CONVERSATION)
-    assert reloaded.turn_final_text == "b's write"
+    assert reloaded.turn.final_text == "b's write"
 
 
 async def test_the_lease_holders_own_save_is_not_refused(new_store) -> None:
@@ -2783,11 +2866,11 @@ async def test_the_lease_holders_own_save_is_not_refused(new_store) -> None:
     store.claim_segment("principal", CONVERSATION)
     await store.save("principal", CONVERSATION)
 
-    state.turn_final_text = "the holder's write"
+    state.turn.final_text = "the holder's write"
     await store.save("principal", CONVERSATION)
 
     reloaded = await new_store().load("principal", CONVERSATION)
-    assert reloaded.turn_final_text == "the holder's write"
+    assert reloaded.turn.final_text == "the holder's write"
 
 
 async def test_instances_whose_clocks_disagree_agree_on_a_lease_by_the_databases_clock(
@@ -3279,20 +3362,20 @@ async def test_a_closing_write_saves_the_segment_and_closes_a_turn_a_stop_is_liv
     state = store.current("principal", CONVERSATION)
     assert state is not None
     state.pending["int_1"] = _pending()
-    state.turn_final_text = "the answer so far"
+    state.turn.final_text = "the answer so far"
     state.seq = 41
     if cursor == "done":
         # The stream's last frames record the turn its cursor closed.
-        state.close_turn(final_text=state.turn_final_text)
+        state.close_turn(final_text=state.turn.final_text)
 
     assert await store.close_segment("principal", CONVERSATION, segment_id) is closed
 
     stopped = closed is SegmentClose.STOPPED
     stored = await new_store(clock=clock).load("principal", CONVERSATION)
     assert stored is not None
-    assert (stored.segment, stored.seq, stored.turn_final_text) == (None, 41, "the answer so far")
+    assert (stored.segment, stored.seq, stored.turn.final_text) == (None, 41, "the answer so far")
     assert set(stored.pending) == (set() if stopped else {"int_1"})
-    assert stored.turn_recorded is (stopped or cursor == "done")
+    assert stored.turn.recorded is (stopped or cursor == "done")
     if stopped:
         assert stored.turns[-1]["error"] == "cancelled"
     assert (await TurnStore(pg_engine).open_cursor("principal", CONVERSATION) is None) is (
@@ -3325,7 +3408,7 @@ async def test_a_closing_write_that_does_not_commit_stores_nothing_and_holds_the
     store, segment_id = await _streaming_turn(new_store, clock, pg_engine, "running")
     state = store.current("principal", CONVERSATION)
     assert state is not None
-    state.turn_final_text = "unsaved"
+    state.turn.final_text = "unsaved"
     timeout = 5.0
     match fault:
         case "takeover":
@@ -3365,14 +3448,14 @@ async def test_a_closing_write_that_does_not_commit_stores_nothing_and_holds_the
     monkeypatch.undo()
     stored = await new_store(clock=clock).load("principal", CONVERSATION)
     assert stored is not None
-    assert (stored.turn_recorded, stored.turn_final_text) == (False, "")
+    assert (stored.turn.recorded, stored.turn.final_text) == (False, "")
     assert stored.segment is not None
     open_turn = await TurnStore(pg_engine).open_cursor("principal", CONVERSATION)
     assert open_turn is not None and open_turn.status is TurnStatus.RUNNING
-    assert (state.turn_final_text, state.segment is not None) == ("unsaved", True)
+    assert (state.turn.final_text, state.segment is not None) == ("unsaved", True)
     reloaded = await store.load("principal", CONVERSATION)
     assert reloaded is not None
-    reloaded.turn_final_text = "written without the lease"
+    reloaded.turn.final_text = "written without the lease"
     with pytest.raises(ConversationStale):
         await store.save("principal", CONVERSATION)
 
@@ -3383,14 +3466,14 @@ async def test_an_evicted_conversation_is_read_afresh_by_the_next_load(new_store
     keeps the conversation's lock."""
     store = new_store()
     state = await store.create("principal", CONVERSATION)
-    state.turn_final_text = "never stored"
+    state.turn.final_text = "never stored"
 
     store.evict("principal", CONVERSATION)
 
     assert store.current("principal", CONVERSATION) is None
     reloaded = await store.load("principal", CONVERSATION)
     assert reloaded is not None and reloaded is not state
-    assert reloaded.turn_final_text == ""
+    assert reloaded.turn.final_text == ""
     assert reloaded.lock is store.lock_for("principal", CONVERSATION)
 
 
@@ -3479,13 +3562,13 @@ async def test_a_turn_closed_under_a_failed_closing_write_is_recorded_as_its_str
 
     assert loaded is not None
     if lease == "live":
-        assert not loaded.turn_recorded
+        assert not loaded.turn.recorded
         assert _turn_log_lines(caplog, status=None) == []
         return
     assert [(line["trace_id"], line["error"]) for line in _turn_log_lines(caplog, status=None)] == [
         (opened_trace_id, recorded)
     ]
-    assert loaded.turn_recorded
+    assert loaded.turn.recorded
     record = loaded.turns[-1]
     assert (record["error"], record["assistant"]) == (recorded, "")
     assert record["plans"] == [_PLAN_JSON]
@@ -3573,11 +3656,11 @@ async def test_the_closing_write_is_lost_after_a_takeover_and_writes_nothing(
     await store_b.save("principal", CONVERSATION)
     assert new_segment_id != segment_id
 
-    store_a.current("principal", CONVERSATION).turn_final_text = "a's answer, too late"
+    store_a.current("principal", CONVERSATION).turn.final_text = "a's answer, too late"
     assert await store_a.close_segment("principal", CONVERSATION, segment_id) is SegmentClose.LOST
 
     reloaded = await new_store().load("principal", CONVERSATION)
-    assert reloaded.turn_final_text == ""
+    assert reloaded.turn.final_text == ""
     assert reloaded.segment is not None and reloaded.segment.id == new_segment_id
 
 
@@ -3593,7 +3676,7 @@ async def test_an_evicted_instance_holds_no_lease_it_did_not_close(new_store) ->
 
     store.evict("principal", CONVERSATION)
     state = await store.load("principal", CONVERSATION)
-    state.turn_final_text = "written under a lease this stream gave up"
+    state.turn.final_text = "written under a lease this stream gave up"
 
     with pytest.raises(ConversationStale):
         await store.save("principal", CONVERSATION)
@@ -3607,7 +3690,7 @@ async def test_the_closing_write_is_lost_when_the_ledger_is_gone(new_store, pg_e
     async with pg_engine.begin() as conn:
         await conn.execute(text("DELETE FROM conversations"))
 
-    store.current("principal", CONVERSATION).turn_final_text = "an answer with no ledger"
+    store.current("principal", CONVERSATION).turn.final_text = "an answer with no ledger"
     assert await store.close_segment("principal", CONVERSATION, segment_id) is SegmentClose.LOST
 
 
@@ -3681,7 +3764,7 @@ async def test_a_card_the_turn_lands_is_written_onto_the_canvas_as_stored(new_st
     # The card's digest entry, write token and turn line commit with its block.
     assert reloaded.components == state_a.components
     assert reloaded.write_tokens == {"cmp_two": "token-two"}
-    assert reloaded.turn_components == state_a.turn_components
+    assert reloaded.turn.components == state_a.turn.components
 
 
 def _card_lineage(component_id: str, *, count: int | None) -> CardLineage:
@@ -3943,7 +4026,7 @@ async def test_a_canvas_write_that_fails_leaves_the_live_state_as_it_was(new_sto
 
     assert state.composition is None
     assert state.components == {}
-    assert state.turn_components == []
+    assert state.turn.components == []
 
 
 def _dropping_connection(store: StudioStore, *, acknowledged: bool) -> list[int]:
@@ -3993,8 +4076,8 @@ async def test_a_card_write_that_meets_a_dropped_connection_lands_the_card_once(
     reloaded = await new_store().load("principal", CONVERSATION)
     assert [b.component_id for b in reloaded.composition.blocks] == ["cmp_two"]
     assert reloaded.composition == state.composition
-    assert [line["component_id"] for line in reloaded.turn_components] == ["cmp_two"]
-    assert reloaded.turn_components == state.turn_components
+    assert [line["component_id"] for line in reloaded.turn.components] == ["cmp_two"]
+    assert reloaded.turn.components == state.turn.components
 
 
 async def test_a_card_write_failing_past_the_lease_deadline_reports_the_database_unavailable(
@@ -4507,7 +4590,7 @@ async def test_a_canvas_change_after_a_lost_acknowledgement_builds_on_the_commit
     reloaded_store = new_store()
     reloaded = await reloaded_store.load("principal", CONVERSATION)
     for held in (reloaded, state):
-        assert [(line["component_id"], line["action"]) for line in held.turn_components] == lines
+        assert [(line["component_id"], line["action"]) for line in held.turn.components] == lines
         assert {cid for cid, _ in lines} <= set(held.components)
     assert state.components == reloaded.components
     assert (
@@ -4552,7 +4635,7 @@ async def test_a_landed_canvas_write_whose_settling_read_failed_is_applied_once(
     assert (faults, select_faults) == ([1], [1])
     reloaded = await new_store().load("principal", CONVERSATION)
     for held in (reloaded, state):
-        assert [line["component_id"] for line in held.turn_components] == ["cmp_two"]
+        assert [line["component_id"] for line in held.turn.components] == ["cmp_two"]
     assert len(await _canvas_writes(pg_engine)) == 1
 
 
@@ -4579,14 +4662,14 @@ async def test_a_closing_write_keeps_the_line_of_a_card_whose_write_gave_up_afte
             "principal", CONVERSATION, lambda work: land_component(work, _CARD)
         )
     assert faults == [1]
-    assert state.turn_components == []
+    assert state.turn.components == []
     state.close_turn(final_text="", error="internal")
 
     assert await store.close_segment("principal", CONVERSATION, segment_id) is SegmentClose.SAVED
 
     reloaded = await new_store().load("principal", CONVERSATION)
     for held in (reloaded, state):
-        assert [line["component_id"] for line in held.turn_components] == ["cmp_two"]
+        assert [line["component_id"] for line in held.turn.components] == ["cmp_two"]
         assert [line["component_id"] for line in held.turns[-1]["cards"]] == ["cmp_two"]
         assert held.turns[-1]["error"] == "internal"
     assert state.composition == reloaded.composition
@@ -4848,12 +4931,12 @@ def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
     """The labels `plan.approved` names as `changed_from` are durable, so an
     approve answered on another instance states them."""
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_choice_baseline = {"aid:sector": "health (CRS 120)"}
+    state.turn.choice_baseline = {"aid:sector": "health (CRS 120)"}
     reloaded = ConversationState(conversation_id=CONVERSATION)
 
     serialize.apply_delta(reloaded, serialize.serialize_durable(state))
 
-    assert reloaded.turn_choice_baseline == state.turn_choice_baseline
+    assert reloaded.turn.choice_baseline == state.turn.choice_baseline
 
 
 def test_a_recorded_identity_keeps_the_set_its_places_were_asked_for_as():
@@ -4866,12 +4949,12 @@ def test_a_recorded_identity_keeps_the_set_its_places_were_asked_for_as():
     )["spec"]
     spec_id = block["spec_id"]
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_readings = [
+    state.turn.readings = [
         SearchReading.from_part(
             {"variable": "x", "status": "definite", "spec_id": spec_id}
         ).model_dump(mode="json")
     ]
-    state.turn_specs = {spec_id: block}
+    state.turn.specs = {spec_id: block}
 
     recorded = state.recorded_identity(spec_id)
 
@@ -4895,7 +4978,7 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     (source,) = plan_json["sources"]
     assert source["groups"] == [{"role": "observationAbout", "label": "Africa", "ref": "africa"}]
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_plans = [plan_json]
+    state.turn.plans = [plan_json]
 
     state.close_turn(final_text="Done.")
     state.begin_turn()
@@ -4919,7 +5002,7 @@ def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bo
         block["resolved"]["alternative_measures"][0]["definition"]["identity"] = {}
     sibling = block["resolved"]["alternative_measures"][0]["definition"]
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_plans = [_plan_json_retrieving(source_from_spec_block(block))]
+    state.turn.plans = [_plan_json_retrieving(source_from_spec_block(block))]
 
     assert state.recorded_identity(block["spec_id"]) is not None
     assert (state.recorded_identity(sibling["spec_id"]) is not None) is not corrupt
@@ -4943,9 +5026,9 @@ def test_source_constraints_survive_a_saved_alternative_definition(origin):
     sibling = block["resolved"]["alternative_measures"][0]["definition"]["spec_id"]
     state = ConversationState(conversation_id=CONVERSATION)
     if origin == "search":
-        state.turn_specs = {source.spec_id: block}
+        state.turn.specs = {source.spec_id: block}
     else:
-        state.turn_plans = [_plan_json_retrieving(source)]
+        state.turn.plans = [_plan_json_retrieving(source)]
     assert state.recorded_identity(sibling).resolved_sources == source.resolved_sources
     state.close_turn(final_text="Done.")
     state.begin_turn()
@@ -4953,6 +5036,36 @@ def test_source_constraints_survive_a_saved_alternative_definition(origin):
 
 
 # --- the `studio.turn` line and outcome of each turn close ------------------
+
+
+def _budget() -> TurnBudget:
+    return TurnBudget(
+        model_time_s=60.0,
+        model_calls_max=8,
+        wall_s=120.0,
+        first_chunk_s=10.0,
+        fallback_model="gemini-3.8-flash",
+    )
+
+
+def _cut_on_fallback() -> TurnBudget:
+    """A request's budget that switched to the fallback model, then closed a
+    call on its model time."""
+    budget = _budget()
+    budget.switch(waited_s=10.0)
+    budget.close(StopCode.TURN_MODEL_TIME_SPENT)
+    return budget
+
+
+@contextmanager
+def _request(budget: TurnBudget | None) -> Iterator[None]:
+    """Run the block as a request whose budget is `budget`
+    (`harness.turn.budget.current_turn_budget`)."""
+    token = current_turn_budget.set(budget)
+    try:
+        yield
+    finally:
+        current_turn_budget.reset(token)
 
 
 def _turn_log_lines(caplog, status: str | None = "closed") -> list[dict[str, Any]]:
@@ -5003,7 +5116,7 @@ async def test_a_closed_turn_writes_its_outcome_once_its_write_commits(
         store.claim_segment("principal", CONVERSATION) if write == "close_segment" else None
     )
     state.begin_turn(TurnUsage(account=_ACCOUNT, surface="studio"))
-    state.turn_user_message = "life expectancy in Kenya"
+    state.turn.user_message = "life expectancy in Kenya"
     if segment_id is not None:
         await store.save("principal", CONVERSATION)
     state.close_turn(final_text="done")
@@ -5093,10 +5206,10 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
-    state.turn_user_message = "aid to kenya"
+    state.turn.user_message = "aid to kenya"
     state.user_prices(["spec_part", "spec_series"], UnitChoice.model_validate(_CURRENT_USD))
     link = {"part": "spec_part", "unit": _CURRENT_USD, "sibling": None, "facets": None}
-    state.turn_unit_defaults = {"spec_series": [link]}
+    state.turn.unit_defaults = {"spec_series": [link]}
     turn_1_trace_id = state.trace_id
 
     with caplog.at_level(logging.INFO):
@@ -5158,7 +5271,10 @@ async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_co
     for use, spec_id in [("fetched", "spec_a"), ("fetched", "spec_a"), ("drawn", "spec_b")]:
         state.note_spec_use(use, spec_id)
 
-    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
+    with (
+        caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"),
+        _request(_cut_on_fallback()),
+    ):
         state.close_turn(final_text="done", error="cancelled")
         state.close_turn(final_text="done again")
         assert _turn_log_lines(caplog, status=None) == []
@@ -5191,44 +5307,87 @@ async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_co
         "history_assigned_turn": None,
         "history_chain": None,
         "carried_tokens": None,
+        "stop": "turn_model_time_spent",
+        "fallback": "gemini-3.8-flash",
     }
+    (message,) = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("studio.turn ")
+    ]
+    assert message.endswith(" stop=turn_model_time_spent fallback=gemini-3.8-flash")
 
 
+@pytest.mark.parametrize(
+    ("close", "error", "response"),
+    [
+        pytest.param(
+            lambda state: state.close_turn(final_text="done"), None, "done", id="closed-on-reply"
+        ),
+        pytest.param(
+            lambda state: stream_fatal(state, RuntimeError("boom")),
+            "capability_unavailable",
+            "Here is a plan.",
+            id="stream-fatal",
+        ),
+    ],
+)
 async def test_a_pause_line_comes_from_the_pause_alone_and_a_close_beside_it_writes_its_own(
-    new_store, monkeypatch, caplog
+    new_store, monkeypatch, caplog, close, error, response
 ) -> None:
     """A Studio write that stores an interrupt the turn waits on writes no
     `paused` line: the turn's cursor write does, through
     `write_pause_line`, with the text streamed so far. The closing write of
     a turn that closes with an interrupt stored writes the close's line
-    alone."""
+    alone. Each line names the stop and fallback of the request that wrote
+    it, here a pause cut on its model time after a switch and a next request
+    that ran clean, whichever path closes the turn."""
     written = _spy_outcomes(monkeypatch)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
     state.begin_turn()
-    state.turn_user_message = "aid to kenya"
+    state.turn.user_message = "aid to kenya"
     await store.save("principal", CONVERSATION)
 
     with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
-        state.turn_final_text = "Here is a plan."
+        state.turn.final_text = "Here is a plan."
         state.pending["int_1"] = _pending()
         await store.save("principal", CONVERSATION)
         assert _turn_log_lines(caplog, status=None) == []
-        turn_lines.write_pause_line(CONVERSATION, state)
+        with _request(_cut_on_fallback()):
+            turn_lines.write_pause_line(CONVERSATION, state)
         state.pending["int_2"] = _pending()
-        state.close_turn(final_text="done")
+        with _request(_budget()):
+            close(state)
         await store.close_segment("principal", CONVERSATION, segment_id)
 
     lines = _turn_log_lines(caplog, status=None)
     assert [(line["status"], line["trace_id"], line["error"]) for line in lines] == [
         ("paused", state.trace_id, None),
-        ("closed", state.trace_id, None),
+        ("closed", state.trace_id, error),
+    ]
+    assert [(line["stop"], line["fallback"]) for line in lines] == [
+        ("turn_model_time_spent", "gemini-3.8-flash"),
+        (None, None),
     ]
     assert [(w["paused"], w["response"]) for w in written] == [
         (True, "Here is a plan."),
-        (False, "done"),
+        (False, response),
     ]
+
+
+def test_a_close_with_no_budget_keeps_the_stop_and_fallback_an_earlier_request_set() -> None:
+    """A close that ran no model call (a stored record, an abandoned claim) has
+    no budget and leaves both as they were. A request with a budget overwrites
+    both, clean or not."""
+    usage = TurnUsage()
+    usage.note_budget(_cut_on_fallback())
+    usage.note_budget(None)
+
+    assert (usage.stop, usage.fallback) == ("turn_model_time_spent", "gemini-3.8-flash")
+
+    usage.note_budget(_budget())
+
+    assert (usage.stop, usage.fallback) == (None, None)
 
 
 async def test_a_save_whose_write_raises_logs_no_line(new_store, monkeypatch, caplog) -> None:
@@ -5644,7 +5803,7 @@ async def test_a_write_that_records_a_turn_and_loses_its_acknowledgement_logs_it
         other = new_store(clock=clock)
         faults = _dropping_connection(other, acknowledged=True)
         loaded = await other.load("principal", CONVERSATION)
-        assert loaded is not None and loaded.turn_recorded
+        assert loaded is not None and loaded.turn.recorded
         error = ErrorCode.CANCELLED.value
 
     assert faults == [1]
@@ -5740,7 +5899,7 @@ async def test_a_cancelled_write_that_commits_keeps_its_bookkeeping(new_store) -
     store.claim_segment("principal", CONVERSATION)
     state.begin_turn()
     await store.save("principal", CONVERSATION)
-    state.turn_final_text = "streamed so far"
+    state.turn.final_text = "streamed so far"
     committing, proceed = _slow_commit(store)
 
     writing = asyncio.ensure_future(store.save("principal", CONVERSATION))
@@ -5763,7 +5922,7 @@ async def test_a_cancelled_write_that_commits_keeps_its_bookkeeping(new_store) -
 
     assert deltas == []
     stored = await new_store().load("principal", CONVERSATION)
-    assert stored.turn_final_text == "streamed so far"
+    assert stored.turn.final_text == "streamed so far"
 
 
 @pytest.mark.parametrize("failure", ["write-error", "taken-over"])
@@ -5855,7 +6014,7 @@ async def test_a_turn_loaded_from_a_row_with_no_usage_keeps_the_identity_it_take
         await conn.execute(text("UPDATE conversations SET turn_state = turn_state - 'turn_usage'"))
     other = new_store()
     state = await other.load("principal", CONVERSATION)
-    assert state.turn_usage == TurnUsage(trace_id=paused.trace_id)
+    assert state.turn.usage == TurnUsage(trace_id=paused.trace_id)
     work = other.draft("principal", CONVERSATION)
     segment_id = other.claim_segment("principal", CONVERSATION, work)
     work.take_identity(account=_ACCOUNT, visitor=None, caller="conversation:" + "c" * 32)
@@ -5912,7 +6071,7 @@ def test_a_stored_usage_reads_only_for_the_turn_it_names(
 
     serialize.apply_delta(state, stored)
 
-    assert state.turn_usage == TurnUsage(
+    assert state.turn.usage == TurnUsage(
         trace_id="tr_current", caller=caller, started_at=started_at
     )
 
@@ -5932,8 +6091,8 @@ async def test_a_reload_keeps_the_specs_a_turn_this_instance_holds_noted_since_i
     reloaded = await store.load("principal", CONVERSATION)
 
     assert reloaded is state
-    assert reloaded.turn_usage.fetched_specs == ["spec_a", "spec_b"]
-    assert reloaded.turn_usage.drawn_specs == ["spec_b"]
+    assert reloaded.turn.usage.fetched_specs == ["spec_a", "spec_b"]
+    assert reloaded.turn.usage.drawn_specs == ["spec_b"]
 
 
 async def test_a_spec_noted_on_a_working_copy_reaches_the_live_turn_only_once_its_save_commits(
@@ -5950,10 +6109,10 @@ async def test_a_spec_noted_on_a_working_copy_reaches_the_live_turn_only_once_it
     work = store.draft("principal", CONVERSATION)
     work.take_identity(account=_ACCOUNT, visitor=None, caller=None)
     work.note_spec_use("fetched", "spec_a")
-    assert state.turn_usage.account is None
-    assert state.turn_usage.fetched_specs == []
+    assert state.turn.usage.account is None
+    assert state.turn.usage.fetched_specs == []
 
     await store.save("principal", CONVERSATION, work)
 
-    assert state.turn_usage.account == _ACCOUNT
-    assert state.turn_usage.fetched_specs == ["spec_a"]
+    assert state.turn.usage.account == _ACCOUNT
+    assert state.turn.usage.fetched_specs == ["spec_a"]

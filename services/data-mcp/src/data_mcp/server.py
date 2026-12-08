@@ -24,6 +24,7 @@ from common.mcp.public_shape import PublicShape
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.moves.jev import aclose_jev_client
 from common.service.auth import BearerTokenVerifier
+from common.service.lifecycle import LIFECYCLE
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
 
@@ -37,11 +38,10 @@ from data_mcp.describe.tool import describe
 from data_mcp.export.artifact_resource import serve_artifact
 from data_mcp.export.tool import export_data
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
-from data_mcp.get_data.mint import aclose_background_mints
 from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
-from data_mcp.settings import Settings
+from data_mcp.settings import Settings, settings
 from data_mcp.skills.resources import SkillsProvider
 from data_mcp.skills.tool import get_skill
 from data_mcp.sources.tool import sources
@@ -96,22 +96,27 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     also installs the dfo-apis client that resolves a frame reference the store holds no
     mint record for (`common.materialisation.records.record_lookup.install_record_lookup`), and releases it on
     shutdown, which closes it once no service of the process holds it.
+
+    It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
+    and closes it first as it shuts down, so every kept task, the mint POSTs and
+    statistics fetches among them, ends before a store or client closes.
     """
-    settings = Settings()
-    logger.info("search_sends_conversation_context=%s", settings.search_sends_conversation_context)
+    LIFECYCLE.open()
+    config = settings()
+    logger.info("search_sends_conversation_context=%s", config.search_sends_conversation_context)
     # `_build_store` can construct a real `storage.Client()`, which touches
     # ADC and possibly the metadata server -- `to_thread` crosses that onto a
     # worker thread instead of blocking the event loop at startup, matching
     # every other GCS call in `gcs.py`.
-    set_store(await asyncio.to_thread(_build_store, settings))
-    if settings.frame_store_bucket is not None:
+    set_store(await asyncio.to_thread(_build_store, config))
+    if config.frame_store_bucket is not None:
         install_store_if_unset(
-            bucket_name=settings.frame_store_bucket,
-            verify_content_version_on_read=settings.frame_store_verify_content_version,
+            bucket_name=config.frame_store_bucket,
+            verify_content_version_on_read=config.frame_store_verify_content_version,
         )
-    holds_lookup = settings.frame_store_bucket is not None
+    holds_lookup = config.frame_store_bucket is not None
     if holds_lookup:
-        install_record_lookup(base_url=settings.dfo_apis_url)
+        install_record_lookup(base_url=config.dfo_apis_url)
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
         if holds_lookup:
@@ -120,7 +125,9 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(aclose_client)
-        closers.push_async_callback(aclose_background_mints)
+        # Pushed last, so it runs first: the process's gate shuts and its kept work
+        # ends before any store or client closes.
+        closers.push_async_callback(LIFECYCLE.close)
         yield
 
 
@@ -153,12 +160,82 @@ mcp.tool(resolve_definition, version="1")
 
 # The public form of each tool the combined server lists differently from this
 # server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type
-# columns, and the harness asks for them per call.
+# columns, and the harness asks for them per call. The combined server lists each field
+# description cut to its first sentence; where the cut would drop the clause that
+# carries an argument's rule, `fields` gives a short public text that keeps it.
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
+    "search": PublicShape(
+        fields={
+            "parts": "One entry per variable asked about, at most 6.",
+            "parts.entities.members": (
+                "true when text names a set of places and the ask is for each member: "
+                "'African countries' is {text: 'Africa', members: true}."
+            ),
+            "parts.entities.name": (
+                "the full name when text could name two entities, e.g. "
+                "{text: 'Congo', name: 'Republic of the Congo'}."
+            ),
+            "parts.unit": "the unit or price basis the user stated, e.g. 'constant 2015 US dollars'.",
+            "parts.open_roles": (
+                "a flow side the ask lists member by member, as a role word, e.g. "
+                "['creditor'] for 'by creditor'."
+            ),
+            "parts.operations": (
+                "what the question asks to compute, in the user's order, e.g. a rank for 'top 5'."
+            ),
+            "parts.operations.over": (
+                "origin for givers, destination for receivers, category for a breakdown "
+                "such as sectors."
+            ),
+            "parts.operations.target_year": "the year a forecast projects to.",
+            "parts.sources": (
+                "publishers or datasets the user names, with exclude for one to leave out."
+            ),
+            "parts.sources.ref": (
+                "the ref of the candidate the user chose from a source_ambiguous refusal."
+            ),
+            "parts.separate": (
+                "true on each part of a comparison sent as several parts, such as health "
+                "versus education aid."
+            ),
+        },
+    ),
     "get_data": PublicShape(
         paragraphs=(TYPE_COLUMNS,),
         hidden=frozenset({"place_types"}),
         forced={"place_types": True},
+        fields={
+            "scope": "Changes to who and when.",
+            "scope.entities": (
+                'Replaces every role\'s entities: {"provider": ["France"], "recipient": ["Togo"]}.'
+            ),
+            "scope.facets": (
+                "Replaces all facets, keyed by axis: provenance (source), measurementMethod "
+                'or unit, e.g. {"unit":{"ref":"CurrencyUSD"}}.'
+            ),
+            "stat_vars": (
+                'For a spec covering several measures, "separate" returns each and "sum" '
+                "their total."
+            ),
+            "without_party_totals": (
+                "On a flow frame, leave group totals such as the G7 out of each side the "
+                "spec names no party on."
+            ),
+            "breakdown": (
+                'Sum the family up to one level of a code system, e.g. {"code_system": '
+                '"crsPurpose", "level": 0} for sector groups.'
+            ),
+            "breakdown.level": (
+                "The depth to roll codes up to: 0 is the top level, such as crsPurpose's "
+                "ten sector groups."
+            ),
+        },
+    ),
+    "get_skill": PublicShape(
+        fields={
+            "skill_id": '"dfo", or a skill id a search result names.',
+            "digest": "The digest a page's closing line names.",
+        },
     ),
 }
 
@@ -186,10 +263,10 @@ mcp.add_provider(SkillsProvider())
 
 def main() -> None:
     """Console-script entry point: run data-mcp over streamable HTTP."""
-    settings = Settings()
+    config = settings()
     start_process(service_name="data-mcp")
-    set_client(build_client(settings))
-    serve(mcp, settings=settings, logger=logger, start_message="Starting data-mcp on port %d")
+    set_client(build_client(config))
+    serve(mcp, settings=config, logger=logger, start_message="Starting data-mcp on port %d")
 
 
 if __name__ == "__main__":

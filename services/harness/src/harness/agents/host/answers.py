@@ -9,7 +9,9 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal, NamedTuple, cast
+from typing import Any, Final, Literal, NamedTuple, cast
+
+from common.mcp.echoed_text import quoted_value
 
 from harness.agents.host.events import GraphEvent
 from harness.agents.host.switch_outcome import Applied, Redraft
@@ -40,20 +42,20 @@ from harness.plan.model.requirements import Unit, UnsupportedOperation
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.held_plan import load_plan, save_decision_pick
 from harness.plan.state.plan_slots import (
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    PICKS_WARNED_STATE_KEY,
+    AMENDMENT_ENTRY_SLOT,
+    PICKS_WARNED_ONE_TOTAL_SLOT,
+    PICKS_WARNED_SLOT,
+    PLAN_ROUNDS_SLOT,
     RefusedSpec,
-    SessionState,
     clear_plan,
     clear_unsupported,
     load_refused_specs,
     record_optional_decline,
     record_unsupported,
-    save_amendment_entry,
-    save_plan_rounds,
     save_refused_specs,
     windowed_origins,
 )
+from harness.plan.state.slot import SessionState, Slot
 from harness.plan.state.standing import held_sources, standing_block
 from harness.plan.terms.operations import OperationKind
 from harness.plan.terms.records import EvidenceIssueCode, Severity
@@ -61,10 +63,9 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.turn.node import NodeCtx
 from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.searches import conversation_readings, store_search
 
@@ -75,6 +76,7 @@ logger = logging.getLogger(__name__)
 # counted as published), beside the ask the turn paused on. No code writes or reads
 # it; a resume clears it.
 PAUSED_KEEP_STATE_KEY = "planner:stated_scope_keep_question"
+PAUSED_KEEP_SLOT: Final[Slot[object]] = Slot(PAUSED_KEEP_STATE_KEY)
 
 
 # The run-time refusal codes that mean no operation computes what the refused
@@ -210,7 +212,7 @@ def open_entry(
 ) -> None:
     """Ready `state` for a planner entry that does not resume on an answer.
 
-    `save_plan_rounds` resets the refer-and-repropose budget `MAX_PLAN_ROUNDS`
+    `PLAN_ROUNDS_SLOT` resets the refer-and-repropose budget `MAX_PLAN_ROUNDS`
     bounds. `amending` is whether the user's own words open the entry, which
     `propose_plan` reads to accept the steps its `across_years` names
     (`harness.agents.planner.submit.chain.admit`). `pick` is the option the user
@@ -227,11 +229,11 @@ def open_entry(
     (`harness.agents.planner.submit.pins._declinable`); a replan or an amendment earns each decline
     from a tool's answer.
     """
-    save_plan_rounds(state, 0)
-    for key in (PICKS_WARNED_STATE_KEY, PICKS_WARNED_ONE_TOTAL_STATE_KEY):
-        if state.get(key):
-            state[key] = []
-    save_amendment_entry(state, amending)
+    PLAN_ROUNDS_SLOT.write(state, 0)
+    for slot in (PICKS_WARNED_SLOT, PICKS_WARNED_ONE_TOTAL_SLOT):
+        if slot.read(state):
+            slot.write(state, [])
+    AMENDMENT_ENTRY_SLOT.write(state, amending)
     save_decision_pick(state, pick)
     clear_unsupported(state)
     ran = load_plan(state) if refusal is not None else None
@@ -294,8 +296,8 @@ def pick_change(stated: Plan, pick: DecisionPick) -> str:
 def skill_descriptions(state: SessionState) -> dict[str, str]:
     """The description of each skill a reading names, by id: the earlier turns'
     (`ORCHESTRATOR_PRIOR_LEDGER_KEY`), then this turn's, which decide."""
-    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("skills") or {}
-    return {**earlier, **(state.get(ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY) or {})}
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("skills") or {}
+    return {**earlier, **ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state)}
 
 
 def picks_not_held(prior: Plan, held: list[str]) -> RunEnd:
@@ -427,7 +429,7 @@ def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:
             question = titles.card_decision_text(
                 decision.description, plan, decision=decision
             ).rstrip(".?")
-            clause = f'"{chosen}" for {question[:1].lower()}{question[1:]}'
+            clause = f"{quoted_value(chosen, cap=False)} for {question[:1].lower()}{question[1:]}"
             label = steps.step_label(requirement.id, plan)
             if label not in shares.setdefault(clause, []):
                 shares[clause].append(label)
@@ -471,7 +473,7 @@ def _spec_blocks(state: SessionState) -> dict[str, Mapping[str, Any]]:
     `harness.plan.state.standing.standing_block` decides which says more about its scope
     choices: the one on record on a tie, with the scope content of this
     turn's search where that says more."""
-    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
     blocks = dict(specs)
     for spec_id, held in held_sources(state).items():
         if (block := held.spec_block(spec_id)) is not None:
@@ -482,7 +484,7 @@ def _spec_blocks(state: SessionState) -> dict[str, Mapping[str, Any]]:
 def _sources_by_spec_id(state: SessionState, plan: Plan) -> dict[str, SelectedSource]:
     """The source each spec_id a retrieval of `plan` pins reads, by spec_id,
     from the block `state` holds for it (`_spec_blocks`). A pin copied over
-    its requirement's window (`harness.plan.state.plan_slots.windowed_pins`) reads its
+    its requirement's window (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) reads its
     origin's block. A block not readable as a source is left out, so the
     retrieval is named by its composed label."""
     to_origin = windowed_origins(state)

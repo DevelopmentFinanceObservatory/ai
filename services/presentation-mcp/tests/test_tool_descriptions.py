@@ -74,10 +74,13 @@ def test_write_token_description_states_it_is_required_with_component_id() -> No
     assert "write_token" in _COMPONENT_ID_DESCRIPTION
 
 
-def test_component_tool_docstrings_state_an_unidentified_client_gets_no_table() -> None:
+def test_component_tool_docstrings_state_every_client_gets_the_same_summary() -> None:
     for tool in (write_component, describe_component):
         doc = " ".join((tool.__doc__ or "").split())
-        assert "a client whose capabilities the server cannot see" in doc
+        assert "summary of its values" in doc
+        assert (
+            "include_projection none leaves the text out; full and auto send the same text" in doc
+        )
 
 
 def test_write_component_docstring_states_analysis_toolkit_frame_refs_are_presentable() -> None:
@@ -89,35 +92,26 @@ def test_write_component_docstring_states_analysis_toolkit_frame_refs_are_presen
 
 def test_write_component_docstring_states_the_projection_rule() -> None:
     doc = " ".join((write_component.__doc__ or "").split())
-    assert "Markdown table" in doc
     assert "only title, scale, or range" in doc
     assert "one line naming what changed" in doc
-    assert "include_projection" in doc
-    assert "full always sends the table, none leaves it out" in doc
-
-
-def test_component_tool_docstrings_state_which_clients_get_the_table() -> None:
-    for tool in (write_component, describe_component):
-        doc = " ".join((tool.__doc__ or "").split())
-        assert "draws the component as an interactive view gets that lead without the" in doc
-        assert "full always sends the table, none leaves it out" in doc
+    assert "also gets the chart as a PNG" in doc
 
 
 def test_include_projection_description_states_the_three_choices() -> None:
+    assert "a summary of the component's values" in _INCLUDE_PROJECTION_DESCRIPTION
     assert (
         "auto sends it on a create and on an edit, except an edit whose patch "
         "changes only title, scale, or range"
     ) in _INCLUDE_PROJECTION_DESCRIPTION
-    assert "full always sends the table" in _INCLUDE_PROJECTION_DESCRIPTION
+    assert "full sends what auto sends" in _INCLUDE_PROJECTION_DESCRIPTION
     assert "none leaves it out" in _INCLUDE_PROJECTION_DESCRIPTION
 
 
-def test_include_projection_descriptions_state_which_clients_get_the_table() -> None:
+def test_include_projection_descriptions_name_no_table_and_no_client_split() -> None:
     for description in (_INCLUDE_PROJECTION_DESCRIPTION, _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION):
-        assert "the component as an interactive view" in description
-        assert "without the table" in description
-        assert "full always sends the table" in description
-        assert "none leaves it out" in description
+        assert "summary of the component's values" in description
+        assert "table" not in description
+        assert "interactive view" not in description
 
 
 def test_describe_frame_docstring_defines_frame_ref_and_the_bearer_property() -> None:

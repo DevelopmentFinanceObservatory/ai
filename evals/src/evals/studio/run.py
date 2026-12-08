@@ -212,7 +212,8 @@ def _elicitation_reply(
     """The `answers` the runner sends for an elicitation, and the miss that
     stops it when it cannot answer. `scripted` is the turn's
     `elicitation_answers`, one entry per question by position: `{"option": n}`
-    picks the question's nth option (from 1), `{"text": ...}` answers in the
+    picks the question's nth option (from 1) and ticks it alone on a
+    multi-select question, `{"text": ...}` answers in the
     user's words, `{"skipped": true}` leaves the question to the agent, and
     `{"options": [n, ...]}` ticks the nth options (from 1) of a multi-select
     question, `{"unit": {...}}` answers a unit question with the unit its chips start
@@ -230,26 +231,39 @@ def _elicitation_reply(
             reply[question["id"]] = {"kind": "skipped"}
         elif offer and "unit" in entry:
             reply[question["id"]] = _unit_answer(offer, entry["unit"])
-        elif (
-            question.get("input") == "multi_select"
-            and entry.get("options")
-            and all(0 < n <= len(options) for n in entry["options"])
-        ):
+        elif "options" in entry:
+            # An explicit tick list is fulfilled whole or missed, never
+            # replaced by the single `option` pick.
+            ticks = entry["options"]
+            if (
+                question.get("input") != "multi_select"
+                or not ticks
+                or not all(0 < n <= len(options) for n in ticks)
+            ):
+                return reply, _scripted_miss(position, len(options), entry)
             reply[question["id"]] = {
                 "kind": "options",
-                "option_ids": [options[n - 1]["id"] for n in entry["options"]],
+                "option_ids": [options[n - 1]["id"] for n in ticks],
             }
         elif 0 < entry.get("option", 0) <= len(options):
-            reply[question["id"]] = {
-                "kind": "option",
-                "option_id": options[entry["option"] - 1]["id"],
-            }
-        else:
-            return reply, (
-                f"elicitation.request question {position + 1} offers {len(options)} option(s) "
-                f"and the turn answers it with {entry!r}"
+            picked = options[entry["option"] - 1]["id"]
+            # A multi-select question takes ticks (docs/studio-contract-v1.md),
+            # so a pick is sent as one tick.
+            reply[question["id"]] = (
+                {"kind": "options", "option_ids": [picked]}
+                if question.get("input") == "multi_select"
+                else {"kind": "option", "option_id": picked}
             )
+        else:
+            return reply, _scripted_miss(position, len(options), entry)
     return reply, None
+
+
+def _scripted_miss(position: int, offered: int, entry: dict[str, Any]) -> str:
+    return (
+        f"elicitation.request question {position + 1} offers {offered} option(s) "
+        f"and the turn answers it with {entry!r}"
+    )
 
 
 def _unit_answer(offer: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:

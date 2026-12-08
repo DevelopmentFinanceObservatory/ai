@@ -20,6 +20,7 @@ from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
+from common.service.lifecycle import LIFECYCLE
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
@@ -1334,7 +1335,116 @@ async def test_a_run_holds_its_in_flight_slot_until_it_ends(apis: RecordedApis) 
     assert run.result().answer.outcome == "redrawn"
     assert after.outcome == "redrawn"
     assert replayer.entered == 2
-    assert (service._in_flight, service._runs) == (0, {})
+    assert service._runs == {}
+
+
+async def test_the_shutdown_ends_the_refresh_runs_before_its_clients_close(
+    apis: RecordedApis,
+) -> None:
+    """A run no request waits on any longer still runs at shutdown. The process
+    lifecycle's close ends it before the refresh's `aclose` releases the clients the run
+    calls through."""
+    replayer = Replayer(apis)
+    replayer.gate = asyncio.Event()
+    run_ended_at_close: list[bool] = []
+
+    async def close() -> None:
+        run_ended_at_close.append(run.done())
+
+    service = service_over(apis, replayer, closers=[close])
+    caller = asyncio.create_task(service.answer(component_id=CARD, revision=1))
+    while replayer.entered == 0:
+        await asyncio.sleep(0)
+    run = service._runs[(CARD, 1)]
+    caller.cancel()
+    await asyncio.gather(caller, return_exceptions=True)
+
+    await LIFECYCLE.close()
+    await service.aclose()
+
+    assert run_ended_at_close == [True]
+
+
+async def test_a_request_after_the_shutdown_starts_no_run(apis: RecordedApis) -> None:
+    """The process lifecycle closes at shutdown, before the refresh releases the clients
+    a run calls through. A request after it starts no run and answers pending,
+    retryable at once on another instance."""
+    replayer = Replayer(apis)
+    service = service_over(apis, replayer)
+    await LIFECYCLE.close()
+
+    answer = await service.answer(component_id=CARD, revision=1)
+
+    assert replayer.entered == 0
+    assert answer.outcome == "pending:closed"
+    assert (answer.status, answer.body) == (200, {"status": "pending", "retry_after_s": 1.0})
+
+
+@pytest.mark.parametrize("caller", ["waiting", "cancelled"])
+async def test_a_request_whose_run_closes_under_it_answers_pending(
+    apis: RecordedApis, caller: str
+) -> None:
+    """The process lifecycle's close cancels a run a request still waits on. The request
+    answers pending, retryable at once, since its own wait was not cancelled; a request
+    that is itself being cancelled is cancelled."""
+    replayer = Replayer(apis)
+    replayer.gate = asyncio.Event()
+    service = service_over(apis, replayer)
+    request = asyncio.create_task(service.answer(component_id=CARD, revision=1))
+    while replayer.entered == 0:
+        await asyncio.sleep(0)
+    if caller == "cancelled":
+        request.cancel()
+
+    await LIFECYCLE.close()
+    ended = (await asyncio.gather(request, return_exceptions=True))[0]
+
+    if caller == "cancelled":
+        assert request.cancelled()
+        return
+    assert not isinstance(ended, BaseException), ended
+    assert ended.outcome == "pending:run_cancelled"
+    assert (ended.status, ended.body) == (200, {"status": "pending", "retry_after_s": 1.0})
+
+
+@pytest.mark.parametrize("caller_left", [True, False])
+async def test_a_failed_run_logs_one_error_as_it_ends(
+    apis: RecordedApis, caplog: pytest.LogCaptureFixture, caller_left: bool
+) -> None:
+    """A run that fails outside the failures it turns into answers is logged once as it
+    ends, on this module's logger, with its exception, whether every caller has gone
+    or one still waits; a caller still waiting also raises the failure to its own
+    handler."""
+    replayer = Replayer(apis, RuntimeError("replayer fault"))
+    replayer.gate = asyncio.Event()
+    service = service_over(apis, replayer)
+
+    caller = asyncio.create_task(service.answer(component_id=CARD, revision=1))
+    while replayer.entered == 0:
+        await asyncio.sleep(0)
+    run = service._runs[(CARD, 1)]
+    if caller_left:
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+    with caplog.at_level(logging.ERROR, logger="harness.studio.refresh"):
+        replayer.gate.set()
+        with pytest.raises(RuntimeError):
+            await run
+        if not caller_left:
+            with pytest.raises(RuntimeError):
+                await caller
+        await asyncio.sleep(0)
+
+    errors = [
+        record
+        for record in caplog.records
+        if record.name == "harness.studio.refresh" and record.levelno == logging.ERROR
+    ]
+    assert len(errors) == 1
+    for error in errors:
+        assert isinstance(error.exc_info, tuple)
+        assert isinstance(error.exc_info[1], RuntimeError)
 
 
 async def test_concurrent_requests_for_one_card_share_one_replay(apis: RecordedApis) -> None:

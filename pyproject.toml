@@ -245,7 +245,6 @@ ignore_imports = [
     "harness.** -> data_mcp.frames.series_statistics",
     "harness.** -> data_mcp.frames.stat_var_list",
     "harness.** -> data_mcp.get_data.admission",
-    "harness.** -> data_mcp.get_data.digest",
     "harness.** -> data_mcp.get_data.manifest",
     "harness.** -> data_mcp.get_data.mint",
     "harness.** -> data_mcp.get_data.models",
@@ -253,7 +252,6 @@ ignore_imports = [
     "harness.** -> data_mcp.refusals.refusal",
     "harness.** -> data_mcp.search.answer",
     "harness.** -> data_mcp.search.digest",
-    "harness.** -> data_mcp.search.result",
     "harness.** -> data_mcp.search.scope",
     "harness.** -> data_mcp.search.tool",
     "harness.** -> data_mcp.server",
@@ -263,7 +261,6 @@ ignore_imports = [
     "harness.** -> data_mcp.skills.read_log",
     "harness.** -> data_mcp.skills.resources",
     "harness.** -> data_mcp.skills.tool",
-    "harness.** -> data_mcp.sources.render",
     "harness.** -> data_mcp.upstream.catalogue_counts",
     "harness.** -> data_mcp.upstream.deadline",
     "harness.** -> data_mcp.upstream.errors",
@@ -275,6 +272,7 @@ ignore_imports = [
     "harness.** -> presentation_mcp.assembler.contract",
     "harness.** -> presentation_mcp.assembler.holder",
     "harness.** -> presentation_mcp.assembler.refusals",
+    "harness.** -> presentation_mcp.charts.chart_image",
     "harness.** -> presentation_mcp.projection.card_facts",
     "harness.** -> presentation_mcp.projection.projection",
     "harness.** -> presentation_mcp.server",
@@ -318,7 +316,7 @@ containers = ["harness.turn.conversation"]
 layers = [
     "store",
     "state",
-    "digest",
+    "draft | digest",
     "approval | pending | usage",
 ]
 exhaustive = true

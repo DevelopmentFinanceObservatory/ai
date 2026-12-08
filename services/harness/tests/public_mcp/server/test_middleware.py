@@ -1,0 +1,141 @@
+"""`harness.public_mcp.server.middleware.shape_result`: the `_meta` keys a public parent
+keeps on a child's result."""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from collections.abc import Iterator
+
+import httpx2
+import pytest
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp.frame_line import frame_line
+from common.mcp.meta_keys import (
+    DECLARED,
+    EXPORT_META_KEY,
+    HOST_KEYS,
+    MOVES_META_KEY,
+    Audience,
+)
+from data_mcp.export.tool import export_data
+from data_mcp.server import mcp as data_mcp
+from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
+from fastmcp.tools.base import ToolResult
+from harness.public_mcp.server.middleware import shape_result
+from mcp.types import TextContent
+
+_REQUEST_KEYS = sorted(key for key, audience in DECLARED.items() if audience is Audience.REQUEST)
+
+
+def _child_result(meta: dict[str, object], *, is_error: bool = False) -> ToolResult:
+    return ToolResult(
+        content=[TextContent(type="text", text="digest")], meta=meta, is_error=is_error
+    )
+
+
+@pytest.mark.parametrize("is_error", [False, True], ids=["success", "refusal"])
+def test_a_result_keeps_its_host_keys_and_drops_request_only_and_unknown_ones(
+    is_error: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Every key whose audience is the host survives, and a request-only key and an
+    undeclared key a child returned are dropped, the undeclared one logged once."""
+    unknown = f"org.example/{uuid.uuid4().hex}"
+    host = {key: {"from": key} for key in HOST_KEYS}
+    child = _child_result(
+        {**host, **dict.fromkeys(_REQUEST_KEYS, "sent"), unknown: 1}, is_error=is_error
+    )
+
+    with caplog.at_level(logging.WARNING, logger="harness.combined_mcp"):
+        first = shape_result(child, tool=None)
+        again = shape_result(child, tool=None)
+
+    assert _REQUEST_KEYS
+    for shaped in (first, again):
+        assert shaped.meta is not None
+        assert {key: shaped.meta[key] for key in HOST_KEYS} == host
+        assert set(shaped.meta) == set(HOST_KEYS)
+    assert [record.getMessage() for record in caplog.records if unknown in record.getMessage()] == [
+        f"dropped an undeclared _meta key from a child's result: {unknown}"
+    ]
+
+
+def test_the_moves_pass_to_the_next_line() -> None:
+    """The moves, a harness key, pass `shape_result`, since `NextLine`, outside it, reads
+    them for the `Next:` line and drops them."""
+    shaped = shape_result(_child_result({MOVES_META_KEY: {"moves": []}}), tool=None)
+
+    assert shaped.meta == {MOVES_META_KEY: {"moves": []}}
+
+
+_SITE = "https://developmentfinance.org"
+_EXPORT_PATH = "/api/datasets/exports/exp_" + "a" * 32
+_RESOLVED = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "5" * 32}
+
+
+@pytest.fixture
+def _exports_door() -> Iterator[None]:
+    """dfo-apis's exports door, which resolves a bare `spec_id` to `_RESOLVED`."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert json.loads(request.content)["frame"] == {"spec_id": _RESOLVED["spec_id"]}
+        facts = {
+            "url_path": _EXPORT_PATH,
+            "file_name": "oda.csv",
+            "media_type": "text/csv",
+            "format": "csv",
+            "bundle": False,
+            "bytes": 100,
+            "rows": 2,
+            "columns": 3,
+            "sha256": "f" * 64,
+            "frame": _RESOLVED,
+            "citation": "OECD (2026).",
+            "licences": [],
+            "pinned": True,
+        }
+        return httpx2.Response(200, json=facts)
+
+    set_store(InMemoryMaterialisationStore())
+    client_holder.set_client(
+        UpstreamClient(
+            settings=DataMcpSettings(dfo_site_origin=_SITE),
+            transport=httpx2.MockTransport(handler),
+        )
+    )
+    yield
+    client_holder.set_client(None)
+    set_store(None)
+
+
+@pytest.mark.usefixtures("_exports_door")
+async def test_a_bare_spec_export_names_its_version_and_keeps_its_link_on_mcp() -> None:
+    """A bare `spec_id` export, as `/mcp` answers it, names the version dfo-apis resolved
+    in its text, with the link once, and keeps the link and the pair in `_meta`."""
+    child = await export_data(frame_ref={"spec_id": _RESOLVED["spec_id"]})
+
+    shaped = shape_result(child, tool=await data_mcp.get_tool("export_data"))
+
+    assert shaped.structured_content is None
+    (block,) = shaped.content
+    assert isinstance(block, TextContent)
+    url = f"{_SITE}{_EXPORT_PATH}"
+    assert block.text.count(frame_line(**_RESOLVED)) == 1
+    assert block.text.count(url) == 1
+    assert shaped.meta == {
+        EXPORT_META_KEY: {
+            "link": {
+                "type": "resource_link",
+                "uri": url,
+                "name": "oda.csv",
+                "mimeType": "text/csv",
+                "size": 100,
+            },
+            "frame_ref": _RESOLVED,
+            "exported_frame_ref": _RESOLVED,
+        }
+    }

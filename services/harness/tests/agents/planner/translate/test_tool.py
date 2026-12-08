@@ -32,8 +32,8 @@ import harness.agents.planner.translate.tool
 import harness.pipeline.translation.discovery.discover_source
 import harness.pipeline.translation.discovery.groups
 import pytest
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
 from harness.agents.planner import authored as authored_
 from harness.agents.planner.authored import authored_answer
@@ -103,18 +103,18 @@ from harness.plan.search.envelope import (
 )
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    OPTIONAL_DECLINES_SLOT,
+    PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
+    UNSUPPORTED_SLOT,
+    WINDOWED_PINS_SLOT,
     AlignedPin,
     PinSource,
     WindowedPin,
     aligned_pins,
     current_discovery_time_left,
-    load_optional_declines,
-    load_unsupported,
     period_window,
-    save_alignments,
-    save_pin_sources,
-    save_windowed_pins,
 )
 from harness.plan.state.source_saves import save_read_sources, save_searched_sources
 from harness.plan.state.standing import save_found_sources
@@ -283,7 +283,7 @@ async def test_translate_records_an_unsupported_referral_the_plan_must_decline(
     )
 
     assert answer["kind"] == kind.value
-    assert load_unsupported(context.state) == recorded
+    assert UNSUPPORTED_SLOT.read(context.state) == recorded
 
 
 async def test_propose_operations_compiles_and_moves_the_plan_to_pending_approval(
@@ -1122,8 +1122,8 @@ async def test_a_pair_no_unit_reconciles_refers_its_pinned_side_and_earns_a_decl
     assert result["action"]["call"] == "return_to_planner"
     assert result["action"]["arguments"]["kind"] == "requirement_unmeetable"
     assert result["action"]["arguments"]["requirement_id"] == about
-    assert load_optional_declines(context.state) == recorded
-    assert load_unsupported(context.state) == set()
+    assert OPTIONAL_DECLINES_SLOT.read(context.state) == recorded
+    assert UNSUPPORTED_SLOT.read(context.state) == set()
     reason = result["action"]["arguments"]["reason"]
     assert {
         operation for operation in UnsupportedOperation if operation.value in reason
@@ -1225,7 +1225,7 @@ async def test_translate_names_the_group_a_pin_holds_across_to_and_keeps_the_pin
     block = _AFRICA_BLOCK | {
         "resolved": _AFRICA_BLOCK["resolved"] | {"entity_groups": entity_groups}
     }
-    save_pin_sources(context.state, {SPEC_AFRICA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: PinSource(block=block, settled=True)})
     surface = _CountingSurface(schemas=real_schemas)
 
     with caplog.at_level(logging.INFO, logger="harness.pipeline.translation.discovery.groups"):
@@ -1331,7 +1331,7 @@ async def test_a_pin_leaving_open_the_side_its_names_sit_on_is_searched_with_the
             ],
         )
     )
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         context.state, {SPEC_OPEN_DONORS: PinSource(block=_OPEN_DONORS_BLOCK, settled=True)}
     )
     surface = _SearchRecordingSurface(schemas=real_schemas)
@@ -1375,7 +1375,7 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
         )
     )
     identity = {"seed": "africa", "requested_window": period_window(pinned.period)}
-    save_windowed_pins(
+    WINDOWED_PINS_SLOT.write(
         context.state,
         [WindowedPin(spec_id=SPEC_AFRICA, identity=identity, windowed_from=SPEC_OTHER)],
     )
@@ -1634,7 +1634,7 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     searched = outcome_from_envelope({"parts": [_NAMED_SETS["searches"][recorded["task"]]]})
     found = recorded["windowed_from"] or spec_id
     if recorded["windowed_from"] is not None:
-        save_windowed_pins(
+        WINDOWED_PINS_SLOT.write(
             context.state,
             [
                 WindowedPin(
@@ -1648,7 +1648,9 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     france = BoundEntity(identity="France", text="France", role="from", refs=("country/FRA",))
     of_france = tuple(one.model_copy(update={"bound_refs": (france,)}) for one in searched.sources)
     if held == "block":
-        save_pin_sources(context.state, {found: PinSource(block=searched.blocks[0], settled=True)})
+        PIN_SOURCES_SLOT.write(
+            context.state, {found: PinSource(block=searched.blocks[0], settled=True)}
+        )
     elif held.startswith("found"):
         sibling = DiscoveryRecord(
             revision=plan_revision(plan),
@@ -1888,7 +1890,9 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
             evidence_requirements=[pinned, derived_requirement()],
         )
     )
-    save_pin_sources(context.state, {origin["spec_id"]: PinSource(block=origin, settled=True)})
+    PIN_SOURCES_SLOT.write(
+        context.state, {origin["spec_id"]: PinSource(block=origin, settled=True)}
+    )
     compile_surface = _CountingSurface(
         schemas=real_schemas, responses={"resolve_definition": reply}
     )
@@ -1984,7 +1988,9 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
             evidence_requirements=[pinned, derived_requirement()],
         )
     )
-    save_pin_sources(context.state, {stored["spec_id"]: PinSource(block=stored, settled=True)})
+    PIN_SOURCES_SLOT.write(
+        context.state, {stored["spec_id"]: PinSource(block=stored, settled=True)}
+    )
     resolved = ToolCallResult(
         is_error=False,
         meta={
@@ -2037,7 +2043,7 @@ async def test_translate_asks_search_once_for_a_pinned_identity_it_cannot_reach(
         )
     )
     identity = {"seed": "africa", "requested_window": period_window(pinned.period)}
-    save_windowed_pins(
+    WINDOWED_PINS_SLOT.write(
         context.state,
         [WindowedPin(spec_id=SPEC_AFRICA, identity=identity, windowed_from=SPEC_OTHER)],
     )
@@ -2130,7 +2136,7 @@ async def test_a_group_a_shares_numerator_names_is_not_named_on_its_whole(
             ],
         )
     )
-    save_pin_sources(context.state, {SPEC_G7: PinSource(block=_G7_BLOCK, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_G7: PinSource(block=_G7_BLOCK, settled=True)})
 
     found = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 
@@ -2216,7 +2222,7 @@ async def test_a_whole_pinned_to_its_compile_is_never_searched(
             ],
         )
     )
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         context.state,
         {
             SPEC_G7_AFRICA: PinSource(block=_G7_AFRICA_BLOCK, settled=True),
@@ -2306,7 +2312,7 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
             ],
         )
     )
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         context.state, {SPEC_G7_AFRICA: PinSource(block=_G7_AFRICA_BLOCK, settled=True)}
     )
     elsewhere = pinned in {
@@ -2330,7 +2336,7 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
             harness.pipeline.translation.discovery.groups, "pin_source", unavailable
         )
     origin = _SPEC_ELSEWHERE if elsewhere else SPEC_G7_AFRICA
-    save_alignments(
+    ALIGNMENTS_SLOT.write(
         context.state,
         [
             AlignedInput(
@@ -2470,7 +2476,7 @@ async def test_a_rank_over_a_side_a_pin_holds_to_a_group_ranks_its_members(
     block = _DAC_MEMBERS_BLOCK | {
         "resolved": _DAC_MEMBERS_BLOCK["resolved"] | {"entity_groups": entity_groups}
     }
-    save_pin_sources(context.state, {SPEC_DAC_MEMBERS: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_DAC_MEMBERS: PinSource(block=block, settled=True)})
 
     found = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 
@@ -2547,7 +2553,9 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
         }
     )
     context = context_holding(recorded)
-    save_pin_sources(context.state, {SPEC_AFRICA: PinSource(block=_AFRICA_BLOCK, settled=True)})
+    PIN_SOURCES_SLOT.write(
+        context.state, {SPEC_AFRICA: PinSource(block=_AFRICA_BLOCK, settled=True)}
+    )
     pin_source = harness.pipeline.translation.discovery.discover_source.pin_source
     revisions: list[str] = []
 

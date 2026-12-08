@@ -42,7 +42,7 @@ from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_un
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan.search.scope_choices import mark_planner_axes
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause, TurnKey
 from harness.turn.slots.asks import (
     AskOption,
@@ -59,15 +59,14 @@ from harness.turn.slots.asks import (
 )
 from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_CARRIES_KEY,
-    ORCHESTRATOR_CHAIN_RESET_KEY,
-    ORCHESTRATOR_GIVEN_BACK_ASKS_KEY,
+    ORCHESTRATOR_CARRIES_SLOT,
+    ORCHESTRATOR_CHAIN_RESET_SLOT,
+    ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT,
     ORCHESTRATOR_HISTORY_KEY,
+    ORCHESTRATOR_HISTORY_SLOT,
     ORCHESTRATOR_PENDING_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_SEARCHES_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.searches import PRICE_AXIS, block_picks, offers, paired, store_search
 from harness.turn.slots.units import (
@@ -243,7 +242,7 @@ def orchestrate_node(
                 return _handed_off(ctx, event)
             if isinstance(event, Answered):
                 if event.history is not None and inputs.history == "full":
-                    ctx.state[ORCHESTRATOR_CARRIES_KEY] = True
+                    ORCHESTRATOR_CARRIES_SLOT.write(ctx.state, True)
                     return Next(
                         "answered",
                         carried_record(event.history, model_name=run_model.model_name),
@@ -287,13 +286,13 @@ def _carried_opening(
         reason,
     )
     carried.reset(ctx.key, reason)
-    ctx.state[ORCHESTRATOR_CHAIN_RESET_KEY] = reason
+    ORCHESTRATOR_CHAIN_RESET_SLOT.write(ctx.state, reason)
     return None
 
 
 def carried_record(history: StoredHistory, *, model_name: str) -> dict[str, Any]:
     """`history`, written by `model_name`, as the conversation keeps it for
-    the next turn (`harness.turn.conversation.state.ConversationState.turn_carried`):
+    the next turn (`harness.turn.conversation.draft.TurnDraft.carried`):
     the `StoredHistory` JSON text, so a JSONB column cannot reorder its keys,
     the model's name, and as `tokens` the largest input plus output tokens any
     of its responses reported, which the next turn holds to
@@ -323,7 +322,7 @@ def _handed_off(ctx: NodeCtx[GraphEvent], handed: HandedOff) -> Next:
     ctx.state.pop(ORCHESTRATOR_PENDING_KEY, None)
     if pending is None or pending.kind != HAND_OFF_EDGES.get(handed.tool):
         raise RuntimeError(f"the {handed.tool} call handed off with no action of its own recorded")
-    ctx.state[ORCHESTRATOR_HISTORY_KEY] = handed.history.model_dump(mode="json")
+    ORCHESTRATOR_HISTORY_SLOT.write(ctx.state, handed.history.model_dump(mode="json"))
     return Next(pending.kind, pending.model_dump(mode="json"))
 
 
@@ -423,7 +422,7 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
             closing = _SETTLED
             # The user answered, and may ask for other outputs than a plan call
             # given back was held to.
-            state[ORCHESTRATOR_GIVEN_BACK_ASKS_KEY] = None
+            ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT.write(state, None)
         if len(questions) == 1:
             lines = [f"You asked the user: {questions[0].question}", *filter(None, replies)]
         else:
@@ -436,7 +435,7 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
             paired := measure_pair_reply(
                 questions,
                 answers,
-                stored_mapping(state, ORCHESTRATOR_SPECS_KEY),
+                ORCHESTRATOR_SPECS_SLOT.read(state),
                 settled={part for ask in units if ask is not None for part in ask.parts},
             )
         ):
@@ -485,7 +484,7 @@ async def _unit_reply(
         if answer.get("kind") == "unit"
         else f"The user left this to you: go on in {words}."
     )
-    offered = offers(stored_mapping(state, ORCHESTRATOR_SPECS_KEY))
+    offered = offers(ORCHESTRATOR_SPECS_SLOT.read(state))
     sentences = [lead]
     for part in ask.parts:
         count = next(
@@ -521,7 +520,7 @@ async def _unit_reply(
 
 def _latest_reading(state: Any, spec_id: str) -> SearchReading | None:
     """The turn's newest reading of `spec_id`."""
-    for stored in reversed(stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)):
+    for stored in reversed(ORCHESTRATOR_SEARCHES_SLOT.read(state)):
         if stored.get("spec_id") == spec_id:
             return SearchReading.model_validate(stored)
     return None
@@ -562,7 +561,7 @@ async def read_part_in_unit(
     with the unit it is served in, `group` and `unit` as the unit chosen
     (`record_unit_served`): served in `unit`, unless Search refuses it, when
     the series keeps the unit it is served in."""
-    block = stored_mapping(state, ORCHESTRATOR_SPECS_KEY).get(part) or {}
+    block = ORCHESTRATOR_SPECS_SLOT.read(state).get(part) or {}
     reading = _latest_reading(state, part)
     label = (reading.text if reading is not None else None) or part
     target, target_block, posted = part, block, reading
@@ -739,7 +738,7 @@ def _prices_picked(
     is another (`AskOption.spec_id`), and the unit the option names
     (`harness.cards.units.offer.priced_unit`). A pick whose unit cannot be read is
     left out, so it decides nothing."""
-    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
     picked: list[tuple[list[str], UnitChoice]] = []
     for index, (question, priced) in enumerate(
         zip(questions, priced_options(questions, state), strict=True)
@@ -770,7 +769,7 @@ def _prices_left(
     (`answer_replies`). A question answered in words decides nothing, since
     the agent acts on the user's words; nor does one whose first option is
     not a prices option or whose unit cannot be read."""
-    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
     left: list[tuple[list[str], UnitChoice]] = []
     for index, (question, priced) in enumerate(
         zip(questions, priced_options(questions, state), strict=True)

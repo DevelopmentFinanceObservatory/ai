@@ -71,8 +71,6 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
-    ModelResponsePart,
-    ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -88,6 +86,7 @@ from harness.agents.models.gemini_agent import (
     holds_no_answer,
     response_parts,
     tool_not_found,
+    unsigned_response,
     without_unsigned_thoughts,
 )
 from harness.agents.models.gemini_wire import StreamResumedError, resumed_over_output
@@ -121,7 +120,8 @@ _LOADED_INSTRUCTIONS = {
 }
 # The markers of turns stored under a model other than the one that resumes
 # them, `gemini-3.8-flash`'s. Gemini refuses another model's thought
-# signatures, so a load drops them (`_without_signatures`).
+# signatures, so a load drops them
+# (`harness.agents.models.gemini_agent.unsigned_response`).
 _OTHER_MODEL_MARKERS = frozenset({"orchestrator.agent.INSTRUCTION"})
 
 
@@ -147,32 +147,6 @@ def _stored_under_another_model(messages: list[ModelMessage]) -> bool:
         isinstance(message, ModelRequest) and message.instructions in _OTHER_MODEL_MARKERS
         for message in messages
     )
-
-
-def _without_signatures(response: ModelResponse) -> ModelResponse:
-    """`response` with no thought signature, less each text part that only
-    carried one.
-
-    Gemini's guidance for history moved from another model is to send it with
-    no signatures. Pydantic AI then gives each response's first function call
-    the documented dummy signature, and
-    `harness.agents.models.gemini_agent.replayed_history` drops the thought
-    summaries, now unsigned.
-    """
-    parts: list[ModelResponsePart] = []
-    for part in response.parts:
-        if isinstance(part, TextPart) and not part.content:
-            continue
-        details = {
-            key: value
-            for key, value in (part.provider_details or {}).items()
-            if key != "thought_signature"
-        }
-        unsigned = replace(part, provider_details=details or None)
-        if isinstance(unsigned, ThinkingPart):
-            unsigned = replace(unsigned, signature=None)
-        parts.append(unsigned)
-    return replace(response, parts=parts)
 
 
 class StoredHistory(BaseModel):
@@ -207,7 +181,7 @@ class StoredHistory(BaseModel):
         messages = conversation.messages
         if _stored_under_another_model(messages):
             messages = [
-                _without_signatures(message) if isinstance(message, ModelResponse) else message
+                unsigned_response(message) if isinstance(message, ModelResponse) else message
                 for message in messages
             ]
         messages = _with_instructions_as(messages, _LOADED_INSTRUCTIONS)
@@ -390,7 +364,9 @@ async def run_orchestrator(
             conversation_id=conversation_id,
         ) as run:
             # The spec blocks before the current response, which its calls
-            # may replace (`_written_state`).
+            # may replace (`_written_state`), read as stored with `or {}`:
+            # `ORCHESTRATOR_SPECS_SLOT` loads with `view_of`, which raises on or
+            # wraps a stored value of another type that `or {}` hands on.
             held = dict(deps.state.get(ORCHESTRATOR_SPECS_KEY) or {})
             # Whether the response at hand is the turn's first and makes
             # one `remove_cards` call alone (`_lone_removal`).
@@ -587,7 +563,7 @@ def _written_state(deps: OrchestratorDeps, held: Mapping[str, Any]) -> dict[str,
     blocks. A block the calls wrote (one that is not the object `held`, the
     blocks before the response, holds under its id) is copied deep, and the
     rest are shared. A writer replaces a block whole
-    (`harness.turn.slots.keys.stored_mapping`), so a shared block stays as the
+    (`harness.plan.state.slot.view_of`), so a shared block stays as the
     event read it."""
     written: dict[str, Any] = {}
     for key in deps.view.written:

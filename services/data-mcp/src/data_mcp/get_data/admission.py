@@ -34,6 +34,7 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any, Final, Literal
 
+from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
 from common.mcp.refusal import refusal_code
 from common.service.supplied_call import in_process_call
 from common.telemetry.mcp_middleware import call_meta
@@ -41,9 +42,6 @@ from fastmcp.tools import ToolResult
 
 from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.upstream.errors import UpstreamError
-
-# The request `_meta` key a caller marks a background mint under.
-MINT_ADMISSION_META_KEY = "org.one.dfo/mint_admission"
 
 # The one value of `MINT_ADMISSION_META_KEY` that changes anything.
 BACKGROUND_ADMISSION: Final = "background"

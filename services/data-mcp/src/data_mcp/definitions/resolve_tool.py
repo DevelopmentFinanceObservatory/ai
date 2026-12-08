@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import Field
@@ -27,7 +28,6 @@ from pydantic import Field
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import SPEC_ID_PATTERN, IdentityUnusable, caller_definition
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.tool import resolve_and_register
 
 # The wall-clock budget for one resubmit, and its read timeout. apis gives a

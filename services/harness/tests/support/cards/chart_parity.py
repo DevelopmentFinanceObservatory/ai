@@ -36,6 +36,8 @@ from typing import Any
 
 import httpx2
 from analysis_mcp.runner import verbs
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
 from data_mcp.definitions.holder import get_store as get_definition_store
 from data_mcp.definitions.identity import verify_write
 from data_mcp.definitions.protocol import StoredDefinition
@@ -52,7 +54,7 @@ from harness.tools.call import OrchestratorCall
 from harness.tools.charts import Chart
 from harness.tools.fetch import FetchScope
 from harness.turn.slots.frames import frame_id_for, register_frames
-from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 
 from .chart_parity_platform import Exchange, Platform
 
@@ -183,7 +185,7 @@ class Surfaces:
     tools: dict[str, Any]
 
     def _registered(self, frame: str) -> Held:
-        entry = stored_mapping(self.call.state, ORCHESTRATOR_FRAMES_KEY)[frame]
+        entry = ORCHESTRATOR_FRAMES_SLOT.read(self.call.state)[frame]
         return Held(frame=frame, ref=dict(entry["ref"]), view=dict(entry["view"]))
 
     async def fetched(self, spec_id: str, *, every_year: bool = False) -> Held:
@@ -291,7 +293,9 @@ class Surfaces:
         result = await self.client.call_tool(
             "chart", {"frame_ref": held.ref, **arguments}, raise_on_error=False
         )
-        refused = (result.structured_content or {}).get("code") if result.is_error else None
+        # `/mcp` carries a refusal's envelope in `_meta` and its message as the text.
+        envelope = (result.meta or {}).get(REFUSAL_META_KEY) or {}
+        refused = envelope.get("code") if result.is_error else None
         if result.is_error:
             assert refused is not None, result.content
         return outcome(self._writes(start), held.view, refused)
@@ -304,7 +308,11 @@ async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
     settings = Settings()
     refresh = build_live_refresh(settings=settings)
     provenance = ProvenanceStore()
-    studio = McpExecutor(settings=settings, provenance=provenance, card_replay=refresh.replay)
+    studio = McpExecutor(
+        settings=settings,
+        provenance=provenance,
+        rolling_cards=refresh.rolling_cards(surface=STUDIO_SURFACE),
+    )
 
     async def no_search(**_: Any) -> dict[str, Any]:
         raise AssertionError("the parity rows search nothing")
@@ -312,7 +320,10 @@ async def surfaces(platform: Platform) -> AsyncIterator[Surfaces]:
     tools = {
         fn.__name__: fn for fn in build_orchestrator_tools(resolver=no_search, executor=studio)
     }
-    async with Client(build_combined_mcp(settings=settings, card_replay=refresh.replay)) as client:
+    public = refresh.rolling_cards(
+        surface=MCP_SURFACE, max_replays=settings.live_refresh_max_in_flight
+    )
+    async with Client(build_combined_mcp(settings=settings, rolling_cards=public)) as client:
         yield Surfaces(
             platform=platform,
             provenance=provenance,

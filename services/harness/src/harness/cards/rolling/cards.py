@@ -153,7 +153,7 @@ import logging
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal, Protocol
 
@@ -170,6 +170,8 @@ from common.materialisation.stores.holder import get_store
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline
 from common.service.caller import STUDIO_SURFACE
+from common.service.flight import FlightClosedError, SingleFlight
+from common.service.lifecycle import LIFECYCLE
 from common.service.row_budget import RowBudgetExhausted, row_budget
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
@@ -194,11 +196,11 @@ from harness.cards.rolling.recipe_replay import (
     Replayed,
     minted_root_refusal,
     recipe_refusal,
-    refusal_outcome,
     refusing_walk,
+    replay_stop,
     retried_on_upstream_change,
 )
-from harness.pipeline.contracts import REFUSAL_ORIGIN_HARNESS, HarnessCode, harness_refusal
+from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import shared_work_context
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 
@@ -317,6 +319,8 @@ _DERIVED_PREFIX = "ops_"
 _ROLLING = "rolling"
 # The refusal of a window read that may pass if repeated.
 _UNAVAILABLE = "service_unavailable"
+# Why a card or a window read met the process's shutdown (`common.service.lifecycle`).
+_CLOSED = "the rolling cards are closed"
 # The codes of a window no stored object states.
 _FRAME_UNAVAILABLE = "frame_unavailable"
 _INTEGRITY_FAILED = "frame_integrity_failed"
@@ -570,13 +574,7 @@ class WindowUnread(CardWithheld):
         retryable = code == _UNAVAILABLE
         mode = RetryMode.RETRY_AFTER_DELAY if retryable else RetryMode.CORRECT_AND_RETRY
         super().__init__(
-            {
-                "code": code,
-                "retry_mode": mode.value,
-                "fix": None,
-                "origin": REFUSAL_ORIGIN_HARNESS,
-                "message": detail,
-            },
+            harness_refusal(code=code, message=detail, retry_mode=mode),
             held_for_s=WINDOW_RETRY_S if retryable else 0.0,
         )
         self.code = code
@@ -626,6 +624,19 @@ def _walk_withheld(exc: Exception, fault: bool) -> CardWithheld:
     """`rolling_replay_refused` for an engine walk of a stored recipe that raised
     `exc` (`harness.cards.rolling.recipe_replay.refusing_walk`)."""
     return _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc, engine_fault=fault)
+
+
+def _closed_withheld() -> CardWithheld:
+    """The answer to a card that needs a read, a replay or a kept frame once the
+    process lifecycle's gate has shut, or whose column read or replay the shutdown
+    ended: pending, as for a caller that stopped waiting, so nothing is held against
+    the series."""
+    return _withheld(
+        HarnessCode.ROLLING_REPLAY_PENDING,
+        _PENDING_MESSAGE,
+        _CLOSED,
+        held_for_s=CALLER_WAIT_RETRY_S,
+    )
 
 
 def recipe_pending(cause: object) -> CardWithheld:
@@ -868,6 +879,35 @@ class RollingCards:
     whose populations and frame's root versions match is written on that frame
     with no call, and any other replays. And each replay that gave no frame, for
     the wait its `CardWithheld` carries.
+
+    Its window reads, column reads and replays run as shared work
+    (`common.service.flight.SingleFlight`), so cards written side by side share
+    each. The work names no conversation, since other conversations may join it,
+    and serves the surface the rules were built for (`shared_work_context`). It is
+    shielded, so a caller that goes away leaves it to the others waiting on it, and
+    a mint it sent keeps its answer; the work ends itself at its own hard stop. Its
+    exception is marked read when it ends, since every caller may have gone by then.
+    The process lifecycle keeps the work and its shutdown ends it
+    (`common.service.lifecycle.LIFECYCLE`).
+
+    Once the lifecycle's gate has shut, a card that needs no shared work goes through:
+    a write whose intent is no mapping, a card on a dataset frame stating no relative
+    period, a revise whose patch can break no rule, and `frame` of a dataset frame. Each
+    entry reads the gate just before it first needs shared work, and answers closed
+    when it is shut: `frame` before it looks up a derived frame's kept recipe,
+    `kept_window` before it looks up a kept window, `admit` before a revise reads the
+    stored card and before a rolling card reads its frame's view.
+
+    A write that passed a check before the gate shut and was waiting at an await
+    (a recipe read, the stored card, the frame's view, a replay or a column read) goes
+    on only through steps that look up nothing kept here, and its replay or column read
+    may still finish and keep its answer. Such a write is sent when its card is drawn on
+    the frame it names, or is a revise of a card on a dataset frame stating no relative
+    period. A later `frame` of a derived frame (the replay's target, or the frame of the
+    revised card) answers closed, so that write is withheld pending after its replay
+    has finished, and a later `kept_window` answers `WindowUnread`. No write starts or
+    joins work once the gate has shut, since every `SingleFlight` reads the gate as
+    well.
     """
 
     def __init__(
@@ -917,7 +957,9 @@ class RollingCards:
         self._windows: OrderedDict[_FrameKey, tuple[float, Mapping[str, Any] | None]] = (
             OrderedDict()
         )
-        self._window_flights: dict[_FrameKey, asyncio.Task[Mapping[str, Any] | None]] = {}
+        self._window_flights: SingleFlight[_FrameKey, Mapping[str, Any] | None] = SingleFlight(
+            on_failure=None
+        )
         # Each frame's root column names, with when they stop serving cards.
         self._root_columns: dict[_FrameKey, tuple[float, list[frozenset[str]]]] = {}
         # The dataset versions the last replay of each frame read its roots at.
@@ -926,15 +968,15 @@ class RollingCards:
         # may be tried again.
         self._unread: dict[_FrameKey, tuple[float, dict[str, Any]]] = {}
         # Column reads in flight, so cards written side by side share one.
-        self._reading: dict[
-            _FrameKey, asyncio.Task[tuple[list[frozenset[str]], list[RootMint | None]]]
-        ] = {}
+        self._reading: SingleFlight[
+            _FrameKey, tuple[list[frozenset[str]], list[RootMint | None]]
+        ] = SingleFlight(on_failure=None)
         # Each replay's frame, with when it stops serving cards.
         self._replayed: OrderedDict[_ReplayKey, tuple[float, FrameRef]] = OrderedDict()
         # Each replay that gave no frame, with its refusal and when it may be tried again.
         self._withheld: dict[_ReplayKey, tuple[float, dict[str, Any]]] = {}
         # Replays in flight, so cards written side by side share one.
-        self._running: dict[_ReplayKey, asyncio.Task[FrameRef]] = {}
+        self._running: SingleFlight[_ReplayKey, FrameRef] = SingleFlight(on_failure=None)
 
     async def frame(self, ref: Mapping[str, Any]) -> RollingFrame | None:
         """The rolling frame held under `ref`, or `None` for a frame that cannot roll.
@@ -950,7 +992,10 @@ class RollingCards:
                 `retryable`), so whether the frame rolls is not known, and
                 `rolling_replay_refused` for a recipe whose tree rolls and that
                 carries no anchor, which dfo-apis' runner never stores, or whose
-                tree the engine cannot read.
+                tree the engine cannot read. `rolling_replay_pending` too for a
+                derived frame once the process lifecycle's gate has shut, checked
+                before its kept recipe is looked up (`_closed_withheld`); a dataset
+                frame still answers `None`.
         """
         if not str(ref.get("spec_id", "")).startswith(_DERIVED_PREFIX):
             return None
@@ -958,6 +1003,8 @@ class RollingCards:
         if not isinstance(frame, FrameRef):
             # No store holds a frame under a pair of another form.
             return None
+        if not LIFECYCLE.admitting:
+            raise _closed_withheld()
         key = (frame.spec_id, frame.content_version)
         if key in self._frames:
             self._frames.move_to_end(key)
@@ -1033,35 +1080,34 @@ class RollingCards:
         `WINDOW_READ_LIMIT_S`, is not kept. A window that is `None` is kept like any other.
 
         Raises:
+            WindowUnread: `service_unavailable` once the process lifecycle's gate has
+                shut, checked before the kept window is looked up, or when its shutdown
+                ended the read.
             Exception: Whatever `read` raised, `TimeoutError` for a read past the limit.
         """
+        if not LIFECYCLE.admitting:
+            raise WindowUnread(_UNAVAILABLE, _CLOSED)
         key = (str(frame.get("spec_id")), str(frame.get("content_version")))
         if (held := self._windows.get(key)) is not None:
             if self._clock() < held[0]:
                 self._windows.move_to_end(key)
                 return held[1]
             del self._windows[key]
-        flight = self._window_flights.get(key)
-        if flight is None:
 
-            async def keep() -> Mapping[str, Any] | None:
-                async with asyncio.timeout(WINDOW_READ_LIMIT_S):
-                    window = await read()
-                self._windows[key] = (self._clock() + WINDOW_KEPT_S, window)
-                while len(self._windows) > MAX_FRAMES_KEPT:
-                    self._windows.popitem(last=False)
-                return window
+        async def keep() -> Mapping[str, Any] | None:
+            async with asyncio.timeout(WINDOW_READ_LIMIT_S):
+                window = await read()
+            self._windows[key] = (self._clock() + WINDOW_KEPT_S, window)
+            while len(self._windows) > MAX_FRAMES_KEPT:
+                self._windows.popitem(last=False)
+            return window
 
-            flight = asyncio.create_task(keep(), context=shared_work_context(surface=self._surface))
-            self._window_flights[key] = flight
-
-            def ended(task: asyncio.Task[Mapping[str, Any] | None]) -> None:
-                self._window_flights.pop(key, None)
-                if not task.cancelled():
-                    task.exception()
-
-            flight.add_done_callback(ended)
-        return await asyncio.shield(flight)
+        try:
+            return await self._window_flights.join(
+                key, keep, context=lambda: shared_work_context(surface=self._surface)
+            )
+        except FlightClosedError as exc:
+            raise WindowUnread(_UNAVAILABLE, _CLOSED) from exc
 
     def _keep_fixed(self, key: _FrameKey, recipe: Mapping[str, Any]) -> None:
         """Keep `recipe` for `fixed_recipe` of a frame not kept in `_frames`."""
@@ -1290,7 +1336,11 @@ class RollingCards:
                 made before the call counts against it.
 
         Raises:
-            CardWithheld: A rule refuses the write. Nothing is to be sent.
+            CardWithheld: A rule refuses the write. Nothing is to be sent. Once the
+                process lifecycle's gate has shut, a write that needs shared work is
+                withheld pending (`_closed_withheld`, or `WindowUnread` from
+                `kept_window`) before its first read or kept-cache lookup, as the class
+                docstring states; one that needs none goes through.
         """
         intent = args.get("intent")
         if not isinstance(intent, Mapping):
@@ -1311,6 +1361,8 @@ class RollingCards:
             await self._refuse_closed_window(intent)
             return AdmittedWrite(args=dict(args), stored_card=_resolved_later(intent))
         _refuse_title(intent.get("title"), frame)
+        if not LIFECYCLE.admitting:
+            raise _closed_withheld()
         target = await self._frame_for(
             frame,
             select=intent.get("select") or {},
@@ -1410,6 +1462,8 @@ class RollingCards:
         names_digits = _YEAR.search(str(patch.get("title") or "")) is not None
         if not (moves_periods or names_digits):
             return None
+        if not LIFECYCLE.admitting:
+            raise _closed_withheld()
         body = await read_stored(component_id)
         stored = body.get("stored_intent") if body is not None else None
         if body is None or not isinstance(stored, Mapping):
@@ -1484,7 +1538,8 @@ class RollingCards:
         Raises:
             CardWithheld: The card's populations cannot be built, a root frame
                 cannot be read for its columns, the replay gave no frame, the card
-                waited past its hard stop, or its caller stopped waiting.
+                waited past its hard stop, its caller stopped waiting, or the
+                process's shutdown ended the work or shut the gate first.
         """
         selection = self._selection(frame, select=select, view=view or {})
         if not selection:
@@ -1575,14 +1630,17 @@ class RollingCards:
             )
         self._check_caller_time(caller)
         reached.append((key, populations, minted))
-        return await _joined(
-            self._running,
-            key,
-            lambda: self._replay_kept(
-                frame, populations, key=key, minted=minted, deadline=deadline
-            ),
-            surface=self._surface,
-        )
+        # Shared with every card written side by side that needs the same replay.
+        try:
+            return await self._running.join(
+                key,
+                lambda: self._replay_kept(
+                    frame, populations, key=key, minted=minted, deadline=deadline
+                ),
+                context=lambda: shared_work_context(surface=self._surface),
+            )
+        except FlightClosedError as exc:
+            raise _closed_withheld() from exc
 
     def _check_replay_room(self, frame: RollingFrame) -> None:
         """Refuse a card pending before its column read when `max_replays` replays are
@@ -1740,12 +1798,15 @@ class RollingCards:
                 return columns, []
             del self._root_columns[key]
         self._check_hold(self._unread, key)
-        return await _joined(
-            self._reading,
-            key,
-            lambda: self._read_columns(frame, deadline=deadline),
-            surface=self._surface,
-        )
+        # Shared with every card written side by side on the frame.
+        try:
+            return await self._reading.join(
+                key,
+                lambda: self._read_columns(frame, deadline=deadline),
+                context=lambda: shared_work_context(surface=self._surface),
+            )
+        except FlightClosedError as exc:
+            raise _closed_withheld() from exc
 
     async def _read_columns(
         self, frame: RollingFrame, *, deadline: CallDeadline
@@ -1926,7 +1987,7 @@ class RollingCards:
         if isinstance(minted, QueuedOperation):
             raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, minted)
         if isinstance(minted, ToolResult):
-            outcome = refusal_outcome(minted.structured_content, stage="mint")
+            outcome = replay_stop(minted.structured_content, stage="mint")
             if isinstance(outcome, Pending):
                 raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, outcome)
             raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, outcome)
@@ -2034,36 +2095,6 @@ def _replay_withheld(frame: RollingFrame, outcome: Refused) -> CardWithheld:
             f"recipe_not_migrated for {frame.ref.spec_id} at {frame.ref.content_version}",
         )
     return _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, outcome)
-
-
-async def _joined[K, T](
-    flights: dict[K, asyncio.Task[T]],
-    key: K,
-    start: Callable[[], Coroutine[Any, Any, T]],
-    *,
-    surface: str,
-) -> T:
-    """The outcome of the work in flight under `key`, started by `start` when
-    none is, so cards written side by side share it.
-
-    The work names no conversation, since other conversations may join it, and
-    serves `surface` (`shared_work_context`). It is shielded, so a caller that goes away leaves it
-    to the others waiting on it, and a mint it sent keeps its answer; the work
-    ends itself at its own hard stop. Its exception is marked read when it ends,
-    since every caller may have gone by then.
-    """
-
-    def ended(task: asyncio.Task[T]) -> None:
-        flights.pop(key, None)
-        if not task.cancelled():
-            task.exception()
-
-    running = flights.get(key)
-    if running is None:
-        running = asyncio.create_task(start(), context=shared_work_context(surface=surface))
-        flights[key] = running
-        running.add_done_callback(ended)
-    return await asyncio.shield(running)
 
 
 async def _held_columns(root: FrameRef) -> frozenset[str] | None:

@@ -1,7 +1,7 @@
 """The `Next:` line the public parent appends to a frame's digest.
 
 data-mcp's `get_data` and every analysis verb put the moves their result's frame admits
-in the result's `_meta` under `common.moves.rules.MOVES_META_KEY` and write no line. The
+in the result's `_meta` under `common.mcp.meta_keys.MOVES_META_KEY` and write no line. The
 public parent registers a `NextLine` with an `Offer`, which projects a result's moves
 into the operations the parent offers (`harness.public_mcp.tools.steps.next_projection`). For a
 successful result carrying moves, `NextLine`:
@@ -43,15 +43,9 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
+from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves.jev import PendingLine, start_next_line
-from common.moves.rules import (
-    MOVES_META_KEY,
-    FrameMoves,
-    Move,
-    MovesTaker,
-    frame_moves,
-    taking_moves,
-)
+from common.moves.rules import FrameMoves, Move, MovesTaker, frame_moves, taking_moves
 from common.service.call_limit import current_call_deadline
 from common.service.logging import JSON_FIELDS
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext

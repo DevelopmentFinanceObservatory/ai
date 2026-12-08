@@ -18,12 +18,9 @@ from typing import Any, cast
 
 import httpx2
 import pytest
+from common.mcp.meta_keys import SESSION_META_KEY
 from common.telemetry.mcp_middleware import OBSERVATION_INPUT, OBSERVATION_OUTPUT
-from common.telemetry.tracing import (
-    SESSION_META_KEY,
-    flush_telemetry,
-    turn_segment,
-)
+from common.telemetry.tracing import flush_telemetry, turn_segment
 from fastapi import FastAPI
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport

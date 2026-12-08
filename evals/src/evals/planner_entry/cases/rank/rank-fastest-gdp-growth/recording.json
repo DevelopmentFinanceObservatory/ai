@@ -1667,9 +1667,7 @@
           "time": "2015 to 2022",
           "variable": "GDP"
         }
-      ],
-      "question": "Which five countries had the fastest GDP growth between 2015 and 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-fastest-gdp-growth",

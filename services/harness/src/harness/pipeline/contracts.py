@@ -16,16 +16,11 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
+from common.apis.held_back import HeldBack
 from common.mcp.refusal import RetryMode
 from common.mcp.skills import ordered_skill_ids
-from common.reading.held_note import held_fact_line, reached_runs
-from data_mcp.search.answer import source_codes
-from data_mcp.sources.render import (
-    catalogue_tail,
-    holding_question,
-    holding_sentence,
-    named_sources,
-)
+from common.reading.held_note import held_fact_line, pertinent, reached_runs
+from data_mcp.search.answer import ambiguous_entities, source_codes
 from pydantic import ValidationError
 
 from harness.plan.search.envelope import bound_refs, resolved_source_mentions, warning_code
@@ -47,6 +42,12 @@ REFUSAL_ORIGIN_HARNESS = "harness"
 # vocabulary is info/warn/degraded. Anything unrecognised maps to "warn" --
 # an unknown severity reads as a caution.
 SEVERITY_TO_WIRE = {"info": "info", "warn": "warn", "warning": "warn", "degraded": "degraded"}
+
+# The codes of the warnings the harness adds to a Search part it reads as refused:
+# a `no_data` part with no nearest real spec, with Search's reason, and an
+# `unsupported` part, with Search's detail.
+NO_DATA_WARNING = "no_data"
+UNSUPPORTED_WARNING = "unsupported"
 
 
 class ResolverError(RuntimeError):
@@ -152,7 +153,7 @@ class HarnessCode(StrEnum):
 
 # The retry mode of a harness code whose refusal can be acted on. Every other
 # code is `do_not_retry`, since the same call meets the same refusal.
-_RETRY_MODES: Mapping[HarnessCode, RetryMode] = {
+_RETRY_MODES: Mapping[str, RetryMode] = {
     HarnessCode.TOOL_ARGUMENTS_INVALID: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.SELECT_INVALID: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.SHOW_OVER_CAP: RetryMode.CORRECT_AND_RETRY,
@@ -166,14 +167,14 @@ _RETRY_MODES: Mapping[HarnessCode, RetryMode] = {
 }
 
 
-def harness_retry_mode(code: HarnessCode) -> RetryMode:
+def harness_retry_mode(code: HarnessCode | str) -> RetryMode:
     """The retry mode a failure the harness mints under `code` states."""
     return _RETRY_MODES.get(code, RetryMode.DO_NOT_RETRY)
 
 
 def harness_refusal(
     *,
-    code: HarnessCode,
+    code: HarnessCode | str,
     message: str,
     fix: Mapping[str, Any] | None = None,
     retry_mode: RetryMode | None = None,
@@ -182,9 +183,10 @@ def harness_refusal(
     `origin: harness`, with the `fix` given and the retry mode of its code.
     `retry_mode` states another mode than the code's own, for a refusal whose
     message names a corrected call the harness accepts, which is
-    `correct_and_retry`."""
+    `correct_and_retry`. `code` is a `HarnessCode`, or the text of a code a service
+    gave, such as `internal_error`."""
     return {
-        "code": code.value,
+        "code": str(code),
         "retry_mode": (retry_mode or harness_retry_mode(code)).value,
         "fix": dict(fix) if fix is not None else None,
         "origin": REFUSAL_ORIGIN_HARNESS,
@@ -389,18 +391,8 @@ def _whole(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def graph_envelope(
-    envelope: dict[str, Any],
-    *,
-    documents: Mapping[str, str] | None = None,
-    refused: Mapping[str, str] | None = None,
-) -> dict[str, Any]:
+def graph_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
     """Map the search resolve envelope to its digest.
-
-    A `catalogue` or `declined` answer carries no parts and digests apart
-    (`_answer_kind_digest`). `documents` holds the documentation of the
-    sources a catalogue answer names, keyed by ref, and `refused` the refusal
-    code of each one the graph refused (`data_mcp.sources.render.named_sources`).
 
     The envelope carries one part per variable asked, each with its own
     status. The top-level fields read the first part, and the envelope's
@@ -485,7 +477,7 @@ def graph_envelope(
     A resolve that names none gives an empty list.
     """
     return {
-        **_decision_digest(envelope, documents or {}, refused or {}),
+        **_decision_digest(envelope),
         "skills": _named_skills(envelope),
     }
 
@@ -502,13 +494,8 @@ def _named_skills(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def _decision_digest(
-    envelope: dict[str, Any], documents: Mapping[str, str], refused: Mapping[str, str]
-) -> dict[str, Any]:
+def _decision_digest(envelope: dict[str, Any]) -> dict[str, Any]:
     """`graph_envelope`'s fields: every one but `skills`."""
-    kind = str(envelope.get("kind") or "resolution")
-    if kind != "resolution":
-        return _answer_kind_digest(envelope, kind, documents, refused)
     parts = list(envelope.get("parts") or [])
     count = len(parts) or 1
     digest = _part_digest(envelope, parts[0] if parts else {}, count)
@@ -516,12 +503,7 @@ def _decision_digest(
     return digest
 
 
-def resolver_digest(
-    envelope: dict[str, Any],
-    *,
-    documents: Mapping[str, str] | None = None,
-    refused: Mapping[str, str] | None = None,
-) -> dict[str, Any]:
+def resolver_digest(envelope: dict[str, Any]) -> dict[str, Any]:
     """The digest a `harness.tools.search.Resolver` returns for a search envelope.
 
     `graph_envelope` reduces each spec to its `spec_id`. Each part digest
@@ -535,15 +517,13 @@ def resolver_digest(
     `BoundEntity` per row in row order, under `_bound_refs`, which
     `harness.plan.search.envelope.source_from_spec_block` reads back, so a pin names
     an entity by the refs its own row bound. The
-    top-level `spec_block` holds the first part's block the same way. `kind` is what the envelope says
-    of itself: a resolution, a catalogue, or a declined question, `resolution`
-    when it states none. The skills it names for `get_skill` are
-    `graph_envelope`'s own `skills`. `documents` and `refused` pass to `graph_envelope`.
+    top-level `spec_block` holds the first part's block the same way. The skills it
+    names for `get_skill` are `graph_envelope`'s own `skills`.
     A block whose part binds no rows keeps the ones its spec states: those a
     wordless resolve copied from the block it was compiled from
     (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`).
     """
-    digest = graph_envelope(envelope, documents=documents, refused=refused)
+    digest = graph_envelope(envelope)
     raw_parts = envelope.get("parts") or []
     raw_part = raw_parts[0] if raw_parts else {}
     digest["spec_block"] = (
@@ -562,7 +542,6 @@ def resolver_digest(
             for spec in _offered_specs(part)
             if spec.get("spec_id")
         }
-    digest["kind"] = envelope.get("kind") or "resolution"
     return digest
 
 
@@ -604,10 +583,9 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
     later resubmit of the reading, such as a chip's, posts again. Where what one
     posts is not readable they are none, with a warning logged, and
     `entity_groups_unreadable` is true, and that resubmit refuses. `held_back`
-    is each run of partial or projected years the read's window reaches,
-    served or left out, a served run ending where the window does
-    (`resolved.coverage.held_back`, `common.reading.held_note.reached_runs`), as JSON,
-    and is left out when there are none. These are keys
+    is each run of partial or projected years the read's window reaches and
+    the years asked bear on, served or left out, a served run ending where the
+    window does (`_held_runs`), as JSON, and is left out when there are none. These are keys
     `harness.cards.records.text.SearchReading.from_part` reads, and the
     orchestrator's search result shows the model none of them. The block's
     per-year counts (`resolved.headline.recent_years`) are left out, since a
@@ -620,7 +598,7 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
     facts = _wide_facts(spec)
     groups = readable_wire_groups(spec)
     coverage = resolved.get("coverage") or {}
-    held_back = [run.model_dump(mode="json") for run in reached_runs(coverage)]
+    held_back = [run.model_dump(mode="json") for run in _held_runs(spec)]
     return {
         "coverage_kind": coverage.get("kind"),
         "requested_window_kind": requested.get("kind") if isinstance(requested, Mapping) else None,
@@ -700,9 +678,12 @@ def _part_summary(envelope: dict[str, Any], part: dict[str, Any]) -> dict[str, A
     ):
         summary["resolved_sources"] = [mention.model_dump(mode="json") for mention in mentions]
     no_data = part.get("no_data") or {}
-    for key in ("category", "reason", "message"):
+    entities = ambiguous_entities(part)
+    for key in ("category", "reason") if entities else ("category", "reason", "message"):
         if value := no_data.get(key):
             summary[key] = value
+    if entities:
+        summary["ambiguous_entities"] = entities
     if no_data.get("reason") == "qualifier_not_bound":
         summary.update(_unapplied_phrases(no_data))
     if ambiguous := no_data.get("ambiguous_sources"):
@@ -726,14 +707,19 @@ def _part_summary(envelope: dict[str, Any], part: dict[str, Any]) -> dict[str, A
 
 
 def _held_lines(spec: Mapping[str, Any]) -> list[str]:
-    """One data line (`common.reading.held_note.held_fact_line`) per partial or
-    projected run the block's coverage states that its window reaches
-    (`common.reading.held_note.reached_runs`), served or left out. These are the lines
-    data-mcp's Search digest shows, without the line naming the `include` that
-    serves a run left out, since Studio's `fetch` sets `include` from the
-    user's words (`harness.tools.budgets.licensed_window`)."""
+    """One data line (`common.reading.held_note.held_fact_line`) per run `_held_runs`
+    keeps, served or left out: the lines data-mcp's Search digest shows."""
+    return [held_fact_line(run) for run in _held_runs(spec)]
+
+
+def _held_runs(spec: Mapping[str, Any]) -> list[HeldBack]:
+    """The partial or projected runs the block's coverage states that its window
+    reaches (`common.reading.held_note.reached_runs`) and that bear on the years
+    the identity's `requested_window` asked (`common.reading.held_note.pertinent`):
+    a run outside a closed range asked is left out."""
     coverage = (spec.get("resolved") or {}).get("coverage") or {}
-    return [held_fact_line(run) for run in reached_runs(coverage)]
+    requested = _identity(dict(spec)).get("requested_window")
+    return [run for run in reached_runs(coverage) if pertinent(run, requested)]
 
 
 def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
@@ -832,94 +818,6 @@ def series_description(spec: Mapping[str, Any]) -> tuple[str, tuple[str, ...]] |
     return heading.removesuffix("."), byline
 
 
-# Where a catalogue answer's reading says to read what DFO holds: the
-# orchestrator's `sources` tool.
-CATALOGUE_POINTER = "The `sources` tool lists the datasets DFO holds and documents each one."
-
-
-def _answer_kind_digest(
-    envelope: dict[str, Any],
-    kind: str,
-    documents: Mapping[str, str],
-    refused: Mapping[str, str],
-) -> dict[str, Any]:
-    """The decision inputs for a `catalogue` or `declined` resolve answer.
-
-    Neither carries parts, so nothing routes to a fetch or a plan. A
-    `catalogue` answer (the question asked what DFO holds) is an answer, so
-    it has no status, and `reading` states it in plain words. When its scope
-    names sources, `sources` lists each as `{"ref", "label", "kind"}` with
-    what data-mcp read for it from `documents` (`data_mcp.sources.render.named_sources`):
-    a dataset's `documentation`, a publisher's `datasets`, `unread: True`, or
-    `refused`, the code of a read the graph refused.
-    `reading` says DFO holds only what a read confirmed: a dataset whose
-    documentation was read and a publisher the catalogue lists datasets under
-    (`data_mcp.sources.render.holding_sentence`). It states the unread, refused and
-    unlisted ones as unknown, and the publishers as possibly held through
-    another publisher. It ends with `CATALOGUE_POINTER`, which names the tool
-    for the full documentation, since the summaries name none. A catalogue
-    answer naming no source ends `reading` with `CATALOGUE_POINTER` and has no
-    `sources`.
-
-    A `declined` answer (out of scope, or a judgement with no data to show)
-    is `unsupported`, with one warning stating search's reading in plain
-    words, which is what the dead end tells the user. The warning names the
-    sources its scope names, and `sources` marks each `unread: True` since
-    none was read. `kind`, `reason` and the confirmed country ride along on
-    both.
-    """
-    place = (envelope.get("scope") or {}).get("place") or {}
-    label = place.get("label") or place.get("ref")
-    named = f" It named {label}." if label else ""
-    reason = envelope.get("reason")
-    digest: dict[str, Any] = {
-        "status": "unsupported",
-        "spec_id": None,
-        "choice_points": 0,
-        "parts": 1,
-        "warnings": _search_warnings(envelope, {}),
-        "candidates": [],
-        "kind": kind,
-        "reason": reason,
-        "scope_place": label,
-        "part_digests": [],
-    }
-    if kind == "catalogue":
-        digest["status"] = None
-        shown, more = named_sources(envelope, documents, refused)
-        if not shown:
-            digest["reading"] = (
-                f"The question asked what data DFO holds.{named} {CATALOGUE_POINTER}"
-            )
-            return digest
-        holding = holding_sentence(shown)
-        if holding:
-            reading = f"{holding} The question asked {holding_question(shown, more)}.{named}"
-        else:
-            asking = holding_question(shown, more, subject="DFO")
-            reading = f"The question asked {asking}.{named}"
-        reading += f" {catalogue_tail(shown, more, pointer=CATALOGUE_POINTER)}"
-        digest["reading"] = reading
-        digest["sources"] = shown
-        return digest
-    # A declined answer reads no documentation, so each source it names is unread.
-    sources, left = named_sources(envelope, {})
-    names = [name for name in (label, *(source["label"] for source in sources)) if name]
-    if left > 0:
-        names.append(f"{left} more the question named")
-    named = f" It named {', '.join(names)}." if names else ""
-    if reason == "out_of_scope":
-        message = f"Search read this question as not about data DFO holds.{named}"
-    elif reason == "requires_analysis":
-        message = f"Search read this question as asking for a judgement and naming no data to show.{named}"
-    else:
-        message = f"Search answered with kind {kind!r} and resolved no data.{named}"
-    digest["warnings"].append({"code": reason or kind, "severity": "warn", "message": message})
-    if sources:
-        digest["sources"] = sources
-    return digest
-
-
 def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> dict[str, Any]:
     """`graph_envelope`'s decision fields for one part of `envelope`."""
     status = str(part.get("status") or envelope.get("status") or "unsupported")
@@ -969,7 +867,7 @@ def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> 
             }
         warnings.append(
             {
-                "code": "no_data",
+                "code": NO_DATA_WARNING,
                 "severity": "warn",
                 "message": str(no_data.get("reason") or "the data is not available"),
             }
@@ -985,7 +883,11 @@ def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> 
     unsupported = part.get("unsupported") or {}
     if unsupported.get("detail"):
         warnings.append(
-            {"code": "unsupported", "severity": "warn", "message": str(unsupported["detail"])}
+            {
+                "code": UNSUPPORTED_WARNING,
+                "severity": "warn",
+                "message": str(unsupported["detail"]),
+            }
         )
     return {
         "status": "unsupported",
@@ -998,7 +900,8 @@ def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> 
 
 
 __all__ = [
-    "CATALOGUE_POINTER",
+    "NO_DATA_WARNING",
+    "UNSUPPORTED_WARNING",
     "ResolverError",
     "chosen_part",
     "graph_envelope",

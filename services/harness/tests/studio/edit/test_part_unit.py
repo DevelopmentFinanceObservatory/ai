@@ -15,7 +15,7 @@ import copy
 from typing import Any
 
 from harness.cards.units.price_decisions import decided, part_identity
-from harness.plan.state.plan_slots import PinSource, save_pin_sources
+from harness.plan.state.plan_slots import PIN_SOURCES_SLOT, PinSource
 from harness.studio.edit import gate
 from harness.studio.edit import reads as reads_
 from harness.turn.conversation.state import ConversationState
@@ -48,9 +48,9 @@ _KEY = part_identity(_US_TOTAL, _US_TOTAL_ID)
 
 def _shown_us_total() -> dict[str, Any]:
     """A session whose planner was shown US total ODA: its block is on
-    record (`harness.plan.state.plan_slots.pin_sources`), and no search of this turn holds it."""
+    record (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), and no search of this turn holds it."""
     state: dict[str, Any] = {"surface": "studio"}
-    save_pin_sources(state, {_US_TOTAL_ID: PinSource(block=dict(_US_TOTAL), settled=True)})
+    PIN_SOURCES_SLOT.write(state, {_US_TOTAL_ID: PinSource(block=dict(_US_TOTAL), settled=True)})
     return state
 
 

@@ -11,6 +11,7 @@ import logging
 from typing import Any
 
 from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.cards.units.place_options import ApisPlaceOptions
 from harness.graph.interfaces import PlannerModel
@@ -28,12 +29,14 @@ logger = logging.getLogger(__name__)
 def build_planner(
     *,
     settings: Settings,
+    agent_settings: AgentSettings,
     surface: ToolSurface,
     stated_scope: StatedScopeReader | None = None,
 ) -> PlannerAdapter:
     """The planner adapter: the minimal planner with the translation from
     `harness.agents.planner.translate.tool.build_translate` run on each of its
-    `plan` calls, adapted by `PlannerAdapter`. `surface` is the tool surface the
+    `plan` calls, adapted by `PlannerAdapter`, on the model and thinking level
+    `agent_settings` names. `surface` is the tool surface the
     translation discovers on, the pipeline checks against, and the planner's
     `get_skill` calls through. Pass the one `harness.server.create_app` already
     built for the `execute` node, so the two compile against one set of schemas,
@@ -41,7 +44,12 @@ def build_planner(
     `stated_scope` is the reader a `plan` call reads the provider scope the
     user's words state through (`build_stated_scope_reader`); `None` reads none.
     """
-    return PlannerAdapter(settings=settings, surface=surface, stated_scope=stated_scope)
+    return PlannerAdapter(
+        settings=settings,
+        agent_settings=agent_settings,
+        surface=surface,
+        stated_scope=stated_scope,
+    )
 
 
 def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:

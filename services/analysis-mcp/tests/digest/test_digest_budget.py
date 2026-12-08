@@ -17,9 +17,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from analysis_mcp.digest import header
+from analysis_mcp.digest import header, row_ops
 from analysis_mcp.digest.header import DIGEST_MAX_CHARS, digest_cells, render_summary_digest
-from analysis_mcp.digest.shared import result_warnings
+from analysis_mcp.digest.shared import stating_caveats
+from analysis_mcp.summary.models import JoinFacts
 from common.mcp.echoed_text import truncate_value
 from testkit.digest_budget import assert_ids_match, regenerate_baseline_if_requested
 
@@ -166,22 +167,49 @@ def _stated_warnings(case) -> tuple[str, ...]:
     return tuple(getattr(result, "warnings", ()) or ())
 
 
+def _listed_warnings(case) -> tuple[str, ...]:
+    """The stated warnings a digest lists: all of them, but a join's warning of its
+    dropped keys, which its dropped sentence states in words."""
+    result = case.kwargs.get("result") or getattr(case.kwargs.get("summary"), "result", None)
+    if isinstance(result, JoinFacts):
+        dropped = row_ops._dropped_warning(
+            result.left_dropped_key_count, result.right_dropped_key_count
+        )
+        return tuple(warning for warning in _stated_warnings(case) if warning != dropped)
+    return _stated_warnings(case)
+
+
 _WARNED = [case for case in _ALL_CASES if _stated_warnings(case)]
 
 
+def _listed_under_warnings(digest: str) -> tuple[str, ...]:
+    """The lines a digest lists under its `warnings:` heading, read off the page."""
+    lines = digest.splitlines()
+    if "warnings:" not in lines:
+        return ()
+    listed = lines[lines.index("warnings:") + 1 :]
+    return tuple(line.removeprefix("  - ") for line in listed if line.startswith("  - "))
+
+
 @pytest.mark.parametrize("case", _WARNED, ids=[case.id for case in _WARNED])
-def test_result_warnings_reads_back_each_caveat_a_digest_lists(case) -> None:
-    """A run_steps step line carries the caveats its digest lists, read back by
-    `result_warnings` from the block `result_warnings_block` writes."""
-    digest = case.render(**case.kwargs)
+def test_the_stated_caveats_are_the_lines_a_digest_lists_under_warnings(case) -> None:
+    """A run_steps step line carries the caveats its digest lists, which the analysis
+    runner sends in `_meta` from `stating_caveats`."""
+    with stating_caveats() as caveats:
+        digest = case.render(**case.kwargs)
 
-    assert result_warnings(digest) == tuple(map(truncate_value, _stated_warnings(case)))
+    assert tuple(caveats) == _listed_under_warnings(digest)
+    assert tuple(caveats) == tuple(map(truncate_value, _listed_warnings(case)))
 
 
-def test_result_warnings_of_a_digest_listing_none_is_empty() -> None:
+def test_a_digest_listing_no_caveat_states_none() -> None:
     [case] = [case for case in _ALL_CASES if not _stated_warnings(case)][:1]
 
-    assert result_warnings(case.render(**case.kwargs)) == ()
+    with stating_caveats() as caveats:
+        digest = case.render(**case.kwargs)
+
+    assert caveats == []
+    assert _listed_under_warnings(digest) == ()
 
 
 # Gate 3: the two named regressions ------------------------------------------------

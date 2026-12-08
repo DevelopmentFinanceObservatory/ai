@@ -12,7 +12,8 @@ from typing import Any
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.held_back import held_back_of
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.refusal import REFUSAL_META_KEY, refusal_code
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.mcp.refusal import RefusalEnvelope, refusal_code
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -191,25 +192,59 @@ def refusal_outcome(
     two refusals this module builds itself (`unknown_tool`, and
     `provenance_unavailable` after the platform accepted a write) carry
     `"harness"`, so a consumer can tell who declined. `advice` is display
-    text beside the fix (`presentation_refusal_outcome`).
+    text beside the fix (`presentation_refusal_outcome`). The payload's own
+    fields are read by `_outcome_fields`.
     """
-    body = structured or {}
-    fix = body.get("fix")
+    code, retry_mode, fix, message, retry_after_s = _outcome_fields(structured)
     refusal: dict[str, Any] = {
-        "code": refusal_code(body) or HarnessCode.UNSPECIFIED.value,
-        "retry_mode": str(body.get("retry_mode") or "do_not_retry"),
+        "code": code,
+        "retry_mode": retry_mode,
         "origin": REFUSAL_ORIGIN_SERVICE,
-        # The graph merges a mapping fix into retried args.
-        "fix": fix if isinstance(fix, dict) else None,
+        "fix": fix,
         "advice": advice,
         # fastmcp's own arg-validation errors carry NO structured content;
         # without the raw text the replanner redrafts blind.
-        "message": str(body.get("message") or fallback_text),
+        "message": str(message or fallback_text),
     }
     # Read by `McpExecutor.__call__`'s retry wait, which ignores an unusable value.
-    if body.get("retry_after_s") is not None:
-        refusal["retry_after_s"] = body["retry_after_s"]
+    if retry_after_s is not None:
+        refusal["retry_after_s"] = retry_after_s
     return {"outcome": "refusal", "refusal": refusal}
+
+
+# A service refusal's code, retry mode, fix, message and wait, as `refusal_outcome`
+# reads them.
+type _OutcomeFields = tuple[str, str, Any, object, object]
+
+
+def _outcome_fields(structured: dict[str, Any] | None) -> _OutcomeFields:
+    """The code, retry mode, fix, message and wait of `structured`: field for field
+    for a `RefusalEnvelope`, and as `_tolerant_outcome_fields` reads any other payload."""
+    envelope = RefusalEnvelope.read(structured)
+    if envelope is None:
+        return _tolerant_outcome_fields(structured)
+    return (
+        str(envelope.code),
+        envelope.retry_mode.value,
+        envelope.fix,
+        envelope.message,
+        envelope.retry_after_s,
+    )
+
+
+def _tolerant_outcome_fields(structured: dict[str, Any] | None) -> _OutcomeFields:
+    """`_outcome_fields` of a payload of any shape: a missing code is `unspecified`, a
+    missing retry mode `do_not_retry`, and a fix that is not a dict `None`."""
+    body = structured or {}
+    fix = body.get("fix")
+    return (
+        refusal_code(body) or HarnessCode.UNSPECIFIED.value,
+        str(body.get("retry_mode") or "do_not_retry"),
+        # The graph merges a mapping fix into retried args.
+        fix if isinstance(fix, dict) else None,
+        body.get("message"),
+        body.get("retry_after_s"),
+    )
 
 
 def presentation_refusal_outcome(

@@ -50,7 +50,7 @@ class CanvasChange:
     change: Callable[[ConversationState], bool]
     lineage: CardLineage | None = None
     # Search blocks the turn read, by spec_id, joined to the conversation's
-    # `turn_specs` once the write commits: process-local, so outside the write.
+    # `turn.specs` once the write commits: process-local, so outside the write.
     specs: Mapping[str, Any] | None = None
 
 
@@ -133,7 +133,7 @@ async def edit_event_frames(  # noqa: PLR0911 -- one ending per kind of event
             assert key is not None, "an edit runs only inside a conversation's stream"
             changed = await store.change_canvas(*key, change, lineage=lineage)
             if specs:
-                c.turn_specs = {**c.turn_specs, **specs}
+                c.turn.specs = {**c.turn.specs, **specs}
             if not changed:
                 return []
             assert c.composition is not None, "a changed canvas holds a composition"
@@ -177,7 +177,7 @@ async def _swap_frames(
         step, closed = event.gone
         return [step.model_copy(update={"seq": c.next_seq()}), *_closed_frames(c, closed)]
     if event.specs:
-        c.turn_specs = {**c.turn_specs, **event.specs}
+        c.turn.specs = {**c.turn.specs, **event.specs}
     replaces = event.replaces if landed is SwapLanded.SWAPPED else None
     frames: list[BaseModel] = [
         event.step.model_copy(update={"seq": c.next_seq()}),
@@ -199,14 +199,14 @@ async def _recorded_frames(
     """The frames that end a card change on `event`, once its write commits:
     none for a turn already closed, as one whose swap found the slot gone is."""
     c = conversation
-    if c.turn_recorded:
+    if c.turn.recorded:
         return []
     if event.change is not None:
         key = current_conversation_key.get()
         assert key is not None, "an edit runs only inside a conversation's stream"
         await store.change_canvas(*key, event.change)
         if event.specs:
-            c.turn_specs = {**c.turn_specs, **event.specs}
+            c.turn.specs = {**c.turn.specs, **event.specs}
     return _closed_frames(c, event.closed)
 
 
