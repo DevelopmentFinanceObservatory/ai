@@ -14,11 +14,15 @@ from typing import Any
 
 import pytest
 from google.genai import types
+from harness.agents.models.surface import resolved_fallback_model
 from harness.cards.plan_card.sentence_tables import StopCode, refusal_sentence
+from harness.settings import Settings
 from harness.turn.budget import (
     COMPLETION_START_TIME,
     Chunk,
     Closing,
+    FirstChunkLate,
+    ModelSwitched,
     TurnBudget,
     bounded_by,
     current_turn_budget,
@@ -28,6 +32,7 @@ from opentelemetry.sdk.trace import Span, TracerProvider
 from opentelemetry.trace import StatusCode
 
 _STALL = None
+_FLASH = "gemini-3.8-flash"
 
 
 class _Calls:
@@ -128,6 +133,61 @@ async def test_a_first_chunk_timeout_is_resent_once_before_anything_is_delivered
     assert budget.closed is None
 
 
+async def test_a_first_chunk_timeout_switches_the_request_to_the_fallback_model() -> None:
+    budget = _budget(fallback_model=_FLASH)
+    heard: list[ModelSwitched] = []
+    budget.listener = heard.append
+    hydrogen = _Calls([_STALL], ["never sent"])
+    flash = _Calls(["a"])
+
+    with _current(budget), _generate_content_span() as span:
+        with pytest.raises(FirstChunkLate):
+            await _texts(hydrogen)
+        assert await _texts(flash) == ["a"]
+
+    # The late call is abandoned and the caller sends it to the fallback.
+    assert hydrogen.opened == 1
+    assert budget.on_fallback
+    assert budget.retry_spent
+    assert budget.fallback_waited_s is not None
+    assert budget.fallback_waited_s >= budget.first_chunk_s
+    assert heard == [ModelSwitched(model=_FLASH, waited_s=budget.fallback_waited_s)]
+    # The late call and its fallback count as one call.
+    assert budget.model_calls == 1
+    assert budget.closed is None
+    assert [event.name for event in span.events] == ["dfo.model.fallback"]
+    assert span.status.status_code is StatusCode.UNSET
+
+
+async def test_a_switch_whose_listener_raises_still_moves_the_request() -> None:
+    budget = _budget(fallback_model=_FLASH)
+
+    def listener(event: ModelSwitched) -> None:
+        raise RuntimeError(event.model)
+
+    budget.listener = listener
+
+    with _current(budget), pytest.raises(FirstChunkLate):
+        await _texts(_Calls([_STALL]))
+
+    assert budget.on_fallback
+
+
+@pytest.mark.parametrize(
+    ("fallback", "expected"),
+    [(_FLASH, _FLASH), (f"models/{_FLASH}", _FLASH), ("", None)],
+    ids=["bare", "models-prefix", "blank-is-off"],
+)
+def test_the_budget_takes_the_resolved_fallback_model_from_settings(
+    fallback: str, expected: str | None
+) -> None:
+    settings = Settings(studio_fallback_model=fallback)
+    budget = TurnBudget.from_settings(settings, fallback_model=resolved_fallback_model(settings))
+
+    assert budget.fallback_model == expected
+    assert not budget.on_fallback
+
+
 async def test_a_call_that_delivered_a_chunk_is_not_resent_and_the_budget_cuts_it() -> None:
     budget = _budget(model_time_s=0.2)
     calls = _Calls(["thinking", _STALL], ["never sent"])
@@ -144,13 +204,21 @@ async def test_a_call_that_delivered_a_chunk_is_not_resent_and_the_budget_cuts_i
     assert span.status.status_code is StatusCode.ERROR
 
 
-async def test_a_second_call_in_the_request_gets_no_retry() -> None:
-    budget = _budget(first_chunk_s=0.02, model_time_s=0.2)
+@pytest.mark.parametrize("fallback_model", [None, _FLASH], ids=["resend", "fallback"])
+async def test_a_second_call_in_the_request_gets_no_retry(fallback_model: str | None) -> None:
+    """The first call that misses the deadline is resent or switched. A later
+    call that misses it, on the fallback model or not, waits under the budget
+    alone."""
+    budget = _budget(first_chunk_s=0.02, model_time_s=0.2, fallback_model=fallback_model)
     first = _Calls([_STALL], ["a"])
     second = _Calls([_STALL], ["never sent"])
 
     with _current(budget):
-        assert await _texts(first) == ["a"]
+        if fallback_model is None:
+            assert await _texts(first) == ["a"]
+        else:
+            with pytest.raises(FirstChunkLate):
+                await _texts(first)
         texts = await _texts(second)
 
     # The second call's stall outlasts its first-chunk deadline, so only the

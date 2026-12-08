@@ -95,7 +95,9 @@ async def _request_of(orchestrator: Orchestrator) -> Request:
     [(_HYDROGEN, _HYDROGEN), (f"models/{_HYDROGEN}", f"Gemini:{_HYDROGEN}")],
 )
 def test_studios_model_passes_the_check_under_any_name_for_it(model, planner_model) -> None:
-    check_studio_models(model_name=model, planner_model_name=planner_model)
+    check_studio_models(
+        model_name=model, planner_model_name=planner_model, fallback_model_name=None
+    )
 
 
 @pytest.mark.parametrize(
@@ -108,12 +110,33 @@ def test_studios_model_passes_the_check_under_any_name_for_it(model, planner_mod
 )
 def test_a_model_other_than_studios_is_refused(model, planner_model, setting) -> None:
     with pytest.raises(SurfaceRefusedError, match=setting):
-        check_studio_models(model_name=model, planner_model_name=planner_model)
+        check_studio_models(
+            model_name=model, planner_model_name=planner_model, fallback_model_name=None
+        )
+
+
+@pytest.mark.parametrize("fallback", [None, _FLASH, f"models/{_FLASH}"])
+def test_the_fallback_passes_as_none_or_under_any_name_for_flash(fallback) -> None:
+    check_studio_models(
+        model_name=_HYDROGEN, planner_model_name=_HYDROGEN, fallback_model_name=fallback
+    )
+
+
+@pytest.mark.parametrize("fallback", [_HYDROGEN, "gemini-2.5-pro"])
+def test_a_fallback_other_than_flash_is_refused(fallback) -> None:
+    with pytest.raises(SurfaceRefusedError, match="STUDIO_FALLBACK_MODEL"):
+        check_studio_models(
+            model_name=_HYDROGEN, planner_model_name=_HYDROGEN, fallback_model_name=fallback
+        )
 
 
 def test_a_planner_model_name_the_developer_api_cannot_serve_is_refused() -> None:
     with pytest.raises(ModelNameRefusedError, match="PLANNER_MODEL_NAME"):
-        check_studio_models(model_name=_HYDROGEN, planner_model_name="claude-sonnet-5-5")
+        check_studio_models(
+            model_name=_HYDROGEN,
+            planner_model_name="claude-sonnet-5-5",
+            fallback_model_name=None,
+        )
 
 
 async def test_the_app_builds_before_a_release_is_admitted_and_each_request_states_it(
@@ -191,6 +214,17 @@ def test_startup_refuses_a_model_other_than_studios(
 
     with pytest.raises(refusal):
         create_app(settings=Settings(database_url=_NO_DATABASE, model_name=model))
+
+
+def test_startup_refuses_a_fallback_other_than_flash(monkeypatch) -> None:
+    monkeypatch.setenv("PLANNER_MODEL_NAME", _HYDROGEN)
+
+    with pytest.raises(SurfaceRefusedError, match="STUDIO_FALLBACK_MODEL"):
+        create_app(
+            settings=Settings(
+                database_url=_NO_DATABASE, model_name=_HYDROGEN, studio_fallback_model=_HYDROGEN
+            )
+        )
 
 
 # --- minimal tool descriptions -------------------------------------------------

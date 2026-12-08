@@ -509,7 +509,7 @@ async def translate_snapshot(
     )
     conversation = ConversationState(conversation_id=f"eval-{task.id}")
     conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
-    budget = current_turn_budget.set(TurnBudget.from_settings(Settings()))
+    budget = current_turn_budget.set(TurnBudget.from_settings(Settings(), fallback_model=None))
     identities = current_recorded_identity.set(conversation.recorded_identity)
     words = current_user_message.set(task.question if task.user_message_searched else None)
     started = time.perf_counter()

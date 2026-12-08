@@ -7,8 +7,13 @@ first put in one fixed form (`in_canonical_form`). Each call, in order:
 1. runs `before_request`;
 2. sends the request under the turn's `TurnBudget`
    (`harness.turn.budget.bounded_by`), with the model-time, call-cap and
-   wall-clock bounds, the first-chunk resend, and the HTTP retries
-   (`model_retry_options`);
+   wall-clock bounds, the first-chunk deadline, and the HTTP retries
+   (`model_retry_options`). A call that misses the deadline is resent to the
+   same model, or, when the budget names a fallback model, raises
+   `harness.turn.budget.FirstChunkLate`, which
+   `harness.agents.models.gemini_agent.GeminiModel` answers by sending the
+   same messages to the fallback through this stream. That call starts at
+   step 1, and the span adds its usage to what the switched call had spent;
 3. passes the streamed chunks on by the stream's rule (`_Relay`). A stream
    that holds (the planner's) holds every chunk until the call ends. Pydantic
    AI would run a tool from the chunk that carried it, so a call the budget
@@ -36,8 +41,11 @@ first put in one fixed form (`in_canonical_form`). Each call, in order:
 A function call the model sent without an id reaches the caller with one the
 harness makes (`client_call_id`), so it is stored under that id, and each
 request is sent less those ids (`_without_client_call_ids`), so the model
-reads its calls as it sent them. Every request streams. A non-streamed call
-refuses, since it would bypass all of the above.
+reads its calls as it sent them. Every chunk reaches the caller stamped with
+the model the request was sent to (`_as_sent`), which Pydantic AI records as
+the response's `model_name`, so a replayed response is known to be that
+model's. Every request streams. A non-streamed call refuses, since it would
+bypass all of the above.
 
 Each call's span, Pydantic AI's `chat <model>`, is current while the call runs
 and carries the usage Langfuse reads from a GenAI span, which Pydantic AI
@@ -50,9 +58,13 @@ it ended, whether or not Gemini reported usage for it: the finish reason
 Gemini gave (`_FINISH_REASON`, `none` when the stream carried none), or the
 class of the exception the call raised (`_ERROR`). Pydantic AI's own
 `gen_ai.response.finish_reasons` maps several of Gemini's reasons onto one
-and leaves out a response that carried none. Each span also names the model
-surface the call was sent (`harness.agents.models.surface.surface_fingerprint`). Those are
-the instruction set and tool descriptions, the history arm of the Studio turn
+and leaves out a response that carried none. A call the fallback model
+served carries that model as `dfo.model.fallback` and as the model Langfuse
+names the generation by, and the call that switched carries how long it
+waited for its first chunk (`dfo.model.fallback_waited_s`). Each span also
+names the model surface the call was sent
+(`harness.agents.models.surface.surface_fingerprint`). Those are the
+instruction set and tool descriptions, the history arm of the Studio turn
 that sent it, and short hashes of the system instruction and the
 declarations as sent.
 """
@@ -78,6 +90,7 @@ from harness.pipeline.surface.context import ModelRole, current_history, note_mo
 from harness.turn.budget import (
     Chunk,
     Closing,
+    FirstChunkLate,
     TurnBudget,
     bounded_by,
     chunk_parts,
@@ -122,6 +135,13 @@ _MALFORMED_DISCARDED = "dfo.model.malformed_attempts_discarded"
 # call raised, set only when it raised.
 _FINISH_REASON = "dfo.model.finish_reason"
 _ERROR = "dfo.model.error"
+# The fallback model, on a call it served, and how long the call that switched
+# to it waited for its first chunk (`harness.turn.budget.TurnBudget.switch`).
+# `langfuse.LangfuseOtelSpanAttributes.OBSERVATION_MODEL` names the model
+# Langfuse gives the generation, ahead of the one Pydantic AI requested.
+_FALLBACK = "dfo.model.fallback"
+_FALLBACK_WAITED = "dfo.model.fallback_waited_s"
+_OBSERVATION_MODEL = "langfuse.observation.model.name"
 
 # Run before each attempt is sent.
 type BeforeRequest = Callable[[], None]
@@ -214,6 +234,9 @@ class GeminiStream:
     after_response: AfterResponse | None
     role: ModelRole
     passes_text: bool = False
+    # The span of the call that switched to the fallback model and the usage
+    # its attempts had reported, which the fallback call's attempts add to.
+    _switched: tuple[trace.Span, Usage] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.passes_text and self.after_response is not None:
@@ -222,12 +245,13 @@ class GeminiStream:
     async def __call__(
         self, *, model: str, contents: Any, config: Any = None
     ) -> AsyncIterator[Chunk]:
-        return _with_client_call_ids(
+        return _as_sent(
             self._respond(
                 model=model,
                 contents=_without_client_call_ids(contents),
                 config=in_canonical_form(config),
-            )
+            ),
+            model=model,
         )
 
     async def _respond(
@@ -236,7 +260,10 @@ class GeminiStream:
         span = trace.get_current_span()
         if span.is_recording():
             span.set_attributes(surface_attributes(config))
-        spent: Usage | None = None
+            budget = self.budget
+            if budget is not None and budget.on_fallback and model == budget.fallback_model:
+                span.set_attributes({_FALLBACK: model, _OBSERVATION_MODEL: model})
+        spent = self._spent_before(span)
         sent_any = False
         for attempt in range(_ATTEMPTS):
             if self.before_request is not None:
@@ -252,6 +279,15 @@ class GeminiStream:
                             continue
                         for chunk in relay.take(item):
                             yield chunk
+            except FirstChunkLate:
+                # No chunk arrived, so this attempt reported no usage. The
+                # fallback call records its own and what came before it.
+                if span.is_recording():
+                    assert self.budget is not None
+                    span.set_attribute(_FALLBACK_WAITED, self.budget.fallback_waited_s)
+                    if spent is not None:
+                        self._switched = (span, spent)
+                raise
             except (Exception, asyncio.CancelledError, GeneratorExit) as exc:
                 if span.is_recording() and not isinstance(exc, GeneratorExit):
                     span.set_attribute(_ERROR, type(exc).__name__)
@@ -304,6 +340,15 @@ class GeminiStream:
                     yield chunk
             return
 
+    def _spent_before(self, span: trace.Span) -> Usage | None:
+        """The usage the call that switched to the fallback had recorded on
+        `span`, when this call is its fallback on the same span. It is taken
+        once."""
+        switched, self._switched = self._switched, None
+        if switched is None or switched[0] is not span:
+            return None
+        return switched[1]
+
     def _bounded(
         self, *, model: str, contents: Any, config: types.GenerateContentConfig
     ) -> AsyncGenerator[Chunk | Closing]:
@@ -350,9 +395,15 @@ def client_call_id() -> str:
     return f"{CLIENT_CALL_ID_PREFIX}{uuid.uuid4()}"
 
 
-async def _with_client_call_ids(chunks: AsyncGenerator[Chunk]) -> AsyncGenerator[Chunk]:
-    """`chunks`, each function call that arrived without an id given one
+async def _as_sent(chunks: AsyncGenerator[Chunk], *, model: str) -> AsyncGenerator[Chunk]:
+    """`chunks`, each stamped with `model`, the model the request was sent to,
+    and each function call that arrived without an id given one
     (`client_call_id`), closed when this stream is.
+
+    Pydantic AI names a response's model after its first chunk's
+    `model_version`, and `GeminiModel` replays a response's thought signatures
+    only to the model of that name, so the name is the one sent, whatever
+    version Gemini reported. A turn put in the model's place carries it too.
 
     The call is stored under that id, given before its tool runs. Pydantic AI
     would invent an id of its own form, so this runs on every chunk the model
@@ -367,6 +418,7 @@ async def _with_client_call_ids(chunks: AsyncGenerator[Chunk]) -> AsyncGenerator
     """
     async with aclosing(chunks):
         async for chunk in chunks:
+            chunk.model_version = model
             if not any(_id_less_calls(chunk)):
                 yield chunk
                 continue
@@ -470,7 +522,7 @@ def _without_client_call_ids(contents: Any) -> list[Any]:
     `CLIENT_CALL_ID_PREFIX` replaced by a copy less those ids. The other
     contents are passed on as they are, uncopied.
 
-    A call the model sent without an id carries one (`_with_client_call_ids`),
+    A call the model sent without an id carries one (`_as_sent`),
     and a later request of the run replays it. The model sent no id, so it is
     sent none.
     """

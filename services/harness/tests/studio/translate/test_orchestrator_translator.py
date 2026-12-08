@@ -29,7 +29,11 @@ from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from harness.plan.model.plan import plan_revision
-from harness.studio.translate.details import tool_call_label
+from harness.studio.translate.details import (
+    MODEL_SWITCH_LABEL,
+    MODEL_SWITCH_NOTE,
+    tool_call_label,
+)
 from harness.studio.translate.recording import (
     ExecutorRecord,
     RecordingExecutor,
@@ -40,6 +44,7 @@ from harness.studio.translate.recording import (
 from harness.studio.translate.translator import _RECOVERED, Translator
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
+from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import (
     ConversationState,
     land_component,
@@ -2232,6 +2237,70 @@ async def test_a_skill_read_keeps_the_reading_line_running_and_notes_itself_on_i
     ]
     assert len({f.step_id for f in frames if f.tool is None}) == 1
     assert "oda-measures" not in str([f.model_dump() for f in frames])
+
+
+_SWITCHED = ModelSwitched(model="gemini-3.8-flash", waited_s=10.0)
+
+
+@pytest.mark.parametrize(
+    ("response", "after"),
+    [
+        (
+            _event(types.Part(text="Kenya's"), partial=True),
+            ("Reading your question", StepStatus.COMPLETE, None),
+        ),
+        (
+            _event(types.Part(function_call=types.FunctionCall(id="n", name="get_skill", args={}))),
+            ("Reading your question", StepStatus.RUNNING, "reading a method note"),
+        ),
+        (
+            _event(types.Part(text="weighing the question", thought=True)),
+            ("Reading your question", StepStatus.RUNNING, ""),
+        ),
+    ],
+    ids=["answer text", "skill read", "thought alone"],
+)
+async def test_a_switch_to_the_fallback_model_notes_itself_on_the_running_line_until_it_answers(
+    response, after
+):
+    """The switch shows on the line the agent works under until the fallback
+    model's response arrives. Answer text closes the line, a skill read
+    notes itself in its place, and a response that leaves the line running
+    gives it its own detail back."""
+    translator = _translator()
+    opened = await _frames(translator, _status("Reading your question"))
+
+    noted = await translated(translator, _SWITCHED)
+    answered = await translated(translator, response)
+
+    assert _reading_lines(noted) == [
+        ("Reading your question", StepStatus.RUNNING, MODEL_SWITCH_NOTE)
+    ]
+    assert _reading_lines(answered) == [after]
+    assert {f.step_id for f in opened + noted + answered if f.event == "activity.step"} == {
+        opened[0].step_id
+    }
+
+
+async def test_a_switch_with_no_line_running_opens_one_that_the_answer_closes():
+    translator = _translator()
+
+    opened = await translated(translator, _SWITCHED)
+    answered = await _frames(translator, _event(types.Part(text="Kenya's"), partial=True))
+
+    assert _reading_lines(opened) == [(MODEL_SWITCH_LABEL, StepStatus.RUNNING, None)]
+    assert _reading_lines(answered) == [(MODEL_SWITCH_LABEL, StepStatus.COMPLETE, None)]
+
+
+async def test_a_switch_line_opened_with_no_line_running_ends_on_a_response_that_leaves_no_line():
+    translator = _translator()
+
+    await translated(translator, _SWITCHED)
+    answered = await _frames(
+        translator, _event(types.Part(text="weighing the question", thought=True))
+    )
+
+    assert _reading_lines(answered) == [(MODEL_SWITCH_LABEL, StepStatus.COMPLETE, None)]
 
 
 async def test_cards_the_agent_removed_reach_the_client_as_a_composition_update():

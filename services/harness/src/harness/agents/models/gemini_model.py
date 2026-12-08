@@ -5,7 +5,9 @@
 client whose streamed call is `harness.agents.models.gemini_wire.GeminiStream`. That
 call puts the request in one fixed form, sends it under the turn's budget, records
 its usage and how it ended on the call's span, and sends once more a call Gemini
-ended on a function call it could not parse. The planner adds its `before_request`
+ended on a function call it could not parse. A call whose first chunk comes too
+late goes to the budget's fallback model, as does the rest of the request
+(`GeminiModel.request_stream`). The planner adds its `before_request`
 and `after_response` hooks; the orchestrator's stream passes answer text on as it
 arrives, since the user reads it as it streams.
 """
@@ -54,7 +56,9 @@ def gemini_model(
     Returns:
         A `GeminiModel` on `GEMINI_PROFILE`, the profile
         `harness.agents.models.gemini_wire.in_canonical_form` expects, whose
-        streamed calls go through `GeminiStream`.
+        streamed calls go through `GeminiStream`. When `budget` names a
+        fallback model, a sibling `GeminiModel` for it on the same stream
+        takes the calls once the request is on the fallback.
     """
     stream = GeminiStream(
         client=client,
@@ -65,7 +69,14 @@ def gemini_model(
         passes_text=passes_text,
     )
     provider = GoogleProvider(client=wrapped_client(client, stream))
-    return GeminiModel(model_name, provider=provider, profile=GEMINI_PROFILE)
+    fallback = (
+        GeminiModel(budget.fallback_model, provider=provider, profile=GEMINI_PROFILE)
+        if budget is not None and budget.fallback_model is not None
+        else None
+    )
+    return GeminiModel(
+        model_name, provider=provider, profile=GEMINI_PROFILE, budget=budget, fallback=fallback
+    )
 
 
 __all__ = ["gemini_model"]

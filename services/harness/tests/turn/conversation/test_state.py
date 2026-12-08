@@ -32,8 +32,8 @@ import logging
 import ssl
 import time
 import typing
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -45,6 +45,7 @@ from common.service.logging import JSON_FIELDS
 from fastapi.responses import JSONResponse
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
+from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.plan import PlanRecord, RecordedIdentity
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import whole_unit_options, whole_units
@@ -57,7 +58,9 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.workflow import SelectedSource
 from harness.studio.answers import _answers_refusal, resume_answer
 from harness.studio.edit.decide import record_revision, refresh_block
+from harness.studio.translate.fatal import stream_fatal
 from harness.turn import segment
+from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation import digest as digest_
 from harness.turn.conversation import state as studio_state
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
@@ -2651,6 +2654,9 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     state.turn.user_message = "how much aid did Kenya receive?"
     state.turn.final_text = "Kenya received $1.2B in 2023."
     state.turn.recorded = True
+    state.turn.usage = TurnUsage(
+        trace_id="tr_seed", stop="turn_model_time_spent", fallback="gemini-3.8-flash"
+    )
     state.turn.components = [{"component_id": "cmp_1", "type": "line_chart", "action": "created"}]
     state.turn.plans = [_PLAN_JSON]
     state.turn.readings = [_READING_JSON]
@@ -2715,6 +2721,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.turn.user_message == state.turn.user_message
     assert loaded.turn.final_text == state.turn.final_text
     assert loaded.turn.recorded is True
+    assert loaded.turn.usage == state.turn.usage
     assert loaded.turn.components == state.turn.components
     assert loaded.turn.plans == [_PLAN_JSON]
     assert loaded.turn.readings == [_READING_JSON]
@@ -5031,6 +5038,36 @@ def test_source_constraints_survive_a_saved_alternative_definition(origin):
 # --- the `studio.turn` line and outcome of each turn close ------------------
 
 
+def _budget() -> TurnBudget:
+    return TurnBudget(
+        model_time_s=60.0,
+        model_calls_max=8,
+        wall_s=120.0,
+        first_chunk_s=10.0,
+        fallback_model="gemini-3.8-flash",
+    )
+
+
+def _cut_on_fallback() -> TurnBudget:
+    """A request's budget that switched to the fallback model, then closed a
+    call on its model time."""
+    budget = _budget()
+    budget.switch(waited_s=10.0)
+    budget.close(StopCode.TURN_MODEL_TIME_SPENT)
+    return budget
+
+
+@contextmanager
+def _request(budget: TurnBudget | None) -> Iterator[None]:
+    """Run the block as a request whose budget is `budget`
+    (`harness.turn.budget.current_turn_budget`)."""
+    token = current_turn_budget.set(budget)
+    try:
+        yield
+    finally:
+        current_turn_budget.reset(token)
+
+
 def _turn_log_lines(caplog, status: str | None = "closed") -> list[dict[str, Any]]:
     """The JSON fields of every `studio.turn` line logged with `status`, a
     close's by default and every line with `None`."""
@@ -5234,7 +5271,10 @@ async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_co
     for use, spec_id in [("fetched", "spec_a"), ("fetched", "spec_a"), ("drawn", "spec_b")]:
         state.note_spec_use(use, spec_id)
 
-    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
+    with (
+        caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"),
+        _request(_cut_on_fallback()),
+    ):
         state.close_turn(final_text="done", error="cancelled")
         state.close_turn(final_text="done again")
         assert _turn_log_lines(caplog, status=None) == []
@@ -5267,17 +5307,39 @@ async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_co
         "history_assigned_turn": None,
         "history_chain": None,
         "carried_tokens": None,
+        "stop": "turn_model_time_spent",
+        "fallback": "gemini-3.8-flash",
     }
+    (message,) = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("studio.turn ")
+    ]
+    assert message.endswith(" stop=turn_model_time_spent fallback=gemini-3.8-flash")
 
 
+@pytest.mark.parametrize(
+    ("close", "error", "response"),
+    [
+        pytest.param(
+            lambda state: state.close_turn(final_text="done"), None, "done", id="closed-on-reply"
+        ),
+        pytest.param(
+            lambda state: stream_fatal(state, RuntimeError("boom")),
+            "capability_unavailable",
+            "Here is a plan.",
+            id="stream-fatal",
+        ),
+    ],
+)
 async def test_a_pause_line_comes_from_the_pause_alone_and_a_close_beside_it_writes_its_own(
-    new_store, monkeypatch, caplog
+    new_store, monkeypatch, caplog, close, error, response
 ) -> None:
     """A Studio write that stores an interrupt the turn waits on writes no
     `paused` line: the turn's cursor write does, through
     `write_pause_line`, with the text streamed so far. The closing write of
     a turn that closes with an interrupt stored writes the close's line
-    alone."""
+    alone. Each line names the stop and fallback of the request that wrote
+    it, here a pause cut on its model time after a switch and a next request
+    that ran clean, whichever path closes the turn."""
     written = _spy_outcomes(monkeypatch)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
@@ -5291,20 +5353,41 @@ async def test_a_pause_line_comes_from_the_pause_alone_and_a_close_beside_it_wri
         state.pending["int_1"] = _pending()
         await store.save("principal", CONVERSATION)
         assert _turn_log_lines(caplog, status=None) == []
-        turn_lines.write_pause_line(CONVERSATION, state)
+        with _request(_cut_on_fallback()):
+            turn_lines.write_pause_line(CONVERSATION, state)
         state.pending["int_2"] = _pending()
-        state.close_turn(final_text="done")
+        with _request(_budget()):
+            close(state)
         await store.close_segment("principal", CONVERSATION, segment_id)
 
     lines = _turn_log_lines(caplog, status=None)
     assert [(line["status"], line["trace_id"], line["error"]) for line in lines] == [
         ("paused", state.trace_id, None),
-        ("closed", state.trace_id, None),
+        ("closed", state.trace_id, error),
+    ]
+    assert [(line["stop"], line["fallback"]) for line in lines] == [
+        ("turn_model_time_spent", "gemini-3.8-flash"),
+        (None, None),
     ]
     assert [(w["paused"], w["response"]) for w in written] == [
         (True, "Here is a plan."),
-        (False, "done"),
+        (False, response),
     ]
+
+
+def test_a_close_with_no_budget_keeps_the_stop_and_fallback_an_earlier_request_set() -> None:
+    """A close that ran no model call (a stored record, an abandoned claim) has
+    no budget and leaves both as they were. A request with a budget overwrites
+    both, clean or not."""
+    usage = TurnUsage()
+    usage.note_budget(_cut_on_fallback())
+    usage.note_budget(None)
+
+    assert (usage.stop, usage.fallback) == ("turn_model_time_spent", "gemini-3.8-flash")
+
+    usage.note_budget(_budget())
+
+    assert (usage.stop, usage.fallback) == (None, None)
 
 
 async def test_a_save_whose_write_raises_logs_no_line(new_store, monkeypatch, caplog) -> None:

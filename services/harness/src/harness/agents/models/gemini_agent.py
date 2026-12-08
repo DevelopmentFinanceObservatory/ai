@@ -18,7 +18,16 @@ from __future__ import annotations
 
 import base64
 import sys
-from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Mapping,
+    MutableMapping,
+    Sequence,
+)
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from typing import Any, cast, override
 
@@ -39,13 +48,18 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models import _FrameworkNote
+from pydantic_ai.models import ModelRequestParameters, StreamedResponse, _FrameworkNote
 from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.profiles import ModelProfileSpec
 from pydantic_ai.profiles.google import GoogleModelProfile
+from pydantic_ai.providers import Provider
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import UsageLimits
 
 from harness.agents.models.gemini_wire import CLIENT_CALL_ID_PREFIX, NO_PARAMETERS
 from harness.pipeline.surface.tool_surface import TransientFaultError
+from harness.turn.budget import FirstChunkLate, TurnBudget
 
 # The harness's changes to Gemini's profile, which `GoogleModel(profile=...)`
 # merges over the provider's own. Declarations are sent as given (no JSON schema
@@ -76,7 +90,74 @@ class GeminiModel(GoogleModel):
     A note on a tool result names the call by its id, unless the id is one the
     harness made (`harness.agents.models.gemini_wire.client_call_id`), which the
     wire strips from the contents. Such a note names the tool alone.
+
+    `fallback` is the model a call goes to once `budget` is on its fallback
+    (`harness.turn.budget.TurnBudget.on_fallback`). A call whose first chunk
+    comes too late raises `harness.turn.budget.FirstChunkLate` before any chunk
+    reached Pydantic AI, and `request_stream` sends the same messages to
+    `fallback`, as does every later call in the request.
+
+    Gemini refuses a thought signature another model made, and a first function
+    call with none. Each response another model produced (its `model_name` is
+    not this model's) is sent with no signature and none of its thought
+    summaries (`unsigned_response`), so Pydantic AI gives its first function
+    call the documented dummy signature. The messages themselves are left
+    signed, so a later call to the model that made a response sends its
+    signatures.
     """
+
+    def __init__(
+        self,
+        model_name: str,
+        *,
+        provider: Provider[Any],
+        profile: ModelProfileSpec | None = None,
+        budget: TurnBudget | None = None,
+        fallback: GeminiModel | None = None,
+    ) -> None:
+        super().__init__(model_name, provider=provider, profile=profile)
+        self.budget = budget
+        self.fallback = fallback
+
+    @override
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        # `FirstChunkLate` is caught only while the stream opens, which is when
+        # `GoogleModel` waits for the first chunk.
+        args = (messages, model_settings, model_request_parameters, run_context)
+        async with AsyncExitStack() as stack:
+            if self.fallback is not None and self.budget is not None and self.budget.on_fallback:
+                stream = await stack.enter_async_context(self.fallback.request_stream(*args))
+            else:
+                try:
+                    stream = await stack.enter_async_context(super().request_stream(*args))
+                except FirstChunkLate:
+                    if self.fallback is None:
+                        raise
+                    stream = await stack.enter_async_context(self.fallback.request_stream(*args))
+            yield stream
+
+    @override
+    async def _map_messages(
+        self,
+        messages: list[ModelMessage],
+        model_request_parameters: ModelRequestParameters,
+    ) -> tuple[types.ContentDict | None, list[types.ContentUnionDict]]:
+        return await super()._map_messages(
+            [
+                without_unsigned_thoughts(unsigned_response(message))
+                if isinstance(message, ModelResponse) and message.model_name != self.model_name
+                else message
+                for message in messages
+            ],
+            model_request_parameters,
+        )
 
     @override
     async def _map_model_request(
@@ -289,6 +370,31 @@ def without_unsigned_thoughts(response: ModelResponse) -> ModelResponse:
     return replace(response, parts=kept)
 
 
+def unsigned_response(response: ModelResponse) -> ModelResponse:
+    """`response` with no thought signature, less each text part that only
+    carried one.
+
+    Gemini's guidance for history from another model is to send it with no
+    signatures. Pydantic AI then gives each response's first function call the
+    documented dummy signature, and `without_unsigned_thoughts` drops the
+    thought summaries, which are unsigned after this.
+    """
+    parts: list[ModelResponsePart] = []
+    for part in response.parts:
+        if isinstance(part, TextPart) and not part.content:
+            continue
+        details = {
+            key: value
+            for key, value in (part.provider_details or {}).items()
+            if key != "thought_signature"
+        }
+        unsigned = replace(part, provider_details=details or None)
+        if isinstance(unsigned, ThinkingPart):
+            unsigned = replace(unsigned, signature=None)
+        parts.append(unsigned)
+    return replace(response, parts=parts)
+
+
 def _unsigned_thought(part: ModelResponsePart) -> bool:
     return isinstance(part, ThinkingPart) and not _signature(part)
 
@@ -350,5 +456,6 @@ __all__ = [
     "replayed_history",
     "response_parts",
     "tool_not_found",
+    "unsigned_response",
     "without_unsigned_thoughts",
 ]

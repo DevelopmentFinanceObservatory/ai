@@ -5,9 +5,12 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from harness.settings import StudioHistory
+
+if TYPE_CHECKING:
+    from harness.turn.budget import TurnBudget
 
 # The message, and the `event` field, of the log line `StudioStore` writes
 # for each turn close and each pause one of its writes commits.
@@ -74,6 +77,12 @@ class TurnUsage:
     It is `None` on a `digest` turn and on a turn that opened no orchestrator,
     such as an Edit Card or a card change (`apply_change`, `apply_unit`).
     Each is `None` where the turn recorded none.
+
+    `stop` and `fallback` describe the request that wrote the line
+    (`note_budget`): the code of the budget bound that closed one of its
+    model calls (`harness.cards.plan_card.sentence_tables.StopCode`), and the
+    fallback model it switched to after a call missed its first-chunk deadline.
+    Each is `None` when that request had none.
     """
 
     trace_id: str | None = None
@@ -92,6 +101,8 @@ class TurnUsage:
     history_assigned_turn: int | None = None
     history_chain: str | None = None
     carried_tokens: int | None = None
+    stop: str | None = None
+    fallback: str | None = None
 
     @property
     def user_id(self) -> str | None:
@@ -114,6 +125,17 @@ class TurnUsage:
             "history_mode": self.history_mode,
         }
         return {key: value for key, value in metadata.items() if value}
+
+    def note_budget(self, budget: TurnBudget | None) -> None:
+        """Set `stop` and `fallback` from `budget`, the request about to
+        write the turn's line, replacing any value an earlier request of the
+        turn set. With no budget (a close that ran no model call) they keep
+        their values."""
+        if budget is None:
+            return
+        closed = budget.closed
+        self.stop = str(closed["code"]) if closed is not None else None
+        self.fallback = budget.fallback_model if budget.on_fallback else None
 
     def copy(self) -> TurnUsage:
         """A copy whose spec lists are lists of their own."""

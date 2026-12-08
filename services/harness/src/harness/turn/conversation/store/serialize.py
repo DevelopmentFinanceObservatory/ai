@@ -872,6 +872,8 @@ def turn_usage(value: Any, *, trace_id: str | None) -> TurnUsage:
         history_assigned_turn=number("history_assigned_turn"),
         history_chain=text("history_chain"),
         carried_tokens=number("carried_tokens"),
+        stop=text("stop"),
+        fallback=text("fallback"),
     )
 
 

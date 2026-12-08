@@ -306,6 +306,9 @@ async def test_a_model_call_in_shared_work_writes_no_line() -> None:
         # The first send stalls before any chunk, so it reported no usage, and
         # the send that replaces it reports its own.
         ("first-chunk-resend", [2]),
+        # The same stall with a fallback model set. The call goes to the
+        # fallback, whose line names it.
+        ("first-chunk-fallback", [2]),
         # The stream fails after a chunk that reported usage.
         ("stream-error", [1]),
         # A Stop cancels the call while the stream waits after a chunk that
@@ -337,7 +340,8 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
                 reply(text_part("Accra"), usage=_usage(2)),
             ]
         )
-        budget = budget_with(first_chunk_s=0.05)
+        fallback = "gemini-3.8-flash" if bound == "first-chunk-fallback" else None
+        budget = budget_with(first_chunk_s=0.05, fallback_model=fallback)
     after = After()
     model = (
         gemini_model(
@@ -369,6 +373,8 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
         await pai(model)
 
     assert [(call.role, call.usage) for call in heard] == [(role, _usage(n)) for n in expected]
+    served = "gemini-3.8-flash" if bound == "first-chunk-fallback" else "gemini-test"
+    assert [call.model for call in heard] == [served] * len(expected)
     if role == "planner" and bound not in ("stream-error", "stop"):
         assert [usage for _, usage in after.calls if usage is not None] == [
             call.usage for call in heard

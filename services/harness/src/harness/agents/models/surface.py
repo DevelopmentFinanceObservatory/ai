@@ -1,11 +1,15 @@
 """The model Studio's agents run on, and the surface each model call names.
 
-Studio's agents run on one model, `STUDIO_MODEL`. The orchestrator's and the
+Studio's agents run on one model, `STUDIO_MODEL`, and fall back to one other,
+`STUDIO_FALLBACK_MODEL`, when a model call is late (`harness.turn.budget`).
+The orchestrator's and the
 planner's instructions, the orchestrator's tool descriptions
 (`harness.agents.orchestrator.declarations`) and the wording of some tool
 results and referrals are written for it and evaluated on it.
 `harness.server.create_app` refuses to start when `MODEL_NAME` or
-`PLANNER_MODEL_NAME` names another model (`check_studio_models`).
+`PLANNER_MODEL_NAME` names another model, or when the `STUDIO_FALLBACK_MODEL`
+environment setting names a model other than the constant of that name
+(`check_studio_models`).
 
 Each model call's span names the surface it was sent
 (`surface_fingerprint`).
@@ -16,11 +20,14 @@ from __future__ import annotations
 import hashlib
 import re
 
-from harness.settings import StudioHistory
+from harness.settings import Settings, StudioHistory
 
 # The model Studio's orchestrator, planner and Edit Card run on, by the name the
 # developer API takes (`resolved_model_name`).
 STUDIO_MODEL = "gemini-4-hydrogen"
+
+# The model a late call to `STUDIO_MODEL` is resent to, by the same name.
+STUDIO_FALLBACK_MODEL = "gemini-3.8-flash"
 
 # The names Gemini serves: its own models, Gemma 4 and later, the model
 # optimizer, a fine-tuned Vertex AI endpoint and a Vertex AI Gemini resource
@@ -53,7 +60,8 @@ class ModelNameRefusedError(RuntimeError):
 
 
 class SurfaceRefusedError(RuntimeError):
-    """A model setting names a model other than `STUDIO_MODEL`."""
+    """A model setting names a model other than `STUDIO_MODEL`, or a fallback
+    other than `STUDIO_FALLBACK_MODEL`."""
 
 
 def resolved_model_name(name: str, *, setting: str = "MODEL_NAME") -> str:
@@ -85,13 +93,28 @@ def resolved_model_name(name: str, *, setting: str = "MODEL_NAME") -> str:
     return resolved
 
 
-def check_studio_models(*, model_name: str, planner_model_name: str) -> None:
-    """Refuse an orchestrator `model_name` or planner `planner_model_name` other
-    than `STUDIO_MODEL`.
+def resolved_fallback_model(settings: Settings) -> str | None:
+    """The fallback model `settings` names as the developer API takes it, or
+    None when the fallback is off.
 
     Raises:
-        ModelNameRefusedError: Either names no model the developer API serves.
-        SurfaceRefusedError: Either names a model other than `STUDIO_MODEL`.
+        ModelNameRefusedError: The name names no model the developer API serves.
+    """
+    if settings.studio_fallback_model is None:
+        return None
+    return resolved_model_name(settings.studio_fallback_model, setting="STUDIO_FALLBACK_MODEL")
+
+
+def check_studio_models(
+    *, model_name: str, planner_model_name: str, fallback_model_name: str | None
+) -> None:
+    """Refuse an orchestrator `model_name` or planner `planner_model_name` other
+    than `STUDIO_MODEL`, and a `fallback_model_name` other than
+    `STUDIO_FALLBACK_MODEL`. None switches the fallback off and passes.
+
+    Raises:
+        ModelNameRefusedError: A name names no model the developer API serves.
+        SurfaceRefusedError: A name names the wrong model.
     """
     for setting, name in (("MODEL_NAME", model_name), ("PLANNER_MODEL_NAME", planner_model_name)):
         if resolved_model_name(name, setting=setting) != STUDIO_MODEL:
@@ -99,6 +122,14 @@ def check_studio_models(*, model_name: str, planner_model_name: str) -> None:
                 f"{setting} {name!r} names a model Studio's texts were not written for. "
                 f"Studio runs {STUDIO_MODEL}."
             )
+    if fallback_model_name is None:
+        return
+    setting = "STUDIO_FALLBACK_MODEL"
+    if resolved_model_name(fallback_model_name, setting=setting) != STUDIO_FALLBACK_MODEL:
+        raise SurfaceRefusedError(
+            f"{setting} {fallback_model_name!r} names a model Studio's texts were not "
+            f"written for. Studio falls back to {STUDIO_FALLBACK_MODEL}."
+        )
 
 
 def surface_fingerprint(
@@ -123,11 +154,13 @@ def _short_sha(text: str) -> str:
 
 
 __all__ = [
+    "STUDIO_FALLBACK_MODEL",
     "STUDIO_MODEL",
     "ModelNameRefusedError",
     "SurfaceRefusedError",
     "check_studio_models",
     "gemini_model_name",
+    "resolved_fallback_model",
     "resolved_model_name",
     "surface_fingerprint",
 ]

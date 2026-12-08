@@ -476,7 +476,7 @@ async def served_run(
             while True:
                 # Each request of the entry runs under a budget of its own, as each
                 # request of a served turn does.
-                budgets.append(TurnBudget.from_settings(Settings()))
+                budgets.append(TurnBudget.from_settings(Settings(), fallback_model=None))
                 probe.next_request()
                 budget = current_turn_budget.set(budgets[-1])
                 identities = current_recorded_identity.set(conversation.recorded_identity)

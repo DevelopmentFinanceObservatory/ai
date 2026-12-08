@@ -509,12 +509,14 @@ def _logged(translate: Translate, log: Log) -> Translate:
 
 def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) -> FastAPI:
     """The studio for one case, its conversations and turns stored on `engine`."""
-    settings = Settings()
+    # No fallback: a scripted call never waits, and a run answers on the one model.
+    settings = Settings(studio_fallback_model=None)
     # The scripted agents read the texts written for the one model the served
     # harness runs (`harness.agents.models.surface`).
     check_studio_models(
         model_name=settings.model_name,
         planner_model_name=AgentSettings().planner_model_name,
+        fallback_model_name=None,
     )
     stated_scope = build_stated_scope_reader(settings)
     orchestrator_genai = scripted_client(

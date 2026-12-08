@@ -5,7 +5,11 @@ The translator reads the events a turn segment emits
 (`harness.turn.events`: a node done, the turn paused, the turn failed) and
 the graph's nodes' (`harness.agents.host.events`). A pause carries its kind and
 payload, which is everything `plan.proposed` / `elicitation.request` need,
-and the wire interrupt id the loop minted for it.
+and the wire interrupt id the loop minted for it. The request's budget emits
+one more (`harness.turn.budget.ModelSwitched`) when a model call misses its
+first-chunk deadline and the request switches to the fallback model. The
+running status line notes it until that model's response arrives, or a line
+opens to say it when none runs.
 
 Tool-call progress (`activity.step`, `component.created`) comes from the
 `RecordingExecutor` wrapper around the injected executor and the
@@ -87,6 +91,8 @@ from harness.studio.translate.closing import closing_frames
 from harness.studio.translate.details import (
     CHART_TYPES,
     LINE_DETAIL_CAP,
+    MODEL_SWITCH_LABEL,
+    MODEL_SWITCH_NOTE,
     READING_ABOUT_DFO,
     READING_CANVAS,
     READING_DFO_HOLDINGS,
@@ -133,6 +139,7 @@ from harness.studio.translate.retries import (
 )
 from harness.tools.call import HANDED_OFF
 from harness.tools.charts import cut_cards
+from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
     land_component as state_land_component,
@@ -213,8 +220,9 @@ class _StatusLine:
     note: str | None = None
 
 
-# The events a turn segment emits: the loop's own and the graph's nodes'.
-type SegmentEvent = GraphEvent | TurnEvent
+# The events a turn segment emits: the loop's own, the graph's nodes' and the
+# request budget's switch to the fallback model.
+type SegmentEvent = GraphEvent | TurnEvent | ModelSwitched
 
 # How many records each recorder held for the conversation when an event was
 # emitted, the executor's and the surface's (`None` with no surface), or
@@ -469,6 +477,9 @@ class Translator:
                 frames.extend(self._agent_text(text))
             case ModelResponded(parts=parts):
                 frames.extend(self._agent_response(parts))
+                frames.extend(self._end_switch_note())
+            case ModelSwitched():
+                frames.extend(self._model_switched())
             case _:
                 frames.extend(self._plan_path_frames(event))
         return frames
@@ -492,6 +503,7 @@ class Translator:
                     if call.name in _PLAN_CALLS and place != runs:
                         continue
                     frames.extend(self._planner_call_status(call.name or ""))
+                frames.extend(self._end_switch_note())
             case PlannerAnswers(answers=answers, state=state, ended=ended):
                 runs = _running_plan_call([answer.name or "" for answer in answers])
                 for place, answer in enumerate(answers):
@@ -731,6 +743,28 @@ class Translator:
             return []
         self._status.note = None
         return [self._status_frame(self._status.detail or "")]
+
+    def _model_switched(self) -> list[ActivityStep]:
+        """Say on the running status line that the request switched to a faster
+        model (`MODEL_SWITCH_NOTE`), or open a line saying so
+        (`MODEL_SWITCH_LABEL`) when none runs. The note stays until the
+        fallback model's response arrives (`_end_switch_note`)."""
+        if self._status is None:
+            return self._open_status(MODEL_SWITCH_LABEL)
+        return self._note_status(MODEL_SWITCH_NOTE)
+
+    def _end_switch_note(self) -> list[ActivityStep]:
+        """End the switch's status when a model response arrives. A line
+        carrying `MODEL_SWITCH_NOTE` gets its own detail back, and the line
+        the switch opened (`MODEL_SWITCH_LABEL`) is completed. A line that is
+        closed or carries another note has nothing to end."""
+        if self._status is None:
+            return []
+        if self._status.label == MODEL_SWITCH_LABEL:
+            return self._close_status()
+        if self._status.note != MODEL_SWITCH_NOTE:
+            return []
+        return self._end_note()
 
     def _status_frame(self, detail: str) -> ActivityStep:
         assert self._status is not None
