@@ -70,7 +70,8 @@ class ThreadCalls:
 
     async def close(self, *, until: float) -> int:
         """Refuse new calls, let queued ones run, and wait for every held call until
-        `until` on the running loop's clock. Returns how many still run then."""
+        `until` on the running loop's clock. Returns how many still run then. A call that
+        still runs then and fails later is logged at WARNING on the store's logger."""
         with self._lock:
             self._closing = True
             held = list(self._held)
@@ -92,4 +93,16 @@ class ThreadCalls:
         for ended in done:
             if not ended.cancelled():
                 ended.exception()
+        # No caller is left to read how a call still running ends: read it, and log a
+        # failure, as it ends.
+        for running in left:
+            running.add_done_callback(self._ended_late)
         return len(left)
+
+    def _ended_late(self, future: asyncio.Future[Any]) -> None:
+        if not future.cancelled() and (exc := future.exception()) is not None:
+            self._logger.warning(
+                "%s: a call on a worker thread failed after the shutdown deadline",
+                self._name,
+                exc_info=exc,
+            )
