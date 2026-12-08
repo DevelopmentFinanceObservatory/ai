@@ -13,27 +13,23 @@ from typing import Any
 import httpx2
 import pytest
 from data_mcp.skills.client import frontmatter_block
+from data_mcp.skills.client import skill_entry as data_mcp_skill_entry
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
-from harness.public_mcp.catalogue import GLOSS, Catalogue, read_catalogue
+from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.combined import CHILDREN
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.skill.generate import (
     DESCRIPTION,
     DESCRIPTION_MAX_CHARS,
+    FRONTMATTER,
     OPERATIONS_FILE,
     SkillBundle,
     build_skill,
     fill,
     worked_plans,
 )
-from harness.public_mcp.skill.serve import (
-    MAX_AGE_S,
-    SOURCE_SKILL_SHADOWED,
-    SOURCE_SKILLS_UNAVAILABLE,
-    DfoSkill,
-    get_dfo_skill,
-)
+from harness.public_mcp.skill.serve import SOURCE_SKILL_SHADOWED, DfoSkill
 from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.server import create_app
 from harness.settings import Settings
@@ -53,8 +49,6 @@ from ...support.public_mcp.public_mcp_skills import (
     extension_request,
     skill_entry,
     skills_api,
-    skills_building,
-    skills_unmounted,
     skills_upstream,
 )
 
@@ -106,10 +100,9 @@ async def test_a_plan_reading_a_bare_spec_id_would_fail_the_same_check(
     ]
 
 
-async def test_the_operation_tables_are_the_catalogues(
+async def test_the_operation_signatures_are_the_catalogues(
     catalogue: Catalogue, bundle: SkillBundle
 ) -> None:
-    rows = re.findall(r"^\| `(\w+)` \| (.+) \|$", bundle.main.text, re.MULTILINE)
     operations = bundle.file(OPERATIONS_FILE)
     assert operations is not None
     signatures = next(
@@ -118,17 +111,35 @@ async def test_the_operation_tables_are_the_catalogues(
         if block.startswith("filter(")
     )
 
-    assert rows == [(op, GLOSS[op]) for op in catalogue.ops]
-    assert [op for op, _ in rows] == catalogue.run_steps_schema()["properties"]["steps"]["items"][
-        "properties"
-    ]["op"]["enum"]
     assert signatures == [catalogue.signature(op) for op in catalogue.ops]
+    assert (
+        list(catalogue.ops)
+        == catalogue.run_steps_schema()["properties"]["steps"]["items"]["properties"]["op"]["enum"]
+    )
     assert catalogue.types_line() in operations.text
+
+
+# `SKILL.md` as served, pinned so a change to its prose or front matter is deliberate.
+_SKILL_MD_DIGEST = "sha256:0052c0e012e5073845c3639ef4217ecb66c62fea07987d3a66fba5972422ac75"
+_SKILL_MD_MAX_CHARS = 1600
+
+
+async def test_skill_md_is_its_pinned_prose_and_its_front_matter_parses(
+    bundle: SkillBundle,
+) -> None:
+    """`SKILL.md` stays short, names no generated part, and reads as data-mcp's skill
+    helpers read a Skills API skill's front matter."""
+    without_chart = build_skill(await read_catalogue(CHILDREN, shape=public_tool, chart=None))
+
+    assert len(bundle.main.text) < _SKILL_MD_MAX_CHARS
+    assert bundle.main.digest == _SKILL_MD_DIGEST
+    assert without_chart.main == bundle.main
+    assert data_mcp_skill_entry(bundle.as_skill())["frontmatter"] == FRONTMATTER
 
 
 def test_the_description_fits_a_digest_and_heads_skill_md(bundle: SkillBundle) -> None:
     assert len(DESCRIPTION) <= DESCRIPTION_MAX_CHARS
-    assert f"\ndescription: {DESCRIPTION}\n" in bundle.main.text.split("\n---\n", 1)[0]
+    assert f"\ndescription: {json.dumps(DESCRIPTION)}\n" in bundle.main.text.split("\n---\n", 1)[0]
     assert '\n  dfo-advertised: "true"\n' in bundle.main.text
 
 
@@ -269,73 +280,22 @@ async def test_every_read_of_the_skill_serves_the_same_text(
     assert envelope_of(missing)["code"] == "skill_resource_not_found"
 
 
-_INDEX_HEAD = "the digest is current."
-
-
-def _index(loaded: str) -> list[str]:
-    """The source-skill index lines of `get_skill`'s answer for the `dfo` skill."""
-    section = loaded.split(_INDEX_HEAD, 1)[1].split("\n\nFiles in this skill", 1)[0]
-    return section.strip().splitlines()
-
-
-async def _loaded(skill: DfoSkill) -> str:
-    result = await get_dfo_skill(skill, {"skill_id": "dfo"})
-    assert not result.is_error
-    [text, *_] = result.content
-    assert isinstance(text, mt.TextContent)
-    return text.text
-
-
-def _skills_unlisted(request: httpx2.Request) -> httpx2.Response:
-    """A Skills API whose listing names no skill."""
-    return httpx2.Response(200, json={"skills": [], "warnings": []})
-
-
-async def test_the_source_skill_index_is_read_again_once_a_build_is_max_age_old(
+async def test_the_skill_is_built_again_when_the_server_reads_a_new_catalogue(
     catalogue: Catalogue,
 ) -> None:
-    """The Skills API's listing changes without a deploy, so a build is kept only as
-    long as a `skills/list` caller may keep the entry; an outage then keeps it."""
-    now = [0.0]
+    """A restart reads the catalogue again, as with or without `chart`, and the skill's
+    reference follows it."""
+    without_chart = await read_catalogue(CHILDREN, shape=public_tool, chart=None)
+    read = [catalogue]
 
-    async def read() -> Catalogue:
-        return catalogue
+    async def current() -> Catalogue:
+        return read[0]
 
-    skill = DfoSkill(catalogue=read, clock=lambda: now[0])
-    with skills_upstream(skills_api):
-        first = await _loaded(skill)
-    with skills_upstream(skills_building):
-        now[0] = MAX_AGE_S - 1
-        kept = await _loaded(skill)
-    with skills_upstream(_skills_unlisted):
-        now[0] = MAX_AGE_S
-        reread = await _loaded(skill)
+    skill = DfoSkill(catalogue=current)
+    first = await skill.bundle()
+    kept = await skill.bundle()
+    read[0] = without_chart
+    rebuilt = await skill.bundle()
 
-    assert _index(first) == _index(kept) == ["- `oda-concepts`: Core ODA concepts."]
-    assert _index(reread) == []
-
-
-@pytest.mark.parametrize("outage", [skills_building, skills_unmounted])
-async def test_the_source_skill_index_is_the_skills_api_listing_and_an_outage_drops_it(
-    catalogue: Catalogue,
-    outage: Callable[..., Any],
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The index names each skill of the Skills API's listing that search can name
-    (`SkillSummary.searchable`), by the first sentence of its description. While the listing is unavailable, each read serves the skill without
-    the index and logs one warning; the next read after it answers has the index."""
-
-    async def read() -> Catalogue:
-        return catalogue
-
-    skill = DfoSkill(catalogue=read)
-    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.skill.serve"):
-        with skills_upstream(outage):
-            down = await _loaded(skill)
-        warned = [r.getMessage() for r in caplog.records if r.name.endswith("skill.serve")]
-        with skills_upstream(skills_api):
-            up = await _loaded(skill)
-
-    assert warned == [SOURCE_SKILLS_UNAVAILABLE]
-    assert _index(down) == []
-    assert _index(up) == ["- `oda-concepts`: Core ODA concepts."]
+    assert kept is first
+    assert rebuilt == build_skill(without_chart) != first

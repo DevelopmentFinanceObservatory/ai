@@ -1,27 +1,22 @@
 """Build the `dfo` skill from its prose templates and the `/mcp` catalogue.
 
-The templates (`template/SKILL.md.in`, `template/references/operations.md.in`) hold the
-prose. Every part that states the surface is generated from the code that serves it,
-so the skill cannot drift from it:
+`SKILL.md` is its front matter (`frontmatter_block`, from `FRONTMATTER`) and the prose of
+`template/SKILL.md.in`, which names no generated part. `references/operations.md` is
+`template/references/operations.md.in` with every part that states the surface generated
+from the code that serves it, so the reference cannot drift from it:
 
-- the tool signatures, from the catalogue's mounted tools and its `run_steps`, `chart`
-  and `describe` schemas (`harness.public_mcp.catalogue.Catalogue`);
-- the operation table and the signature block, one row and one line per op, in the
-  catalogue's op order, with its gloss and signature, and its types line;
+- the signature block, one line per op in the catalogue's op order, with its gloss and
+  signature, and its types line (`harness.public_mcp.catalogue.Catalogue`);
 - the role words the macros take, from `harness.public_mcp.ops.roles.ROLE_WORDS`;
 - the plan limits, from `harness.public_mcp.tools.steps.run` and the `run_steps` schema;
 - the chart recipes, from the `chart` schema's recipe description;
 - the worked plans (`worked_plans`), each a `run_steps` argument object that
-  `harness.public_mcp.tools.steps.validate.validate_plan` accepts;
-- the source-skill index, one line per skill of the Skills API's listing that search
-  can name (`SkillSummary.searchable`, `source_skill_lines`), where `skills/list` names
-  the advertised ones. Without a listing the skill has no index.
+  `harness.public_mcp.tools.steps.validate.validate_plan` accepts.
 
 A template names each generated part as `{{name}}`. `fill` refuses a template that
 names a part no value fills, or leaves a value unused, so a renamed part fails the
-build. The skill is built on its first read, from the catalogue the server reads then
-and the Skills API's listing, and again once that build is `MAX_AGE_S` old
-(`harness.public_mcp.skill.serve.DfoSkill`).
+build. The skill is built on its first read from the catalogue the server reads then,
+and again when the server reads a new catalogue (`harness.public_mcp.skill.serve.DfoSkill`).
 """
 
 from __future__ import annotations
@@ -29,38 +24,26 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cached_property
 from importlib import resources
 from typing import Any
 
-from data_mcp.skills.client import SKILL_MAIN_FILE, Skill, SkillFile, SkillSummary
+from data_mcp.skills.client import SKILL_MAIN_FILE, Skill, SkillFile
 
-from harness.public_mcp.catalogue import (
-    CHART,
-    DESCRIBE,
-    DESCRIBE_SCHEMA,
-    GLOSS,
-    MAX_DESCRIBE_IDS,
-    PASSTHROUGH_TOOLS,
-    TOOL_ORDER,
-    Catalogue,
-    first_sentence,
-    signature,
-    trim,
-)
+from harness.public_mcp.catalogue import CHART, MAX_DESCRIBE_IDS, Catalogue
 from harness.public_mcp.ops.roles import ROLE_WORDS
 from harness.public_mcp.tools.steps.run import CONCURRENCY, DEFAULT_DEADLINE_S
-from harness.public_mcp.tools.steps.validate import FRAME_ARGUMENTS, RUN_STEPS
+from harness.public_mcp.tools.steps.validate import FRAME_ARGUMENTS
 
 SKILL_ID = "dfo"
 OPERATIONS_FILE = "references/operations.md"
 # A digest keeps a skill's description to this many characters.
 DESCRIPTION_MAX_CHARS = 160
 DESCRIPTION = (
-    "How the Development Finance Observatory's tools fit together, from search to a "
-    "cited figure and chart, with ids, digests, plans and source skills."
+    "How to answer development-finance questions with DFO's tools, covering what DFO "
+    "holds, which figures to quote, and when to load a source skill."
 )
 FRONTMATTER: dict[str, Any] = {
     "name": SKILL_ID,
@@ -128,17 +111,12 @@ class SkillBundle:
         )
 
 
-def build_skill(
-    catalogue: Catalogue, *, source_skills: Sequence[SkillSummary] | None = None
-) -> SkillBundle:
-    """The `dfo` skill over `catalogue`, indexing `source_skills`; with `None`, the skill
-    has no source-skill index.
+def build_skill(catalogue: Catalogue) -> SkillBundle:
+    """The `dfo` skill over `catalogue`.
 
-    Raises `ValueError` when a template and the generated parts disagree, or a worked
-    plan's frame placeholder is malformed."""
-    parts = generated_parts(catalogue, source_skills=source_skills)
-    main = frontmatter_block() + fill(_template(SKILL_MAIN_FILE), parts[SKILL_MAIN_FILE])
-    operations = fill(_template(OPERATIONS_FILE), parts[OPERATIONS_FILE])
+    Raises `ValueError` when a template and the generated parts disagree."""
+    main = frontmatter_block() + fill(_template(SKILL_MAIN_FILE), {})
+    operations = fill(_template(OPERATIONS_FILE), operations_parts(catalogue))
     return SkillBundle(
         files=(BundleFile(SKILL_MAIN_FILE, main), BundleFile(OPERATIONS_FILE, operations))
     )
@@ -150,7 +128,8 @@ def frontmatter_block() -> str:
     lines = [
         "---",
         f"name: {FRONTMATTER['name']}",
-        f"description: {FRONTMATTER['description']}",
+        # Quoted, so a description holding ": " stays one YAML string.
+        f"description: {json.dumps(FRONTMATTER['description'])}",
         f"license: {FRONTMATTER['license']}",
         "metadata:",
         *(f"  {key}: {json.dumps(value)}" for key, value in metadata.items()),
@@ -174,77 +153,26 @@ def fill(template: str, values: Mapping[str, str]) -> str:
     return _PART.sub(lambda match: values[match.group(1)], template)
 
 
-def generated_parts(
-    catalogue: Catalogue, *, source_skills: Sequence[SkillSummary] | None = None
-) -> dict[str, dict[str, str]]:
-    """Every generated part of each file, by the name its template gives it."""
-    index = source_skill_lines(source_skills or ())
-    plans = worked_plans()
+def operations_parts(catalogue: Catalogue) -> dict[str, str]:
+    """Every generated part of `references/operations.md`, by the name its template
+    gives it."""
     steps_schema = catalogue.run_steps_schema()["properties"]["steps"]
     # With no `chart` op the recipes part is empty.
     chart = catalogue.schemas.get(CHART)
     recipes = chart["properties"]["recipe"]["description"] if chart is not None else ""
     return {
-        SKILL_MAIN_FILE: {
-            "tools": "\n".join(tool_lines(catalogue)),
-            "max_steps": str(steps_schema["maxItems"]),
-            "ops_table": "\n".join(f"| `{op}` | {gloss} |" for op, gloss in ops_table(catalogue)),
-            "source_skill_index": "\n\n" + "\n".join(index) if index else "",
-        },
-        OPERATIONS_FILE: {
-            "max_steps": str(steps_schema["maxItems"]),
-            "step_id_pattern": steps_schema["items"]["properties"]["id"]["pattern"],
-            "frame_arguments": "`, `".join(FRAME_ARGUMENTS),
-            "concurrency": str(CONCURRENCY),
-            "deadline_s": str(int(DEFAULT_DEADLINE_S)),
-            "signatures": "\n".join(catalogue.signature(op) for op in catalogue.ops),
-            "types": catalogue.types_line(),
-            "role_words": "\n".join(role_word_lines()),
-            "recipes": recipes,
-            "describe_ids": str(MAX_DESCRIBE_IDS),
-            **{f"plan_{name}": plan_json(plan) for name, plan in plans.items()},
-        },
+        "max_steps": str(steps_schema["maxItems"]),
+        "step_id_pattern": steps_schema["items"]["properties"]["id"]["pattern"],
+        "frame_arguments": "`, `".join(FRAME_ARGUMENTS),
+        "concurrency": str(CONCURRENCY),
+        "deadline_s": str(int(DEFAULT_DEADLINE_S)),
+        "signatures": "\n".join(catalogue.signature(op) for op in catalogue.ops),
+        "types": catalogue.types_line(),
+        "role_words": "\n".join(role_word_lines()),
+        "recipes": recipes,
+        "describe_ids": str(MAX_DESCRIBE_IDS),
+        **{f"plan_{name}": plan_json(plan) for name, plan in worked_plans().items()},
     }
-
-
-def ops_table(catalogue: Catalogue) -> list[tuple[str, str]]:
-    """The operation table's rows: each op `run_steps` runs, with its gloss."""
-    return [(op, GLOSS[op]) for op in catalogue.ops]
-
-
-def source_skill_lines(skills: Sequence[SkillSummary]) -> list[str]:
-    """One line per skill search can name, in listing order: its id and the first
-    sentence of its description."""
-    lines = []
-    for skill in skills:
-        if not skill.searchable:
-            continue
-        description = skill.description
-        lines.append(
-            f"- `{skill.id}`: {first_sentence(description)}" if description else f"- `{skill.id}`"
-        )
-    return lines
-
-
-def tool_lines(catalogue: Catalogue) -> list[str]:
-    """One signature per listed tool, in listing order, from the schema it lists; `chart`
-    only when the catalogue has its op."""
-    declared = {
-        RUN_STEPS: catalogue.run_steps_schema(),
-        DESCRIBE: DESCRIBE_SCHEMA,
-    }
-    if CHART in catalogue.schemas:
-        declared[CHART] = catalogue.op_schema(CHART)
-    lines = []
-    for name in TOOL_ORDER:
-        if name in PASSTHROUGH_TOOLS:
-            schema = trim(catalogue.tools[name].parameters)
-        elif name in declared:
-            schema = declared[name]
-        else:
-            continue
-        lines.append(signature(name, schema, "").removesuffix(": "))
-    return lines
 
 
 def role_word_lines() -> list[str]:
