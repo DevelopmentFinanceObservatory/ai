@@ -426,3 +426,21 @@ async def test_wait_within_leaves_the_task_running_past_the_wait(ending: str) ->
     assert not task.done()
     release.set()
     assert await task == "done"
+
+
+@pytest.mark.parametrize("seconds", [None, 5.0], ids=["unbounded", "bounded"])
+async def test_wait_within_work_another_cancels_raises_flight_closed(
+    seconds: float | None,
+) -> None:
+    """Work cancelled by anything but the waiting caller, such as the lifecycle's drain
+    ending kept work, raises `FlightClosedError` with `cancelled_work` into a caller
+    whose own task is not being cancelled."""
+    task = asyncio.ensure_future(asyncio.Event().wait())
+    waiter = asyncio.ensure_future(wait_within(task, seconds))
+    await asyncio.sleep(0)
+
+    task.cancel()
+    (ended,) = await asyncio.gather(waiter, return_exceptions=True)
+
+    assert isinstance(ended, FlightClosedError)
+    assert ended.cancelled_work

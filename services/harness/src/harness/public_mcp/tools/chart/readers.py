@@ -10,7 +10,7 @@ from typing import Any
 
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import current_call_deadline
-from common.service.flight import wait_within
+from common.service.flight import FlightClosedError, wait_within
 from common.service.lifecycle import LIFECYCLE
 
 from harness.cards.charts.rows import FrameUnread
@@ -113,7 +113,8 @@ async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None
 
     Raises:
         ChartRefusalError: `service_unavailable`, to repeat after `READS_RETRY_S`, for
-            a read still running then, unless `late` gives the read's own refusal.
+            a read still running then, unless `late` gives the read's own refusal, and
+            for a read the process's shutdown ended while the chart waited on it.
     """
     current = current_call_deadline()
     left = None if current is None else current.reserving(WRITE_RESERVE_S).remaining()
@@ -127,6 +128,11 @@ async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None
         logger.warning("chart: a read before the write ran past the call's deadline")
         if late is not None:
             raise late() from None
+        raise reads_out_of_time() from None
+    except FlightClosedError:
+        if not task.cancelled():
+            raise
+        logger.warning("chart: a read before the write was ended by the shutdown")
         raise reads_out_of_time() from None
 
 

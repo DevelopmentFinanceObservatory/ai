@@ -10,12 +10,14 @@ cache its callers read before they join. Every failure goes to the owner's
 `on_failure` once, as the work ends, whether or not a caller still waits on it.
 While the process lifecycle's gate is shut (`common.service.lifecycle.LIFECYCLE`) no
 work starts or is joined under any key; the lifecycle keeps every task and its
-shutdown ends it. `cancel_all` ends the work of one flight. A caller of `join` whose
-work ends cancelled raises `FlightClosedError` (`cancelled_work`), unless its own task
-is being cancelled.
+shutdown ends it. `cancel_all` ends the work of one flight.
 
 `wait_within` waits for a task up to a bound and leaves it running past the bound,
-for a caller whose own time ends before the work does.
+for a caller whose own time ends before the work does. It is the one wait on work that
+outlives its caller: `join` waits through it, and so does every caller of work the
+lifecycle keeps. A caller whose work ends cancelled while its own task is not being
+cancelled raises `FlightClosedError` (`cancelled_work`) from it, never a bare
+`CancelledError`.
 """
 
 from __future__ import annotations
@@ -31,9 +33,10 @@ from common.service.lifecycle import LIFECYCLE
 
 class FlightClosedError(RuntimeError):
     """`SingleFlight.start` or `join` while the process lifecycle's gate is shut, or a
-    `join` whose work ended cancelled while the caller waited on it and the caller's
-    own task is not being cancelled (`cancelled_work`). Its owner answers its own
-    caller as the caller already expects."""
+    wait (`wait_within`, and so `join`) whose work ended cancelled while the caller
+    waited on it and the caller's own task is not being cancelled (`cancelled_work`):
+    the lifecycle's shutdown, `cancel_all` or another holder cancelled it. Each caller
+    answers its own caller as the caller already expects."""
 
     def __init__(self, *, cancelled_work: bool = False) -> None:
         super().__init__()
@@ -121,12 +124,7 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
             asyncio.CancelledError: The caller's own task is being cancelled.
             BaseException: Whatever the work raised.
         """
-        task = self.start(key, work, context=context)
-        try:
-            return await wait_within(task, seconds)
-        except asyncio.CancelledError:
-            self._raise_if_dropped(task)
-            raise
+        return await wait_within(self.start(key, work, context=context), seconds)
 
     def cancel_all(self) -> None:
         """Cancel every task running and forget it, so the next caller of each key
@@ -136,15 +134,6 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         for task in self._tasks.values():
             task.cancel()
         self._tasks.clear()
-
-    @staticmethod
-    def _raise_if_dropped(task: asyncio.Task[T]) -> None:
-        # A caller whose own task is not being cancelled meets `CancelledError` from
-        # the work it waits on, which only its holders cancel: the lifecycle's
-        # shutdown or `cancel_all`. The caller gets `FlightClosedError` instead.
-        caller = asyncio.current_task()
-        if task.cancelled() and caller is not None and not caller.cancelling():
-            raise FlightClosedError(cancelled_work=True) from None
 
     async def _run(self, key: K, coro: Coroutine[Any, Any, T]) -> T:
         try:
@@ -188,7 +177,19 @@ async def wait_within[T](task: asyncio.Future[T], seconds: float | None) -> T:
 
     Raises:
         TimeoutError: `seconds` passed first.
+        FlightClosedError: With `cancelled_work`, when `task` ended cancelled and the
+            caller's own task is not being cancelled.
+        asyncio.CancelledError: The caller's own task is being cancelled.
         BaseException: Whatever `task` raised.
     """
-    async with asyncio.timeout(seconds):
-        return await asyncio.shield(task)
+    try:
+        async with asyncio.timeout(seconds):
+            return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        # `task` ended cancelled under a caller no one is cancelling: only its holders
+        # cancel it (the lifecycle's shutdown, `cancel_all`), and the caller gets a
+        # typed error its `except Exception` and its owner's mapping read.
+        caller = asyncio.current_task()
+        if task.cancelled() and caller is not None and not caller.cancelling():
+            raise FlightClosedError(cancelled_work=True) from None
+        raise
