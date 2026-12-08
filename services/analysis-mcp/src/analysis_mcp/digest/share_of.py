@@ -6,8 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from common.mcp.echoed_text import truncate_value
 from common.reading.figures import printed as printed_figure
-from common.reading.figures import share as share_of_printed
-from common.reading.figures import unit_reading
+from common.reading.figures import printed_share, unit_reading
 from dfo_analysis_engine.artifact import Exclusion, Time
 
 from analysis_mcp.digest.shared import (
@@ -72,22 +71,19 @@ def _share_texts(
     shares: Sequence[PeriodShare], result: ShareOfFacts
 ) -> tuple[dict[tuple[float, float], str], dict[float, str], dict[float, str]]:
     """Each share's per cent, part value and whole value, each value printed once. A
-    per cent is `share` of the printed part over the printed whole, so it agrees with
-    the figures beside it; per cents are keyed by their part and whole."""
-    parts = printed_values(
-        [share.numerator_value for share in shares],
-        unit=unit_reading(result.numerator_resolved_unit),
-    )
-    wholes = printed_values(
-        [share.denominator_value for share in shares],
-        unit=unit_reading(result.denominator_resolved_unit),
-    )
+    per cent is the exact part over the exact whole (`printed_share`), so a part
+    smaller than its whole never reads as all of it; per cents are keyed by their part
+    and whole."""
+    part_unit = unit_reading(result.numerator_resolved_unit)
+    whole_unit = unit_reading(result.denominator_resolved_unit)
+    parts = printed_values([share.numerator_value for share in shares], unit=part_unit)
+    wholes = printed_values([share.denominator_value for share in shares], unit=whole_unit)
     stated = {(s.numerator_value, s.denominator_value): s.percent for s in shares}
 
     def per_cent(pair: tuple[float, float]) -> str:
-        """The printed part over the printed whole, or the stated per cent where either
-        prints as no value or the whole as zero."""
-        derived = share_of_printed(parts[pair[0]], wholes[pair[1]])
+        """The exact part over the exact whole, or the stated per cent where either is
+        no finite number or the whole is zero."""
+        derived = printed_share(*pair, unit=part_unit, whole_unit=whole_unit)
         if derived.amount is None:
             return printed_figure(stated[pair], unit=percent_unit()).text
         return derived.text

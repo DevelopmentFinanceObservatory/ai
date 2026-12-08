@@ -7,7 +7,7 @@ import dataclasses
 import random
 import re
 from collections.abc import Callable, Sequence
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, localcontext
 from typing import Any
 
 import pytest
@@ -1852,7 +1852,7 @@ def test_unkeyed_share_of_digest_leads_with_the_first_and_latest_share_in_per_ce
     assert digest.splitlines() == [
         "The part's share of the total:",
         "  2020: 2.50%, US$5.00 of US$200",
-        "  2021: 5.32%, US$10.0 of US$188",
+        "  2021: 5.33%, US$10.0 of US$188",
     ]
 
 
@@ -1877,19 +1877,46 @@ def _alone(value: Decimal) -> Decimal:
 
 
 def _share_of(part: Decimal, whole: Decimal) -> Decimal:
-    """`part` as a per cent of `whole`, rounded once to its three figures."""
+    """`part` as a per cent of `whole`, rounded once to its three figures; a share
+    below 100% in magnitude that would read 100% reads at its three figures rounded
+    toward zero."""
     with localcontext(prec=400):
-        return _per_cent_rate(part * 100 / whole)
+        ratio = part * 100 / whole
+    rounded = _per_cent_rate(ratio)
+    if abs(ratio) < 100 <= abs(rounded):
+        step = Decimal(1).scaleb(ratio.adjusted() - 2)
+        return ratio.quantize(step, rounding=ROUND_DOWN)
+    return rounded
+
+
+def _share_reads_back(text: str, part: str, whole: str) -> bool:
+    """Whether the per cent `text` lies within rounding of the printed `part` over the
+    printed `whole`: between the least and the most the two can stand for, widened by
+    half a unit in the per cent's last digit."""
+    share = _per_cent(text)
+    decimals = _PER_CENT.match(text)
+    assert decimals is not None
+    half = Decimal(5).scaleb(-len(decimals[2] or "") - 1)
+    (p, p_half, _), (w, w_half, _) = _dollars(part), _dollars(whole)
+    with localcontext(prec=400):
+        bounds = [
+            (p + dp) * 100 / (w + dw)
+            for dp in (-p_half, p_half)
+            for dw in (-w_half, w_half)
+            if w + dw
+        ]
+    return min(bounds) - half <= share <= max(bounds) + half
 
 
 _SHARE_LINE = re.compile(r"^  \d{4}: (.+%), (.+) of (.+)$")
 
 
-def test_a_share_ofs_per_cents_are_computed_from_the_printed_part_and_whole() -> None:
+def test_a_share_ofs_per_cents_are_computed_from_the_exact_part_and_whole() -> None:
     """Over random parts and wholes of either sign, from cents to a trillion, with a
     zero whole now and then: each part and whole prints on its own, and each per cent
-    is the printed part over the printed whole, rounded once to three figures, or the
-    stated per cent printed on its own where the whole is zero."""
+    is the exact part over the exact whole, rounded once to three figures and within
+    rounding of the printed part over the printed whole, or the stated per cent printed
+    on its own where the whole is zero."""
     draw = random.Random(4)
     checked = 0
     for _ in range(500):
@@ -1924,8 +1951,13 @@ def test_a_share_ofs_per_cents_are_computed_from_the_printed_part_and_whole() ->
             part, whole = _dollars(match[2])[0], _dollars(match[3])[0]
             assert part == _alone(_exact(stated.numerator_value)), match[0]
             assert whole == _alone(_exact(stated.denominator_value)), match[0]
-            per_cent = _share_of(part, whole) if whole else _per_cent_rate(_exact(stated.percent))
-            assert _per_cent(match[1]) == per_cent, match[0]
+            if stated.denominator_value:
+                exact = _share_of(_exact(stated.numerator_value), _exact(stated.denominator_value))
+                assert _per_cent(match[1]) == exact, match[0]
+                if whole:
+                    assert _share_reads_back(match[1], match[2], match[3]), match[0]
+            else:
+                assert _per_cent(match[1]) == _per_cent_rate(_exact(stated.percent)), match[0]
             checked += 1
 
     assert checked == 1_500
@@ -1947,10 +1979,12 @@ def _stated_rank_digest(
     kept: int,
     kept_total: float | None,
     ranked_total: float | None,
+    coverage: float = 1.0,
 ) -> list[str]:
     """The lines of a top-`kept` ranking of `values`, largest first, whose block states
-    `kept_total` and `ranked_total` over all of `values`. The result ranks every value
-    and keeps `kept`, as the engine states a ranking with a limit."""
+    `kept_total` and `ranked_total` over all of `values` and whose values cover
+    `coverage` of the data. The result ranks every value and keeps `kept`, as the
+    engine states a ranking with a limit."""
     ranks = tuple(
         EntityRank(
             entity_key=(("reporter", f"dcid:{i:03d}"),),
@@ -1975,7 +2009,7 @@ def _stated_rank_digest(
         periods_in_window=("2023",),
         expected_cell_count=len(values),
         present_cell_count=len(values),
-        overall_coverage_fraction=1.0,
+        overall_coverage_fraction=coverage,
         per_period=False,
         limit=kept,
     )
@@ -2002,11 +2036,11 @@ def _check_rank(
     ranked_total: float | None,
 ) -> int:
     """Assert every figure a single-block rank digest prints, from its text and the
-    stated values: each rank prints on its own; the kept total is the `_derived` total
-    of the ranks above it when every kept rank is listed, else prints on its own; the
-    ranked total prints on its own, or as the kept total when every rank is kept; and
-    each share is its printed value over the printed whole, rounded once. Returns how
-    many figures it checked."""
+    stated values: each rank prints on its own; the kept and ranked totals print
+    within half a unit of their exact sums, the kept one no larger than the ranked one
+    when its sum is no larger, and as one figure when every rank is kept; and each
+    share is the exact value over the exact whole, rounded once, and within rounding of
+    the printed figures. Returns how many figures it checked."""
     ranks = [match for line in lines if (match := _RANK_LINE.match(line))]
     listed = [_figure(match[1]) for match in ranks]
     for read, value in zip(listed, values, strict=False):
@@ -2022,41 +2056,44 @@ def _check_rank(
     kept_match = _KEPT_TOTAL.match(totals) or (
         _ALL_KEPT_TOTAL.match(totals) if every_kept and not every_listed else None
     )
-    kept_read = None
+    kept_exact = kept_total if kept_total is not None else ranked_total
+    kept_text = None
     if kept_total is not None or (every_kept and ranked_total is not None):
         assert kept_match is not None, lines
-        kept_read = _dollars(kept_match[1])[0]
-        if every_listed:
-            assert (
-                kept_read == _derived(sum((read[0] for read in listed), Decimal(0)), listed)[0]
-            ), lines
-        else:
-            exact = kept_total if kept_total is not None else ranked_total
-            assert exact is not None
-            assert kept_read == _alone(_exact(exact)), lines
+        assert kept_exact is not None
+        kept_text = kept_match[1]
+        kept_read, kept_half, _ = _dollars(kept_text)
+        assert abs(kept_read - _exact(kept_exact)) <= kept_half, lines
     else:
         assert kept_match is None, lines
-    whole = kept_read if every_kept else None
+    whole_text = kept_text if every_kept else None
+    whole_exact = kept_exact if every_kept else ranked_total
     if ranked_total is not None and not every_kept:
         stated_whole = kept_match[3] if kept_match and kept_match[3] else None
         every_match = _EVERY_TOTAL.search(totals)
         whole_text = stated_whole or (every_match[1] if every_match else None)
         assert whole_text is not None, lines
-        whole = _dollars(whole_text)[0]
-        assert whole == _alone(_exact(ranked_total)), lines
+        whole_read, whole_half, _ = _dollars(whole_text)
+        assert abs(whole_read - _exact(ranked_total)) <= whole_half, lines
+        if kept_text is not None and kept_exact is not None and kept_exact <= ranked_total:
+            assert _dollars(kept_text)[0] <= whole_read, lines
         if kept_match and kept_match[2]:
-            assert kept_read is not None
-            assert _per_cent(kept_match[2]) == _share_of(kept_read, whole), lines
+            assert kept_text is not None and kept_exact is not None
+            share = _share_of(_exact(kept_exact), _exact(ranked_total))
+            assert _per_cent(kept_match[2]) == share, lines
+            assert _share_reads_back(kept_match[2], kept_text, whole_text), lines
     shares_read = ranked_total is not None and ranked_total > 0 and min(values) >= 0
-    for match, read in zip(ranks, listed, strict=True):
-        if shares_read and whole:
-            assert _per_cent(match[2]) == _share_of(read[0], whole), lines
+    for match, value in zip(ranks, values, strict=False):
+        if shares_read and whole_exact:
+            assert whole_text is not None
+            assert _per_cent(match[2]) == _share_of(_exact(value), _exact(whole_exact)), lines
+            assert _share_reads_back(match[2], match[1], whole_text), lines
         else:
             assert match[2] is None, lines
     return len(listed) + 1
 
 
-def test_a_ranks_figures_are_computed_from_the_printed_figures_beside_them() -> None:
+def test_a_ranks_figures_agree_with_the_exact_sums_and_the_printed_figures() -> None:
     """Over random rankings, some cut past the lines a digest prints, some with a
     negative rank and some stating no kept or no ranked total, every figure the digest
     prints is checked by `_check_rank`."""
@@ -2096,8 +2133,8 @@ _RANKED = (19_992.0, 15_311.0, 12_000.0, 8_528.0)
             2,
             35_302.2,
             55_830.2,
-            "  These 2 total US$35,303, 63.2% of the US$55,830 total across all 4 reporter values.",
-            id="the-kept-total-adds-the-printed-ranks",
+            "  These 2 total US$35,302, 63.2% of the US$55,830 total across all 4 reporter values.",
+            id="the-kept-total-prints-its-exact-sum",
         ),
         pytest.param(
             (1_000.4,) * 30,
@@ -2107,6 +2144,15 @@ _RANKED = (19_992.0, 15_311.0, 12_000.0, 8_528.0)
             "  The 25 kept total US$25,010, 83.3% of the US$30,012 total across all 30 "
             "reporter values.",
             id="a-cut-ranking-prints-its-stated-kept-total",
+        ),
+        pytest.param(
+            (14.159e9, 2.149e9, 1.699e9, 1e6),
+            3,
+            14.159e9 + 2.149e9 + 1.699e9,
+            14.159e9 + 2.149e9 + 1.699e9 + 1e6,
+            "  These 3 total US$18.0 billion, 99.9% of the US$18.0 billion total across all 4 "
+            "reporter values.",
+            id="a-nearly-complete-ranking-reads-below-the-whole",
         ),
         pytest.param(
             _RANKED,
@@ -2141,13 +2187,29 @@ def test_a_rank_digest_prints_each_total_it_states(
     ranked_total: float | None,
     totals: str,
 ) -> None:
-    """A totals line states what the block states: a kept total listed in full adds the
-    printed ranks above it, a cut one prints on its own, and a block stating one total
-    states it alone."""
+    """A totals line states what the block states: the kept and ranked totals print
+    from their exact sums, a nearly complete ranking reads below 100% of the whole, and
+    a block stating one total states it alone."""
     lines = _stated_rank_digest(values, kept=kept, kept_total=kept_total, ranked_total=ranked_total)
 
     assert lines[-1] == totals
     _check_rank(lines, values, kept=kept, kept_total=kept_total, ranked_total=ranked_total)
+
+
+@pytest.mark.parametrize(
+    ("coverage", "sentence"),
+    [
+        pytest.param(0.0412, "The ranked values cover 4.12% of the data.", id="a-fraction"),
+        pytest.param(0.99996, "The ranked values cover 99.9% of the data.", id="nearly-all"),
+    ],
+)
+def test_a_rank_digest_states_its_coverage_below_the_whole(coverage: float, sentence: str) -> None:
+    """Values covering less than all of the data never read as covering 100% of it."""
+    lines = _stated_rank_digest(
+        _RANKED, kept=2, kept_total=None, ranked_total=None, coverage=coverage
+    )
+
+    assert sentence in lines
 
 
 def test_a_share_of_another_measure_names_both_measures() -> None:

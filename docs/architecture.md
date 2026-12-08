@@ -260,7 +260,7 @@ The host keys include:
 
 The harness keys never reach an outside client. `org.one.dfo/search_envelope` (`SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`, which `McpResolver`, translator discovery and `shape_result` read. `org.one.dfo/resolved_payload` (`RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
 
-Every figure in model text prints through `common.reading.figures`: `printed` and `printed_operands` format a value with its unit, and `difference`, `total`, `relative_change` and `share` derive a figure from printed operands, so the text and the amount behind it agree.
+Every figure in model text prints through `common.reading.figures`: `printed` and `printed_operands` format a value with its unit, and `difference`, `total` and `relative_change` derive a figure from printed operands, so the text and the amount behind it agree. A share prints from the exact part and whole through `printed_share`, so a part smaller than its whole never reads 100% or more; the rank digest prints its kept and ranked totals from their exact sums for the same reason.
 
 `evals.model_view` records what a model reads from each tool call, per host (`just model-view`).
 

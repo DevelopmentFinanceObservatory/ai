@@ -18,9 +18,9 @@ from common.reading.figures import (
     difference,
     printed,
     printed_operands,
+    printed_share,
     relative_change,
     series_summary,
-    share,
     total,
     unit_reading,
 )
@@ -226,14 +226,32 @@ def test_near_ties_print_alike_and_a_value_prints_one_way() -> None:
     assert texts[0] == _figure(845_510_430, unit=USD)
 
 
-def test_a_share_is_computed_from_the_printed_figures() -> None:
-    """1.00 of 3.00 is 33.3%, where the exact values give 33.5%."""
-    part, whole = printed(1_004_000, unit=USD), printed(3_000_000, unit=USD)
+@pytest.mark.parametrize(
+    ("part", "whole", "part_unit", "whole_unit", "expected"),
+    [
+        pytest.param(1_004_000, 3_000_000, USD, None, "33.5%", id="from-the-exact-values"),
+        pytest.param(17_999.0, 18_000.0, USD, None, "99.9%", id="below-the-whole-reads-below-100"),
+        pytest.param(-17_999.0, 18_000.0, USD, None, "99.9%", id="toward-zero-either-sign"),
+        pytest.param(18_000.0, 18_000.0, USD, None, "100%", id="the-whole-reads-100"),
+        pytest.param(18_001.0, 18_000.0, USD, None, "100%", id="past-the-whole-rounds-as-ever"),
+        pytest.param(2.0, 4.0, USD, unit_reading("SDG_CU_USD_M"), "0.0000500%", id="base-units"),
+        pytest.param(1.0, 0.0, USD, None, NO_VALUE, id="a-zero-whole"),
+        pytest.param(float("nan"), 4.0, USD, None, NO_VALUE, id="no-finite-part"),
+    ],
+)
+def test_a_share_is_computed_from_the_exact_values(
+    part: float,
+    whole: float,
+    part_unit: UnitReading,
+    whole_unit: UnitReading | None,
+    expected: str,
+) -> None:
+    """A share reads the exact part over the exact whole in base units, so US$1.004
+    million of US$3 million reads 33.5% where its printed figures (1.00 of 3.00) give
+    33.3%, and a part below its whole never reads 100%."""
+    shown = printed_share(part, whole, unit=part_unit, whole_unit=whole_unit)
 
-    assert (part.text, whole.text) == ("US$1.00 million", "US$3.00 million")
-    assert share(part, whole).text == "33.3%"
-    assert _figure(1_004_000 / 3_000_000, unit=FRACTION) == "33.5%"
-    assert share(part, printed(0, unit=USD)).text == NO_VALUE
+    assert shown.text.removeprefix("-") == expected
 
 
 def test_figures_of_different_precision_give_a_figure_rounded_once() -> None:
@@ -805,7 +823,7 @@ def _every_route(values: list[float], unit: UnitReading) -> Iterator[Printed]:
     for first, latest in (sides.operands, lone[:2]):
         yield difference(first, latest)
         yield relative_change(first, latest)
-        yield share(first, latest)
+    yield printed_share(values[0], values[1], unit=unit)
 
 
 @pytest.mark.parametrize("name", _UNITS)
@@ -889,11 +907,11 @@ def _coarsest(*figures: Printed) -> int | None:
 @pytest.mark.parametrize("name", _UNITS)
 def test_a_derived_figure_agrees_with_the_printed_ones(name: str) -> None:
     """Operands at one exponent give a difference and a total equal to the difference
-    and sum of their text. Operands at different exponents, and every share and
-    relative change, give a shown within half a unit, in its last printed digit, of
-    the one computed from their text; a difference or total is no finer than its
-    coarsest operand. A ratio's operands state no precision for a per cent, so a share
-    or relative change keeps its own three figures."""
+    and sum of their text. Operands at different exponents, and every relative change,
+    give a shown within half a unit, in its last printed digit, of the one computed
+    from their text; a difference or total is no finer than its coarsest operand. A
+    ratio's operands state no precision for a per cent, so a relative change keeps its
+    own three figures."""
     unit, _ = _UNITS[name]
     exact = rounded = 0
     for values in _sets(name):
@@ -920,9 +938,6 @@ def test_a_derived_figure_agrees_with_the_printed_ones(name: str) -> None:
                 checks.append(
                     (_read(moved.text), _WIDE.divide((b - a) * 100, a), moved, False, None)
                 )
-            if b:
-                part = share(first, latest)
-                checks.append((_read(part.text), _WIDE.divide(a * 100, b), part, False, None))
         for stated, computed, shown, at_one, coarsest in checks:
             assert stated is not None
             if at_one:
@@ -1067,7 +1082,7 @@ def test_a_change_of_per_cents_reads_in_percentage_points(name: str) -> None:
             assert total([first, latest]).text.endswith("%")
 
 
-@pytest.mark.parametrize("derive", [difference, relative_change, share])
+@pytest.mark.parametrize("derive", [difference, relative_change])
 @pytest.mark.parametrize("bad", [1.5, Decimal("1.5"), "US$1.50"], ids=["float", "decimal", "str"])
 def test_the_derivation_layer_takes_printed_figures_only(derive: object, bad: object) -> None:
     good = printed(1.5, unit=USD)
@@ -1085,6 +1100,8 @@ def test_the_printing_layer_refuses_a_decimal_and_printed_cannot_be_built() -> N
         printed(Decimal("1.5"), unit=USD)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
         printed_operands([1.0, Decimal("1.5")], unit=USD)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError):
+        printed_share(1.0, Decimal("1.5"), unit=USD)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
         Printed(amount=Decimal(1), unit=USD, exponent=0, word=0)
     with pytest.raises(TypeError):

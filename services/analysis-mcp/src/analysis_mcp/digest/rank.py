@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
-from common.reading.figures import Printed, UnitReading, printed, share, total, unit_reading
+from common.reading.figures import (
+    Printed,
+    UnitReading,
+    printed_operands,
+    printed_share,
+    unit_reading,
+)
 from common.reading.role_nouns import role_nouns
 from dfo_analysis_engine.artifact import Exclusion, Time
 from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
@@ -37,7 +43,7 @@ from analysis_mcp.summary.models import (
 )
 
 _ENTRIES = ("entry", "entries")
-# A coverage fraction reads as a per cent: 0.0412 is 4.12%.
+# A coverage fraction reads as a per cent of the data: 0.0412 is 4.12%, 0.9999 is 99.9%.
 _FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 
 
@@ -64,64 +70,66 @@ def _window_text(result: RankFacts) -> str:
 
 
 class _Totals(NamedTuple):
-    """A block's totals as its totals line prints them; None where the block states
-    none. `ranked` is the whole each rank's share divides by."""
+    """A block's kept and ranked totals, exact and as its totals line prints them;
+    None where the block states none."""
 
+    kept_value: float | None
+    ranked_value: float | None
     kept: Printed | None
     ranked: Printed | None
 
 
-def _printed_totals(
-    totals: RankTotals, *, kept: int, listed: Sequence[Printed] | None, unit: UnitReading
-) -> _Totals:
-    """The kept and ranked totals of a block keeping `kept` ranks, as printed figures.
+def _printed_totals(totals: RankTotals, *, kept: int, unit: UnitReading) -> _Totals:
+    """The kept and ranked totals of a block keeping `kept` ranks, from the exact sums
+    the block states.
 
-    `listed` holds the printed values of the ranks whose lines the digest prints, or
-    None when it prints none. When it holds every kept rank, the kept total is their
-    `total`, so it adds up the figures above it; otherwise no reader can sum it, and it
-    prints from the stated value. When every rank is kept, the two totals are one: a
-    missing kept total reads as the ranked one, and the ranked total prints as the
-    kept total does.
+    The two print together as one set of operands (`printed_operands`), so a kept total
+    no larger than the ranked one never prints larger. A sum of the printed ranks could:
+    US$14.2, 2.15 and 1.70 billion add to US$18.1 billion, past a US$18.0 billion whole.
+    When every rank is kept, the two totals are one: a missing kept total reads as the
+    ranked one, and the ranked total prints as the kept total does.
     """
     every_kept = totals.ranked_count is not None and totals.ranked_count <= kept
     kept_value = totals.kept_total
     if kept_value is None and every_kept:
         kept_value = totals.ranked_total
-    kept_figure = None
-    if kept_value is not None:
-        kept_figure = printed(kept_value, unit=unit)
-        if listed and len(listed) == kept and (summed := total(listed)).amount is not None:
-            kept_figure = summed
-    ranked_figure = None
-    if totals.ranked_total is not None:
-        ranked_figure = (
-            kept_figure
-            if every_kept and kept_figure is not None
-            else printed(totals.ranked_total, unit=unit)
-        )
-    return _Totals(kept_figure, ranked_figure)
+    ranked_value = totals.ranked_total
+    if every_kept and kept_value is not None:
+        ranked_value = kept_value if ranked_value is not None else None
+    stated = [value for value in (kept_value, ranked_value) if value is not None]
+    figures = iter(printed_operands(stated, unit=unit).operands)
+    kept_figure = next(figures) if kept_value is not None else None
+    ranked_figure = next(figures) if ranked_value is not None else None
+    return _Totals(kept_value, ranked_value, kept_figure, ranked_figure)
 
 
-def _shares_of(values: Sequence[Printed], whole: Printed | None) -> tuple[str, ...] | None:
-    """Each of `values` as a per cent of `whole`; None when `whole` is None or reads
-    zero, or a value reads no value."""
-    if whole is None or not whole.amount or any(value.amount is None for value in values):
+def _shares_of(
+    values: Sequence[float], whole: float | None, *, unit: UnitReading
+) -> tuple[str, ...] | None:
+    """Each of `values` as a per cent of `whole`, from the exact values
+    (`printed_share`); None when `whole` is None or zero, or a value is no finite
+    number."""
+    if not whole:
         return None
-    return tuple(share(value, whole).text for value in values)
+    shares = [printed_share(value, whole, unit=unit) for value in values]
+    if any(share.amount is None for share in shares):
+        return None
+    return tuple(share.text for share in shares)
 
 
 def _rank_lines(
     ranks: Sequence[EntityRank],
     values: Mapping[float, Printed],
     *,
-    whole: Printed | None,
+    whole: float | None,
+    unit: UnitReading,
     private: frozenset[tuple[str, str]],
     within: frozenset[str] = frozenset(),
 ) -> list[str]:
     """One line per rank, `n. Label: figure (share)`, each value as `values` prints it,
-    and its share of `whole`, the ranked total as the totals line prints it, when the
-    block's shares read as shares of the whole (`RankTotals.shares_read`)."""
-    shares = _shares_of([values[rank.value] for rank in ranks], whole)
+    and its share of `whole`, the exact ranked total, when the block's shares read as
+    shares of the whole (`RankTotals.shares_read`)."""
+    shares = _shares_of([rank.value for rank in ranks], whole, unit=unit)
     lines = []
     for at, rank in enumerate(ranks):
         own = tuple(pair for pair in rank.entity_key if pair[0] not in within)
@@ -137,15 +145,12 @@ def _listed(
 ) -> tuple[dict[float, Printed], _Totals]:
     """`ranks` printed, and the block's totals as they print beside every line."""
     values = printed_values([rank.value for rank in ranks], unit=unit)
-    figures = _printed_totals(
-        totals, kept=kept, listed=[values[rank.value] for rank in ranks], unit=unit
-    )
-    return values, figures
+    return values, _printed_totals(totals, kept=kept, unit=unit)
 
 
-def _whole(totals: RankTotals, figures: _Totals) -> Printed | None:
-    """The figure each rank's share divides by, or None when shares do not read."""
-    return figures.ranked if totals.shares_read else None
+def _whole(totals: RankTotals, figures: _Totals) -> float | None:
+    """The exact total each rank's share divides by, or None when shares do not read."""
+    return figures.ranked_value if totals.shares_read else None
 
 
 def _totals_line(
@@ -158,8 +163,8 @@ def _totals_line(
 ) -> str:
     """What the kept ranks and every rank add up to: `These 10 total US$2.72 billion, 76.4%
     of the US$3.56 billion total across all 74 providers.`, or, with a negative rank,
-    each total and how many are negative. The share is `share` of the printed kept total
-    over the printed ranked total. With one total stated, the line states it alone;
+    each total and how many are negative. The share is the exact kept total over the
+    exact ranked total (`printed_share`). With one total stated, the line states it alone;
     empty when the block states neither. When `shown`, the lines printed above, are
     fewer than the kept ranks, the kept total names them as kept (`The 25 kept`, or
     `All 141 recipients` when every rank is kept), since "these" would read as the
@@ -175,8 +180,10 @@ def _totals_line(
     if ranked is None or every_kept:
         return f"{these}." if these else ""
     every = counted(totals.ranked_count, nouns)
-    if figures.kept is not None and totals.shares_read and ranked.amount:
-        return f"{these}, {share(figures.kept, ranked).text} of the {ranked.text} total across all {every}."
+    kept_value, ranked_value = figures.kept_value, figures.ranked_value
+    if kept_value is not None and ranked_value and totals.shares_read:
+        part = printed_share(kept_value, ranked_value, unit=ranked.unit).text
+        return f"{these}, {part} of the {ranked.text} total across all {every}."
     negative = totals.negative_count or 0
     net = f" net, {negative:,} of them negative" if negative else ""
     every_line = f"All {every} total {ranked.text}{net}."
@@ -241,7 +248,7 @@ def _single_block(
     ascending: bool,
 ) -> list[str]:
     values, figures = _listed(ranks, block, kept=block.count, unit=unit)
-    lines = _rank_lines(ranks, values, whole=_whole(block, figures), private=private)
+    lines = _rank_lines(ranks, values, whole=_whole(block, figures), unit=unit, private=private)
     keep_lines = not counts_only() or (
         result.limit is not None
         and len(ranks) == block.count
@@ -251,7 +258,7 @@ def _single_block(
     sections = [_heading(result, nouns=nouns, ascending=ascending, shown=shown)]
     if not keep_lines:
         sections[0] = f"{sections[0].removesuffix(':')}."
-        figures = _printed_totals(block, kept=block.count, listed=None, unit=unit)
+        figures = _printed_totals(block, kept=block.count, unit=unit)
     else:
         sections.extend(lines)
         if rest := _shown_sentence(
@@ -306,6 +313,7 @@ def _partitioned_block(
                 group,
                 values,
                 whole=_whole(partition, figures),
+                unit=unit,
                 private=private,
                 within=within,
             )
@@ -378,11 +386,13 @@ def _per_period(
             )
             continue
         if counts_only():
-            figures = _printed_totals(block, kept=block.count, listed=None, unit=unit)
+            figures = _printed_totals(block, kept=block.count, unit=unit)
         else:
             values, figures = _listed(ranks, block, kept=block.count, unit=unit)
             # `_rank_lines` indents each line under the block's head.
-            lines.extend(_rank_lines(ranks, values, whole=_whole(block, figures), private=private))
+            lines.extend(
+                _rank_lines(ranks, values, whole=_whole(block, figures), unit=unit, private=private)
+            )
             if rest := _shown_sentence(
                 len(ranks), block.count, ranked=block.ranked_count, nouns=nouns
             ):
@@ -454,7 +464,8 @@ def render_rank_digest(
     if result.overall_coverage_fraction < 1:
         sections.append(
             f"The ranked values cover "
-            f"{printed(result.overall_coverage_fraction, unit=_FRACTION).text} of the data."
+            f"{printed_share(result.overall_coverage_fraction, 1.0, unit=_FRACTION).text} "
+            "of the data."
         )
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
