@@ -461,30 +461,56 @@ def in_callers_order(answer: VerbSummary, op_spec: OpSpecVariant) -> VerbSummary
     digest alone. The runner states the canonical predicates, each `category_match`'s
     values sorted (`analysis_mcp.opspec.identity`), which the frame's identity and every
     cache keep; a heading listing "Germany, Gavi or IDA" in dcid order reads as a
-    reordering of what was asked. Each canonical predicate takes the place of the
-    caller's predicate on its kind and column, and a `category_match` the caller's order
-    of the same values; a predicate the caller's list does not match keeps its own."""
+    reordering of what was asked. Each canonical predicate takes the place of one
+    caller's predicate, matched one to one: first the caller's predicate it restates,
+    any list in either order, then the first unmatched one on its kind and column, so
+    two thresholds on one column keep the order they were asked in. A `category_match`
+    takes the caller's order of the same values; a predicate the caller's list does not
+    match keeps its own."""
     predicates = answer.parameters.get("predicates")
     stated = getattr(op_spec, "predicates", None)
     if not predicates or not stated:
         return answer
     asked = [predicate.model_dump(mode="json") for predicate in stated]
 
-    def place(predicate: Mapping[str, Any]) -> int:
-        key = (predicate.get("kind"), predicate.get("column"))
-        return next(
-            (at for at, own in enumerate(asked) if (own["kind"], own.get("column")) == key),
-            len(asked),
-        )
+    def held(predicate: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            key: sorted(value, key=repr) if isinstance(value, list) else value
+            for key, value in predicate.items()
+            if value is not None
+        }
 
-    def values(predicate: Mapping[str, Any]) -> dict[str, Any]:
-        own = asked[at] if (at := place(predicate)) < len(asked) else None
-        held = predicate.get("values")
-        if own is None or not isinstance(held, list) or set(own.get("values", ())) != set(held):
+    def same_place(predicate: Mapping[str, Any], own: Mapping[str, Any]) -> bool:
+        return (predicate.get("kind"), predicate.get("column")) == (own["kind"], own.get("column"))
+
+    unmatched = list(range(len(asked)))
+    places: dict[int, int] = {}
+    for matches in (
+        lambda predicate, own: held(predicate) == held(own),
+        same_place,
+    ):
+        for index, predicate in enumerate(predicates):
+            if index in places:
+                continue
+            at = next((at for at in unmatched if matches(predicate, asked[at])), None)
+            if at is not None:
+                places[index] = at
+                unmatched.remove(at)
+
+    def values(index: int) -> dict[str, Any]:
+        predicate = predicates[index]
+        own = asked[places[index]] if index in places else None
+        held_values = predicate.get("values")
+        if (
+            own is None
+            or not isinstance(held_values, list)
+            or set(own.get("values", ())) != set(held_values)
+        ):
             return dict(predicate)
         return {**predicate, "values": list(own["values"])}
 
-    ordered = [values(predicate) for predicate in sorted(predicates, key=place)]
+    order = sorted(range(len(predicates)), key=lambda index: places.get(index, len(asked)))
+    ordered = [values(index) for index in order]
     return answer.model_copy(update={"parameters": {**answer.parameters, "predicates": ordered}})
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from common.reading.figures import SeriesPoint, UnitReading, series_summary
+from common.reading.figures import SeriesPoint, UnitReading, printed_operands, series_summary
 from dfo_analysis_engine.artifact import Exclusion, Time
 from dfo_analysis_engine.time_grain import span_label
 
@@ -59,19 +59,29 @@ def _group_line(summary: GroupSummary, *, value: str, period_label: str | None) 
     return f"  {key_text(summary.group_key)}: {value}{note}"
 
 
-def _series_text(groups: Sequence[GroupSummary], *, unit: UnitReading) -> str:
+def _series_text(
+    groups: Sequence[GroupSummary], *, unit: UnitReading
+) -> tuple[str, dict[float, str]]:
     """Groups keyed by period alone read as one series over time (`series_summary`):
     its first and latest values, its lowest and highest, and the change between the
-    endpoints, each with its period."""
+    endpoints, each with its period. Returned with each group's value as text, printed
+    as the series line prints it: beside the endpoints, the operands of their change
+    (`printed_operands`). A value beside them prints by the endpoints alone, so each
+    period's list line reads as the series line does and the change is the difference
+    of the endpoints the list prints."""
     points = sorted(
         (SeriesPoint(summary.group_key[0][1], summary.value) for summary in groups),
         key=lambda point: point.period,
     )
+    first, latest = points[0], points[-1]
     lowest = min(points, key=lambda point: point.value)
     highest = max(points, key=lambda point: point.value)
-    return series_summary(
-        first=points[0], latest=points[-1], lowest=lowest, highest=highest, unit=unit
-    )
+    line = series_summary(first=first, latest=latest, lowest=lowest, highest=highest, unit=unit)
+    values = [point.value for point in points]
+    beside = printed_operands(
+        [first.value, latest.value], unit=unit, toward="difference", beside=values
+    ).beside
+    return line, {value: figure.text for value, figure in zip(values, beside, strict=True)}
 
 
 def _reduced(aggregation: str) -> tuple[str, tuple[str, str]]:
@@ -101,7 +111,8 @@ def render_aggregate_digest(
     29 sums`, then one line per group when the list is whole, or its count and what it
     varies by. Groups keyed by period alone, held whole, are one series over time, so
     the first line states it as a trend does (`_series_text`) before the list of
-    periods. Coverage reads only below full."""
+    periods, each period printed as the series line prints it. Coverage reads only
+    below full."""
     word, nouns = _reduced(aggregation)
     unit = unit_of(result.resolved_unit, derived)
     groups = result.group_summaries
@@ -128,7 +139,8 @@ def render_aggregate_digest(
     elif tuple(group_by) == (_PERIOD_COLUMN,) and groups.complete and len(shown) > 1:
         periods = sorted(summary.group_key[0][1] for summary in shown)
         window = period or f", {span_text(periods[0], periods[-1])}"
-        sections.append(f"{word}{by}{window}: {_series_text(shown, unit=unit)}.")
+        line, values = _series_text(shown, unit=unit)
+        sections.append(f"{word}{by}{window}: {line}.")
         if list_prints(groups):
             sections.append(f"The {counted(groups.count, nouns)}:")
             sections.extend(
