@@ -12,14 +12,17 @@ from common.reading.period_note import period_note
 from data_mcp.frames.register import DegradedReason, MaterialisationOutcome
 from data_mcp.get_data.digest import (
     DEGRADED_FRAME_NOTE,
+    NOTE_CHAR_BUDGET,
+    NOTE_ITEM_BUDGET,
     BreakdownLevel,
     SummedFamily,
     labelled_warnings,
 )
 from data_mcp.get_data.manifest import SeriesStatisticsModel, strip_manifest
-from data_mcp.get_data.statistics_digest import render_get_data_digest
+from data_mcp.get_data.statistics_digest import STATISTICS_UNFETCHED, render_get_data_digest
+from data_mcp.upstream.version_description import DescribedSentence, VersionDescription
 
-from ..support.get_data_digest import _frame_ref, _manifest_payload, _series
+from ..support.get_data_digest import _manifest_payload, _series
 
 
 def _digest(
@@ -64,7 +67,6 @@ def _digest(
     )
     return render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
         series_stats=series_stats,
@@ -72,137 +74,599 @@ def _digest(
     )
 
 
-# Acknowledgement line
+# Lead line
 
 
-def test_acknowledgement_names_the_shape() -> None:
-    digest = _digest(shape_id="MalariaGrantDisbursements")
+def _description(**about: Any) -> VersionDescription:
+    """A served description holding `about`, titled "Net ODA to Kenya"."""
+    return VersionDescription.model_validate(
+        {
+            "title": "Net ODA to Kenya",
+            "freshness": {"latest_period": "2024"},
+            "steps": [{"text": "The table is downloaded from the OECD."}],
+            "caveats": [],
+            "cite": {"text": "OECD DAC2A (2026), via the Development Finance Observatory"},
+            "gaps": ["freshness.source_release"],
+            "about": about,
+        }
+    )
 
-    assert "MalariaGrantDisbursements" in digest
 
-
-def test_acknowledgement_substitutes_a_resolved_label_for_a_dcid() -> None:
-    manifest = strip_manifest(_manifest_payload(entities={"recipient": ["country/KEN"]}))
+def test_the_lead_names_the_data_by_its_title_and_leaves_out_fixed_entities() -> None:
+    manifest = strip_manifest(_manifest_payload(entities={"destination": ["country/KEN"]}))
+    description = _description(
+        fixed=[
+            {
+                "property": {"ref": "financingRecipient", "label": "recipient"},
+                "value": {"ref": "country/KEN", "label": "Kenya"},
+            }
+        ],
+        unit={"ref": "CurrencyUSD", "label": "US dollars"},
+    )
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={"country/KEN": "Kenya"},
         dropped_roles=[],
+        description=description,
     )
 
-    assert "recipient Kenya" in digest
-    assert "country/KEN" not in digest
-
-
-def test_acknowledgement_falls_back_to_the_raw_dcid_without_a_label() -> None:
-    manifest = strip_manifest(_manifest_payload(entities={"recipient": ["country/KEN"]}))
-
-    digest = render_get_data_digest(
-        manifest=manifest,
-        frame_ref=_frame_ref(manifest),
-        entity_labels={},
-        dropped_roles=[],
-    )
-
-    assert "recipient country/KEN" in digest
-
-
-def test_acknowledgement_joins_multiple_dcids_under_one_role() -> None:
-    manifest = strip_manifest(
-        _manifest_payload(entities={"recipient": ["country/KEN", "country/UGA"]})
-    )
-
-    digest = render_get_data_digest(
-        manifest=manifest,
-        frame_ref=_frame_ref(manifest),
-        entity_labels={"country/KEN": "Kenya", "country/UGA": "Uganda"},
-        dropped_roles=[],
-    )
-
-    assert "recipient Kenya, Uganda" in digest
+    assert digest.split("\n\n")[0] == "Net ODA to Kenya, 2015 to 2024, in US dollars."
 
 
 @pytest.mark.parametrize(
-    ("dimensions", "noun"),
+    ("title", "window", "lead"),
     [
-        # No dimension sits on the open axis, so the axis noun stands.
-        ([{"count": 1, "label": "recipient", "axis": "destination"}], "provider"),
-        # A CRS-shaped response declares the financingProvider column on the open axis.
         (
-            [
-                {"count": 4, "label": "financingProvider", "axis": "origin"},
-                {"count": 1, "label": "recipient", "axis": "destination"},
-            ],
-            "financingProvider",
+            "Net ODA to Kenya, 2015 to 2024",
+            {"start_year": 2015, "end_year": 2024},
+            "Net ODA to Kenya, 2015 to 2024",
         ),
-        # An IDS-shaped response declares a creditor column there.
+        # A price base year is not the year served.
         (
-            [
-                {"count": 4, "label": "creditor", "axis": "origin"},
-                {"count": 1, "label": "debtor", "axis": "destination"},
-            ],
-            "creditor",
+            "GDP per capita (constant 2015 US$)",
+            {"start_year": 2015, "end_year": 2015},
+            "GDP per capita (constant 2015 US$) to Kenya, 2015",
         ),
     ],
-    ids=["no-axis-column", "crs", "ids"],
+    ids=["title-states-its-years", "price-base-year"],
 )
-def test_acknowledgement_names_an_open_role_beside_the_bound_entities(
-    dimensions: list[dict[str, Any]], noun: str
+def test_a_title_takes_the_window_unless_it_states_it(
+    title: str, window: dict[str, Any], lead: str
 ) -> None:
-    payload = _manifest_payload(entities={"destination": ["country/NGA"]}, dimensions=dimensions)
-    payload["definition"]["identity"]["open_roles"] = ["origin"]
-    manifest = strip_manifest(payload)
+    description = _description().model_copy(update={"title": title})
 
     digest = render_get_data_digest(
-        manifest=manifest,
-        frame_ref=_frame_ref(manifest),
+        manifest=strip_manifest(_manifest_payload(window=window)),
+        entity_labels={"country/KEN": "Kenya"},
+        dropped_roles=[],
+        description=description,
+    )
+
+    first = digest.split("\n\n")[0]
+    served = lead.rsplit(", ", 1)[-1]
+    assert first.startswith(lead)
+    assert first.count(served) == lead.count(served)
+
+
+def test_the_lead_names_the_measure_when_the_title_is_a_gap() -> None:
+    description = _description(measure={"label": "net disbursements"}).model_copy(
+        update={"gaps": ["title"]}
+    )
+
+    digest = render_get_data_digest(
+        manifest=strip_manifest(_manifest_payload()),
+        entity_labels={"country/KEN": "Kenya"},
+        dropped_roles=[],
+        description=description,
+    )
+
+    assert digest.split("\n\n")[0] == "Net disbursements to Kenya, 2015 to 2024."
+
+
+@pytest.mark.parametrize(
+    ("dcids", "labels", "named"),
+    [
+        (["country/KEN"], {"country/KEN": "Kenya"}, "The data on flows to Kenya,"),
+        (["country/KEN"], {}, "The data on flows to country/KEN,"),
+        (
+            ["country/KEN", "country/UGA"],
+            {"country/KEN": "Kenya", "country/UGA": "Uganda"},
+            "The data on flows to Kenya and Uganda,",
+        ),
+        ([], {}, "The data, 2015"),
+    ],
+    ids=["labelled", "unlabelled", "two", "none"],
+)
+def test_the_lead_names_each_bound_entity_by_its_label(
+    dcids: list[str], labels: dict[str, str], named: str
+) -> None:
+    manifest = strip_manifest(_manifest_payload(entities={"recipient": dcids}))
+
+    digest = render_get_data_digest(manifest=manifest, entity_labels=labels, dropped_roles=[])
+
+    assert named in digest.splitlines()[0]
+    assert "observationAbout" not in digest
+
+
+@pytest.mark.parametrize(
+    ("dimension", "count"),
+    [
+        ({"count": 4, "label": "financingProvider", "axis": "origin"}, "from 4 providers"),
+        (
+            {
+                "count": 4,
+                "label": "creditor",
+                "axis": "origin",
+                "noun": {"singular": "creditor", "plural": "creditors"},
+            },
+            "from 4 creditors",
+        ),
+        ({"count": 54, "label": "observationAbout"}, "for 54 places"),
+        ({"count": 1, "label": "financingProvider", "axis": "origin"}, None),
+    ],
+    ids=["provider", "stated-noun", "places", "one-member"],
+)
+def test_the_lead_counts_each_open_role_holding_several_members(
+    dimension: dict[str, Any], count: str | None
+) -> None:
+    payload = _manifest_payload(
+        entities={"destination": ["country/NGA"]},
+        dimensions=[dimension, {"count": 1, "label": "recipient", "axis": "destination"}],
+    )
+    payload["definition"]["identity"]["open_roles"] = ["origin"]
+
+    lead = render_get_data_digest(
+        manifest=strip_manifest(payload),
         entity_labels={"country/NGA": "Nigeria"},
         dropped_roles=[],
-    )
+    ).splitlines()[0]
 
-    assert digest.splitlines()[0] == (
-        f"Retrieved MalariaGrantDisbursements for destination Nigeria · every {noun}."
-    )
+    if count is None:
+        assert lead == "The data on flows to Nigeria, 2015 to 2024."
+    else:
+        assert lead == f"The data on flows to Nigeria, 2015 to 2024, {count}."
 
 
-def test_acknowledgement_omits_a_role_with_no_entities() -> None:
-    manifest = strip_manifest(_manifest_payload(entities={"recipient": []}))
+_FLOW_DIMENSIONS = [
+    {"count": 1, "label": "financingProvider", "axis": "origin"},
+    {"count": 1, "label": "financingRecipient", "axis": "destination"},
+]
+_DEBT_DIMENSIONS = [
+    {
+        "count": 1,
+        "label": "creditor",
+        "axis": "origin",
+        "noun": {"singular": "creditor", "plural": "creditors"},
+    },
+    {
+        "count": 1,
+        "label": "debtor",
+        "axis": "destination",
+        "noun": {"singular": "debtor", "plural": "debtors"},
+    },
+]
+
+
+_FROM_FRANCE_TO_KENYA = "The data on flows from France to Kenya, 2015 to 2024."
+
+
+@pytest.mark.parametrize(
+    ("entities", "dimensions", "lead"),
+    [
+        (
+            {"financingProvider": ["country/FRA"], "financingRecipient": ["country/KEN"]},
+            _FLOW_DIMENSIONS,
+            _FROM_FRANCE_TO_KENYA,
+        ),
+        # Keyed by flow axis, the recipient first.
+        (
+            {"destination": ["country/KEN"], "origin": ["country/FRA"]},
+            _FLOW_DIMENSIONS,
+            _FROM_FRANCE_TO_KENYA,
+        ),
+        (
+            {"debtor": ["country/KEN"], "creditor": ["country/FRA"]},
+            _DEBT_DIMENSIONS,
+            _FROM_FRANCE_TO_KENYA,
+        ),
+        (
+            {"financingProvider": ["country/FRA"]},
+            _FLOW_DIMENSIONS,
+            "The data on flows from France, 2015 to 2024.",
+        ),
+        (
+            {"observationAbout": ["country/KEN"]},
+            [{"count": 1, "label": "observationAbout"}],
+            "The data for Kenya, 2015 to 2024.",
+        ),
+    ],
+    ids=["by-column", "by-axis", "debt", "provider-only", "no-flow"],
+)
+def test_a_bound_flow_reads_from_its_provider_to_its_recipient(
+    entities: dict[str, list[str]], dimensions: list[dict[str, Any]], lead: str
+) -> None:
+    manifest = strip_manifest(_manifest_payload(entities=entities, dimensions=dimensions))
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
-        entity_labels={},
+        entity_labels={"country/FRA": "France", "country/KEN": "Kenya"},
         dropped_roles=[],
     )
 
-    assert "recipient" not in digest.splitlines()[0]
+    assert digest.split("\n\n")[0] == lead
 
 
-# Coverage line
-
-
-def test_coverage_line_renders_rows_dimensions_and_window() -> None:
-    digest = _digest(
-        rows=42,
-        dimensions=[{"count": 2, "label": "recipient"}, {"count": 10, "label": "years"}],
-        window={"start_year": 2015, "end_year": 2024},
+@pytest.mark.parametrize(
+    ("dimensions", "absent"),
+    [(_FLOW_DIMENSIONS, "no provider stated"), (_DEBT_DIMENSIONS, "no creditor stated")],
+    ids=["provider", "stated-noun"],
+)
+def test_series_that_differ_only_in_stating_a_provider_are_told_apart(
+    dimensions: list[dict[str, Any]], absent: str
+) -> None:
+    provider, recipient = (dim["label"] for dim in dimensions)
+    series = [
+        _series(
+            entities=[
+                {"role": provider, "ref": "country/FRA"},
+                {"role": recipient, "ref": "country/KEN"},
+            ]
+        ),
+        _series(entities=[{"role": recipient, "ref": "country/KEN"}]),
+    ]
+    manifest = strip_manifest(
+        _manifest_payload(entities={recipient: ["country/KEN"]}, dimensions=dimensions)
+        | {"series_count": 2}
     )
 
-    assert "42 rows" in digest
-    assert "2 recipient" in digest
-    assert "10 years" in digest
-    assert "2015-2024" in digest
+    digest = render_get_data_digest(
+        manifest=manifest,
+        entity_labels={"country/FRA": "France", "country/KEN": "Kenya"},
+        dropped_roles=[],
+        series_stats=[SeriesStatisticsModel.model_validate(s) for s in series],
+    )
+
+    lines = digest.split("\n\n")[1].splitlines()
+    assert [line.split(": first ")[0] for line in lines] == ["from France", absent]
 
 
-def test_coverage_line_singular_row() -> None:
-    digest = _digest(rows=1)
+def test_series_whose_providers_and_recipients_both_vary_keep_each_direction() -> None:
+    series = [
+        _series(
+            entities=[
+                {"role": "financingProvider", "ref": f"country/{provider}"},
+                {"role": "financingRecipient", "ref": f"country/{recipient}"},
+            ]
+        )
+        for provider, recipient in (("FRA", "KEN"), ("KEN", "FRA"))
+    ]
+    manifest = strip_manifest(
+        _manifest_payload(entities={}, dimensions=_FLOW_DIMENSIONS) | {"series_count": 2}
+    )
 
-    assert "1 row" in digest
-    assert "1 rows" not in digest
+    digest = render_get_data_digest(
+        manifest=manifest,
+        entity_labels={"country/FRA": "France", "country/KEN": "Kenya"},
+        dropped_roles=[],
+        series_stats=[SeriesStatisticsModel.model_validate(s) for s in series],
+    )
+
+    lines = digest.split("\n\n")[1].splitlines()
+    assert [line.split(": first ")[0] for line in lines] == [
+        "from France, to Kenya",
+        "from Kenya, to France",
+    ]
 
 
-_DONORS_IN_2024 = {
+@pytest.mark.parametrize(
+    ("window", "requested", "span"),
+    [
+        ({"start_year": 2015, "end_year": 2024}, None, ", 2015 to 2024."),
+        (
+            {"start_year": 2015, "end_year": 2022},
+            {"kind": "range", "start_year": 2015, "end_year": 2023},
+            ", requested 2015 to 2023, but the source has 2015 to 2022.",
+        ),
+        (
+            {"start_year": 2015, "end_year": 2022},
+            {"kind": "range", "start_year": 2015, "end_year": 2022},
+            ", 2015 to 2022.",
+        ),
+        ({"start_year": 2015, "end_year": 2022}, {"kind": "latest"}, ", 2015 to 2022."),
+        ({"start_year": 2024, "end_year": 2024}, None, ", 2024."),
+    ],
+    ids=["served", "short-of-the-request", "as-requested", "latest", "one-year"],
+)
+def test_the_lead_states_the_years_served(
+    window: dict[str, Any], requested: dict[str, Any] | None, span: str
+) -> None:
+    digest = _digest(window=window, requested_window=requested)
+
+    assert digest.splitlines()[0].endswith(span)
+
+
+def test_a_missing_window_leaves_the_years_out_of_the_lead() -> None:
+    payload = _manifest_payload()
+    payload["coverage"]["window"] = None
+
+    digest = render_get_data_digest(
+        manifest=strip_manifest(payload), entity_labels={}, dropped_roles=[]
+    )
+
+    assert digest.splitlines()[0] == "The data on flows to country/KEN."
+
+
+def test_no_section_reads_as_an_inventory_of_internals() -> None:
+    """The coverage line, the description's steps and its gaps leave the digest; the
+    lead and the source line say what the data covers."""
+    digest = render_get_data_digest(
+        manifest=strip_manifest(_manifest_payload()),
+        entity_labels={},
+        dropped_roles=[],
+        description=_description(),
+        series_stats=None,
+    )
+
+    sections = digest.split("\n\n")
+    for opening in ("Not known", "Steps:", "Coverage:", "Warning [", "Retrieved"):
+        assert not any(section.startswith(opening) for section in sections)
+    assert "Source: OECD DAC2A (2026), via the Development Finance Observatory." in sections
+    assert "latest period" not in digest
+
+
+# Group totals and the split of a wide frame
+
+_PROVIDERS = {"count": 88, "label": "financingProvider", "axis": "origin"}
+
+
+_KENYA_FIXED = {
+    "property": {"ref": "financingRecipient", "label": "recipient"},
+    "value": {"ref": "country/KEN", "label": "Kenya"},
+}
+
+# The providers entry of a Kenya ODA description, as dfo-apis serves it.
+_PROVIDERS_VARY: dict[str, Any] = {
+    "property": {"ref": "financingProvider", "label": "provider"},
+    "count": 88,
+    "top": [{"ref": "country/USA", "label": "United States"}],
+    "more": 87,
+}
+
+
+def _kenya_oda(party_kinds: dict[str, Any] | None) -> list[str]:
+    """The Kenya ODA digest, its description stating `party_kinds` for the providers,
+    or stating none."""
+    providers = (
+        _PROVIDERS_VARY if party_kinds is None else {**_PROVIDERS_VARY, "party_kinds": party_kinds}
+    )
+    payload = _manifest_payload(
+        entities={"destination": ["country/KEN"]},
+        dimensions=[
+            _PROVIDERS,
+            {"count": 1, "label": "financingRecipient", "axis": "destination"},
+            {"count": 1, "label": "years"},
+        ],
+        window={"kind": "range", "start_year": 2024, "end_year": 2024},
+        rows=88,
+    )
+    payload["series_count"] = 88
+    return render_get_data_digest(
+        manifest=strip_manifest(payload),
+        entity_labels={"country/KEN": "Kenya"},
+        dropped_roles=[],
+        description=_description(fixed=[_KENYA_FIXED], varies=[providers]),
+    ).split("\n\n")
+
+
+_EXAMPLE_TOTAL = {"ref": "DACCountriesTotal", "label": "DAC countries", "at_mint": True}
+
+
+def test_a_role_holding_group_totals_counts_its_providers_and_states_the_totals() -> None:
+    sections = _kenya_oda(
+        {"party": 70, "total": 14, "residual": 4, "example_total": _EXAMPLE_TOTAL}
+    )
+
+    assert sections[0] == "Net ODA to Kenya, 2024, from 70 providers and 4 unspecified providers."
+    assert sections[1] == (
+        'The data also has 14 group totals, such as "DAC countries", that add up providers'
+        " already listed. top_n and total_by leave them out."
+    )
+
+
+def test_the_kenya_provider_shape_counts_parties_alone() -> None:
+    sections = _kenya_oda(
+        {"party": 74, "total": 14, "residual": 0, "example_total": _EXAMPLE_TOTAL}
+    )
+
+    assert sections[0] == "Net ODA to Kenya, 2024, from 74 providers."
+
+
+def test_residuals_without_totals_are_counted_apart_from_the_parties() -> None:
+    manifest = strip_manifest(
+        _manifest_payload(
+            entities={},
+            dimensions=[
+                {"count": 166, "label": "financingRecipient", "axis": "destination"},
+                {"count": 1, "label": "years"},
+            ],
+            window={"kind": "range", "start_year": 2022, "end_year": 2022},
+            rows=166,
+        )
+    )
+    recipients = {
+        "property": {"ref": "financingRecipient", "label": "recipient"},
+        "count": 166,
+        "party_kinds": {"party": 141, "total": 0, "residual": 25},
+    }
+
+    text = render_get_data_digest(
+        manifest=manifest,
+        entity_labels={},
+        dropped_roles=[],
+        description=_description(fixed=[], varies=[recipients]),
+    )
+
+    assert "to 141 recipients and 25 unallocated amounts" in text
+    assert "group total" not in text
+
+
+def test_one_group_total_is_named_as_the_one() -> None:
+    sections = _kenya_oda({"party": 87, "total": 1, "residual": 0, "example_total": _EXAMPLE_TOTAL})
+
+    assert sections[0].endswith(", 2024, from 87 providers.")
+    assert sections[1] == (
+        'The data also has 1 group total, "DAC countries", that adds up providers already'
+        " listed. top_n and total_by leave it out."
+    )
+
+
+@pytest.mark.parametrize(
+    "party_kinds",
+    [None, {"party": 88, "total": 0, "residual": 0}],
+    ids=["not-stated", "no-totals"],
+)
+def test_a_role_without_stated_group_totals_reads_as_one_count(
+    party_kinds: dict[str, Any] | None,
+) -> None:
+    sections = _kenya_oda(party_kinds)
+
+    assert sections[0].endswith(", 2024, from 88 providers.")
+    assert "group total" not in "\n\n".join(sections)
+
+
+_SUMMED = SummedFamily(ref="dcid:spec_health", label=None, count=3)
+
+
+@pytest.mark.parametrize(
+    ("summed", "breakdown", "split"),
+    [
+        (
+            None,
+            None,
+            "The data is split by 29 providers, 19 sectors, 9 modalities, and 2"
+            " instruments, and 161 combinations have data.",
+        ),
+        # The description is the pre-roll-up version's; a summed frame kept none of the
+        # measures it splits by, within a breakdown's codes or alone.
+        (
+            _SUMMED,
+            BreakdownLevel(code_system="crsPurpose", level=0),
+            "The data is split by 29 providers and 10 sectors, and 161 combinations have data.",
+        ),
+        (_SUMMED, None, "The data is split by 29 providers, and 161 combinations have data."),
+    ],
+    ids=["unsummed", "summed-within-a-breakdown", "summed"],
+)
+def test_a_frame_too_wide_to_list_states_what_it_is_split_by(
+    summed: SummedFamily | None, breakdown: BreakdownLevel | None, split: str
+) -> None:
+    dimensions = [
+        {"count": 29, "label": "financingProvider", "axis": "origin"},
+        {"count": 1, "label": "financingRecipient", "axis": "destination"},
+        {"count": 1, "label": "years"},
+    ]
+    if breakdown is not None:
+        dimensions.append({"count": 10, "label": "stat_var_crsPurpose"})
+    payload = _manifest_payload(
+        entities={"destination": ["country/MWI"]},
+        dimensions=dimensions,
+        window={"start_year": 2022, "end_year": 2022},
+    )
+    payload["series_count"] = 161
+    varies = [
+        ("financingProvider", "provider", 29),
+        ("crsCooperationModality", "modality", 9),
+        ("crsPurpose", "sector", 19),
+        ("crsTypeOfFinance", "instrument", 2),
+    ]
+    description = _description(
+        varies=[
+            {"property": {"ref": ref, "label": label}, "count": count}
+            for ref, label, count in varies
+        ]
+    ).model_copy(update={"title": "Health ODA"})
+
+    sections = render_get_data_digest(
+        manifest=strip_manifest(payload),
+        entity_labels={"country/MWI": "Malawi"},
+        dropped_roles=[],
+        description=description,
+        summed=summed,
+        breakdown=breakdown,
+    ).split("\n\n")
+
+    assert "from 29 providers" in sections[0]
+    assert [line for line in sections if line.startswith("The data is split")] == [split]
+
+
+def test_a_varying_property_labelled_by_its_own_dcid_is_not_named() -> None:
+    """apis labels a property it has no name for by its dcid; the split names only the
+    axes it has words for."""
+    payload = _manifest_payload(
+        dimensions=[{"count": 29, "label": "financingProvider", "axis": "origin"}],
+    )
+    payload["series_count"] = 161
+    description = _description(
+        varies=[{"property": {"ref": "crsChannelCode", "label": "crsChannelCode"}, "count": 12}]
+    )
+
+    sections = render_get_data_digest(
+        manifest=strip_manifest(payload),
+        entity_labels={},
+        dropped_roles=[],
+        description=description,
+    ).split("\n\n")
+
+    assert "The data is split by 29 providers, and 161 combinations have data." in sections
+
+
+def test_a_wide_frame_of_several_measures_and_no_description_is_split_by_them() -> None:
+    payload = _manifest_payload(
+        dimensions=[{"count": 29, "label": "financingProvider", "axis": "origin"}],
+    )
+    payload["series_count"] = 87
+    payload["trace"] = {
+        "resolved_stat_vars": [{"ref": f"dcid:Var{i}", "observation_count": 10} for i in range(3)]
+    }
+
+    sections = render_get_data_digest(
+        manifest=strip_manifest(payload), entity_labels={}, dropped_roles=[]
+    ).split("\n\n")
+
+    assert sections[1] == (
+        "The data is split by 29 providers and 3 measures, and 87 combinations have data."
+    )
+
+
+def test_a_frame_too_wide_to_list_and_without_a_description_is_split_by_its_measures() -> None:
+    """With no description, the frame's own columns and measures make the split, and no
+    series is listed."""
+    series_list = [
+        _series(stat_var=f"dcid:Var{i}", entities=[{"role": "recipient", "ref": f"country/C{i}"}])
+        for i in range(9)
+    ]
+
+    digest = _digest(
+        statistics=series_list,
+        trace={
+            "resolved_stat_vars": [
+                {"ref": f"dcid:Var{i}", "observation_count": 10} for i in range(9)
+            ]
+        },
+    )
+
+    assert digest.split("\n\n") == [
+        "The data on flows to country/KEN, 2015 to 2024.",
+        "The data is split by 9 measures.",
+        "Source: OECD DAC2a (OECD DAC2a).",
+    ]
+
+
+# Period note
+
+
+_DONORS_IN_2024: dict[str, Any] = {
     "rows": 85,
     "dimensions": [
         {"count": 85, "label": "financingProvider", "axis": "origin"},
@@ -218,22 +682,31 @@ _RECENT_YEARS = [
 ]
 
 
-def test_a_one_year_frame_states_its_period_note_after_the_coverage() -> None:
+def test_a_one_year_frame_states_its_period_note_after_the_lead() -> None:
     digest = _digest(**_DONORS_IN_2024, year_counts={"recent_years": _RECENT_YEARS})
 
-    coverage, note, frame = digest.split("\n\n")[1:4]
-    assert coverage.startswith("Coverage:")
+    note, citation = digest.split("\n\n")[1:3]
     assert note == period_note({**_DONORS_IN_2024, "recent_years": _RECENT_YEARS})
     assert "2025" in note
-    assert frame.startswith("Frame:")
+    assert citation.startswith("Source:")
 
 
 def test_a_frame_with_nothing_to_note_renders_no_period_note() -> None:
     digest = _digest(**_DONORS_IN_2024)
 
-    coverage, frame = digest.split("\n\n")[1:3]
-    assert coverage.startswith("Coverage:")
-    assert frame.startswith("Frame:")
+    assert digest.split("\n\n")[1].startswith("Source:")
+
+
+# Partial and projected years
+
+_PARTIAL_2025 = {
+    "kind": "partial",
+    "source": "dfo/crs",
+    "source_name": "OECD CRS",
+    "start_year": 2025,
+    "end_year": 2025,
+    "reported_share": {"basis": "value", "share": 0.001, "against": 2024},
+}
 
 
 def test_a_frame_states_the_partial_and_projected_years_it_holds_or_left_out() -> None:
@@ -242,14 +715,7 @@ def test_a_frame_states_the_partial_and_projected_years_it_holds_or_left_out() -
         citation_sources=[{"ref": "dfo/ids", "label": "World Bank"}],
         year_counts={
             "held_back": [
-                {
-                    "kind": "partial",
-                    "source": "dfo/crs",
-                    "source_name": "OECD CRS",
-                    "start_year": 2025,
-                    "end_year": 2025,
-                    "reported_share": {"basis": "value", "share": 0.001, "against": 2024},
-                },
+                _PARTIAL_2025,
                 {
                     "kind": "projected",
                     "served": True,
@@ -261,35 +727,47 @@ def test_a_frame_states_the_partial_and_projected_years_it_holds_or_left_out() -
             ]
         },
     )
-    payload["incomplete_after"] = [
-        {
-            "provenance": "dfo/ids",
-            "stat_vars": [],
-            "source": "dfo/ids",
-            "status": "projected",
-            "partial_period": "2026",
-        }
-    ]
     manifest = strip_manifest(payload)
 
     digest = render_get_data_digest(
-        manifest=manifest,
-        frame_ref=_frame_ref(manifest),
-        entity_labels={},
-        dropped_roles=[],
-        series_stats=None,
+        manifest=manifest, entity_labels={}, dropped_roles=[], series_stats=None
     )
 
-    coverage, served, held, hint, frame = digest.split("\n\n")[1:6]
-    assert coverage.startswith("Coverage:")
-    assert served == "held: 2026-2030 projected (World Bank), served"
-    assert held == "held: 2025 partial, 0.1% of 2024 value reported, left out"
-    assert hint == (
-        "When the user names these years or asks about projections, get_data serves"
-        " them if its scope.window is a range naming those years and adds"
-        ' "include": ["partial"].'
+    citation, held = digest.split("\n\n")[1:3]
+    assert citation.startswith("Source:")
+    assert held == (
+        "2025 is partly reported: 0.100% of 2024's value so far, and is left out. To include"
+        ' it, set scope.window to a range ending 2025 and add "include": ["partial"].'
+        " Figures for 2026 to 2030 are World Bank projections. The latest reported year is"
+        " 2025."
     )
-    assert frame.startswith("Frame:")
+    assert "held:" not in digest
+
+
+@pytest.mark.parametrize(
+    ("requested", "stated"),
+    [
+        ({"kind": "range", "start_year": 2024, "end_year": 2024}, False),
+        ({"kind": "range", "start_year": 2024, "end_year": 2025}, True),
+        ({"kind": "latest"}, True),
+        ({"kind": "all"}, True),
+    ],
+    ids=["range-ending-before", "range-reaching-it", "latest", "all"],
+)
+def test_a_left_out_year_is_stated_only_when_the_request_reaches_it(
+    requested: dict[str, Any], stated: bool
+) -> None:
+    payload = _manifest_payload(
+        window={"kind": "range", "start_year": 2024, "end_year": 2024},
+        requested_window=requested,
+        year_counts={"held_back": [_PARTIAL_2025]},
+    )
+
+    digest = render_get_data_digest(
+        manifest=strip_manifest(payload), entity_labels={}, dropped_roles=[]
+    )
+
+    assert ("2025 is partly reported" in digest) is stated
 
 
 def test_a_frame_whose_window_stops_short_of_a_run_left_out_says_nothing_of_it() -> None:
@@ -298,24 +776,12 @@ def test_a_frame_whose_window_stops_short_of_a_run_left_out_says_nothing_of_it()
     neither the run nor the include that would serve it."""
     payload = _manifest_payload(
         window={"kind": "range", "start_year": 2005, "end_year": 2010},
-        year_counts={
-            "held_back": [
-                {
-                    "kind": "partial",
-                    "source": "dfo/crs",
-                    "source_name": "OECD CRS",
-                    "start_year": 2025,
-                    "end_year": 2025,
-                    "reported_share": None,
-                }
-            ]
-        },
+        year_counts={"held_back": [{**_PARTIAL_2025, "reported_share": None}]},
     )
     manifest = strip_manifest(payload)
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
         series_stats=None,
@@ -323,52 +789,6 @@ def test_a_frame_whose_window_stops_short_of_a_run_left_out_says_nothing_of_it()
 
     assert "partly reported" not in digest
     assert "include" not in digest
-
-
-def test_coverage_line_handles_a_missing_window() -> None:
-    digest = _digest(window=None)
-
-    assert "Coverage:" in digest
-
-
-def test_coverage_line_states_the_requested_window_when_it_falls_short() -> None:
-    digest = _digest(
-        window={"start_year": 2015, "end_year": 2022},
-        requested_window={"kind": "range", "start_year": 2015, "end_year": 2023},
-    )
-
-    assert "requested 2015-2023, served 2015-2022" in digest
-
-
-def test_coverage_line_states_only_the_served_window_when_it_matches_the_request() -> None:
-    digest = _digest(
-        window={"start_year": 2015, "end_year": 2024},
-        requested_window={"kind": "range", "start_year": 2015, "end_year": 2024},
-    )
-
-    assert "2015-2024" in digest
-    assert "requested" not in digest
-
-
-def test_coverage_line_ignores_a_non_range_requested_window() -> None:
-    digest = _digest(
-        window={"start_year": 2015, "end_year": 2022}, requested_window={"kind": "latest"}
-    )
-
-    assert "2015-2022" in digest
-    assert "requested" not in digest
-
-
-# Frame reference
-
-
-def test_frame_reference_line_carries_spec_id_and_content_version_from_the_manifest() -> None:
-    digest = _digest(
-        spec_id="spec_75bacda207b42d5632b1502efc37fa2b", content_version="cv_re_minted"
-    )
-
-    assert "spec_75bacda207b42d5632b1502efc37fa2b" in digest
-    assert "cv_re_minted" in digest
 
 
 # Citation line
@@ -407,18 +827,40 @@ def test_citation_line_omits_what_the_citation_lacks(
 # Dropped-role notes
 
 
-def test_dropped_role_note_names_the_role() -> None:
-    manifest = strip_manifest(_manifest_payload())
+@pytest.mark.parametrize(
+    ("dimensions", "role", "note"),
+    [
+        (
+            None,
+            "origin",
+            "Note: this call's entities did not restate the providers the definition named,"
+            " so the new definition covers every provider.",
+        ),
+        (
+            [
+                {
+                    "count": 3,
+                    "label": "financingProvider",
+                    "axis": "origin",
+                    "noun": {"singular": "creditor", "plural": "creditors"},
+                }
+            ],
+            "origin",
+            "Note: this call's entities did not restate the creditors the definition named,"
+            " so the new definition covers every creditor.",
+        ),
+    ],
+    ids=["by-axis", "by-the-nouns-apis-states"],
+)
+def test_dropped_role_note_names_the_role_by_its_members(
+    dimensions: list[dict[str, Any]] | None, role: str, note: str
+) -> None:
+    manifest = strip_manifest(_manifest_payload(dimensions=dimensions))
 
-    digest = render_get_data_digest(
-        manifest=manifest,
-        frame_ref=_frame_ref(manifest),
-        entity_labels={},
-        dropped_roles=["provider"],
-    )
+    digest = render_get_data_digest(manifest=manifest, entity_labels={}, dropped_roles=[role])
 
-    assert "provider" in digest
-    assert "no longer bound" in digest
+    assert note in digest.split("\n\n")
+    assert role not in digest
 
 
 def test_no_dropped_role_notes_when_the_list_is_empty() -> None:
@@ -426,12 +868,11 @@ def test_no_dropped_role_notes_when_the_list_is_empty() -> None:
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
     )
 
-    assert "no longer bound" not in digest
+    assert not [line for line in digest.split("\n\n") if line.startswith("Note:")]
 
 
 def test_multiple_dropped_roles_each_get_their_own_note() -> None:
@@ -439,18 +880,17 @@ def test_multiple_dropped_roles_each_get_their_own_note() -> None:
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
-        dropped_roles=["provider", "donor"],
+        dropped_roles=["origin", "destination"],
     )
 
-    assert digest.count("no longer bound") == 2
+    assert digest.count("did not restate the") == 2
 
 
 # Party totals left out of the frame
 
 
-def test_each_role_that_lost_totals_is_named_with_at_most_ten_of_them() -> None:
+def test_each_role_that_lost_totals_names_them_in_full_or_counts_them() -> None:
     provider_totals = [f"T{index:02d}" for index in range(13)]
     manifest = strip_manifest(
         _manifest_payload()
@@ -466,19 +906,19 @@ def test_each_role_that_lost_totals_is_named_with_at_most_ten_of_them() -> None:
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={"GroupOfSeven": "G7"},
         dropped_roles=[],
     )
 
     lines = {
-        role: next(line for line in digest.split("\n\n") if f" on {role} " in line)
-        for role in ("financingProvider", "financingRecipient")
+        role: next(line for line in digest.split("\n\n") if f" among {noun}" in line)
+        for role, noun in (("financingProvider", "providers"), ("financingRecipient", "recipients"))
     }
-    assert lines["financingProvider"].startswith("Left out of the frame: 13 group totals on")
-    assert [name in lines["financingProvider"] for name in provider_totals] == [True] * 10 + [
-        False
-    ] * 3
+    # Past ten, the totals are counted and none is named, so no sample of them is shown.
+    assert lines["financingProvider"].startswith(
+        "Left out of the frame: 13 group totals among providers; the frame holds"
+    )
+    assert not any(name in lines["financingProvider"] for name in provider_totals)
     # A total this call resolved is named by its label.
     assert "(G7)" in lines["financingRecipient"]
     # Each line names only its own side's population for a search of the whole total.
@@ -498,19 +938,22 @@ def test_each_role_that_lost_totals_is_named_with_at_most_ten_of_them() -> None:
                 {"role": "financingProvider", "provenance": "OECD_CRS", "entities": ["B"]},
             ],
             [
-                "1 group total on financingProvider in OECD_DAC2A (A);",
-                "1 group total on financingProvider in OECD_CRS (B);",
+                # The cited source's name, as the Source line prints it; a provenance no
+                # source names reads as one of the frame's datasets.
+                "1 group total among providers in OECD DAC2a (A);",
+                "Left out of the frame: 1 group total among providers in one of the frame's"
+                " datasets (B);",
             ],
             id="two provenances on one role",
         ),
         pytest.param(
             [{"role": "financingProvider", "provenance": None, "entities": ["A"]}],
-            ["1 group total on financingProvider in the rows that carry no dataset (A);"],
+            ["1 group total among providers in the rows that carry no dataset (A);"],
             id="null provenance",
         ),
         pytest.param(
             [{"role": "financingProvider", "entities": ["A"]}],
-            ["1 group total on financingProvider (A);"],
+            ["1 group total among providers (A);"],
             id="trace recorded without a provenance key",
         ),
         pytest.param(
@@ -519,8 +962,9 @@ def test_each_role_that_lost_totals_is_named_with_at_most_ten_of_them() -> None:
                 {"role": "financingProvider", "provenance": "OECD_CRS", "entities": ["B"]},
             ],
             [
-                "1 group total on financingProvider in the rows that carry no dataset (A);",
-                "1 group total on financingProvider in OECD_CRS (B);",
+                "1 group total among providers in the rows that carry no dataset (A);",
+                "Left out of the frame: 1 group total among providers in one of the frame's"
+                " datasets (B);",
             ],
             id="null and set provenance on one role",
         ),
@@ -531,9 +975,7 @@ def test_a_role_left_out_in_several_datasets_gets_a_line_for_each(
 ) -> None:
     manifest = strip_manifest(_manifest_payload() | {"trace": {"party_totals_left_out": entries}})
 
-    digest = render_get_data_digest(
-        manifest=manifest, frame_ref=_frame_ref(manifest), entity_labels={}, dropped_roles=[]
-    )
+    digest = render_get_data_digest(manifest=manifest, entity_labels={}, dropped_roles=[])
 
     lines = [line for line in digest.split("\n\n") if line.startswith("Left out of the frame")]
     assert len(lines) == len(expected)
@@ -544,12 +986,69 @@ def test_a_role_left_out_in_several_datasets_gets_a_line_for_each(
     assert '("all donors")' in lines[-1]
 
 
+def test_a_left_out_dataset_is_named_as_the_descriptions_source_line_names_it() -> None:
+    entries = [
+        {
+            "role": "financingProvider",
+            "provenance": "OECDCreditorReportingSystem",
+            "entities": ["A"],
+        }
+    ]
+    manifest = strip_manifest(_manifest_payload() | {"trace": {"party_totals_left_out": entries}})
+    description = VersionDescription.model_validate(
+        _description().model_dump()
+        | {
+            "sources": [
+                {
+                    "ref": "provenance/OECDCreditorReportingSystem",
+                    "label": "OECD Creditor Reporting System (CRS)",
+                }
+            ]
+        }
+    )
+
+    digest = render_get_data_digest(
+        manifest=manifest, entity_labels={}, dropped_roles=[], description=description
+    )
+
+    assert (
+        "Left out of the frame: 1 group total among providers in OECD Creditor Reporting"
+        " System (CRS) (A);"
+    ) in digest
+
+
+@pytest.mark.parametrize(
+    ("others", "scope"),
+    [
+        ([], "in the frame's dataset"),
+        (
+            [{"ref": "provenance/ONEImputedMultilateralSectors", "label": "ONE imputed"}],
+            "in one of the frame's datasets",
+        ),
+    ],
+    ids=["one-dataset", "several-datasets"],
+)
+def test_a_source_labelled_by_its_own_dcid_names_no_dataset(
+    others: list[dict[str, str]], scope: str
+) -> None:
+    """apis labels a source it has no name for by its dcid, as the recorded composite's
+    citation does; that label is no name. A frame citing one source has one dataset."""
+    ref = "provenance/OECDCreditorReportingSystem"
+    entries = [{"role": "financingProvider", "provenance": ref, "entities": ["A"]}]
+    manifest = strip_manifest(
+        _manifest_payload(citation_sources=[{"ref": ref, "label": ref}, *others])
+        | {"trace": {"party_totals_left_out": entries}}
+    )
+
+    digest = render_get_data_digest(manifest=manifest, entity_labels={}, dropped_roles=[])
+
+    assert f"Left out of the frame: 1 group total among providers {scope} (A);" in digest
+
+
 def test_no_left_out_line_when_no_totals_were_left_out() -> None:
     manifest = strip_manifest(_manifest_payload())
 
-    digest = render_get_data_digest(
-        manifest=manifest, frame_ref=_frame_ref(manifest), entity_labels={}, dropped_roles=[]
-    )
+    digest = render_get_data_digest(manifest=manifest, entity_labels={}, dropped_roles=[])
 
     assert "Left out" not in digest
 
@@ -560,15 +1059,13 @@ def test_a_trace_listing_left_out_totals_in_another_shape_is_refused() -> None:
     )
 
     with pytest.raises(ValueError):
-        render_get_data_digest(
-            manifest=manifest, frame_ref=_frame_ref(manifest), entity_labels={}, dropped_roles=[]
-        )
+        render_get_data_digest(manifest=manifest, entity_labels={}, dropped_roles=[])
 
 
-# Per-series statistics
+# Series lines
 
 
-def test_statistics_block_renders_stat_var_entities_unit_and_figures() -> None:
+def test_a_lone_series_reads_as_one_line_with_no_header() -> None:
     digest = _digest(
         statistics=[
             _series(
@@ -581,18 +1078,45 @@ def test_statistics_block_renders_stat_var_entities_unit_and_figures() -> None:
         ]
     )
 
-    assert "dcid:MalariaGrantDisbursements" in digest
-    assert "provider country/FRA" in digest
-    assert "recipient country/TGO" in digest
-    assert "unit dcid:USDollar" in digest
-    assert "first 12.4m (2015)" in digest
-    assert "latest 9.8m (2024)" in digest
-    assert "min 7.1m (2020)" in digest
-    assert "max 14.2m (2017)" in digest
-    assert "change over window -2.6m (-21%)" in digest
+    assert digest.split("\n\n")[1] == (
+        "First US$12.40 million (2015), latest US$9.80 million (2024), lowest US$7.10 million"
+        " (2020), highest US$14.20 million (2017); change -US$2.60 million (-21.0%)"
+    )
+    assert digest.splitlines()[0].endswith(", in US dollars.")
+    assert "dcid:" not in digest
+    assert "country/FRA" not in digest
 
 
-def test_statistics_single_observation_series_reports_first_as_latest_and_omits_change() -> None:
+@pytest.mark.parametrize(
+    ("facet", "change"),
+    [
+        ({"unit": "Percent"}, "; change -0.108 percentage points"),
+        ({}, "; change -0.108"),
+    ],
+    ids=["per-cent", "unknown-unit"],
+)
+def test_a_change_in_a_per_cent_or_an_unknown_unit_states_no_relative_change(
+    facet: dict[str, Any], change: str
+) -> None:
+    digest = _digest(
+        statistics=[
+            _series(
+                facet=facet,
+                first=(4.968, "2015"),
+                latest=(4.86, "2022"),
+                minimum=(-0.273, "2020"),
+                maximum=(7.59, "2021"),
+            )
+        ]
+    )
+
+    line = digest.split("\n\n")[1]
+    assert line.endswith(change)
+    assert "(%)" not in digest
+    assert "-2." not in line
+
+
+def test_a_single_observation_series_states_its_one_value() -> None:
     digest = _digest(
         statistics=[
             _series(
@@ -606,9 +1130,7 @@ def test_statistics_single_observation_series_reports_first_as_latest_and_omits_
         ]
     )
 
-    assert "first 133.7k (2015)" in digest
-    assert "latest 133.7k (2015)" in digest
-    assert "change over window" not in digest
+    assert digest.split("\n\n")[1] == "US$133,713 (2015)"
 
 
 _IMF = {"unit": "Percent", "provenance": "provenance/IMFWorldEconomicOutlook"}
@@ -649,84 +1171,72 @@ _CONTINUED_TRACE = {
         pytest.param([_ZAMBIA_ESTIMATED, _ZAMBIA_REPORTED], id="estimates-row-first"),
     ],
 )
-def test_a_continued_series_renders_as_one_block_naming_its_estimates_years(
+def test_a_continued_series_renders_as_one_line_naming_its_estimates_years(
     statistics: list[dict[str, Any]],
 ) -> None:
     """A frame Datasets continued with its source's estimates holds one series under two
-    `measurementMethod` values; two blocks would read as two series."""
+    `measurementMethod` values; two lines would read as two series."""
     digest = _digest(statistics=statistics, series_count=1, trace=_CONTINUED_TRACE)
 
-    assert digest.count("dcid:Debt · observationAbout country/ZMB") == 1
-    assert "first 35.0 (2015) · latest 28.1 (2024)" in digest
-    assert (
-        "  continued 2025 to 2026 by its source's Estimated values, part of this one series: "
-        "first 29.6 (2025) · latest 34.8 (2026)"
-    ) in digest
+    assert digest.split("\n\n")[1] == (
+        "First 35.0% (2015), latest 28.1% (2024), lowest 28.1% (2024), highest 140.2% (2020);"
+        " change -6.9 percentage points\n"
+        "Continued 2025 to 2026 by the source's Estimated values: first 29.6% (2025),"
+        " latest 34.8% (2026)."
+    )
 
 
 def test_estimates_rows_without_a_continuation_render_as_their_own_series() -> None:
     digest = _digest(statistics=[_ZAMBIA_REPORTED, _ZAMBIA_ESTIMATED])
 
-    assert digest.count("dcid:Debt · observationAbout country/ZMB") == 2
-    assert "continued" not in digest
+    lines = digest.split("\n\n")[1].splitlines()
+    assert lines[0].startswith("First 35.0% (2015), ")
+    assert lines[1].startswith("Estimated: first 29.55% (2025), ")
+    assert "Continued" not in digest
 
 
 def test_statistics_absent_manifest_omits_the_block_but_renders_everything_else() -> None:
     digest = _digest(statistics=None)
 
-    assert "first" not in digest
-    assert "Statistics" not in digest
-    assert "Coverage:" in digest
+    assert "first" not in digest.lower()
     assert "Source:" in digest
 
 
 def test_statistics_zero_series_omits_the_block_the_same_as_absent() -> None:
-    digest = _digest(statistics=[])
-
-    assert "first" not in digest
-    assert "Statistics" not in digest
+    assert _digest(statistics=[]) == _digest(statistics=None)
 
 
-def test_statistics_fetch_failure_degrades_to_a_count_only_line() -> None:
+def test_a_failed_statistics_fetch_says_so_in_place_of_the_series() -> None:
     digest = _digest(statistics=[_series()], statistics_fetch_failed=True)
 
-    assert "Statistics: 1 series retrieved" in digest
-    assert "could not fetch or decode" in digest
-    assert "first " not in digest
+    assert digest.split("\n\n")[1] == STATISTICS_UNFETCHED
+    assert "first " not in digest.lower()
 
 
-def test_statistics_render_up_to_the_eight_series_cap() -> None:
+def test_up_to_eight_series_each_get_a_line_headed_by_what_tells_them_apart() -> None:
     series_list = [
         _series(stat_var=f"dcid:Var{i}", entities=[{"role": "recipient", "ref": f"country/C{i}"}])
         for i in range(8)
     ]
 
-    digest = _digest(statistics=series_list)
+    digest = render_get_data_digest(
+        manifest=strip_manifest(_manifest_payload() | {"series_count": 8}),
+        entity_labels={"dcid:Var0": "Malaria grants", "country/C0": "Chad"},
+        dropped_roles=[],
+        series_stats=[SeriesStatisticsModel.model_validate(s) for s in series_list],
+    )
 
-    for i in range(8):
-        assert f"dcid:Var{i}" in digest
-        assert f"country/C{i}" in digest
-
-
-def test_statistics_above_the_cap_renders_series_count_only() -> None:
-    series_list = [
-        _series(stat_var=f"dcid:Var{i}", entities=[{"role": "recipient", "ref": f"country/C{i}"}])
-        for i in range(9)
-    ]
-
-    digest = _digest(statistics=series_list)
-
-    assert "9 series" in digest
-    for i in range(9):
-        assert f"dcid:Var{i}" not in digest
-    assert "12.4m" not in digest
+    lines = digest.split("\n\n")[1].splitlines()
+    assert len(lines) == 8
+    assert lines[0].startswith("Malaria grants, to Chad: first US$12.40 million (2015), ")
+    assert lines[1].startswith("Var1, to country/C1: first ")
 
 
 def test_statistics_reads_the_manifests_own_entries_not_frame_dimensions() -> None:
     """Coverage claims 3 recipients worth of rows; only 2 statistics entries exist.
 
     A renderer that (incorrectly) derived series count from `coverage.dimensions`
-    instead of reading `manifest.statistics` directly would render 3 blocks here.
+    instead of reading the statistics rows directly would render 3 lines here.
     """
     digest = _digest(
         dimensions=[{"count": 3, "label": "recipient"}],
@@ -736,9 +1246,9 @@ def test_statistics_reads_the_manifests_own_entries_not_frame_dimensions() -> No
         ],
     )
 
-    assert digest.count("first ") == 2
-    assert "VarA" in digest
-    assert "VarB" in digest
+    assert digest.count(": first ") == 2
+    assert "VarA, to country/AAA: " in digest
+    assert "VarB, to country/BBB: " in digest
 
 
 # Unit readings
@@ -747,29 +1257,10 @@ def test_statistics_reads_the_manifests_own_entries_not_frame_dimensions() -> No
 @pytest.mark.parametrize(
     ("unit", "reading"),
     [
-        ("SDG_CU_USD_M", "unit SDG_CU_USD_M (current prices, US dollars, millions)"),
-        ("SDG_CU_USD", "unit SDG_CU_USD (current prices, US dollars)"),
-        (
-            "SDG_CON_2015_EUR_K",
-            "unit SDG_CON_2015_EUR_K (constant 2015 prices, euros, thousands)",
-        ),
-        ("SDG_CON_GBP_B", "unit SDG_CON_GBP_B (constant prices, pounds sterling, billions)"),
-        # The deployment's own refs read as the code plus its reading.
-        ("USD", "unit USD (current prices, US dollars)"),
-        ("ConstantEUR_2023", "unit ConstantEUR_2023 (constant 2023 prices, euros)"),
-    ],
-)
-def test_a_price_basis_unit_code_reads_its_prices_currency_and_magnitude(
-    unit: str, reading: str
-) -> None:
-    digest = _digest(statistics=[_series(facet={"unit": unit})])
-
-    assert reading in digest
-
-
-@pytest.mark.parametrize(
-    ("unit", "reading"),
-    [
+        ("SDG_CU_USD_M", "in current prices, US dollars."),
+        ("SDG_CON_2015_EUR_K", "in constant 2015 prices, euros."),
+        ("USD", "in US dollars."),
+        ("ConstantEUR_2023", "in constant 2023 prices, euros."),
         (
             {
                 "currency": "USD",
@@ -777,63 +1268,39 @@ def test_a_price_basis_unit_code_reads_its_prices_currency_and_magnitude(
                 "base_year": 2024,
                 "deflation_basis": "donor",
             },
-            "unit converted to constant 2024 prices, US dollars, donor prices",
+            "in constant 2024 prices, US dollars, donor prices.",
         ),
-        (
-            {"currency": "EUR", "prices": "current"},
-            "unit converted to current prices, euros",
-        ),
+        ({"ref": "dcid:USDollar", "label": "US dollars"}, "in US dollars."),
+        ("dcid:USDollar", "in US dollars."),
     ],
-    ids=["constant-donor-prices", "current"],
+    ids=["sdg-millions", "sdg-constant", "usd", "constant-ref", "converted", "ref-label", "dcid"],
 )
-def test_a_converted_unit_reads_its_price_basis_and_whose_prices_deflated_it(
-    unit: dict[str, object], reading: str
-) -> None:
-    # The statistics facet dfo-apis writes for a converted series: the unit
-    # cell's JSON object (`unit_cell_to_json`).
+def test_the_lead_names_the_unit_every_series_shares(unit: object, reading: str) -> None:
     digest = _digest(statistics=[_series(facet={"unit": unit})])
 
-    assert reading in digest
+    assert digest.splitlines()[0].endswith(reading)
+    assert "unit " not in digest
 
 
-def test_a_unit_object_outside_the_frame_grammar_adds_no_unit_line() -> None:
-    # A `{ref, label}` block is not a converted unit, so the header names none.
+def test_series_in_different_units_name_their_unit_and_the_lead_names_none() -> None:
     digest = _digest(
-        statistics=[_series(facet={"unit": {"ref": "dcid:USDollar", "label": "US dollars"}})]
+        statistics=[
+            _series(stat_var="dcid:VarA", facet={"unit": "dcid:USDollar"}),
+            _series(stat_var="dcid:VarB", facet={"unit": "EUR"}),
+        ]
     )
 
-    assert " · unit " not in digest
+    assert digest.splitlines()[0] == "The data on flows to country/KEN, 2015 to 2024."
+    lines = digest.split("\n\n")[1].splitlines()
+    assert lines[0].startswith("VarA, US dollars: ")
+    assert lines[1].startswith("VarB, euros: ")
 
 
-@pytest.mark.parametrize(
-    "unit",
-    [
-        "SDG_PER_1000_POP",
-        # Holds the `CON` token but fails the anchored price-basis form.
-        "SDG_KG_PER_CON_USD",
-        "dcid:USDollar",
-    ],
-)
-def test_a_unit_code_with_no_price_basis_renders_unchanged(unit: str) -> None:
-    digest = _digest(statistics=[_series(facet={"unit": unit})])
-
-    assert f"unit {unit}" in digest
-    assert f"{unit} (" not in digest
-
-
-# Statistics block discipline: what varies with the frame, what doesn't
+# Series line discipline: what varies with the frame, what doesn't
 
 
 def test_statistics_block_is_unaffected_by_the_series_observation_count() -> None:
-    """A block's size tracks the five figures it names, not how many rows fed them.
-
-    `observations` swings from 1 to 10,000 -- four orders of magnitude -- while
-    the five statistic figures and their periods stay fixed. The rendered
-    block must come out byte-for-byte identical either way: `first`, `latest`,
-    `minimum`, `maximum`, and `change` are the citable figures this block
-    exists to carry, and nothing about how many rows produced them belongs in
-    it.
-    """
+    """A line's size tracks the figures it names, not how many rows fed them."""
     few_rows = _series(observations=1)
     many_rows = _series(observations=10_000)
 
@@ -841,14 +1308,7 @@ def test_statistics_block_is_unaffected_by_the_series_observation_count() -> Non
 
 
 def test_statistics_block_never_renders_a_field_outside_the_named_five() -> None:
-    """An entry carrying an extra numeric field must not leak it into the digest.
-
-    `SeriesStatisticsModel` already drops an unrecognised field at validation
-    (`extra="ignore"`), so this exercises the full path from a raw mint
-    payload through to rendered text -- and would also catch a renderer that
-    started iterating a series entry's fields generically instead of naming
-    the five it means to print.
-    """
+    """An entry carrying an extra numeric field must not leak it into the digest."""
     entry = _series()
     entry["raw_frame_total"] = 999999.99
 
@@ -856,30 +1316,21 @@ def test_statistics_block_never_renders_a_field_outside_the_named_five() -> None
 
     assert "999999.99" not in digest
     assert "raw_frame_total" not in digest
-    # The entry still rendered -- this isn't passing because nothing printed.
-    assert "first 12.4m (2015)" in digest
+    assert "First US$12.40 million (2015)" in digest
 
 
 def test_statistics_block_never_renders_a_facet_value_besides_unit() -> None:
-    """`provenance`/`measurementMethod` ride along on the entry but aren't figures.
-
-    A series' `facet` carries real data the manifest delivered, not an
-    injection -- but only `unit` is part of the block's contract. A raw facet
-    value that isn't `unit` is exactly the "value that is not one of the
-    named statistics" this module must never print.
-    """
     entry = _series(facet={"unit": "dcid:USDollar", "provenance": "OECD_DAC2A"})
 
     digest = _digest(statistics=[entry])
 
-    assert "unit dcid:USDollar" in digest
     assert "OECD_DAC2A" not in digest
 
 
 # Manifest warnings
 
 
-def test_a_warning_message_reaches_the_digest() -> None:
+def test_a_warning_reaches_the_digest_as_its_message_alone() -> None:
     digest = _digest(
         warnings=[
             {
@@ -890,86 +1341,37 @@ def test_a_warning_message_reaches_the_digest() -> None:
         ]
     )
 
-    assert "Fell back to the default provenance." in digest
-    assert "facet_fallback" in digest
+    assert digest.split("\n\n")[-1] == "Fell back to the default provenance."
+    assert "facet_fallback" not in digest
 
 
-def test_no_warnings_renders_no_warning_text() -> None:
-    digest = _digest(warnings=[])
-
-    assert "Warning" not in digest
-
-
-def test_warnings_are_capped_with_a_remainder_count() -> None:
+def test_every_warning_a_model_reads_is_printed() -> None:
     warnings = [{"code": f"code{i}", "severity": "info", "message": f"msg{i}"} for i in range(8)]
 
     digest = _digest(warnings=warnings)
 
-    for i in range(5):
-        assert f"msg{i}" in digest
-    for i in range(5, 8):
-        assert f"msg{i}" not in digest
-    assert "3 more" in digest
+    assert digest.split("\n\n")[-8:] == [f"msg{i}" for i in range(8)]
 
 
-def test_a_coverage_scope_warning_is_placed_after_coverage_and_before_the_frame_reference() -> None:
-    digest = _digest(
-        window={"start_year": 2015, "end_year": 2022},
-        statistics=[_series()],
-        warnings=[
-            {
-                "code": "coverage_below_scope",
-                "severity": "warn",
-                "message": "The served coverage falls short of the requested scope.",
-            }
-        ],
-    )
-
-    coverage_at = digest.index("Coverage:")
-    warning_at = digest.index("coverage_below_scope")
-    frame_at = digest.index("Frame: spec_id=")
-    statistics_at = digest.index("first ")
-
-    assert coverage_at < warning_at < frame_at < statistics_at
+_COVERAGE_WARNING = {
+    "code": "coverage_below_scope",
+    "severity": "warn",
+    "message": "The served coverage falls short of the requested scope.",
+}
+_OTHER_WARNING = {"code": "facet_fallback", "severity": "info", "message": "Fell back to default."}
 
 
-def test_a_non_coverage_warning_stays_at_the_end_after_statistics() -> None:
-    digest = _digest(
-        statistics=[_series()],
-        warnings=[
-            {"code": "facet_fallback", "severity": "info", "message": "Fell back to default."}
-        ],
-    )
+def test_coverage_and_other_warnings_each_land_in_their_own_place() -> None:
+    digest = _digest(statistics=[_series()], warnings=[_COVERAGE_WARNING, _OTHER_WARNING])
 
-    statistics_at = digest.index("first ")
-    warning_at = digest.index("facet_fallback")
-
-    assert statistics_at < warning_at
+    sections = digest.split("\n\n")
+    assert sections[1] == _COVERAGE_WARNING["message"]
+    assert sections[2].startswith("First ")
+    assert sections[3].startswith("Source:")
+    assert sections[4] == _OTHER_WARNING["message"]
 
 
-def test_coverage_and_non_coverage_warnings_each_land_in_their_own_place() -> None:
-    digest = _digest(
-        statistics=[_series()],
-        warnings=[
-            {
-                "code": "coverage_below_scope",
-                "severity": "warn",
-                "message": "The served coverage falls short of the requested scope.",
-            },
-            {"code": "facet_fallback", "severity": "info", "message": "Fell back to default."},
-        ],
-    )
-
-    coverage_at = digest.index("Coverage:")
-    coverage_warning_at = digest.index("coverage_below_scope")
-    frame_at = digest.index("Frame: spec_id=")
-    statistics_at = digest.index("first ")
-    other_warning_at = digest.index("facet_fallback")
-
-    assert coverage_at < coverage_warning_at < frame_at < statistics_at < other_warning_at
-
-
-def test_coverage_and_other_warnings_share_one_budget_of_five() -> None:
+def test_coverage_warnings_follow_the_lead_and_the_rest_end_the_digest() -> None:
     coverage_warnings = [
         {"code": f"coverage_reason{i}", "severity": "warn", "message": f"covmsg{i}"}
         for i in range(5)
@@ -981,44 +1383,34 @@ def test_coverage_and_other_warnings_share_one_budget_of_five() -> None:
 
     digest = _digest(warnings=coverage_warnings + other_warnings)
 
-    for i in range(5):
-        assert f"covmsg{i}" in digest
-    for i in range(5):
-        assert f"othermsg{i}" not in digest
-    assert "5 more warning(s) not shown." in digest
-
-    coverage_at = digest.index("Coverage:")
-    warning_at = digest.index("covmsg0")
-    frame_at = digest.index("Frame: spec_id=")
-    assert coverage_at < warning_at < frame_at
+    sections = digest.split("\n\n")
+    assert sections[1:6] == [f"covmsg{i}" for i in range(5)]
+    assert sections[6].startswith("Source:")
+    assert sections[7:] == [f"othermsg{i}" for i in range(5)]
 
 
-def test_the_shared_budget_splits_across_both_groups_when_neither_fills_it() -> None:
-    coverage_warnings = [
-        {"code": f"coverage_reason{i}", "severity": "warn", "message": f"covmsg{i}"}
-        for i in range(2)
+def test_a_harness_only_warning_is_left_out() -> None:
+    """dev's recorded `processing_level_undeclared` is for the harness alone
+    (`common.mcp.warning_audience`), so it is left out and the rest print."""
+    recorded = json.loads(
+        (
+            Path(__file__).parent.parent
+            / "fixtures"
+            / "get_data"
+            / "mint_crs_health_every_party.json"
+        ).read_text()
+    )
+    harness_only = recorded["plain"]["manifest"]["diagnostics"][0]
+    assert harness_only["code"] == "processing_level_undeclared"
+    shown = [
+        {"code": "time_window_defaulted", "severity": "info", "message": f"shownmsg{i}"}
+        for i in range(5)
     ]
-    other_warnings = [
-        {"code": f"other_reason{i}", "severity": "info", "message": f"othermsg{i}"}
-        for i in range(4)
-    ]
 
-    digest = _digest(warnings=coverage_warnings + other_warnings)
+    digest = _digest(warnings=[harness_only, *shown])
 
-    for i in range(2):
-        assert f"covmsg{i}" in digest
-    for i in range(3):
-        assert f"othermsg{i}" in digest
-    assert "othermsg3" not in digest
-    assert "1 more warning(s) not shown." in digest
-
-    coverage_at = digest.index("Coverage:")
-    coverage_warning_at = digest.index("covmsg0")
-    frame_at = digest.index("Frame: spec_id=")
-    other_warning_at = digest.index("othermsg0")
-    remainder_at = digest.rindex("1 more warning(s) not shown.")
-
-    assert coverage_at < coverage_warning_at < frame_at < other_warning_at < remainder_at
+    assert harness_only["message"] not in digest
+    assert digest.split("\n\n")[-5:] == [f"shownmsg{i}" for i in range(5)]
 
 
 # Refs a warning names in its counted fields
@@ -1038,7 +1430,7 @@ _LABELS = {"dcid:country/KEN": "Kenya", "dcid:country/UGA": "Uganda"}
                     "refs": ["dcid:country/KEN", "dcid:country/UGA"],
                 },
             },
-            "Series at another frequency: Kenya, Uganda.",
+            "Series at another frequency: Kenya and Uganda.",
         ),
         (
             "coverage_below_scope",
@@ -1053,7 +1445,7 @@ _LABELS = {"dcid:country/KEN": "Kenya", "dcid:country/UGA": "Uganda"}
         (
             "currency_unmapped_omitted",
             {"omitted_entities": {"count": 2, "refs": ["dcid:country/KEN", "dcid:country/UGA"]}},
-            "Entities left out: Kenya, Uganda.",
+            "Entities left out: Kenya and Uganda.",
         ),
         (
             "deflator_missing_omitted",
@@ -1066,7 +1458,7 @@ _LABELS = {"dcid:country/KEN": "Kenya", "dcid:country/UGA": "Uganda"}
                     ],
                 }
             },
-            "Entities left out: Kenya (1990-2001, 2004), Uganda (2010).",
+            "Entities left out: Kenya (1990-2001, 2004) and Uganda (2010).",
         ),
     ],
 )
@@ -1077,7 +1469,7 @@ def test_a_warnings_counted_field_names_its_refs_by_label_after_the_message(
 
     digest = _digest(warnings=[warning], warning_labels=_LABELS)
 
-    assert f"Warning [{code}] (warn): It left out 2 entities. {sentence}" in digest
+    assert f"It left out 2 entities. {sentence}" in digest.split("\n\n")
 
 
 def test_a_ref_with_no_label_is_named_by_its_bare_dcid() -> None:
@@ -1090,20 +1482,43 @@ def test_a_ref_with_no_label_is_named_by_its_bare_dcid() -> None:
 
     digest = _digest(warnings=[warning], warning_labels={"dcid:country/KEN": "Kenya"})
 
-    assert "Entities with no observation: Kenya, country/TCD." in digest
+    assert "Entities with no observation: Kenya and country/TCD." in digest
 
 
-def test_a_count_past_the_named_refs_is_stated_as_more() -> None:
+@pytest.mark.parametrize(
+    ("count", "refs"),
+    [
+        (7, ["dcid:country/KEN", "dcid:country/UGA"]),
+        (12, [f"dcid:country/C{i:02d}" for i in range(12)]),
+    ],
+    ids=["names-fewer-than-it-counts", "past-the-cap"],
+)
+def test_a_counted_field_that_cannot_be_named_whole_names_none(count: int, refs: list[str]) -> None:
+    """The message states the count; a sample of names would read as the whole set."""
+    message = f"{count} of 14 series report at a different frequency."
     warning = {
         "code": "coverage_below_scope",
         "severity": "warn",
-        "message": "7 of 14 series report at a different frequency.",
-        "off_cadence_members": {"count": 7, "refs": ["dcid:country/KEN", "dcid:country/UGA"]},
+        "message": message,
+        "off_cadence_members": {"count": count, "refs": refs},
     }
 
     digest = _digest(warnings=[warning], warning_labels=_LABELS)
 
-    assert "Series at another frequency: Kenya, Uganda, and 5 more." in digest
+    assert digest.split("\n\n")[1] == message
+
+
+def test_a_warning_repeated_for_each_of_12_entities_prints_once() -> None:
+    """apis can raise one code once per member, word for word; it is one fact."""
+    warning = {
+        "code": "time_window_defaulted",
+        "severity": "info",
+        "message": "No years were named; the latest year with data was used.",
+    }
+
+    digest = _digest(warnings=[dict(warning) for _ in range(12)])
+
+    assert digest.split("\n\n")[1:] == ["Source: OECD DAC2a (OECD DAC2a).", warning["message"]]
 
 
 def test_a_warning_with_no_counted_field_renders_its_message_alone() -> None:
@@ -1111,7 +1526,65 @@ def test_a_warning_with_no_counted_field_renders_its_message_alone() -> None:
 
     digest = _digest(warnings=[warning], warning_labels=_LABELS)
 
-    assert "Warning [facet_fallback] (info): Fell back.\n" in f"{digest}\n"
+    assert digest.split("\n\n")[-1] == "Fell back."
+
+
+# Warnings and caveats past the budget
+
+
+def _coded_warnings(count: int, *, codes: tuple[str, ...], length: int = 0) -> list[dict[str, Any]]:
+    """`count` distinct warnings taking `codes` in turn, each message padded to `length`."""
+    return [
+        {
+            "code": codes[i % len(codes)],
+            "severity": "warn",
+            "message": f"Warning {i}.".ljust(length, "x"),
+        }
+        for i in range(count)
+    ]
+
+
+def test_hundreds_of_warnings_print_up_to_the_item_budget_and_count_the_rest() -> None:
+    warnings = _coded_warnings(
+        300, codes=("date_coverage_partial", "date_coverage_partial", "slot_defaulted")
+    )
+
+    sections = _digest(warnings=warnings).split("\n\n")
+
+    shown = [section for section in sections if section.startswith("Warning ")]
+    assert shown == [f"Warning {i}." for i in range(NOTE_ITEM_BUDGET)]
+    assert sections[-1] == f"And {300 - NOTE_ITEM_BUDGET} more warnings."
+
+
+def test_long_warnings_print_up_to_the_character_budget_and_count_the_rest() -> None:
+    length = NOTE_CHAR_BUDGET // 3 + 1
+    warnings = _coded_warnings(5, codes=("slot_defaulted",), length=length)
+
+    sections = _digest(warnings=warnings).split("\n\n")
+
+    shown = [section for section in sections if section.startswith("Warning ")]
+    assert [len(section) for section in shown] == [length, length]
+    assert sections[-1] == "And 3 more warnings."
+
+
+def test_caveats_share_the_budget_and_are_counted_as_caveats_past_it() -> None:
+    description = _description().model_copy(
+        update={
+            "caveats": [DescribedSentence(text=f"Caveat {i}.") for i in range(NOTE_ITEM_BUDGET + 2)]
+        }
+    )
+    manifest = strip_manifest(
+        _manifest_payload(warnings=_coded_warnings(3, codes=("slot_defaulted",)))
+    )
+
+    sections = render_get_data_digest(
+        manifest=manifest, entity_labels={}, dropped_roles=[], description=description
+    ).split("\n\n")
+
+    caveats = " ".join(f"Caveat {i}." for i in range(NOTE_ITEM_BUDGET))
+    assert f"Caveats: {caveats}" in sections
+    assert not any(section.startswith("Warning ") for section in sections)
+    assert sections[-1] == "And 3 more warnings and 2 more caveats."
 
 
 # Summed StatVar family
@@ -1131,6 +1604,7 @@ _STAT_VARS_SUMMED_WARNING: dict[str, Any] = {
 
 
 _FAMILY = SummedFamily(ref=f"dcid:{_FAMILY_SPEC}", label=None, count=3)
+_RECIPIENT = {"label": "financingRecipient", "count": 1, "axis": "destination"}
 
 
 def _family_digest(
@@ -1143,6 +1617,8 @@ def _family_digest(
     citation_sources: list[dict[str, Any]] | None = None,
     breakdown: BreakdownLevel | None = None,
     cell_labels: CellLabels = NO_LABELS,
+    entity_labels: dict[str, str] | None = None,
+    description: VersionDescription | None = None,
 ) -> str:
     """A described family's digest, each series labelled `dcid:<spec_id>`, rendered as
     the sum `summed` describes."""
@@ -1154,12 +1630,11 @@ def _family_digest(
         citation_sources=citation_sources,
     )
     payload["definition"]["identity"]["shape"] = {"kind": "statvar_schema"}
-    per_series = series_entities or [[{"role": "recipient", "ref": "country/KEN"}]]
+    per_series = series_entities or [[{"role": "financingRecipient", "ref": "country/KEN"}]]
     payload["series_count"] = len(per_series)
     return render_get_data_digest(
-        manifest=(manifest := strip_manifest(payload)),
-        frame_ref=_frame_ref(manifest),
-        entity_labels={"country/KEN": "Kenya"},
+        manifest=strip_manifest(payload),
+        entity_labels=entity_labels or {"country/KEN": "Kenya", "country/FRA": "France"},
         dropped_roles=[],
         series_stats=[
             SeriesStatisticsModel.model_validate(
@@ -1170,52 +1645,49 @@ def _family_digest(
         summed=summed,
         breakdown=breakdown,
         cell_labels=cell_labels,
+        description=description,
     )
 
 
-def test_a_summed_family_is_acknowledged_and_headed_as_its_total() -> None:
-    digest = _family_digest(
-        warnings=[_STAT_VARS_SUMMED_WARNING],
-        dimensions=[{"label": "recipient", "count": 1, "axis": "destination"}],
-    )
+def test_a_summed_family_is_named_in_the_lead_with_what_it_summed() -> None:
+    digest = _family_digest(warnings=[_STAT_VARS_SUMMED_WARNING], dimensions=[_RECIPIENT])
 
-    assert digest.splitlines()[0] == (
-        "Retrieved the OECD DAC2a family for recipient Kenya, "
-        "with its StatVars summed into one total series per recipient."
+    sections = digest.split("\n\n")
+    assert sections[0] == (
+        "The OECD DAC2a family on flows to Kenya, 2015 to 2024, in US dollars, summed over its"
+        " measures into one total per recipient."
     )
-    assert (
-        "Summed total of the OECD DAC2a family · recipient country/KEN · unit dcid:USDollar\n"
-    ) in digest
+    assert sections[1].startswith("First US$12.40 million (2015), ")
     # A stored version's warning still renders its message.
-    assert f"Warning [stat_vars_summed] (info): {_STAT_VARS_SUMMED_WARNING['message']}" in digest
+    assert sections[-1] == _STAT_VARS_SUMMED_WARNING["message"]
 
 
 def test_an_unlabelled_family_citing_no_source_is_never_named_by_its_ref() -> None:
-    digest = _family_digest(citation_sources=[])
+    digest = _family_digest(citation_sources=[], dimensions=[_RECIPIENT])
 
-    assert digest.splitlines()[0].startswith("Retrieved the requested StatVar family for ")
-    assert "Summed total of the requested StatVar family · " in digest
-    assert f"[dcid:{_FAMILY_SPEC}]" not in digest
+    assert digest.startswith("The requested StatVar family on flows to Kenya, ")
+    assert _FAMILY_SPEC not in digest
 
 
 def test_a_summed_family_is_named_by_its_label() -> None:
     digest = _family_digest(
         summed=SummedFamily(ref=_FAMILY.ref, label="French education grants", count=3),
-        dimensions=[{"label": "recipient", "count": 1, "axis": "destination"}],
+        dimensions=[_RECIPIENT],
     )
 
-    assert digest.splitlines()[0] == (
-        "Retrieved French education grants for recipient Kenya, "
-        "with its StatVars summed into one total series per recipient."
-    )
-    assert (
-        "\n\nSummed total of French education grants · recipient country/KEN · unit dcid:USDollar\n"
-    ) in digest
-    # The frame line still carries the spec_id the family's ref is built from.
-    assert f"Frame: spec_id={_FAMILY_SPEC}" in digest
+    assert digest.startswith("French education grants to Kenya, ")
 
 
-def test_a_summed_family_names_a_role_the_question_left_open() -> None:
+@pytest.mark.parametrize(
+    "german_label",
+    [None, "dcid:country/DEU"],
+    ids=["unlabelled", "labelled-under-the-dcid-marker"],
+)
+def test_a_summed_family_counts_a_role_the_question_left_open(german_label: str | None) -> None:
+    labels = {"country/KEN": "Kenya", "country/FRA": "France"}
+    if german_label is not None:
+        # A warning ref written with the marker labels the party the series names bare.
+        labels[german_label] = "Germany"
     # "Top donors for education aid to Kenya": search binds only the
     # recipient, keyed by its flow axis, and leaves the provider role out of
     # the identity. apis keeps every declared role column, so the frame
@@ -1225,7 +1697,7 @@ def test_a_summed_family_names_a_role_the_question_left_open() -> None:
         entities={"destination": ["country/KEN"]},
         dimensions=[
             {"label": "financingProvider", "count": 2, "axis": "origin"},
-            {"label": "financingRecipient", "count": 1, "axis": "destination"},
+            _RECIPIENT,
             {"label": "years", "count": 10},
         ],
         series_entities=[
@@ -1235,99 +1707,89 @@ def test_a_summed_family_names_a_role_the_question_left_open() -> None:
             ]
             for donor in ("country/FRA", "country/DEU")
         ],
+        entity_labels=labels,
     )
 
-    assert digest.splitlines()[0] == (
-        "Retrieved the OECD DAC2a family for destination Kenya, "
-        "with its StatVars summed into one total series per provider and recipient."
+    sections = digest.split("\n\n")
+    assert sections[0] == (
+        "The OECD DAC2a family on flows to Kenya, 2015 to 2024, in US dollars, from 2 providers,"
+        " summed over its measures into one total per provider and recipient."
     )
-    assert digest.count("Summed total of the OECD DAC2a family · financingProvider ") == 2
+    lines = sections[1].splitlines()
+    assert lines[0].startswith("from France: first ")
+    germany = "country/DEU" if german_label is None else "Germany"
+    assert lines[1].startswith(f"from {germany}: first ")
 
 
-def test_a_sector_breakdown_reads_per_entity_and_code() -> None:
+@pytest.mark.parametrize(
+    ("described", "within", "pick"),
+    [
+        (
+            True,
+            "within each sector",
+            "To pick sectors, filter on the column `stat_var_crsPurpose`, which holds each"
+            " row's sector code.",
+        ),
+        (
+            False,
+            "within each code",
+            "To pick codes, filter on the column `stat_var_crsPurpose`, which holds each"
+            " row's code.",
+        ),
+    ],
+    ids=["the-description-names-the-code-system", "no-description"],
+)
+def test_a_sector_breakdown_heads_each_series_by_its_code(
+    described: bool, within: str, pick: str
+) -> None:
     # A breakdown keeps the code axis, so the frame holds a series per sector for
-    # each recipient; the code column is no entity of its own.
+    # each recipient; a code keeps its value beside its label, which a filter names.
+    description = (
+        _description(
+            varies=[{"property": {"ref": "crsPurpose", "label": "sector"}, "count": 19}]
+        ).model_copy(update={"title": "Education ODA"})
+        if described
+        else None
+    )
+    peace = "civilian peace-building, conflict prevention and resolution"
     digest = _family_digest(
         warnings=[_STAT_VARS_SUMMED_WARNING],
         dimensions=[
-            {"label": "recipient", "count": 1, "axis": "destination"},
+            _RECIPIENT,
             {"label": "stat_var_crsPurpose", "count": 2},
             {"label": "years", "count": 10},
         ],
         series_entities=[
             [
-                {"role": "recipient", "ref": "country/KEN"},
-                {"role": "stat_var_crsPurpose", "ref": sector},
-            ]
-            for sector in ("Social infrastructure and services", "Humanitarian aid")
-        ],
-        breakdown=BreakdownLevel(code_system="crsPurpose", level=0),
-    )
-
-    assert digest.splitlines()[0] == (
-        "Retrieved the OECD DAC2a family for recipient Kenya, "
-        "with its StatVars summed into one series per recipient and crsPurpose code at level 0."
-    )
-    # apis computes the statistics from the broken-down frame, so each row is one
-    # sector's series and carries the code column among its entities.
-    for sector in ("Social infrastructure and services", "Humanitarian aid"):
-        assert (
-            f"Sum of the OECD DAC2a family within crsPurpose code {sector} · "
-            "recipient country/KEN · unit dcid:USDollar\n"
-        ) in digest
-    assert "Summed total of" not in digest
-
-
-def test_a_sector_breakdown_names_a_code_cell_by_its_label_and_value() -> None:
-    peace = "civilian peace-building, conflict prevention and resolution"
-    digest = _family_digest(
-        warnings=[_STAT_VARS_SUMMED_WARNING],
-        dimensions=[
-            {"label": "recipient", "count": 1, "axis": "destination"},
-            {"label": "stat_var_crsPurpose", "count": 2},
-        ],
-        series_entities=[
-            [
-                {"role": "recipient", "ref": "country/KEN"},
+                {"role": "financingRecipient", "ref": "country/KEN"},
                 {"role": "stat_var_crsPurpose", "ref": cell},
             ]
             for cell in ("CRSPurposeCode15220", "Humanitarian aid")
         ],
         breakdown=BreakdownLevel(code_system="crsPurpose", level=0),
         cell_labels=CellLabels({("stat_var_crsPurpose", "CRSPurposeCode15220"): peace}),
+        description=description,
     )
 
-    for sector in (f"{peace} (CRSPurposeCode15220)", "Humanitarian aid"):
-        assert f"Sum of the OECD DAC2a family within crsPurpose code {sector} · " in digest
+    sections = digest.split("\n\n")
+    assert sections[0].endswith(f", summed over its measures {within}.")
+    assert sections[1] == pick
+    lines = sections[2].splitlines()
+    assert lines[0].startswith(f"{peace} (CRSPurposeCode15220): first ")
+    assert lines[1].startswith("Humanitarian aid: first ")
 
 
-def test_a_summed_subject_family_reads_per_entity() -> None:
-    digest = _family_digest(
-        warnings=[_STAT_VARS_SUMMED_WARNING],
-        entities={"observationAbout": ["country/KEN"]},
-        dimensions=[{"label": "observationAbout", "count": 1}, {"label": "years", "count": 10}],
-        series_entities=[[{"role": "observationAbout", "ref": "country/KEN"}]],
-    )
-
-    assert digest.splitlines()[0].endswith("summed into one total series per entity.")
-
-
-def test_a_summed_family_with_no_role_column_reads_per_entity() -> None:
-    digest = _family_digest(
-        warnings=[_STAT_VARS_SUMMED_WARNING],
-        entities={},
-        dimensions=[{"label": "years", "count": 10}],
-    )
+def test_a_summed_family_with_no_role_column_reads_per_place() -> None:
+    digest = _family_digest(entities={}, dimensions=[{"label": "years", "count": 10}])
 
     assert digest.splitlines()[0] == (
-        "Retrieved the OECD DAC2a family, "
-        "with its StatVars summed into one total series per entity."
+        "The OECD DAC2a family, 2015 to 2024, in US dollars, summed over its measures into"
+        " one total per place."
     )
 
 
-def test_the_summed_warning_shows_however_many_warnings_fill_the_budget() -> None:
-    # Only the warning says how many StatVars were summed, so it keeps its
-    # place whatever coverage and other warnings fill the budget.
+def test_the_summed_warning_shows_once_beside_the_other_warnings() -> None:
+    # Only the warning says how many StatVars were summed.
     crowding = [
         {"code": f"coverage_reason{i}", "severity": "warn", "message": f"covmsg{i}"}
         for i in range(5)
@@ -1335,13 +1797,13 @@ def test_the_summed_warning_shows_however_many_warnings_fill_the_budget() -> Non
 
     digest = _family_digest(warnings=[*crowding, _STAT_VARS_SUMMED_WARNING])
 
-    assert f"Warning [stat_vars_summed] (info): {_STAT_VARS_SUMMED_WARNING['message']}" in digest
+    sections = digest.split("\n\n")
     assert digest.count("3 StatVars were summed") == 1
-    assert "othermsg" not in digest
-    assert "1 more warning(s) not shown." in digest
+    assert sections[-1] == "othermsg"
+    assert [f"covmsg{i}" in sections for i in range(5)] == [True] * 5
 
 
-def test_the_summed_warning_takes_no_place_from_the_five_other_warnings() -> None:
+def test_the_summed_warning_precedes_the_other_warnings() -> None:
     others = [
         {"code": f"other_reason{i}", "severity": "info", "message": f"othermsg{i}"}
         for i in range(5)
@@ -1349,17 +1811,15 @@ def test_the_summed_warning_takes_no_place_from_the_five_other_warnings() -> Non
 
     digest = _family_digest(warnings=[_STAT_VARS_SUMMED_WARNING, *others])
 
-    for i in range(5):
-        assert f"othermsg{i}" in digest
-    assert "3 StatVars were summed" in digest
-    assert "more warning(s) not shown" not in digest
+    sections = digest.split("\n\n")
+    assert "3 StatVars were summed" in sections[-6]
+    assert sections[-5:] == [f"othermsg{i}" for i in range(5)]
 
 
-def test_an_unsummed_digest_heads_each_series_by_its_stat_var() -> None:
-    digest = _family_digest(summed=None)
+def test_an_unsummed_digest_names_no_family() -> None:
+    digest = _family_digest(summed=None, dimensions=[_RECIPIENT])
 
-    assert digest.splitlines()[0] == "Retrieved the requested data for recipient Kenya."
-    assert f"\n\ndcid:{_FAMILY_SPEC} · recipient country/KEN · unit dcid:USDollar\n" in digest
+    assert digest.splitlines()[0] == "The data on flows to Kenya, 2015 to 2024, in US dollars."
     assert "summed" not in digest.lower()
 
 
@@ -1380,7 +1840,6 @@ def test_a_degraded_fetch_adds_the_unconfirmed_columns_note(
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
         degraded_frame=_degraded(attempts=attempts, reason=reason),
@@ -1394,7 +1853,6 @@ def test_an_unconfirmed_store_write_renders_no_note() -> None:
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
         degraded_frame=_degraded(attempts=1, reason="store_write"),
@@ -1408,7 +1866,6 @@ def test_no_degraded_frame_renders_no_note() -> None:
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
         degraded_frame=None,
@@ -1426,13 +1883,11 @@ def test_ordinary_success_digest_is_unchanged_by_the_new_parameters() -> None:
 
     with_defaults = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
     )
     with_explicit_none = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
         remint_persist_failed=False,
@@ -1440,48 +1895,43 @@ def test_ordinary_success_digest_is_unchanged_by_the_new_parameters() -> None:
     )
 
     assert with_defaults == with_explicit_none
-    assert "Frame: spec_id=" in with_defaults
-    assert "-- pass both to downstream tools." in with_defaults
 
 
 # Entity and source caps hold digest length steady against frame breadth
 
 
-def test_acknowledgement_caps_entities_per_role_with_an_and_more_tail() -> None:
-    dcids = [f"country/C{i}" for i in range(12)]
-    manifest = strip_manifest(_manifest_payload(entities={"recipient": dcids}))
+@pytest.mark.parametrize(
+    ("count", "named"),
+    [(8, "C0, C1, C2, C3, C4, C5, C6, and C7"), (54, "54 places")],
+    ids=["named-in-full", "counted-past-the-cap"],
+)
+def test_the_lead_names_a_bound_role_in_full_or_counts_it(count: int, named: str) -> None:
+    """A region resolved to its 54 members reads as their count, never a sample."""
+    dcids = [f"country/C{i}" for i in range(count)]
+    manifest = strip_manifest(_manifest_payload(entities={"observationAbout": dcids}))
 
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
-        entity_labels={},
+        entity_labels={dcid: dcid.removeprefix("country/") for dcid in dcids},
         dropped_roles=[],
     )
 
-    for i in range(8):
-        assert f"country/C{i}" in digest
-    for i in range(8, 12):
-        assert f"country/C{i}" not in digest
-    assert "and 4 more" in digest
+    assert digest.split("\n\n")[0] == f"The data for {named}, 2015 to 2024."
 
 
-def test_citation_sources_are_capped_with_an_and_more_tail() -> None:
+def test_citation_sources_past_the_cap_are_counted() -> None:
     sources = [{"ref": f"SRC{i}", "label": f"Source {i}"} for i in range(8)]
 
     digest = _digest(citation_sources=sources)
 
-    for i in range(5):
-        assert f"Source {i}" in digest
-    for i in range(5, 8):
-        assert f"Source {i}" not in digest
-    assert "and 3 more" in digest
+    assert "Source: OECD DAC2a (8 sources)." in digest.split("\n\n")
 
 
 def test_digest_length_does_not_track_frame_breadth() -> None:
     """A frame ten times wider than another must not make the digest ten times longer.
 
     Both fixtures sit past the entity and source caps already, so growing the
-    underlying frame tenfold only changes the "and N more" remainder counts,
+    underlying frame tenfold only changes the counts that stand in for the names,
     not the digest's shape -- the same standard `test_digest_budget.py` holds
     `data_mcp.search.digest` to.
     """
@@ -1500,13 +1950,11 @@ def test_digest_length_does_not_track_frame_breadth() -> None:
 
     lean_digest = render_get_data_digest(
         manifest=lean_manifest,
-        frame_ref=_frame_ref(lean_manifest),
         entity_labels={},
         dropped_roles=[],
     )
     fat_digest = render_get_data_digest(
         manifest=fat_manifest,
-        frame_ref=_frame_ref(fat_manifest),
         entity_labels={},
         dropped_roles=[],
     )
@@ -1534,9 +1982,7 @@ def test_a_stacked_composite_states_each_component_s_rows_years_and_zero_rows() 
     manifest = strip_manifest(json.loads(_COMPOSITE_MANIFEST.read_text()))
 
     line = _components_line(
-        render_get_data_digest(
-            manifest=manifest, frame_ref=_frame_ref(manifest), entity_labels={}, dropped_roles=[]
-        )
+        render_get_data_digest(manifest=manifest, entity_labels={}, dropped_roles=[])
     )
 
     assert "bilateral 4 rows, 2020-2021" in line
@@ -1545,22 +1991,41 @@ def test_a_stacked_composite_states_each_component_s_rows_years_and_zero_rows() 
     assert "between" not in line
 
 
-def test_a_spliced_composite_states_the_break_between_its_components() -> None:
-    # Built to the dfo-apis manifest contract (`trace.components`): no recorded mint
-    # splices the OECD headline yet.
-    def component(role: str, first: int, last: int) -> dict[str, Any]:
-        return {
-            "role": role,
-            "provenance": "provenance/OECDDAC1",
-            "content_version": f"cv_{role}",
-            "periods": [[first, last]],
-            "dropped_years": [],
-            "stat_vars": [f"dcid:{role}"],
-            "rows": last - first + 1,
-            "zero_rows": 0,
-            "warnings": [],
-        }
+def test_a_wide_composite_frame_with_no_description_is_split_by_its_members() -> None:
+    """The recorded composite's trace lists no `resolved_stat_vars`; its components name
+    the six StatVars its 18 series hold."""
+    manifest = strip_manifest(json.loads(_COMPOSITE_MANIFEST.read_text()))
 
+    digest = render_get_data_digest(manifest=manifest, entity_labels={}, dropped_roles=[])
+
+    assert "The data is split by 6 measures, and 18 combinations have data." in digest.split("\n\n")
+
+
+def _component(role: str, first: int, last: int) -> dict[str, Any]:
+    """A `trace.components` entry built to the dfo-apis manifest contract."""
+    return {
+        "role": role,
+        "provenance": "provenance/OECDDAC1",
+        "content_version": f"cv_{role}",
+        "periods": [[first, last]],
+        "dropped_years": [],
+        "stat_vars": [f"dcid:{role}"],
+        "rows": last - first + 1,
+        "zero_rows": 0,
+        "warnings": [],
+    }
+
+
+def test_a_frame_of_one_component_states_no_components() -> None:
+    digest = _digest(trace={"components": [_component("bilateral", 2015, 2020)]})
+
+    assert "Components" not in digest
+    assert "bilateral" not in digest
+
+
+def test_a_spliced_composite_states_the_break_between_its_components() -> None:
+    # No recorded mint splices the OECD headline yet.
+    component = _component
     digest = _digest(
         trace={
             "components": [

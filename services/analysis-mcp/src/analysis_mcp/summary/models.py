@@ -338,14 +338,34 @@ class EntityRank(Facts):
     time_period: ReadText
 
 
-class RankPartition(Facts):
+class RankTotals(Facts):
+    """The totals a rank block or partition states over every rank it holds, those past
+    `limit` included (`dfo_client_contract.analysis_summary`'s rank totals): `ranked_total`
+    and `kept_total` the sums of every rank and of the ranks within `limit`, null when
+    the ranked values do not add up to a total; `ranked_count` how many ranks the total
+    sums; `negative_count` how many of them are negative. A summary from a contract
+    before them states none, and each reads `None`."""
+
+    ranked_total: float | None = None
+    kept_total: float | None = None
+    ranked_count: int | None = Field(default=None, ge=0)
+    negative_count: int | None = Field(default=None, ge=0)
+
+    @property
+    def shares_read(self) -> bool:
+        """Whether a share of `ranked_total` reads as a share of the whole: no rank is
+        negative and the total is above zero."""
+        return self.ranked_total is not None and self.ranked_total > 0 and self.negative_count == 0
+
+
+class RankPartition(RankTotals):
     """A partition of a rank block: its key and how many entries it ranks."""
 
     key: KeyPairs
     count: int = Field(ge=1)
 
 
-class RankBlock(Facts):
+class RankBlock(RankTotals):
     """One block of a rank digest: one period's ranks when ranked per period
     (`time_period`), else every rank within the limit. `count` is the ranks it
     holds. Partitioned, `partitions` are those it shows, with their sizes, and

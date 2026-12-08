@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from common.apis.errors import LiveApisError
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from evals.planner_entry import entry, minimal_entry, recordings, replay_drafts, run_types, validate
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter

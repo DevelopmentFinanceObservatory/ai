@@ -17,9 +17,9 @@ from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves.jev import start_next_line
 from common.moves.rules import (
-    MOVES_META_KEY,
     NEXT_LINE_LOG,
     NEXT_LINE_PREFIX,
     FrameFacts,
@@ -137,26 +137,9 @@ _RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "w
                 ("write_component", None),
             ],
             [
-                {
-                    "op": "top_n",
-                    "args": {
-                        "frame_ref": PAIR,
-                        "by": PROVIDER,
-                        "n": 10,
-                        "window_start": "2023",
-                        "window_end": "2023",
-                    },
-                },
-                {
-                    "op": "change_over",
-                    "args": {
-                        "frame_ref": PAIR,
-                        "window_start": "2015",
-                        "window_end": "2023",
-                        "by": PROVIDER,
-                        "change": "relative",
-                    },
-                },
+                'top_n(by="financingProvider", n=10, window_start="2023", window_end="2023")',
+                'change_over(by="financingProvider", change="relative", window_start="2015",'
+                ' window_end="2023")',
                 "also: total_by, compare, share_of, filter, chart",
             ],
             id="one-plural-role",
@@ -169,10 +152,8 @@ _RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "w
                 ("write_component", None),
             ],
             [
-                {
-                    "op": "growth",
-                    "args": {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER, RECIPIENT]},
-                },
+                'growth(window_start="2015", window_end="2023", change="relative",'
+                ' entity_by=["financingProvider","financingRecipient"])',
                 "also: rank, chart",
             ],
             id="two-plural-roles",
@@ -186,12 +167,7 @@ _RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "w
         pytest.param(
             {PROVIDER: 30, RECIPIENT: 1},
             [("growth", {"frame_ref": PAIR, "entity_by": [PROVIDER], "change": "relative"})],
-            [
-                {
-                    "op": "change_over",
-                    "args": {"frame_ref": PAIR, "by": PROVIDER, "change": "relative"},
-                }
-            ],
+            ['change_over(by="financingProvider", change="relative")'],
             id="windowless-growth",
         ),
         pytest.param(
@@ -216,7 +192,7 @@ _RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "w
 async def test_moves_are_offered_as_run_steps_operations(
     roles: Mapping[str, int],
     moves: list[tuple[str, dict[str, Any] | None]],
-    line: list[Any],
+    line: list[str],
     catalogue: Catalogue,
 ) -> None:
     facts = _facts(roles, _stated(moves))
@@ -290,11 +266,10 @@ async def test_a_macro_is_offered_only_where_it_picks_the_call_it_would_send(
     assert [(m.label, m.arguments) for m in moves] == [offered]
 
 
-def _parts(line: str | None) -> list[Any]:
-    """The line's parts, each ready step parsed as JSON."""
+def _parts(line: str | None) -> list[str]:
+    """The line's parts: each ready step in call notation, then the named moves."""
     assert line is not None and line.startswith(NEXT_LINE_PREFIX)
-    parts = line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
-    return [json.loads(part) if part.startswith("{") else part for part in parts]
+    return line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
 
 
 def _plan_of(step: Mapping[str, Any]) -> dict[str, Any]:
@@ -454,21 +429,27 @@ def _recorded_facts() -> list[FrameFacts]:
 async def test_every_ready_step_over_recorded_move_facts_passes_validate_plan(
     catalogue: Catalogue,
 ) -> None:
-    """Every complete call the recorded facts state renders as a step a plan runs as
-    written, and none is named for failing the check."""
+    """Every complete call the recorded facts state is offered as a step a plan runs as
+    written once the frame is added, the line prints it without the frame, and none is
+    named for failing the check."""
     steps: list[dict[str, Any]] = []
     stated = 0
     for facts in _recorded_facts():
         carried = frame_moves(json.loads(json.dumps(moves_meta(facts))))
         assert carried is not None
         stated += sum(move.arguments is not None for move in carried.moves)
-        pending = await start_next_line(
-            offered_moves(carried, facts=carried.facts, catalogue=catalogue),
-            goal=None,
-            body="",
-            tool="t",
-        )
-        steps += [part for part in _parts(await pending.line()) if isinstance(part, dict)]
+        offered = offered_moves(carried, facts=carried.facts, catalogue=catalogue)
+        if not offered:
+            # A frame of one row has no moves, so its result has no line.
+            continue
+        pending = await start_next_line(offered, goal=None, body="", tool="t")
+        printed = _parts(await pending.line())
+        for move in offered:
+            if move.arguments is None:
+                continue
+            assert move.render() in printed
+            assert "frame_ref" not in move.render()
+            steps.append({"op": move.label, "args": dict(move.arguments)})
 
     for step in steps:
         _, problems = validate_plan(_plan_of(step), catalogue=catalogue, ops=OPS)
@@ -799,11 +780,10 @@ async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
     [block] = result.content
     assert isinstance(block, TextContent)
     blocks = block.text.split("\n\n")
-    assert [b.split("\n", 1)[0] for b in blocks[1:]] == [
-        "[b] filter:",
-        _line_head(_frame_of("b")),
-        "[c] filter:",
-        _line_head(_frame_of("c")),
+    # Each returned block opens with its step id and ends with its own line.
+    assert [(b.split("\n")[0], b.split("\n")[-1]) for b in blocks[1:]] == [
+        ("[b]", _line_head(_frame_of("b"))),
+        ("[c]", _line_head(_frame_of("c"))),
     ]
     logged = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
     fields = [getattr(r, JSON_FIELDS) for r in logged]
@@ -852,12 +832,14 @@ async def test_a_returned_frames_line_reads_the_facts_a_later_call_reads(
     assert requested == [apis_path(frame, derived=True)]
     [block] = result.content
     assert isinstance(block, TextContent)
-    line = block.text.rpartition("\n\n")[2]
+    line = block.text.splitlines()[-1]
     labels = [
         name
         for part in _parts(line)
         for name in (
-            [part["op"]] if isinstance(part, dict) else part.removeprefix("also: ").split(", ")
+            part.removeprefix("also: ").split(", ")
+            if part.startswith("also: ")
+            else [part.partition("(")[0]]
         )
     ]
     assert labels == ["change_over", "total_by", "compare", "rank", "share_of", "filter", "chart"]
@@ -903,18 +885,10 @@ async def test_a_plans_lines_read_each_frames_facts_once_two_at_a_time(
 
 
 def _line_head(frame: Mapping[str, str]) -> str:
-    step = {
-        "op": "top_n",
-        "args": {
-            "frame_ref": dict(frame),
-            "by": PROVIDER,
-            "n": 10,
-            "window_start": "2023",
-            "window_end": "2023",
-        },
-    }
-    rest = "also: total_by, compare, share_of, filter, chart"
-    return f"{NEXT_LINE_PREFIX}{json.dumps(step, separators=(',', ':'))} · {rest}"
+    """The line ending `frame`'s block, whose call reads that frame by position."""
+    del frame
+    call = f'top_n(by="{PROVIDER}", n=10, window_start="2023", window_end="2023")'
+    return f"{NEXT_LINE_PREFIX}{call} · also: total_by, compare, share_of, filter, chart"
 
 
 # ----------------------------------------------------------------------------

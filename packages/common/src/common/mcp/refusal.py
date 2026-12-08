@@ -1,16 +1,16 @@
 """The refusal text an MCP tool result carries in `content`.
 
 data-mcp, analysis-mcp, presentation-mcp and the harness's combined server return
-refusals whose `content` ends in the refusal envelope as one line of compact JSON, so a
-client that shows its model only `content` still sees the code, retry mode and fix.
-`refusal_text` renders it, `refusal_code` reads a code from `structuredContent`,
-`detail_sentence` turns an upstream `detail` fragment into a sentence, and
-`REPOST_RECOVERS_CODES` are the codes the same request sent once more can get past.
+refusals whose `content` is prose: the message says what failed and the call to send
+next, with every id and value from the fix the model copies. `refusal_text` renders it,
+`refusal_code` reads a code from `structuredContent`, `detail_sentence` turns an upstream
+`detail` fragment into a sentence, and `REPOST_RECOVERS_CODES` are the codes the same
+request sent once more can get past.
 
-Every refusal also carries its code in `_meta` under `REFUSAL_META_KEY`
-(`refusal_meta`), where the combined server reads it; `structuredContent` cannot
-serve, since presentation-mcp answers an MCP Apps host with a view there, and hosts keep
-`_meta` out of the model's context.
+Every refusal carries its envelope, code, retry mode and fix, in `_meta` under
+`REFUSAL_META_KEY` (`refusal_meta`), where the combined server and Studio read it;
+`structuredContent` cannot serve, since presentation-mcp answers an MCP Apps host with a
+view there, and hosts keep `_meta` out of the model's context.
 
 `RetryMode` is the closed set of ways a caller reacts, and `RefusalEnvelope` is one
 refusal's fields. This module imports no MCP library, so `harness.wire` and
@@ -25,7 +25,6 @@ a bucket path, a URL or a service account, so the reply carries none of it:
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
@@ -39,7 +38,11 @@ from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, TypeAdapter,
 from pydantic.errors import PydanticUserError
 from pydantic.fields import FieldInfo
 
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.reading.lists import joined
 from common.telemetry.tracing import current_trace_id
+
+logger = logging.getLogger(__name__)
 
 
 class RetryMode(StrEnum):
@@ -130,8 +133,6 @@ def is_upstream_error_without_wait(code: str, retry_after_s: float | None) -> bo
     return code == UPSTREAM_ERROR and retry_after_s is None
 
 
-REFUSAL_META_KEY = "org.one.dfo/refusal"
-
 # The `fix.kind` of a refusal whose code alone does not say whose failure it is; every
 # server sets it from here. On `upstream_error` it says the upstream service failed of
 # itself (a 5xx, an answer with no problem document, no answer, or an unusable
@@ -154,39 +155,17 @@ MINTED_FRAME = "minted_frame"
 REPOST_RECOVERS_CODES = frozenset({"upstream_version_changed"})
 
 
-def refusal_text(
-    *,
-    message: str,
-    code: str,
-    retry_mode: str,
-    fix: dict[str, Any],
-    retry_after_s: float | None = None,
-    preamble: str | None = None,
-) -> str:
-    """`message`, a blank line, then `code`, `retry_mode`, `fix` and
-    `retry_after_s` when set as one line of compact JSON.
+def refusal_text(message: str, *, preamble: str | None = None) -> str:
+    """`message`, the whole of a refusal's text.
 
     `preamble`, when given, comes first, followed by a blank line. A partial
     success names what resolved before the refusal says what did not.
     """
-    envelope: dict[str, Any] = {"code": code, "retry_mode": retry_mode, "fix": fix}
-    if retry_after_s is not None:
-        envelope["retry_after_s"] = retry_after_s
-    text = f"{message}\n\n{json.dumps(envelope, separators=(',', ':'))}"
-    return f"{preamble}\n\n{text}" if preamble else text
+    return f"{preamble}\n\n{message}" if preamble else message
 
 
-def envelope_in_text(text: str) -> dict[str, Any] | None:
-    """The refusal envelope `text`'s last paragraph holds, the line `refusal_text`
-    ends with, `None` when it holds none."""
-    try:
-        line = json.loads(text.rpartition("\n\n")[2])
-    except ValueError:
-        return None
-    return line if isinstance(line, dict) and "code" in line else None
-
-
-_MAX_RENDERED_VALIDATION_ERRORS = 5
+# The most validation errors a refusal names one by one; past it they are counted.
+_MAX_RENDERED_VALIDATION_ERRORS = 20
 
 
 def _flat(annotation: Any) -> list[Any]:
@@ -382,7 +361,12 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
     return ".".join(parts)
 
 
-def render_validation_errors_without_input(exc: ValidationError, model: type[BaseModel]) -> str:
+def render_validation_errors_without_input(
+    exc: ValidationError,
+    model: type[BaseModel],
+    *,
+    cap: int | None = _MAX_RENDERED_VALIDATION_ERRORS,
+) -> str:
     """Render `exc`'s errors, raised validating `model`, as `location: type` pairs.
 
     `location` is `_location`, with each key of the caller's payload as `<key>`.
@@ -390,20 +374,54 @@ def render_validation_errors_without_input(exc: ValidationError, model: type[Bas
     the schema fixes. The pairs hold neither pydantic's message, which can embed the
     input in its text or its ctx, nor `input_value`, nor the docs link, so no shape
     of `model` or validator can put the payload in the result. An error with no
-    location renders as its type alone. Capped at `_MAX_RENDERED_VALIDATION_ERRORS`
-    so a payload with many failing fields can't blow up the refusal string.
+    location renders as its type alone. Past `cap` errors, by default
+    `_MAX_RENDERED_VALIDATION_ERRORS`, the pairs give way to their count and their
+    types, so a payload with many failing fields cannot blow up the string and no
+    list is printed in part; a log line passes `cap=None` to keep every pair.
     """
     errors = exc.errors(include_url=False, include_input=False)
-    rendered = [
+    if cap is not None and len(errors) > cap:
+        types = sorted({str(error["type"]) for error in errors})
+        return f"{len(errors):,} errors, of type{'s' if len(types) > 1 else ''} {joined(types)}"
+    return "; ".join(
         f"{location}: {error['type']}"
         if (location := _location(model, error["loc"]))
         else error["type"]
-        for error in errors[:_MAX_RENDERED_VALIDATION_ERRORS]
-    ]
-    omitted = len(errors) - len(rendered)
-    if omitted > 0:
-        rendered.append(f"... and {omitted} more")
-    return "; ".join(rendered)
+        for error in errors
+    )
+
+
+def shape_mismatch_detail(what: str, exc: Exception, model: type[BaseModel] | None = None) -> str:
+    """The `detail` of a refusal for an upstream `what`, such as "mint response", that
+    did not match the shape this service expects: how many fields failed, since the
+    field paths and pydantic's codes concern the upstream response and change nothing a
+    caller can do. The paths go to the log alone, which no model reads: rendered
+    without input (`render_validation_errors_without_input`) when `model` names the
+    shape, else as pydantic's locations and type codes, without input or docs link. An
+    exception that is not a `ValidationError` logs its own text."""
+    if not isinstance(exc, ValidationError):
+        logger.warning("%s did not match its shape: %s: %s", what, type(exc).__name__, exc)
+        return f"the {what} did not match the shape this service expects"
+    count = exc.error_count()
+    rendered = (
+        render_validation_errors_without_input(exc, model, cap=None)
+        if model is not None
+        else "; ".join(
+            f"{'.'.join(map(str, error['loc'])) or exc.title}: {error['type']}"
+            for error in exc.errors(include_url=False, include_input=False)
+        )
+    )
+    logger.warning("%s did not match its shape: %s", what, rendered)
+    fields = "1 field" if count == 1 else f"{count:,} fields"
+    return f"{fields} in the {what} did not match the shape this service expects"
+
+
+def unparsed_detail(what: str, exc: Exception) -> str:
+    """The `detail` of a refusal for an upstream `what`, such as "mint response body",
+    that could not be read as JSON. The decoder's text names a line and column of a
+    body no caller sees, so it goes to the log alone."""
+    logger.warning("%s could not be read as JSON: %s", what, exc)
+    return f"the {what} could not be read as JSON"
 
 
 def detail_sentence(detail: str) -> str:

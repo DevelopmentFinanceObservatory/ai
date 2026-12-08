@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from typing import Any, get_args
 
 import pytest
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from evals.planner_entry import (
     decide,
     entry,

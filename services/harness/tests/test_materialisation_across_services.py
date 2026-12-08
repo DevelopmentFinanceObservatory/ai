@@ -16,6 +16,7 @@ import pytest
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
+from common.mcp.meta_keys import FRAME_REF_META_KEY
 from common.service.call_limit import CallDeadline
 from data_mcp.frames import register
 from data_mcp.get_data import mint as get_data_mint
@@ -164,9 +165,10 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
         get_data_result = await surface.call_tool(op="get_data", arguments={"spec_id": _SPEC_ID})
 
         assert get_data_result.is_error is False
-        digest = get_data_result.text
-        assert _SPEC_ID in digest
-        assert _CONTENT_VERSION in digest
+        assert (get_data_result.meta or {})[FRAME_REF_META_KEY] == {
+            "spec_id": _SPEC_ID,
+            "content_version": _CONTENT_VERSION,
+        }
 
         filter_result = await surface.call_tool(
             op="filter",

@@ -838,11 +838,12 @@ def test_a_show_over_the_cap_says_whether_leaving_it_out_cuts(rolls: bool, cuts:
 
 def _recorded_view(key_prefix: str) -> dict[str, Any]:
     """The first view dev gave for the frame whose `describe` request starts with
-    `key_prefix`, from the parity recordings."""
+    `key_prefix`, from the parity recordings. A dimension read of the same frame
+    carries a query and is not its view."""
     replies = json.loads(
         (Path(__file__).parents[2] / "fixtures" / "cards" / "chart_parity_replies.json").read_text()
     )
-    [key] = [key for key in replies if key.startswith(key_prefix)]
+    [key] = [key for key in replies if key.startswith(key_prefix) and "?" not in key]
     return replies[key][0]["json"]
 
 

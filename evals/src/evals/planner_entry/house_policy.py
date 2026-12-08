@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from common.apis.client import LiveApisClient
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream.nodes import NodeOutcome
 from data_mcp.upstream.resolution import ResolutionOutcome
 from harness.pipeline.contracts import resolver_digest

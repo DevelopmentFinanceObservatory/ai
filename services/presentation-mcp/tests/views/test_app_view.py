@@ -956,7 +956,7 @@ def test_more_info_shows_each_warning_whole() -> None:
 
     view = _shell(envelope)
 
-    assert f"partial coverage: {detail}" in _details(view)
+    assert detail in _details(view)
     assert not any("withheld" in text for text in _face_texts(view))
     assert _source_line(view) == "OECD DAC · 1 caveat"
 
@@ -971,8 +971,8 @@ def test_more_info_shows_every_warning_and_the_source_line_counts_them() -> None
     view = _shell(envelope)
 
     details = _details(view)
-    assert [text for text in details if text.startswith("provisional data: ")] == [
-        f"provisional data: Figures for {year} are provisional." for year in range(2020, 2025)
+    assert [text for text in details if text.startswith("Figures for ")] == [
+        f"Figures for {year} are provisional." for year in range(2020, 2025)
     ]
     assert not any("more warnings" in text for text in details)
     assert _source_line(view) == "OECD DAC · 5 caveats"
@@ -999,7 +999,7 @@ _CRS_CITATION = f"{_CRS} via ONE DFO, retrieved 2026-09-28"
             [
                 _CRS_SOURCE,
                 "Data through 2024.",
-                "provisional: Values of infectious disease control in 2024 are provisional.",
+                "Values of infectious disease control in 2024 are provisional.",
                 _CRS_CITATION,
             ],
         ),

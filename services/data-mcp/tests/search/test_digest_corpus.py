@@ -24,11 +24,9 @@ _PART_LABEL_PREFIX = r'(Part \d+: ".*"\n)?'
 
 _STATUS_SHAPE_PATTERNS: dict[str, re.Pattern[str]] = {
     "definite": re.compile(_PART_LABEL_PREFIX + r'"'),
-    "candidates": re.compile(_PART_LABEL_PREFIX + r"\d+ candidate interpretations"),
-    "no_data": re.compile(
-        _PART_LABEL_PREFIX
-        + r"(Resolved, but no data is available \(reason: |The ask could not be resolved \(reason: )"
-    ),
+    "candidates": re.compile(_PART_LABEL_PREFIX + r"(More than )?\d+ definitions? match"),
+    # Search's own message, else a header naming no reason code.
+    "no_data": re.compile(_PART_LABEL_PREFIX + r"(?!.*\(reason: )\S"),
     "unsupported": re.compile(_PART_LABEL_PREFIX + r"Not supported:"),
 }
 

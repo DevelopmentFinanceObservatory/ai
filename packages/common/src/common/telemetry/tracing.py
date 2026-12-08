@@ -71,6 +71,8 @@ from dataclasses import dataclass
 from functools import cache
 from typing import Any, Literal
 
+from common.mcp.meta_keys import SESSION_META_KEY, TAGS_META_KEY, USER_META_KEY
+
 logger = logging.getLogger(__name__)
 # The instrumentation scope of the spans this module opens on a non-Langfuse backend.
 _TRACER_NAME = "common.telemetry"
@@ -106,14 +108,6 @@ TURN_SPAN_NAME = "turn"
 TURN_PAUSE_NAME = "turn.pause"
 # The name of the span `turn_segment` opens for each request's share of a turn.
 TURN_SEGMENT_NAME = "turn.segment"
-
-# The MCP request `_meta` keys that carry a turn's Langfuse session, user and
-# tags to a server (`turn_call_meta`). The MCP spec namespaces a `_meta` key
-# with a DNS-style prefix and reserves the prefixes whose second label is
-# `modelcontextprotocol` or `mcp`.
-SESSION_META_KEY = "org.one.dfo/langfuse-session"
-USER_META_KEY = "org.one.dfo/langfuse-user"
-TAGS_META_KEY = "org.one.dfo/langfuse-tags"
 
 # The environment variables naming the deployed revision, in the order
 # `deploy_release` reads them: the Langfuse SDK's own, which an operator sets

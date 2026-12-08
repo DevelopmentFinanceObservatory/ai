@@ -6,6 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
+from common.mcp.echoed_text import quoted_value
 from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import BaseModel, Field, model_validator
 
@@ -413,7 +414,8 @@ def removal_reply(answer: Mapping[str, Any]) -> str | None:
         sentences.append(f"I took {quoted_list([titles[cid] for cid in removed])} off the canvas.")
     if len(kept) == 1:
         sentences.append(
-            f'"{titles[kept[0]]}" is pinned, so it stays. To remove it, choose Unpin from '
+            f"{quoted_value(titles[kept[0]], cap=False)} is pinned, so it stays. "
+            "To remove it, choose Unpin from "
             "Canvas in its menu, then ask again."
         )
     elif kept:

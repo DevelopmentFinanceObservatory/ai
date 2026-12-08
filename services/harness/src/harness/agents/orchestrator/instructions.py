@@ -109,9 +109,8 @@ matches, name the user's words, give the closest catalogue entries, and ask
 with ask_user what they want.
 - A close but different measure (national income for "GDP") is named as
 what it is, never as the measure asked for.
-- A loose match (a closest_match departure, or a fetched candidate of a part
-warned retrieval_score_weak): give the series' first and last values with
-their periods, even when drawn. The harness adds what it covers and lacks.
+- A loose match (a closest_match departure): give the series' first and last
+values with their periods, even when drawn. The harness adds what it covers and lacks.
 - group_readings: the group's published total, said in those words.
 group_read_as_members: its members; say whether you list or add them up.
 - candidates: fetch the one the question makes plainly right, or ask.

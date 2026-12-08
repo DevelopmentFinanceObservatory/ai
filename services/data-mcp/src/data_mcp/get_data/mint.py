@@ -20,9 +20,12 @@ from common.apis.dcid import ENTITY_DCID_MARKER
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
-from common.mcp.refusal import render_validation_errors_without_input
+from common.mcp.meta_keys import FRAME_REF_META_KEY
+from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
+from common.mcp.warning_audience import withheld_codes
 from common.moves.rules import FrameFacts, moves_meta, moves_taker
 from common.reading.breakdown_labels import (
+    BREAKDOWN_COLUMN_PREFIX,
     LABELS_READ_DEADLINE_S,
     CellLabels,
     entity_role_columns,
@@ -34,7 +37,7 @@ from common.service.lifecycle import LIFECYCLE
 from common.service.logging import JSON_FIELDS
 from fastmcp.exceptions import ResourceError
 from fastmcp.tools import ToolResult
-from mcp.types import ResourceLink, TextContent
+from mcp.types import TextContent
 from pydantic import ValidationError
 
 from data_mcp.definitions.holder import get_store
@@ -70,25 +73,26 @@ from data_mcp.get_data.admission import (
     declined_in_background,
 )
 from data_mcp.get_data.digest import (
+    STATISTICS_SERIES_CAP,
     BreakdownLevel,
-    OperationPollNote,
     labelled_warnings,
     render_dcids,
+    stat_vars_with_rows,
     statistics_needs_fetch,
     summed_family,
     warning_refs,
 )
 from data_mcp.get_data.ledger import HeldMint, MintLedger
 from data_mcp.get_data.manifest import (
-    ArtifactEntry,
     DefinitionModel,
     Manifest,
     SeriesStatisticsModel,
     WarningModel,
+    party_totals_left_out,
     strip_manifest,
 )
 from data_mcp.get_data.models import Breakdown
-from data_mcp.get_data.statistics_digest import render_get_data_digest
+from data_mcp.get_data.statistics_digest import render_get_data_digest, summarised
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import facet_issues_from
@@ -365,52 +369,6 @@ async def _persist_definition(
     return True
 
 
-def _artifact_title(artifact: ArtifactEntry) -> str:
-    """A link title that names the artifact's content once, from its `rendering`."""
-    rendering = artifact.rendering
-    if statistics := rendering.get("statistics"):
-        return f"{statistics} statistics artifact"
-    if file_format := rendering.get("format"):
-        return f"{file_format} artifact"
-    return "artifact"
-
-
-def _artifact_resource_links(manifest: Manifest) -> list[ResourceLink]:
-    """One `ResourceLink` per artifact on `manifest`, from its own `resource_uri`.
-
-    A model reads the link to pull the artifact's download URL when it needs
-    one, so neither the result nor the manifest in structured content carries
-    one. One link
-    per artifact on the narrowed manifest (`_narrowed_to_rendering`): the
-    requested rendering and its statistics.
-    """
-    links = []
-    for artifact in manifest.artifacts:
-        if artifact.resource_uri is None:
-            # Unreachable via `strip_manifest`: `Manifest._attach_artifact_resource_uris`
-            # always derives and sets this field once validation succeeds.
-            raise AssertionError("artifact.resource_uri is unset after strip_manifest")
-        links.append(
-            ResourceLink(
-                type="resource_link",
-                uri=artifact.resource_uri,
-                # Stable and unique within one manifest, unlike `title`.
-                name=artifact.artifact_digest,
-                title=_artifact_title(artifact),
-                description=(
-                    f"Read for the download URL ({artifact.bytes} bytes). "
-                    "The URL does not expire; a GET on it redirects to the bytes."
-                ),
-                # The media type of the JSON document this link resolves to,
-                # not the artifact's own `media_type`.
-                mime_type="application/json",
-                # `size` would mean the resource JSON's own byte count, not
-                # the artifact's `bytes`, so it stays unset.
-            )
-        )
-    return links
-
-
 async def _fetch_statistics_for_digest(
     manifest: Manifest, *, deadline: CallDeadline
 ) -> tuple[list[SeriesStatisticsModel] | None, bool]:
@@ -477,26 +435,54 @@ async def _fetch_statistics_for_digest(
     return series_stats, False
 
 
-async def _fetch_warning_labels(manifest: Manifest, *, deadline: CallDeadline) -> dict[str, str]:
-    """ref -> name for the refs `manifest`'s warnings name (`warning_refs`), read in one
-    `data_mcp.upstream.nodes.describe_nodes` call, for `labelled_warnings`.
+def _label_refs(manifest: Manifest) -> list[str]:
+    """The refs the digest names by label, once each: those `manifest`'s warnings name
+    (`warning_refs`), the identity's entities, the group totals apis left out of the
+    frame (`party_totals_left_out`), and, when the frame holds several StatVars with rows
+    and no more than the digest lists, each StatVar."""
+    refs = list(warning_refs(manifest.warnings))
+    # A trace in another shape is refused when the digest renders; here it labels nothing.
+    with contextlib.suppress(ValidationError):
+        refs.extend(
+            ref for entry in party_totals_left_out(manifest.trace) for ref in entry.entities
+        )
+    entities = manifest.definition.identity.get("entities")
+    if isinstance(entities, Mapping):
+        refs.extend(
+            ref
+            for dcids in entities.values()
+            if isinstance(dcids, list)
+            for ref in dcids
+            if isinstance(ref, str)
+        )
+    stat_vars = stat_vars_with_rows(manifest.trace)
+    if 1 < len(stat_vars) <= STATISTICS_SERIES_CAP:
+        refs.extend(stat_vars)
+    return list(dict.fromkeys(refs))
 
-    The read must end with `_STATISTICS_RESERVE_S` of `deadline` still left. A failed or
-    late read is logged and labels nothing, and a ref the graph does not hold or names
+
+async def _fetch_labels(manifest: Manifest, *, deadline: CallDeadline) -> dict[str, str]:
+    """ref -> name for the refs the digest names (`_label_refs`), read in one
+    `data_mcp.upstream.nodes.describe_nodes` call, for the digest and `labelled_warnings`.
+
+    The read waits at most `LABELS_READ_DEADLINE_S`, so a slow graph cannot hold a
+    finished mint, and must end with `_STATISTICS_RESERVE_S` of `deadline` still left.
+    A failed or late read is logged and labels nothing, and a ref the graph does not hold or names
     nothing gets no label, so the digest names those refs bare.
     """
-    refs = warning_refs(manifest.warnings)
+    refs = _label_refs(manifest)
     if not refs:
         return {}
     dcids = {ref: ref.removeprefix(ENTITY_DCID_MARKER) for ref in refs}
     try:
-        async with asyncio.timeout(deadline.reserving(_STATISTICS_RESERVE_S).remaining()):
-            outcomes = await node_lookup.describe_nodes(list(dcids.values()))
+        wait = min(LABELS_READ_DEADLINE_S, deadline.reserving(_STATISTICS_RESERVE_S).remaining())
+        async with asyncio.timeout(wait):
+            outcomes = await node_lookup.describe_nodes(list(dict.fromkeys(dcids.values())))
     except (UpstreamError, ValueError, TimeoutError) as exc:
         # `ValueError` covers a body off the wire models (`pydantic.ValidationError`)
         # and one answering other dcids than were asked.
         logger.warning(
-            "get_data: could not label the warning refs of %s/%s: %s",
+            "get_data: could not label the refs of %s/%s: %s",
             manifest.definition.spec_id,
             manifest.content_version,
             exc,
@@ -511,19 +497,29 @@ async def _fetch_warning_labels(manifest: Manifest, *, deadline: CallDeadline) -
 
 
 async def _fetch_cell_labels(
-    series_stats: Sequence[SeriesStatisticsModel] | None, *, deadline: CallDeadline
+    series_stats: Sequence[SeriesStatisticsModel] | None,
+    *,
+    known: Mapping[str, str] | None = None,
+    deadline: CallDeadline,
 ) -> CellLabels:
     """The labels of the cells `series_stats` name: the breakdown cells (`stat_var_<axis>`
     entities), and the place and party cells of their role columns
     (`common.reading.breakdown_labels.entity_role_columns`), read through
     `data_mcp.upstream.nodes.describe_nodes` (`common.reading.breakdown_labels.label_cells`).
+    A place or party cell whose ref `known` already labels (`_fetch_labels`) is not
+    read again; the digest names it from `known`.
 
     The read waits at most `LABELS_READ_DEADLINE_S` and must end with
     `_LABELS_RENDER_FLOOR_S` of `deadline` still left. A failed or late batch is logged
     and labels none of its cells, so the digest names them by their values.
     """
+    known = known or {}
     cells = [
-        (entity.role, entity.ref) for series in series_stats or () for entity in series.entities
+        (entity.role, entity.ref)
+        for series in series_stats or ()
+        for entity in series.entities
+        if entity.role.startswith(BREAKDOWN_COLUMN_PREFIX)
+        or not {entity.ref, f"{ENTITY_DCID_MARKER}{entity.ref}"} & known.keys()
     ]
 
     async def read_nodes(dcids: list[str]) -> list[dict[str, Any]]:
@@ -560,7 +556,7 @@ def _mint_json_or_refusal(response: httpx2.Response) -> dict[str, Any] | ToolRes
         # subclasses and neither subclasses the other, so catching `ValueError` covers both.
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the mint response body could not be parsed as JSON: {exc}"
+                detail=unparsed_detail("mint response body", exc)
             )
         )
 
@@ -573,7 +569,7 @@ async def _mint_payload_or_refusal(
     deadline: CallDeadline,
     on_poll: OnPoll | None = None,
     raise_upstream_error: bool = False,
-) -> tuple[dict[str, Any], OperationPollNote | None] | ToolResult:
+) -> dict[str, Any] | ToolResult:
     """The mint route's manifest payload, resolving a 202 operation to completion first.
 
     The mint POST answers 200 with the manifest directly for a request within
@@ -593,16 +589,14 @@ async def _mint_payload_or_refusal(
             an ordinary 200 mint, which never polls at all.
 
     Returns:
-        `(manifest_payload, operation_poll_note)` on success -- `operation_poll_note`
-        is `None` for an ordinary 200 mint, and set for a mint that had to be polled,
-        for `_finish_mint_response` to forward into the digest. A refusal
-        `ToolResult` for a non-JSON body or an unresolved/failed operation.
+        The manifest payload on success, or a refusal `ToolResult` for a non-JSON body
+        or an unresolved/failed operation.
     """
     payload = _mint_json_or_refusal(response)
     if isinstance(payload, ToolResult):
         return payload
     if response.status_code != 202:
-        return payload, None
+        return payload
     resolved = await resolve_operation_response(
         client=client,
         submit_payload=payload,
@@ -613,11 +607,7 @@ async def _mint_payload_or_refusal(
     )
     if isinstance(resolved, ToolResult):
         return resolved
-    return resolved.manifest_payload, OperationPollNote(
-        operation_id=resolved.operation_id,
-        poll_attempts=resolved.poll_attempts,
-        elapsed_s=resolved.elapsed_s,
-    )
+    return resolved.manifest_payload
 
 
 async def _finish_mint_response(
@@ -631,7 +621,6 @@ async def _finish_mint_response(
     settings: Settings,
     deadline: CallDeadline,
     asked_for_kinds: bool = False,
-    operation_poll: OperationPollNote | None = None,
     breakdown: BreakdownLevel | None = None,
 ) -> ToolResult:
     """Turn a mint route's manifest payload into the tool's result, or a refusal.
@@ -686,16 +675,15 @@ async def _finish_mint_response(
             `upstream_response_unusable` a frame holding a flow party role column without
             its kind column: a flow frame without kinds would serve every party total
             beside its parties.
-        operation_poll: Set when `payload` was resolved from a 202 operation rather
-            than an ordinary 200 mint. Forwarded to the digest renderer.
         breakdown: The code system and level this mint summed within, forwarded to
             the digest renderer.
 
     Returns:
         A successful `ToolResult`, or a refusal `ToolResult` when the response cannot
         be turned into one. The successful result's text is the digest, and its `_meta`
-        names the frame's moves when the frame registered (`_moves_meta`), which the
-        combined server renders as the digest's `Next:` line. Its structured content is the
+        names the frame's pair under `FRAME_REF_META_KEY`, from which the combined server
+        writes the digest's frame line, and the frame's moves when the frame registered
+        (`_moves_meta`), which it renders as the digest's `Next:` line. Its structured content is the
         stripped manifest with the frame's reference as `frame_ref`, the frame's
         `role_keys` and `stat_var_count` whenever `materialise_and_register` read or
         parsed the frame, and `summed_stat_var_count` and `summed_stat_var_label`
@@ -706,8 +694,7 @@ async def _finish_mint_response(
     except ValidationError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail="the mint response did not match the manifest shape this service "
-                f"expects: {render_validation_errors_without_input(exc, Manifest)}"
+                detail=shape_mismatch_detail("mint response", exc, Manifest)
             )
         )
     options = resolved_options(options, manifest=manifest)
@@ -743,14 +730,14 @@ async def _finish_mint_response(
     # apis' pair, not `frame_ref`, keys the description: a frame minted with
     # `options.columns`, `options.groupby` or `options.without_party_totals` is held
     # under a pair of its own that apis never stored.
-    (series_stats, statistics_fetch_failed), description, warning_labels = await asyncio.gather(
+    (series_stats, statistics_fetch_failed), description, labels = await asyncio.gather(
         _fetch_statistics_for_digest(manifest, deadline=deadline),
         fetch_version_description(
             spec_id=manifest.definition.spec_id,
             content_version=manifest.content_version,
             deadline=deadline.reserving(_STATISTICS_RESERVE_S),
         ),
-        _fetch_warning_labels(manifest, deadline=deadline),
+        _fetch_labels(manifest, deadline=deadline),
     )
     summed = summed_family(
         manifest,
@@ -760,19 +747,20 @@ async def _finish_mint_response(
     )
     # The digest and the returned manifest carry the same labelled warning messages.
     manifest = manifest.model_copy(
-        update={"warnings": labelled_warnings(manifest.warnings, warning_labels)}
+        update={"warnings": labelled_warnings(manifest.warnings, labels)}
     )
+    if withheld := withheld_codes(manifest.warnings):
+        logger.info("get_data: warnings withheld from the model: %s", ", ".join(withheld))
     render = functools.partial(
         render_get_data_digest,
         manifest=manifest,
-        frame_ref=frame_ref,
-        entity_labels=entity_labels,
+        # This call's own resolution names an entity as the caller asked for it.
+        entity_labels={**labels, **entity_labels},
         dropped_roles=dropped_roles,
         remint_persist_failed=remint_persist_failed,
         degraded_frame=outcome if outcome.status == "degraded" else None,
         series_stats=series_stats,
         statistics_fetch_failed=statistics_fetch_failed,
-        operation_poll=operation_poll,
         breakdown=breakdown,
         description=description,
         summed=summed,
@@ -790,10 +778,15 @@ async def _finish_mint_response(
         if taker is not None:
             with contextlib.suppress(ValueError):
                 label_free = render()
-        meta = _moves_meta(manifest, frame_ref, digest=label_free)
+        meta = _moves_meta(
+            manifest,
+            frame_ref,
+            digest=label_free,
+            summarised=summarised(manifest, series_stats, fetch_failed=statistics_fetch_failed),
+        )
         if taker is not None and meta is not None and label_free is not None:
             await taker.take(meta)
-    cell_labels = await _fetch_cell_labels(series_stats, deadline=deadline)
+    cell_labels = await _fetch_cell_labels(series_stats, known=labels, deadline=deadline)
     if label_free is not None and not cell_labels.labels:
         # No cell was labelled, so the label-free render is the digest.
         content = label_free
@@ -801,7 +794,11 @@ async def _finish_mint_response(
         try:
             content = render(cell_labels=cell_labels)
         except ValueError as exc:
-            return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
+            return to_tool_result(
+                ToolRefusal.upstream_response_unusable(
+                    detail=shape_mismatch_detail("mint response", exc)
+                )
+            )
     # The harness reads the stripped manifest and the frame's role keys and StatVar
     # count from structured content. The combined server drops structured content from
     # a successful result, so the digest must stand alone for an outside model.
@@ -826,17 +823,20 @@ async def _finish_mint_response(
     # (`harness.cards.units.card.unit_card`).
     structured_content["entity_labels"] = dict(entity_labels)
     return ToolResult(
-        # The digest text stays first, so `text_of(result)` -- which reads
-        # `content[0]` -- keeps working; the resource links follow it.
-        content=[TextContent(type="text", text=content), *_artifact_resource_links(manifest)],
+        # The digest is the one block: the public parent ends it with the frame line. The
+        # artifacts reach a caller through `export_data`, and in-process readers through
+        # each artifact's `resource_uri` in structured content.
+        content=[TextContent(type="text", text=content)],
         structured_content=structured_content,
         is_error=False,
-        meta=meta,
+        # The pair the public parent writes the digest's frame line from
+        # (`harness.public_mcp.server.middleware.shape_result`).
+        meta={**(meta or {}), FRAME_REF_META_KEY: frame_ref.model_dump(mode="json")},
     )
 
 
 def _moves_meta(
-    manifest: Manifest, frame_ref: FrameRef, *, digest: str | None
+    manifest: Manifest, frame_ref: FrameRef, *, digest: str | None, summarised: bool = False
 ) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the registered frame held under `frame_ref`
     (`common.moves.rules.moves_meta`), which the combined server renders as the digest's
@@ -845,7 +845,8 @@ def _moves_meta(
     frame (`Manifest.move_facts`). apis states the facts of each file it links, and a
     mint response lists the file of the rendering it resolved, so they describe the
     rendering this call read, which a pair derived for `options.columns`,
-    `options.groupby` or `without_party_totals` names.
+    `options.groupby` or `without_party_totals` names. `summarised` says the digest lists
+    every series' figures (`FrameFacts.summarised`).
 
     The moves are advice on a call that already succeeded, so a fault while building
     them gives no entry and one `NEXT_LINE_FAILED` warning, and the call answers as it
@@ -853,7 +854,10 @@ def _moves_meta(
     try:
         return moves_meta(
             FrameFacts(
-                frame_ref=frame_ref, rows=manifest.coverage.rows, move_facts=manifest.move_facts
+                frame_ref=frame_ref,
+                rows=manifest.coverage.rows,
+                move_facts=manifest.move_facts,
+                summarised=summarised,
             ),
             digest=digest,
         )
@@ -1469,7 +1473,7 @@ async def attempt_mint(
         return minted(to_tool_result(refusal))
     if isinstance(resolved, ToolResult):
         return minted(resolved)
-    payload, operation_poll = resolved
+    payload = resolved
     return await _finish_mint_response(
         payload,
         requested_spec_id=spec_id,
@@ -1480,7 +1484,6 @@ async def attempt_mint(
         settings=settings,
         deadline=deadline,
         asked_for_kinds=place_types or without_party_totals,
-        operation_poll=operation_poll,
         breakdown=(
             None
             if breakdown is None
@@ -1554,8 +1557,7 @@ async def mint_recorded_root(
     except ValidationError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail="the mint response did not match the manifest shape this service "
-                f"expects: {render_validation_errors_without_input(exc, Manifest)}"
+                detail=shape_mismatch_detail("mint response", exc, Manifest)
             )
         )
 
@@ -1662,6 +1664,10 @@ async def _manifest_payload_without_waiting(
     return resolved.manifest_payload if isinstance(resolved, ResolvedOperation) else resolved
 
 
+# The most places a refusal names one by one (`_places_named`).
+_NAMED_PLACES_CAP = 8
+
+
 def _places_named(refs: Sequence[str], entity_labels: Mapping[str, str]) -> str:
     """`refs` for a refusal message, each named by its label, the rest only counted.
 
@@ -1672,8 +1678,11 @@ def _places_named(refs: Sequence[str], entity_labels: Mapping[str, str]) -> str:
     unnamed = len(refs) - len(named)
     if not unnamed:
         return render_dcids(named, {})
+    if not named or len(refs) > _NAMED_PLACES_CAP:
+        # Past the cap, or with no label to show, the places are counted, never sampled.
+        return f"{len(refs)} {'place' if len(refs) == 1 else 'places'}"
     noun = "place" if unnamed == 1 else "places"
-    return f"{render_dcids(named, {})} and {unnamed} more {noun}" if named else f"{unnamed} {noun}"
+    return f"{render_dcids(named, {})} and {unnamed} more {noun}"
 
 
 async def posted_in_background(

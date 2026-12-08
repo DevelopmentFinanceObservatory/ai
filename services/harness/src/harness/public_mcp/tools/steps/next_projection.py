@@ -1,6 +1,6 @@
 """The `Next:` line on `/mcp`: a frame's moves offered as `run_steps` operations.
 
-A child's result carries the moves its frame admits under `common.moves.rules.MOVES_META_KEY`,
+A child's result carries the moves its frame admits under `common.mcp.meta_keys.MOVES_META_KEY`,
 keyed by analysis verb (`common.moves.rules.valid_moves`). `offered_moves` offers each, over
 the frame's move facts, as the operation that runs it: `rank`, `growth` and `aggregate` as their macros,
 `top_n`, `change_over` and `total_by`, where the macro sends the call, otherwise under
@@ -12,7 +12,7 @@ runs the macro's own expansion (`harness.public_mcp.tools.steps.macros.expand`) 
 arguments and compares the call it returns with the stated one:
 
 - A complete `rank` or `growth` renders as a ready `run_steps` step of its macro,
-  `{"op":…,"args":{…}}`, only when the expansion of the step's arguments is the move's
+  `top_n(by="financingProvider", n=10)`, only when the expansion of the step's arguments is the move's
   own call, frame aside, and runs. Otherwise a complete `growth` is offered as a
   `growth` step with its stated arguments, and a `rank` is named.
 - A named `rank`, `growth` or `aggregate` is offered under its macro's name only when
@@ -89,15 +89,17 @@ _NAMED_ORDER = ("aggregate", "compare", "growth", "rank", "share_of", "filter", 
 
 @dataclass(frozen=True)
 class ReadyStep(Move):
-    """A move offered on `/mcp`: a complete call renders as the `run_steps` step
-    `{"op":…,"args":{…}}` in compact JSON, a named move as its operation's name."""
+    """A move offered on `/mcp`: a complete call renders as its operation and arguments,
+    `top_n(by="financingProvider", n=10)`, each value compact JSON and the frame left
+    out, since the result's frame line names it once; a named move renders as its
+    operation's name. The arguments, frame included, are what `_plan_problems` checks."""
 
     @override
     def render(self) -> str:
         if self.arguments is None:
             return self.label
-        step = {"op": self.label, "args": dict(self.arguments)}
-        return json.dumps(step, separators=(",", ":"), ensure_ascii=False)
+        shown = {key: value for key, value in self.arguments.items() if key != "frame_ref"}
+        return Move(self.verb, shown, name=self.label).render()
 
 
 def offered_moves(

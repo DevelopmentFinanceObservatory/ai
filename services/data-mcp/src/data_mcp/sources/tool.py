@@ -33,6 +33,7 @@ from collections.abc import Awaitable, Mapping, Sequence
 from datetime import date
 from typing import TYPE_CHECKING, Annotated, Any
 
+from common.mcp.refusal import shape_mismatch_detail
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field
@@ -209,7 +210,7 @@ async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalog
     except ValueError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the source catalogue did not match the shape this service expects: {exc}"
+                detail=shape_mismatch_detail("source catalogue", exc, _Catalogue)
             )
         )
 

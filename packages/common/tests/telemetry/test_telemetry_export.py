@@ -22,11 +22,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import mcp.shared._otel as mcp_otel
 import pytest
+from common.mcp.meta_keys import SESSION_META_KEY, TAGS_META_KEY, USER_META_KEY
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import (
-    SESSION_META_KEY,
-    TAGS_META_KEY,
-    USER_META_KEY,
     backend,
     end_turn_segment,
     flush_telemetry,

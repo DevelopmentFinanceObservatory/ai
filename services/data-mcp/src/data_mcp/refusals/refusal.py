@@ -53,6 +53,7 @@ from common.mcp.refusal import (
     SPEC_NOT_REGISTERED,
     RefusalEnvelope,
     RetryMode,
+    detail_sentence,
     is_upstream_error_without_wait,
 )
 from common.mcp.refusal_result import refusal_result
@@ -93,6 +94,26 @@ from data_mcp.upstream.errors import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+# A `request_invalid` under `get_data`'s `scope.facets` closes on where the other
+# choices a facet is mistaken for are made, since a search's scope choices read like
+# facet axes.
+_FACETS_POINTER = "/scope/facets/"
+_FACETS_CLOSE = (
+    "Providers and recipients change through scope.entities, and a choice such as net or "
+    "gross through a new search in the user's words."
+)
+
+
+# What each ceiling counts, in words, for a refusal's message.
+_CEILING_NOUNS: dict[CeilingKind, str] = {
+    "rows": "rows",
+    "bytes": "bytes",
+    "requests": "requests to the data source",
+    "member_cardinality": "member series",
+    "candidate_window": "candidate series",
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -155,14 +176,20 @@ class ToolRefusal:
         # some, and otherwise states the axis and that none was listed, which is
         # all the body shows.
         axes = [i.axis for i in issues if i.axis]
-        axis_list = axes or ["the requested axis"]
-        if any(i.alternatives for i in issues):
-            message = (
-                f"Facet unavailable on {axis_list}; pick one of the listed alternatives per "
-                "axis and retry."
+        named = f"The {' and '.join(axes)} value" if axes else "The facet value"
+        sentences = [f"{named} asked for is not held."]
+        sentences += [line for issue in issues if (line := _facet_issue_sentence(issue))]
+        if detail:
+            sentences.append(detail_sentence(detail))
+        offered = next((i for i in issues if i.axis and i.alternatives), None)
+        if offered is not None:
+            sentences.append(
+                f'Call get_data again with one in scope.facets, e.g. {{"{offered.axis}": '
+                f'{{"ref": "{offered.alternatives[0].ref}"}}}}.'
             )
         else:
-            message = f"Facet unavailable on {axis_list}, and no alternative values were listed."
+            sentences.append("No other value was listed.")
+        message = " ".join(sentences)
         return cls(
             code=ToolErrorCode.FACET_NOT_AVAILABLE,
             message=message,
@@ -188,7 +215,25 @@ class ToolRefusal:
         # detail) and `retryable` in `fix`. The message names what was asked
         # for; `get_data` adds the spec_id and the places it was minting, which
         # the operation-poll path does not have.
-        message = f"The platform refused the requested data{f' for {places}' if places else ''}."
+        sentences = [
+            f"The platform refused {spec_id or 'the requested data'}"
+            f"{f' for {places}' if places else ''}."
+        ]
+        if detail:
+            sentences.append(detail_sentence(detail))
+        sentences += [line for issue in issues if (line := _facet_issue_sentence(issue))]
+        # The sentence `retry_mode` reads off `retryable` and the issues' alternatives.
+        offered = next((i for i in issues if i.axis and i.alternatives), None)
+        if retryable:
+            sentences.append("The same request may work later: wait a moment, then repeat it.")
+        elif offered is not None:
+            sentences.append(
+                f'Call get_data again with one of them in scope.facets, e.g. {{"{offered.axis}": '
+                f'{{"ref": "{offered.alternatives[0].ref}"}}}}.'
+            )
+        else:
+            sentences.append("Repeating the request will not help.")
+        message = " ".join(sentences)
         fix: dict[str, Any] = {
             "issues": [asdict(i) for i in issues],
             "detail": detail,
@@ -240,12 +285,19 @@ class ToolRefusal:
         # place it in the turn's closing text by code, not by asking a
         # narrator model to restate it.
         remedy = CEILING_REMEDIES.get(ceiling_kind) if ceiling_kind is not None else None
-        if remedy is not None:
-            message = f"Over the coverage ceiling: {detail}{detail_sep} {remedy}"
-        elif ceiling_kind is None:
-            message = f"Over the coverage ceiling: {detail}{detail_sep}"
+        if ceiling_kind is None:
+            lead = f"The request is too large to serve: {detail}{detail_sep}"
         else:
-            message = f"Over the coverage ceiling: {detail}{detail_sep} Narrow the scope and retry."
+            noun = _CEILING_NOUNS[ceiling_kind]
+            needs = f"too many {noun}" if count is None else f"{count:,} {noun}"
+            over = f", over the {cap:,} one request can serve" if cap is not None else ""
+            lead = f"The request needs {needs}{over}: {detail}{detail_sep}"
+        if remedy is not None:
+            message = f"{lead} {remedy}"
+        elif ceiling_kind is None:
+            message = lead
+        else:
+            message = f"{lead} Narrow the scope and retry."
         # `count` and `cap` are absent on the deployment's own member-cardinality
         # branch, where the enumeration can't page fast enough to produce a
         # count at all -- that's "unknown", not "zero", so the keys are left
@@ -536,14 +588,13 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # `definition_not_held` means the store is up and the id simply
-        # isn't registered, distinct from `service_unavailable`, where the
-        # store itself is down.
+        # `definition_not_held` means the store answered and holds no such id,
+        # distinct from `service_unavailable`, where the store itself is down.
         return cls(
             code=ToolErrorCode.DEFINITION_NOT_HELD,
             message=(
-                f"No definition held for {definition_id!r}. This store is up — the id "
-                "just isn't registered. Search again with a different id."
+                f"No dataset definition has spec_id {definition_id}. Use a spec_id a search "
+                "result printed, or run search again for the question."
             ),
             fix={"definition_id": definition_id, "next_step": "search"},
             trace_id=trace_id,
@@ -594,17 +645,19 @@ class ToolRefusal:
         # (`mint.py`), which the message names. `fix` takes the shape of the
         # combined server's validation refusal: the tool, one `field: problem`
         # line, and the arguments the tool accepts (`TOOL_ARGUMENTS`).
-        if pointer and role:
-            message = (
-                f"The request was invalid at {pointer} (role {role!r}): {detail}. "
-                "Correct that argument and retry."
-            )
+        stated = detail_sentence(str(detail))
+        if pointer and pointer.startswith(_FACETS_POINTER):
+            close = _FACETS_CLOSE
         elif pointer:
-            message = (
-                f"The request was invalid at {pointer}: {detail}. Correct that argument and retry."
-            )
+            close = "Correct that argument and retry."
         else:
-            message = f"The request was invalid: {detail}. Correct the argument and retry."
+            close = "Correct the argument and retry."
+        if pointer and role:
+            message = f"The request was invalid at {pointer} (role {role!r}): {stated} {close}"
+        elif pointer:
+            message = f"The request was invalid at {pointer}: {stated} {close}"
+        else:
+            message = f"The request was invalid: {stated} {close}"
         field = ".".join(pointer.strip("/").split("/")) if pointer else None
         return cls(
             code=ToolErrorCode.REQUEST_INVALID,
@@ -1212,6 +1265,17 @@ class ToolRefusal:
         )
 
 
+def _facet_issue_sentence(issue: FacetIssue) -> str:
+    """One facet issue in words: its own detail, then the values its axis takes in place
+    of the one refused, each as `ref (label)`."""
+    sentences = [detail_sentence(issue.detail)] if issue.detail else []
+    if issue.alternatives:
+        named = ", ".join(f"{a.ref} ({a.label})" for a in issue.alternatives)
+        among = ", among others" if issue.truncated else ""
+        sentences.append(f"{issue.axis or 'The axis'} takes {named}{among}.")
+    return " ".join(sentences)
+
+
 def _derive_retry_after_s(exc: UpstreamError) -> float:
     """Wait at least as long as the failed attempt sequence already took.
 
@@ -1234,16 +1298,14 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
             content sees an ordinary refusal envelope whether or not a
             preamble was rendered into `content`.
 
-    `content` is `common.mcp.refusal.refusal_text`: `refusal.message`, then a blank
-    line, then `code`, `retry_mode`, `fix` and `retry_after_s` when set as one
-    line of compact JSON, so a client that renders only `content` still sees
-    them. `upstream_code` and `capability_version` stay in `structured_content`
-    alone: they serve a human or a log line reading the raw payload, not a
-    model deciding whether and how to retry. `structured_content` carries
-    `upstream_code`, `retry_after_s` and `capability_version` only when set. `trace_id`, the upstream's own
-    trace id for the refused call, is logged and left out of the result.
+    `content` is `common.mcp.refusal.refusal_text`: `refusal.message` alone, which
+    states in words what the fix holds. `structured_content` is `refusal.envelope()`'s
+    fields, with `upstream_code`, `retry_after_s` and `capability_version` only when
+    set. `trace_id`, the upstream's own trace id for the refused call, is logged and
+    left out of the result.
 
-    `meta` is `common.mcp.refusal.refusal_meta` of `code` and `upstream_code`.
+    `meta` is the envelope under `REFUSAL_META_KEY`, as
+    `common.mcp.refusal_result.refusal_result` writes it.
     """
     if refusal.trace_id:
         logger.warning(
@@ -1313,15 +1375,16 @@ def _definition_not_reproducible_refusal(exc: UpstreamError, *, tool: str) -> To
     rerun = "Run search again without the role phrase and use the spec_id it returns."
     if roles:
         named = ", ".join(roles)
+        fields = " and ".join(f"scope.entities.{role}" for role in roles)
         message = (
-            "The stored definition could not be rebuilt for this mint because it binds the "
-            f"entity role(s) {named}, which the source no longer declares. {rerun} Or call "
-            f"get_data again with scope.entities, leaving out {named}."
+            f"The stored definition cannot be rebuilt: at {fields}, the source no longer "
+            f"declares this role. {rerun} Or call get_data again with scope.entities, "
+            f"leaving out {named}."
         )
     else:
         message = (
-            "The stored definition could not be rebuilt for this mint because it binds an "
-            f"entity role the source no longer declares. {rerun}"
+            "The stored definition cannot be rebuilt: at spec_id, the stored definition "
+            f"binds an entity role the source no longer declares. {rerun}"
         )
     return ToolRefusal(
         code=ToolErrorCode.REQUEST_INVALID,

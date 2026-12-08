@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final, Literal, NamedTuple, cast
 
+from common.mcp.echoed_text import quoted_value
+
 from harness.agents.host.events import GraphEvent
 from harness.agents.host.switch_outcome import Applied, Redraft
 from harness.agents.planner.call import CallSession, Step
@@ -427,7 +429,7 @@ def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:
             question = titles.card_decision_text(
                 decision.description, plan, decision=decision
             ).rstrip(".?")
-            clause = f'"{chosen}" for {question[:1].lower()}{question[1:]}'
+            clause = f"{quoted_value(chosen, cap=False)} for {question[:1].lower()}{question[1:]}"
             label = steps.step_label(requirement.id, plan)
             if label not in shares.setdefault(clause, []):
                 shares[clause].append(label)

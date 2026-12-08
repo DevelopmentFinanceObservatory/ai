@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal
 
+from common.mcp.warning_audience import for_model
+
 # Wide enough to round any finite float's exact expansion to one decimal.
 _EXACT = Context(prec=400)
 
@@ -193,19 +195,6 @@ def difference_reading(unit: Any) -> Reading:
     return PLAIN if places is None else Reading("points", places)
 
 
-def value_text(value: float, unit: Any, *, points_of: str | None = None) -> str:
-    """`value`, in `unit`, as its `value_reading` writes it."""
-    return value_reading(unit, points_of).text(value)
-
-
-def cell_text(entry: Mapping[str, Any], unit: Any, *, points_of: str | None = None) -> str:
-    """A point or row's value in `unit` as its `value_reading`'s `figure`, whose unit
-    words the table names beside it, or its status where it carries no value."""
-    if "value" in entry:
-        return value_reading(unit, points_of).figure(entry["value"])
-    return entry.get("status", "")
-
-
 def change_text(
     change: Mapping[str, Any], unit: Any, *, number: Callable[[float], str] = number_text
 ) -> str:
@@ -282,10 +271,13 @@ class Freshness:
 
 @dataclass(frozen=True)
 class Caveat:
-    """A warning or caveat: its kind, and the sentence saying what it covers."""
+    """A warning or caveat: its kind, the sentence saying what it covers, and the
+    warning code dfo-apis translated it from, when the envelope states one
+    (`common.mcp.warning_audience` reads it)."""
 
     kind: str
     detail: str
+    code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -343,7 +335,7 @@ def card_facts(envelope: Mapping[str, Any]) -> CardFacts:
             newer_download=None,
         ),
         caveats=tuple(
-            Caveat(kind=warning["kind"], detail=warning["detail"])
+            Caveat(kind=warning["kind"], detail=warning["detail"], code=warning.get("code"))
             for warning in provenance.get("warnings", ())
         ),
         citation=provenance.get("citation"),
@@ -378,7 +370,8 @@ def _described_facts(description: Mapping[str, Any]) -> CardFacts:
             newer_download=freshness.get("source_downloaded_since"),
         ),
         caveats=tuple(
-            Caveat(kind=caveat["kind"], detail=caveat["text"]) for caveat in description["caveats"]
+            Caveat(kind=caveat["kind"], detail=caveat["text"], code=caveat.get("code"))
+            for caveat in description["caveats"]
         ),
         citation=cite["text"],
         points_of=_points_of(description.get("steps") or ()),
@@ -414,3 +407,10 @@ def _points_of(steps: Sequence[Mapping[str, Any]]) -> str | None:
 def one_line(text: str) -> str:
     """`text` with every run of whitespace, line breaks included, as one space."""
     return " ".join(text.split())
+
+
+def model_caveats(facts: CardFacts) -> tuple[Caveat, ...]:
+    """The caveats a model reads: each whose code `common.mcp.warning_audience` shows
+    to the model, and each with no code, which dfo-apis's envelope does not yet state
+    for a translated manifest warning."""
+    return tuple(for_model(facts.caveats))

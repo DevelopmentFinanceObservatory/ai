@@ -31,7 +31,7 @@ from typing import Any, cast, get_args
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.agents.planner.reads.source_reads import _NO_ONE_DATASET, _UNANSWERED
 from harness.agents.planner.submit.alignment.pins import save_aligned_pin, searched_pins
 from harness.agents.planner.submit.chain import _ALIGNED_REASONS, _scope_words

@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import functools
-import json
 import logging
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Literal
 
+from common.mcp.frame_line import frame_line
+from common.mcp.meta_keys import (
+    COMPONENT_META_KEY,
+    COMPONENT_REPLY_META_KEY,
+    PERIOD_META_KEY,
+    RESOLVED_PAYLOAD_META_KEY,
+    VIEW_SHELL_META_KEY,
+    VIEW_STATE_META_KEY,
+)
 from common.mcp.refusal import (
     RefusalEnvelope,
     RetryMode,
@@ -21,15 +29,14 @@ from common.mcp.refusal_result import refusal_result
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY, from_harness
 from fastmcp import Context
 from fastmcp.apps import UI_EXTENSION_ID
+from fastmcp.server.dependencies import get_context
 from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
 from mcp.types import ClientCapabilities, ImageContent, TextContent
 
 from presentation_mcp.assembler.contract import (
+    FRAME_NOTE_KEY,
     PERIOD_KEYS,
-    PERIOD_META_KEY,
-    RESOLVED_PAYLOAD_META_KEY,
-    VIEW_STATE_META_KEY,
     Caller,
     Refusal,
     WriteReply,
@@ -37,11 +44,11 @@ from presentation_mcp.assembler.contract import (
 )
 from presentation_mcp.assembler.holder import get_assembler
 from presentation_mcp.charts.chart_worker import ChartWorker
+from presentation_mcp.projection.frame_words import frame_words
 from presentation_mcp.projection.projection import (
-    ROWLESS_NOTICE,
-    UNKNOWN_HOST_ROWLESS_NOTICE,
     delta_projection,
     text_projection,
+    values_unchanged,
 )
 from presentation_mcp.settings import settings
 from presentation_mcp.views.app_view import app_shell, notice_view, plots_as_chart, view_state
@@ -61,23 +68,12 @@ def _transport_caller() -> Caller:
     return Caller.FIRST_PARTY if from_harness() else Caller.EXTERNAL
 
 
-# Per member type, the intent fields in the catalogue's intent schemas that
-# change how a component looks and none of the facts it shows: `title` on
-# every member that has one, and `scale` and `range` on the value axis of
-# line_chart and bar_chart. Under `include_projection="auto"`, a revise that
-# changed only these returns a one-line delta. A revise that changed any
-# other field returns the full text projection, whether the field is
-# `select`, `window`, a stat_card's `change`, a note_narration's `text`, or
-# one a later catalogue adds, and so does any revise of a member type this
-# map does not name.
-_PRESENTATION_ONLY_FIELDS: dict[str, frozenset[str]] = {
-    "line_chart": frozenset({"title", "scale", "range"}),
-    "bar_chart": frozenset({"title", "scale", "range"}),
-    "table": frozenset({"title"}),
-    "stat_card": frozenset({"title"}),
-    "note_narration": frozenset(),
-    "source_card": frozenset(),
-}
+# Whether a successful write_component or describe_component result for an MCP Apps
+# client also carries its view shell in `structuredContent`. The shell always rides in
+# `_meta[VIEW_SHELL_META_KEY]`, which `view_hydration.js` lifts into place. A client
+# that sees `structuredContent` sends it to the model in place of the text (Claude Code
+# does), so it stays empty; set this to True to send the shell there as well.
+SHELL_IN_STRUCTURED_CONTENT = False
 
 type IncludeProjection = Literal["auto", "full", "none"]
 
@@ -91,13 +87,30 @@ def chart_worker() -> ChartWorker:
 
 
 def _reply(reply: Mapping[str, Any] | Refusal, *, tool: str) -> ToolResult:
-    """A describe_frame reply as a `ToolResult`: a refusal as
-    `_refusal_result`, and a mapping as its JSON in both `content` and
-    `structuredContent`, with `is_error` false and no `_meta`."""
+    """A describe_frame reply as a `ToolResult`: a refusal as `_refusal_result`, and a
+    view as its words in `content` (`frame_words`) and the view itself in
+    `structuredContent`, which the harness's readers take, with `is_error` false and no
+    `_meta`."""
     if isinstance(reply, Refusal):
         return _refusal_result(reply, tool=tool)
     payload = dict(reply)
-    return ToolResult(content=payload, structured_content=payload)
+    return ToolResult(
+        content=[TextContent(type="text", text=_frame_text(payload))], structured_content=payload
+    )
+
+
+def _frame_text(view: Mapping[str, Any]) -> str:
+    """`frame_words` of `view`, or, when the view has a shape the words cannot read, the
+    frame's pair alone (`frame_line`), so a fault in the words leaves the call's data
+    standing. The fault is logged."""
+    try:
+        return frame_words(view)
+    except Exception:
+        log_unexpected_error(logger, "presentation-mcp frame_words")
+        spec_id, content_version = view.get("spec_id"), view.get("content_version")
+        if isinstance(spec_id, str) and isinstance(content_version, str):
+            return frame_line(spec_id=spec_id, content_version=content_version)
+        return ""
 
 
 # Each registered tool's public arguments (`_public_arguments`), which a
@@ -111,7 +124,9 @@ def _refusal_result(
     """`refusal` from `tool` as an MCP error result in the DFO refusal envelope.
 
     `structuredContent` is the envelope, `{code, retry_mode, message, fix}`
-    and `retry_after_s` when set, or `view` when given. `content` is
+    and `retry_after_s` when set, or `view` when given and
+    `SHELL_IN_STRUCTURED_CONTENT` is set. `view` rides in `_meta` under
+    `VIEW_SHELL_META_KEY` either way. `content` is
     `common.mcp.refusal.refusal_text` of it. The message is `refusal.detail`,
     followed by `refusal.fix` when that is display text. `fix` holds only
     what a corrected call can use. For `request_invalid` that is `tool`, one
@@ -140,7 +155,7 @@ def _refusal_result(
         if refusal.ceiling is None
         else {key: value for key, value in asdict(refusal.ceiling).items() if value is not None}
     )
-    return refusal_result(
+    result = refusal_result(
         RefusalEnvelope(
             code=refusal.error,
             retry_mode=refusal.retry,
@@ -148,11 +163,14 @@ def _refusal_result(
             fix=fix,
             retry_after_s=refusal.retry_after_s,
         ),
-        structured_content=view,
+        structured_content=view if SHELL_IN_STRUCTURED_CONTENT else None,
         meta_extra={"detail": refusal.detail, "advice": advice, "values": values}
         | ({} if refusal.limit_name is None else {"limit_name": refusal.limit_name})
         | ({} if ceiling is None else {"ceiling": ceiling}),
     )
+    if view is not None:
+        result.meta = {**(result.meta or {}), VIEW_SHELL_META_KEY: view}
+    return result
 
 
 def _request_invalid_fix(refusal: Refusal, *, tool: str) -> dict[str, Any]:
@@ -186,12 +204,14 @@ class ViewSupport(StrEnum):
     UNKNOWN = "unknown"
 
 
-# The notice standing in for the data table, per client that gets the
-# projection without it.
-_ROWLESS_NOTICES = {
-    ViewSupport.DECLARED: ROWLESS_NOTICE,
-    ViewSupport.UNKNOWN: UNKNOWN_HOST_ROWLESS_NOTICE,
-}
+def current_view_support() -> ViewSupport:
+    """What the client of the request being served declared about the MCP Apps
+    extension (`_view_support`), `UNDECLARED` outside any request."""
+    try:
+        ctx = get_context()
+    except RuntimeError:
+        return ViewSupport.UNDECLARED
+    return _view_support(ctx)
 
 
 def _view_support(ctx: Context) -> ViewSupport:
@@ -221,17 +241,6 @@ def view_support(capabilities: ClientCapabilities | None) -> ViewSupport:
     return ViewSupport.UNDECLARED
 
 
-def _write_token_text(write_token: str) -> str:
-    """The content block carrying a create's write token on its last line."""
-    return (
-        "A revise needs this write_token with the component_id. Use the token only "
-        "in later tool calls and leave it out of replies to the user, since anyone "
-        "who sees it can revise the component. Mention the component_id only when "
-        "the user asks for it. Without the token, create a new component.\n"
-        f"{WRITE_TOKEN_KEY}: {write_token}"
-    )
-
-
 def _write_result(
     payload: dict[str, Any],
     *,
@@ -243,28 +252,36 @@ def _write_result(
 ) -> ToolResult:
     """A successful write_component or describe_component result.
 
-    `content` is `lead` when given, then `payload` as JSON, then, on a
-    create, `_write_token_text`, so the token is the last line of the text
-    every client reads. `image`, when given, sits between the payload and the
-    token block. `structuredContent` is `view` when given, the Prefab
-    shell or a notice view for an Apps client, and otherwise `payload` with
-    the write token at its top level. Neither the view nor `meta` ever
-    carries the token.
+    `content` is the text a model reads: `lead` when given, the payload's `frame_note`
+    when a lost frame was built again, then `image` when given. `view`, the Prefab
+    shell or a notice view for an Apps client, rides in `_meta` under
+    `VIEW_SHELL_META_KEY`, and in `structuredContent` only when
+    `SHELL_IN_STRUCTURED_CONTENT` is set. `_meta` also adds two keys to `meta`:
+    `COMPONENT_REPLY_META_KEY`, the whole `payload` with a create's write token at its
+    top level, which the harness reads and the public parent drops; and
+    `COMPONENT_META_KEY`, the `{component_id, revision}` the payload names, which a view
+    reads. No other place carries the token: the harness's `chart` names it in its
+    answer's first line, the one place a model reads it.
     """
-    vocabulary = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    content = [TextContent(type="text", text=vocabulary)]
+    content: list[TextContent | ImageContent] = []
     if lead is not None:
-        content.insert(0, TextContent(type="text", text=lead))
-    structured = payload
+        content.append(TextContent(type="text", text=lead))
+    if isinstance(note := payload.get(FRAME_NOTE_KEY), str):
+        content.append(TextContent(type="text", text=note))
     if image is not None:
         content.append(image)
-    if write_token is not None:
-        content.append(TextContent(type="text", text=_write_token_text(write_token)))
-        structured = {**payload, WRITE_TOKEN_KEY: write_token}
+    reply = payload if write_token is None else {**payload, WRITE_TOKEN_KEY: write_token}
+    handle = {key: payload[key] for key in ("component_id", "revision") if key in payload}
+    shell = {} if view is None else {VIEW_SHELL_META_KEY: view}
     return ToolResult(
         content=content,
-        structured_content=structured if view is None else view,
-        meta=meta,
+        structured_content=view if SHELL_IN_STRUCTURED_CONTENT else None,
+        meta={
+            **(meta or {}),
+            **shell,
+            COMPONENT_REPLY_META_KEY: reply,
+            COMPONENT_META_KEY: handle,
+        },
     )
 
 
@@ -275,28 +292,29 @@ async def _component_reply(
     views: ViewSupport,
     include_projection: IncludeProjection,
     revise: bool = False,
+    attach_image: bool = False,
 ) -> ToolResult:
     """A write_component or describe_component reply, from `tool`, as a `ToolResult`.
 
     A successful reply's `resolved_payload` leaves the payload and rides in
     `_meta` under `RESOLVED_PAYLOAD_META_KEY`. A write reply's period members
-    (`period_members`) ride in `_meta` under `PERIOD_META_KEY`, out of the
-    model vocabulary; a read's body reaches the model whole. `content` is the projection
-    `_projection` picks, when it picks one, then the payload, the model
-    vocabulary, as JSON, then a create's write token (`_write_result`).
-    `structuredContent` is the envelope's Prefab shell for an Apps client,
-    one whose `views` is `DECLARED` or `UNKNOWN`, and the payload otherwise.
-    The shell holds no data value, so for an Apps client `_meta` also
-    carries `view_state` of the envelope under `VIEW_STATE_META_KEY`, the
-    values the shell binds. Only a `WriteReply` carries a write token. A
-    client whose `views` is `UNDECLARED` gets `_chart_image` in `content`.
+    (`period_members`) ride in `_meta` under `PERIOD_META_KEY`; a read's body keeps
+    them. The rest of the payload, with a create's write token, rides in `_meta`
+    under `COMPONENT_REPLY_META_KEY` (`_write_result`). `content` is the projection
+    `_projection` picks, when it picks one. An Apps client, one whose `views` is
+    `DECLARED` or `UNKNOWN`, gets the envelope's Prefab shell in `_meta` under
+    `VIEW_SHELL_META_KEY` and, since the shell holds no data value, `view_state` of the
+    envelope under `VIEW_STATE_META_KEY`, the values the shell binds. No result carries
+    `structuredContent` unless `SHELL_IN_STRUCTURED_CONTENT` is set. Only a
+    `WriteReply` carries a write token. A `write_component` reply, and a describe whose
+    caller sets `attach_image`, to a client whose `views` is `UNDECLARED` gets
+    `_chart_image` in `content`; any other describe attaches no image.
 
     The write has already committed when this runs, and refusing it would
-    invite a duplicate, so a reply without an envelope, or one whose
-    envelope fails to render, still succeeds with the model vocabulary
-    alone and logs why. For those replies and for a refusal, an Apps
-    client's renderer draws a `notice_view` saying why there is nothing to
-    draw, and `content` is unchanged.
+    invite a duplicate, so a reply without an envelope, or one whose envelope fails
+    to render, still succeeds with no projection and logs why. For those replies and
+    for a refusal, an Apps client's renderer draws a `notice_view` saying why there
+    is nothing to draw, and `content` is unchanged.
     """
     app = views is not ViewSupport.UNDECLARED
     if isinstance(reply, Refusal):
@@ -308,8 +326,8 @@ async def _component_reply(
     payload = _payload(reply)
     write_token = payload.pop(WRITE_TOKEN_KEY, None) if isinstance(reply, WriteReply) else None
     envelope = payload.pop("resolved_payload", None)
-    # A write reply's period members leave the model vocabulary for `_meta`. A read passes
-    # the platform's body to the model whole.
+    # A write reply's period members leave the component payload for their own `_meta`
+    # key (`PERIOD_META_KEY`). A read keeps the platform's body whole.
     period = period_members(payload) if isinstance(reply, WriteReply) else {}
     if isinstance(reply, WriteReply):
         for key in PERIOD_KEYS:
@@ -331,12 +349,13 @@ async def _component_reply(
             payload.get("changed", ()),
             include_projection=include_projection,
             revise=revise,
-            views=views,
         )
         if not app:
-            image = await _chart_image(
-                envelope, include_projection=include_projection, component_id=component_id
-            )
+            image = None
+            if tool == "write_component" or attach_image:
+                image = await _chart_image(
+                    envelope, include_projection=include_projection, component_id=component_id
+                )
             return _write_result(
                 payload, write_token=write_token, lead=lead, image=image, meta=meta
             )
@@ -398,28 +417,19 @@ def _projection(
     *,
     include_projection: IncludeProjection,
     revise: bool,
-    views: ViewSupport,
 ) -> str | None:
     """The text leading `content`, or `None` for none.
 
-    `auto` returns the one-line delta on a revise whose `changed` fields
-    all fall in the component type's `_PRESENTATION_ONLY_FIELDS` entry, and
-    the projection on a create, on a describe, on every other revise, and on
-    any revise of a type the map does not name. That projection leaves out
-    the data table for a client that declared it draws views, and for one
-    whose capabilities are unknown, each with its own notice in the table's
-    place (`_ROWLESS_NOTICES`). `full` forces the projection with its table
-    for any client, and `none` suppresses it.
+    `auto` and `full` alike return the one-line delta on a revise that left the
+    values as they were (`values_unchanged`), and the projection on a create, on a
+    describe, and on every other revise. `none` suppresses it. Every client gets the
+    same text; no projection carries a table of values.
     """
     if include_projection == "none":
         return None
-    if include_projection == "full":
-        return text_projection(envelope)
-    touched = {entry.get("field") for entry in changed}
-    presentation_only = _PRESENTATION_ONLY_FIELDS.get(envelope["component"]["type"])
-    if revise and presentation_only is not None and touched <= presentation_only:
+    if revise and values_unchanged(envelope["component"]["type"], changed):
         return delta_projection(envelope, changed)
-    return text_projection(envelope, rowless_notice=_ROWLESS_NOTICES.get(views))
+    return text_projection(envelope)
 
 
 def _notice(app: bool, text: str) -> dict[str, Any] | None:
@@ -485,7 +495,8 @@ async def write_component(
     whatever the intent sends.
 
     The component_id a reply returns is the only way back to that component.
-    A create's reply also returns a write_token. A revise needs the token,
+    A create's reply also returns a write_token, in its _meta beside the
+    component's stored intent and fact_summary. A revise needs the token,
     and the component_id alone lets anyone read the component. Use the token
     only in later tool calls and leave it out of replies to the user, since
     anyone who sees it can revise the component. Mention the component_id
@@ -497,13 +508,13 @@ async def write_component(
     content_version starts with ocv_ names an Analysis Toolkit result, and
     is presentable like any other frame_ref.
 
-    A create's reply leads with a Markdown table of the component's data,
-    and so does an edit. An edit whose patch changes only title, scale, or
-    range leads with one line naming what changed instead. A client that
-    draws the component as an interactive view gets that lead without the
-    table, and so does a client whose capabilities the server cannot see.
-    include_projection overrides this: full always sends the table, none
-    leaves it out.
+    A create's reply leads with one line naming what the component shows,
+    then a summary of its values: first, latest, lowest and highest values and
+    the change per series, a bar's largest and smallest, or a stat card's value.
+    An edit whose patch changes only title, scale, or range leads with one line
+    naming what changed instead. A client that does not draw views also gets
+    the chart as a PNG. include_projection none leaves the text out; full and
+    auto send the same text.
     """
     assembler = get_assembler()
     caller = _transport_caller()
@@ -562,6 +573,7 @@ async def describe_component(
     ctx: Context,
     revision: int | None = None,
     include_projection: IncludeProjection = "auto",
+    attach_image: bool = False,
 ) -> ToolResult:
     """Describe a stored component: its intent and fact_summary, at the current revision or an older one.
 
@@ -570,11 +582,10 @@ async def describe_component(
 
     component_id is the id a previous write_component reply returned.
 
-    The reply leads with a Markdown table of the component's data. A client
-    that draws the component as an interactive view gets that lead without
-    the table, and so does a client whose capabilities the server cannot
-    see. include_projection overrides this: full always sends the table,
-    none leaves it out.
+    The reply leads with one line naming what the component shows, then a
+    summary of its values. include_projection none leaves the text out; full
+    and auto send the same text. attach_image true also gives a client that
+    does not draw views the chart as a PNG, as a write does.
     """
     reply = await _safely(
         get_assembler().get_component(component_id=component_id, revision=revision)
@@ -584,4 +595,5 @@ async def describe_component(
         tool="describe_component",
         views=_view_support(ctx),
         include_projection=include_projection,
+        attach_image=attach_image,
     )

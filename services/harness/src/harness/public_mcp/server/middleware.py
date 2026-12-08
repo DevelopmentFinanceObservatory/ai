@@ -12,16 +12,21 @@ from typing import Any, override
 
 from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
 from common.mcp.echoed_text import truncate_value
+from common.mcp.frame_line import frame_line
+from common.mcp.meta_keys import (
+    DECLARED,
+    FRAME_REF_META_KEY,
+    HOST_KEYS,
+    MOVES_META_KEY,
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_REFUSED_META_KEY,
+)
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
 from data_mcp.definitions.registration import register_held_definition
 from data_mcp.definitions.writes import SPEC_ID_PATTERN
 from data_mcp.search.digest import render_digest
-from data_mcp.search.result import (
-    SEARCH_DOCUMENTS_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
-    SEARCH_REFUSED_META_KEY,
-)
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from fastmcp import FastMCP
 from fastmcp.exceptions import FastMCPError, NotFoundError, ResourceError, ValidationError
@@ -33,7 +38,7 @@ from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_PUBLIC_SHAPES
 from pydantic import ValidationError as PydanticValidationError
 
-from harness.public_mcp.server.admission import refusal
+from harness.public_mcp.server.admission import envelope_in_meta, refusal
 
 # The logger name is fixed: readers select `/mcp`'s request lines by it.
 logger = logging.getLogger("harness.combined_mcp")
@@ -54,37 +59,62 @@ PUBLIC_SOURCES_POINTER = (
 )
 
 
+# The `_meta` keys `shape_result` keeps: every key whose audience is the host, and the
+# moves, which `harness.public_mcp.server.next_line.NextLine`, the middleware outside
+# `ShapeResults`, reads for the `Next:` line and then drops.
+_KEPT_META_KEYS = HOST_KEYS | {MOVES_META_KEY}
+
+# The undeclared `_meta` keys `shape_result` has logged, each logged once a process.
+_LOGGED_UNDECLARED: set[str] = set()
+
+
+def _kept_meta(meta: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The entries of a child's result `_meta` a public parent answers with
+    (`_KEPT_META_KEYS`). An undeclared key is dropped and logged the first time."""
+    kept = {}
+    for key, value in (meta or {}).items():
+        if key in _KEPT_META_KEYS:
+            kept[key] = value
+        elif key not in DECLARED and key not in _LOGGED_UNDECLARED:
+            _LOGGED_UNDECLARED.add(key)
+            logger.warning("dropped an undeclared _meta key from a child's result: %s", key)
+    return kept or None
+
+
 def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     """`result` of a call to `tool` as a public parent answers it: without
-    `structuredContent` and without `search`'s envelope in `_meta`, and `search`'s
-    digest rendered again from that envelope for the parent's own calls
-    (`PUBLIC_SOURCES_POINTER`).
+    `structuredContent`, with only the `_meta` keys whose audience is the host
+    (`common.mcp.meta_keys.HOST_KEYS`) and the moves `NextLine` reads, a refusal with its envelope in `_meta`
+    (`envelope_in_meta`), `search`'s digest rendered again from its
+    envelope for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
+    digest ending with its frame line (`frame_reference_line`).
 
     The digest in `content` is the surface built for a model. A tool whose
     `tools/list` entry declares `_meta.ui.resourceUri` is an MCP App tool: its result
     carries the view's layout in `structuredContent` and the values the view binds in
-    `_meta`, which the host's renderer reads. Its results pass whole, found from the
-    tool's declaration, so a new app tool needs no change here. Refusals pass whole
-    from every tool. `search` puts the whole upstream envelope in its result's `_meta`
-    under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call
-    data-mcp in process. An outside client has no reader for it, and it runs to
-    tens of kilobytes, so the rest of `_meta` passes and that key does not. The
-    documentation of the sources a catalogue answer names
+    `_meta`, which the host's renderer reads, so its `structuredContent` passes, found
+    from the tool's declaration, and a new app tool needs no change here. A refusal
+    carries no `structuredContent` from any tool, an app tool's included. `search` puts the whole upstream envelope in its result's
+    `_meta` under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call
+    data-mcp in process, with the documentation of the sources a catalogue answer names
     (`SEARCH_DOCUMENTS_META_KEY`) and the codes of the reads that were refused
-    (`SEARCH_REFUSED_META_KEY`) go into the digest rendered again, and their keys
-    leave `_meta` too.
+    (`SEARCH_REFUSED_META_KEY`), which go into the digest rendered again. `get_data`
+    names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
+    pair from is written here, last in the digest, before the `Next:` line
+    `NextLine` appends.
     """
-    if result.is_error or _declares_app_view(tool):
-        return result
-    meta = {
-        key: value
-        for key, value in (result.meta or {}).items()
-        if key not in (SEARCH_ENVELOPE_META_KEY, SEARCH_DOCUMENTS_META_KEY, SEARCH_REFUSED_META_KEY)
-    }
+    if result.is_error:
+        shaped = envelope_in_meta(result)
+        return ToolResult(content=shaped.content, meta=_kept_meta(shaped.meta), is_error=True)
+    meta = _kept_meta(result.meta)
+    if _declares_app_view(tool):
+        return ToolResult(
+            content=result.content, structured_content=result.structured_content, meta=meta
+        )
     envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
     documents = (result.meta or {}).get(SEARCH_DOCUMENTS_META_KEY)
     refused = (result.meta or {}).get(SEARCH_REFUSED_META_KEY)
-    content = result.content
+    content = list(result.content)
     if tool is not None and tool.name == "search" and isinstance(envelope, Mapping):
         digest = render_digest(
             envelope,
@@ -93,7 +123,20 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
             refused=refused if isinstance(refused, Mapping) else None,
         )
         content = [TextContent(type="text", text=digest)]
-    return ToolResult(content=content, meta=meta or None)
+    pair = (result.meta or {}).get(FRAME_REF_META_KEY)
+    first = content[0] if content else None
+    if isinstance(pair, Mapping) and isinstance(first, TextContent):
+        line = frame_reference_line(pair)
+        content[0] = first.model_copy(update={"text": f"{first.text}\n\n{line}"})
+    return ToolResult(content=content, meta=meta)
+
+
+def frame_reference_line(pair: Mapping[str, Any]) -> str:
+    """The line naming a frame's `{spec_id, content_version}` pair, which a model passes
+    to the next tool (`common.mcp.frame_line.frame_line`)."""
+    return frame_line(
+        spec_id=str(pair.get("spec_id")), content_version=str(pair.get("content_version"))
+    )
 
 
 def public_arguments(name: str, sent: Mapping[str, Any]) -> dict[str, Any]:
@@ -174,8 +217,6 @@ class ShapeResults(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         result = await call_next(context)
-        if result.is_error:
-            return result
         return shape_result(result, tool=await self._server.get_tool(context.message.name))
 
 
@@ -259,9 +300,11 @@ class RegisterBareSpecs(Middleware):
 
 def public_tool(tool: Tool) -> Tool:
     """`tool` as a public parent lists it, under its child's `PublicShape`:
-    the shape's paragraphs after the child's description, and every property the
-    shape hides left out wherever the schema holds one. A tool with no shape is
-    listed as its server declares it. Each tool's annotations carry its title."""
+    the shape's summary in place of the child's description when it has one, its
+    paragraphs after that, every property the shape hides left out wherever the
+    schema holds one, and each property it names described by its public text. A
+    tool with no shape is listed as its server declares it. Each tool's annotations
+    carry its title."""
     if tool.annotations is not None and tool.title:
         tool = tool.model_copy(
             update={"annotations": tool.annotations.model_copy(update={"title": tool.title})}
@@ -271,7 +314,9 @@ def public_tool(tool: Tool) -> Tool:
         return tool
     return tool.model_copy(
         update={
-            "description": "\n\n".join((tool.description or "", *shape.paragraphs)),
+            "description": "\n\n".join(
+                (shape.summary or tool.description or "", *shape.paragraphs)
+            ),
             "parameters": shape.parameters(tool.parameters),
         }
     )

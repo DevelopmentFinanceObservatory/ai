@@ -16,10 +16,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from common.mcp.component_pin import component_pin
+from common.mcp.meta_keys import VIEW_SHELL_META_KEY
 from playwright.sync_api import Browser, FrameLocator, Page, Route, expect, sync_playwright
 from prefab_ui.renderer import get_renderer_html
-from presentation_mcp.assembler.contract import VIEW_SHELL_META_KEY
+from presentation_mcp.projection.projection import text_projection
 from presentation_mcp.views import theme
+
+from ..support.stub_assembler import resolved_revision
 
 pytestmark = pytest.mark.browser
 
@@ -30,7 +34,6 @@ TITLE = "Net ODA as a share of GNI, 2010\u20132025 (UK, France, Germany)"
 SERIES = 2
 NO_DATA_NOTICE = "This view could not read its data."
 LOAD_NOTICE = theme._HYDRATION_NOTICE
-WRITE_TOKEN = "cmw_01M6GWWZ42CJ68FDEDEY0VGK10"
 DRAW_TIMEOUT_MS = 5_000
 
 # Records what reaches Prefab: each tool result as Prefab receives it, and the
@@ -179,11 +182,29 @@ def test_a_result_sent_per_the_spec_draws_the_chart_with_its_data(
     _expect_chart_drawn(page)
 
 
+@pytest.mark.parametrize("tool_name", ["write_component", "describe_component"])
+def test_a_result_with_its_shell_in_meta_alone_draws_the_chart_without_a_re_read(
+    open_view: Callable[..., Page], described: dict[str, Any], tool_name: str
+) -> None:
+    """presentation-mcp sends no `structuredContent`; the shell rides in `_meta`, and
+    the view lifts it into place before Prefab sees the result."""
+    result = {
+        **_without_view(described),
+        "_meta": {**described["_meta"], VIEW_SHELL_META_KEY: described["structuredContent"]},
+    }
+
+    page = open_view(result=result, tool_name=tool_name)
+
+    _expect_chart_drawn(page)
+    assert _rereads(page) == []
+
+
 def test_a_result_with_nulls_in_its_optional_fields_draws_the_chart(
     open_view: Callable[..., Page], described: dict[str, Any]
 ) -> None:
     # anthropics/claude-ai-mcp#647: claude.ai writes `null` into optional fields.
     result = copy.deepcopy(described)
+    result["content"].append({"type": "text", "text": "Source: OECD."})
     first, second = result["content"]
     first["annotations"] = {"audience": None, "priority": 0.5}
     first["_meta"] = None
@@ -239,18 +260,14 @@ def _without_view(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _created(described: dict[str, Any], *, revision: int) -> dict[str, Any]:
-    """A write_component create's result for the described chart at `revision`,
-    without its view: a lead, the payload as JSON, then the write token."""
-    lead, payload_block = described["content"]
-    payload = {**json.loads(payload_block["text"]), "revision": revision}
-    return {
-        "content": [
-            lead,
-            {"type": "text", "text": json.dumps(payload)},
-            {"type": "text", "text": f"Keep this write_token.\nwrite_token: {WRITE_TOKEN}"},
-        ],
-        "isError": False,
-    }
+    """A write_component create's result for the described chart at `revision`, as
+    claude.ai delivers it under anthropics/claude-ai-mcp#1158: the lead alone, naming
+    the revision written, with no `structuredContent` and no `_meta`."""
+    (lead,) = described["content"]
+    stated = component_pin(component_id=COMPONENT_ID, revision=1)
+    assert stated in lead["text"]
+    text = lead["text"].replace(stated, component_pin(component_id=COMPONENT_ID, revision=revision))
+    return {"content": [{**lead, "text": text}], "isError": False}
 
 
 def _rereads(page: Page) -> list[dict[str, Any]]:
@@ -267,7 +284,7 @@ def _rereads(page: Page) -> list[dict[str, Any]]:
             "create",
             {"intent": {"type": "line_chart"}},
             {"component_id": COMPONENT_ID, "revision": 2},
-            id="create-pinned-by-its-payload",
+            id="create-pinned-by-its-lead",
         ),
         pytest.param(
             "describe",
@@ -312,6 +329,40 @@ def test_a_result_without_its_view_is_read_again_through_the_host_and_drawn(
 
 
 @pytest.mark.parametrize(
+    ("component_id", "revision"),
+    [(COMPONENT_ID, 1), ("cmp_1", 12), ("cmp_a-b_C9", 300)],
+    ids=["ulid-revision-1", "short-revision-12", "dashed-revision-300"],
+)
+def test_the_view_reads_the_pin_the_lead_writes_from_the_text_alone(
+    open_view: Callable[..., Page],
+    described: dict[str, Any],
+    component_id: str,
+    revision: int,
+) -> None:
+    """The lead `text_projection` writes, with its pin from `component_pin`, is the
+    only thing a result carries on claude.ai under anthropics/claude-ai-mcp#1158, and
+    the view re-reads the revision it names."""
+    envelope = {**resolved_revision("line_chart"), "component_id": component_id}
+    lead = text_projection({**envelope, "revision": revision}).split("\n", 1)[0]
+    assert component_pin(component_id=component_id, revision=revision) in lead
+
+    page = open_view(
+        result={"content": [{"type": "text", "text": f"chart: trend.\n{lead}"}]},
+        tool_name="write_component",
+        tool_input={"intent": {"type": "line_chart"}},
+        tool_call_results={"describe_component": described},
+    )
+
+    _expect_chart_drawn(page)
+    (request,) = _rereads(page)
+    assert request["params"]["arguments"] == {
+        "component_id": component_id,
+        "revision": revision,
+        "include_projection": "none",
+    }
+
+
+@pytest.mark.parametrize(
     ("result", "tool_input"),
     [
         pytest.param(
@@ -325,7 +376,7 @@ def test_a_result_without_its_view_is_read_again_through_the_host_and_drawn(
         pytest.param(
             {"content": [{"type": "text", "text": "Line chart."}]},
             {"intent": {"type": "line_chart"}, "component_id": COMPONENT_ID},
-            id="write-without-its-payload",
+            id="write-without-its-pin",
         ),
         pytest.param(
             {"content": [{"type": "text", "text": "Line chart."}]},

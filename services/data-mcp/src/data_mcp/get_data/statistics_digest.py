@@ -1,4 +1,4 @@
-"""The get_data digest, with its statistics block: `render_get_data_digest`."""
+"""The get_data digest, with its series lines: `render_get_data_digest`."""
 
 from __future__ import annotations
 
@@ -6,58 +6,71 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from common.apis.composite import manifest_components
-from common.materialisation.frame_ref import FrameRef
-from common.reading.breakdown_labels import NO_LABELS, CellLabels
+from common.apis.dcid import ENTITY_DCID_MARKER
+from common.mcp.warning_audience import for_model
+from common.reading.breakdown_labels import BREAKDOWN_COLUMN_PREFIX, NO_LABELS, CellLabels
+from common.reading.figures import (
+    SeriesPoint,
+    UnitInput,
+    UnitReading,
+    printed,
+    printed_operands,
+    series_summary,
+    unit_reading,
+)
 from common.reading.period_note import period_note
-from common.reading.price_basis import price_basis_reading
-from dfo_frame_grammar import FrameError
-from dfo_frame_grammar.grammar import unit_request_from_json
 
 from data_mcp.frames.register import MaterialisationOutcome
-from data_mcp.frames.series_statistics import continued_series, continuing_method
+from data_mcp.frames.series_statistics import ContinuedSeries, continued_series, continuing_method
 from data_mcp.get_data.digest import (
     DEGRADED_FRAME_NOTE,
-    DEPLOYMENT_CONSTANT_RE,
-    DEPLOYMENT_CURRENT_REFS,
-    SDG_PRICE_BASIS_RE,
     STAT_VARS_SUMMED,
     STATISTICS_SERIES_CAP,
-    acknowledgement_line,
     breakdown_line,
-    budget_warnings,
+    budgeted_notes,
     citation_line,
     components_lines,
-    coverage_line,
     description_lines,
     dropped_role_line,
     family_name,
-    frame_reference_line,
+    frame_measures,
+    group_totals_lines,
+    held_line,
+    lead_line,
     left_out_totals_lines,
-    manifest_held_lines,
-    operation_poll_line,
-    price_basis_with_magnitude,
+    member_nouns,
+    preposition_of,
     remint_persist_failed_line,
+    source_key,
     split_coverage_warnings,
-    warning_lines,
+    split_line,
 )
-from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, party_totals_left_out
+from data_mcp.get_data.manifest import (
+    CoverageModel,
+    Manifest,
+    SeriesStatisticsModel,
+    party_totals_left_out,
+)
 from data_mcp.upstream.version_description import VersionDescription
 
 if TYPE_CHECKING:
-    from data_mcp.get_data.digest import BreakdownLevel, OperationPollNote, SummedFamily
+    from data_mcp.get_data.digest import BreakdownLevel, SummedFamily
+
+# What the digest says when the figures of a frame within the cap could not be read.
+STATISTICS_UNFETCHED = (
+    "The figures could not be fetched this time. Call get_data again with the same arguments."
+)
 
 
 def render_get_data_digest(
     *,
     manifest: Manifest,
-    frame_ref: FrameRef,
     entity_labels: Mapping[str, str],
     dropped_roles: Sequence[str],
     remint_persist_failed: bool = False,
     degraded_frame: MaterialisationOutcome | None = None,
     series_stats: Sequence[SeriesStatisticsModel] | None = None,
     statistics_fetch_failed: bool = False,
-    operation_poll: OperationPollNote | None = None,
     breakdown: BreakdownLevel | None = None,
     description: VersionDescription | None = None,
     summed: SummedFamily | None = None,
@@ -67,311 +80,342 @@ def render_get_data_digest(
 
     Args:
         manifest: The stripped mint-route manifest this call retrieved.
-        frame_ref: The reference the frame is held under
-            (`common.materialisation.frame_name.frame_ref_for`).
-        entity_labels: dcid -> name, for every entity this call's own
-            resolution named. A dcid outside this map (e.g. one carried over
-            unchanged from the base definition, which this call never
-            resolved) renders as itself.
+        entity_labels: ref -> name for the places, parties and StatVars this call
+            labelled: the identity's entities, the group totals apis left out of the
+            frame, the series' StatVars and the refs its warnings name. A ref outside
+            this map renders as itself.
         dropped_roles: Roles the base definition bound that an incoming,
             non-empty `entities` override silently left unbound.
         remint_persist_failed: This call re-minted under a new `spec_id` and
-            could not confirm the definition store write -- the store was
-            unreachable, or the write outran the deadline and may still land.
-            The frame reference below is genuine and usable right now, but a
-            later `get_data` call passing that same `spec_id` may not find it
-            registered.
+            could not confirm the definition store write. The frame reference is
+            usable now, but a later `get_data` call passing that same `spec_id` may not
+            find it registered.
         degraded_frame: The `"degraded"` outcome of this call's
-            `data_mcp.frames.register.materialise_and_register`: the mint
-            succeeded and the frame reference below names its result, but the frame is not
-            confirmed held. A `"fetch"` or `"store_unchecked"` outcome read no rows,
-            so its note says the columns are unconfirmed. A `"store_write"` outcome
-            read the frame and renders no note, as does `None` (the default).
+            `data_mcp.frames.register.materialise_and_register`. A `"fetch"` or
+            `"store_unchecked"` outcome read no rows, so its note says the columns are
+            unconfirmed. A `"store_write"` outcome read the frame and renders no note,
+            as does `None` (the default).
         series_stats: The rows `data_mcp.frames.series_statistics.fetch_series_statistics`
-            read off `manifest`'s own statistics artifact, already fetched
-            by the caller -- this function does no I/O of its own. Only
-            meaningful, and only ever read, when
-            `statistics_needs_fetch(manifest.series_count)` was true;
-            ignored otherwise, since a count of `0`, past the cap, or `None`
-            renders from `manifest.series_count` alone.
-        statistics_fetch_failed: The caller tried the fetch
-            `statistics_needs_fetch` called for and it raised -- an artifact
-            fetch or a Parquet decode failure. Renders a count-only line with
-            a note rather than raising: the mint itself succeeded and the
-            frame reference above is real, so a sidecar-artifact hiccup
-            degrades this section alone, exactly like a degraded frame fetch
-            degrades the frame reference's own section.
-        operation_poll: Set when this call's own mint crossed apis' sync
-            budget and was queued as an operation, then polled to completion
-            here before returning. `None` (the default) renders no note,
-            which is every call's outcome except this one -- an ordinary
-            synchronous mint never touches `data_mcp.upstream.operations` at all.
+            read off `manifest`'s own statistics artifact, already fetched by the
+            caller. Read only when `statistics_needs_fetch(manifest.series_count)` was
+            true.
+        statistics_fetch_failed: The caller tried the fetch `statistics_needs_fetch`
+            called for and it failed. The digest says so in place of the series lines.
         breakdown: Set when this call summed the family within each code of one
-            code system at one hierarchy level. Renders a line after the
-            coverage that names the frame's `stat_var` and
-            `stat_var_<code_system>` columns.
+            code system at one hierarchy level. Renders a line after the lead naming
+            the `stat_var_<code_system>` column a step filters on to pick codes.
         description: apis' description of the manifest's version
-            (`data_mcp.upstream.version_description.fetch_version_description`), the one
-            the version's cards carry. Its citation, which names the sources, and its
-            latest period replace the manifest's citation line, and its steps, caveats and gaps
-            follow as one line each. `None` (the read failed, or the default)
-            renders the manifest's citation line alone.
+            (`data_mcp.upstream.version_description.fetch_version_description`). Its
+            title and `about` block name the data in the lead, and its citation and
+            caveats follow the series. `None` renders the manifest's citation line.
         summed: The family the frame summed (`summed_family`), `None` (the default) for
             a frame that summed none.
         cell_labels: The labels of the cells the series statistics name: breakdown
-            cells (`stat_var_<axis>` entities) and place and party cells
-            (`common.reading.breakdown_labels`). A cell without one is named by its value.
+            cells and place and party cells (`common.reading.breakdown_labels`). A cell
+            without one is named by its value.
 
     Returns:
-        A short prose digest: an acknowledgement of what was retrieved, its
-        coverage, the components of a composite frame (`trace.components`), the group totals apis left out of the frame
-        (`trace.party_totals_left_out`), any warnings that qualify that coverage, the period note
-        of a one-year frame (`common.reading.period_note.period_note`), the partial and
-        projected years the frame holds or left out
-        (`data_mcp.get_data.digest.manifest_held_lines`), the frame
-        reference for downstream tools, then the citation, per-series statistics, any
-        dropped-role, remint-persistence, or operation-poll
-        notes, any degraded-fetch note, the `stat_vars_summed` warning, and
-        any remaining manifest warnings. On a summed version the acknowledgement
-        names the family and the grain it was summed to, and each summed series is
-        headed as the family's total.
+        The lead line naming the data and what it covers (`lead_line`), the group
+        totals a role holds beside its parties, the components of a composite frame,
+        the group totals apis left out of the frame, any warnings that qualify the
+        coverage, the period note of a one-year frame, the series lines or what a frame
+        too wide to list is split by, the source and caveats, the partial and projected
+        years worth stating (`held_line`), any dropped-role, remint or degraded-fetch
+        notes, and the remaining warnings a model reads (`common.mcp.warning_audience`).
+        The warnings and caveats print in full within the budgets `budgeted_notes`
+        keeps, and a last line counts the rest by kind.
     """
-    definition = manifest.definition
     family = None if summed is None else family_name(summed, manifest.citation)
+    # Only the warnings a model reads render (`for_model`).
+    shown_warnings = for_model(manifest.warnings)
     # A stored version's `stat_vars_summed` warning only renders its message here;
     # whether the frame summed comes from `summed`.
-    summed_warnings = [w for w in manifest.warnings if w.code == STAT_VARS_SUMMED]
     coverage_warnings, other_warnings = split_coverage_warnings(
-        [w for w in manifest.warnings if w.code != STAT_VARS_SUMMED]
+        [w for w in shown_warnings if w.code != STAT_VARS_SUMMED]
     )
-    shown_coverage, shown_other, warning_remainder = budget_warnings(
-        coverage_warnings, other_warnings
+    # Which warnings and caveats print in full is settled here, before any section is
+    # built, so their number and length never decide whether the result fits.
+    notes = budgeted_notes(
+        coverage=coverage_warnings,
+        caveats=[] if description is None else [c.text for c in description.caveats],
+        summed=[w for w in shown_warnings if w.code == STAT_VARS_SUMMED],
+        other=other_warnings,
     )
+    listed = _listed_series(manifest, series_stats, fetch_failed=statistics_fetch_failed)
+    readings = [_reading(series.reported, description) for series in listed]
     sections = [
-        acknowledgement_line(
-            definition, manifest.coverage, entity_labels, family=family, breakdown=breakdown
-        ),
-        coverage_line(manifest.coverage, definition),
+        lead_line(
+            manifest,
+            labels=entity_labels,
+            description=description,
+            unit=_shared_unit(readings, description),
+            family=family,
+            family_titled=summed is not None and summed.label is not None,
+            breakdown=breakdown,
+        )
     ]
+    sections.extend(group_totals_lines(manifest.coverage, description=description))
     sections.extend(components_lines(manifest_components(manifest.trace)))
     if breakdown is not None:
-        sections.append(breakdown_line(breakdown, spec_id=definition.spec_id))
-    sections.extend(left_out_totals_lines(party_totals_left_out(manifest.trace), entity_labels))
-    sections.extend(warning_lines(shown_coverage))
-    if note := period_note(manifest.coverage.model_dump(mode="json")):
-        sections.append(note)
-    sections.extend(manifest_held_lines(manifest))
-    sections.append(frame_reference_line(frame_ref))
-    if description is not None:
-        sections.extend(description_lines(description))
-    elif manifest.citation.text or manifest.citation.sources:
-        sections.append(citation_line(manifest.citation))
+        sections.append(breakdown_line(breakdown, description=description))
     sections.extend(
-        _statistics_sections(
-            manifest,
-            series_stats,
-            fetch_failed=statistics_fetch_failed,
-            summed_ref=None if summed is None else summed.ref,
-            family=family,
-            breakdown=breakdown,
-            cell_labels=cell_labels,
+        left_out_totals_lines(
+            party_totals_left_out(manifest.trace),
+            entity_labels,
+            coverage=manifest.coverage,
+            source_names=_source_names(manifest, description),
+            cited=[source.ref for source in manifest.citation.sources],
         )
     )
-    sections.extend(dropped_role_line(role) for role in dropped_roles)
+    sections.extend(notes.coverage)
+    if note := period_note(manifest.coverage.model_dump(mode="json")):
+        sections.append(note)
+    if listed:
+        sections.append(
+            _series_lines(
+                listed,
+                readings,
+                coverage=manifest.coverage,
+                labels=entity_labels,
+                summed_ref=None if summed is None else summed.ref,
+                family=family,
+                cell_labels=cell_labels,
+            )
+        )
+    elif statistics_fetch_failed and _within_cap(manifest.series_count):
+        sections.append(STATISTICS_UNFETCHED)
+    elif manifest.series_count and manifest.series_count > STATISTICS_SERIES_CAP:
+        split = split_line(
+            manifest.coverage,
+            description=description,
+            series_count=manifest.series_count,
+            measures=frame_measures(manifest.trace),
+            summed=summed is not None,
+            breakdown=breakdown,
+        )
+        if split is not None:
+            sections.append(split)
+    if description is not None:
+        sections.extend(description_lines(description, caveats=notes.caveats))
+    elif manifest.citation.text or manifest.citation.sources:
+        sections.append(citation_line(manifest.citation))
+    if held := held_line(manifest):
+        sections.append(held)
+    sections.extend(dropped_role_line(role, coverage=manifest.coverage) for role in dropped_roles)
     if remint_persist_failed:
         sections.append(remint_persist_failed_line())
-    if operation_poll is not None:
-        sections.append(operation_poll_line(operation_poll))
     if degraded_frame is not None and degraded_frame.degraded_reason != "store_write":
         sections.append(DEGRADED_FRAME_NOTE)
-    sections.extend(warning_lines(summed_warnings))
-    sections.extend(warning_lines(shown_other))
-    if warning_remainder > 0:
-        sections.append(f"{warning_remainder} more warning(s) not shown.")
+    sections.extend(notes.summed)
+    sections.extend(notes.other)
+    if notes.rest is not None:
+        sections.append(notes.rest)
     return "\n\n".join(sections)
 
 
-def _statistics_sections(
+def _source_names(manifest: Manifest, description: VersionDescription | None) -> dict[str, str]:
+    """Each cited source's name by `source_key`: the manifest citation's labels, then the
+    description's, which the Source line prints when there is a description."""
+    # apis labels a source it has no name for by its dcid, which names nothing.
+    names = {
+        source_key(source.ref): source.label
+        for source in manifest.citation.sources
+        if source.label != source.ref
+    }
+    for source in description.sources if description is not None else ():
+        if source.ref and source.label != source.ref:
+            names[source_key(source.ref)] = source.label
+    return names
+
+
+def summarised(
     manifest: Manifest,
     series_stats: Sequence[SeriesStatisticsModel] | None,
     *,
     fetch_failed: bool,
-    summed_ref: str | None,
-    family: str | None,
-    breakdown: BreakdownLevel | None,
-    cell_labels: CellLabels,
-) -> list[str]:
-    """One rendered block per series, or a single count-only line, or nothing.
-
-    A series the mint's estimates continue (`continuing_method`) holds two
-    rows, one per method, and renders as one block, its reported row's
-    figures followed by a line naming the estimates' years
-    (`continued_series`).
-
-    `manifest.series_count` is `None` for a manifest minted before the field existed
-    -- that snapshot renders everything else and simply carries no
-    statistics section, the same as `0` (a mint that resolved to no series
-    at all): neither is worth a line. Past `data_mcp.get_data.digest.STATISTICS_SERIES_CAP`, or on a
-    fetch failure the caller already tried and reports via `fetch_failed`,
-    only the count is rendered -- `series_stats` is never read in either
-    case. Otherwise `series_stats` is exactly what the caller fetched from
-    the manifest's own statistics artifact; series membership comes from
-    those rows alone, never from `coverage.dimensions` or any other reading
-    of the frame's own rows. `summed_ref` is the `stat_var` of a summed
-    family's series and `family` its name (`data_mcp.get_data.digest.family_name`), both `None` for
-    a
-    frame that summed none. On a `breakdown` mint each row holds the family summed
-    within one code, which the row's `stat_var_<code_system>` entity names.
-    """
-    series_count = manifest.series_count
-    if not series_count:
-        return []
-    if series_count > STATISTICS_SERIES_CAP:
-        return [
-            f"Statistics: {series_count} series retrieved -- too many to "
-            f"summarise individually (cap is {STATISTICS_SERIES_CAP})."
-        ]
-    if fetch_failed:
-        return [
-            f"Statistics: {series_count} series retrieved -- could not fetch or decode "
-            "the statistics artifact, showing the count only."
-        ]
-    return [
-        _series_statistics_block(
-            series.reported,
-            family if series.reported.stat_var == summed_ref else None,
-            estimates=series.estimates,
-            breakdown=breakdown,
-            cell_labels=cell_labels,
-        )
-        for series in continued_series(series_stats or (), continuing=continuing_method(manifest))
-    ]
+) -> bool:
+    """Whether the digest states every series' first, latest, lowest and highest values
+    and its change: the statistics were fetched for a frame within the cap."""
+    return bool(_listed_series(manifest, series_stats, fetch_failed=fetch_failed))
 
 
-def _series_statistics_block(
-    series: SeriesStatisticsModel,
-    family: str | None,
+def _within_cap(series_count: int | None) -> bool:
+    return series_count is not None and 0 < series_count <= STATISTICS_SERIES_CAP
+
+
+def _listed_series(
+    manifest: Manifest,
+    series_stats: Sequence[SeriesStatisticsModel] | None,
     *,
-    estimates: SeriesStatisticsModel | None = None,
-    breakdown: BreakdownLevel | None = None,
-    cell_labels: CellLabels = NO_LABELS,
-) -> str:
-    """One series' block, headed as the summed total of `family` when it is one, or
-    on a `breakdown` as `family` summed within the code its `stat_var_<code_system>`
-    entity names, with a line for the `estimates` continuing it past its reported end.
-    Each entity is named by its label in `cell_labels`, else by its ref."""
-    code_column = None if breakdown is None else f"stat_var_{breakdown.code_system}"
-    code = next(
-        (
-            cell_labels.text(entity.role, entity.ref)
-            for entity in series.entities
-            if entity.role == code_column
-        ),
-        None,
-    )
-    if family is None:
-        header = series.stat_var
-    elif breakdown is not None and code is not None:
-        header = f"Sum of {family} within {breakdown.code_system} code {code}"
-    else:
-        header = f"Summed total of {family}"
-    header_pieces = [header]
-    header_pieces.extend(
-        f"{entity.role} {cell_labels.text(entity.role, entity.ref)}"
-        for entity in series.entities
-        if family is None or entity.role != code_column
-    )
-    unit = series.facet.get("unit")
-    if isinstance(unit, str):
-        reading = _unit_reading(unit)
-        header_pieces.append(f"unit {unit} ({reading})" if reading else f"unit {unit}")
-    elif isinstance(unit, Mapping) and (converted := _converted_reading(unit)) is not None:
-        header_pieces.append(f"unit converted to {converted}")
-    first = f"first {_format_magnitude(series.first.value)} ({series.first.period})"
-    latest = f"latest {_format_magnitude(series.latest.value)} ({series.latest.period})"
-    minimum = f"min {_format_magnitude(series.minimum.value)} ({series.minimum.period})"
-    maximum = f"max {_format_magnitude(series.maximum.value)} ({series.maximum.period})"
-    lines = [
-        " · ".join(header_pieces),
-        f"  {first} · {latest} · {minimum} · {maximum}",
-    ]
-    if series.change is not None:
-        change_line = f"  change over window {_format_magnitude(series.change.absolute)}"
-        if series.change.percent is not None:
-            change_line += f" ({_format_percent(series.change.percent)}%)"
-        lines.append(change_line)
-    if estimates is not None:
-        method = estimates.facet.get("measurementMethod")
-        lines.append(
-            f"  continued {estimates.first.period} to {estimates.latest.period} by its "
-            f"source's {method} values, part of this one series: "
-            f"first {_format_magnitude(estimates.first.value)} ({estimates.first.period}) · "
-            f"latest {_format_magnitude(estimates.latest.value)} ({estimates.latest.period})"
-        )
-    return "\n".join(lines)
+    fetch_failed: bool,
+) -> list[ContinuedSeries]:
+    """The series the digest lists one line each: every series of a frame within the
+    cap whose statistics were fetched, a series its estimates continue counted once
+    (`continued_series`). Empty for a frame past the cap, an old record with no count,
+    or a failed fetch."""
+    if fetch_failed or not _within_cap(manifest.series_count) or not series_stats:
+        return []
+    return list(continued_series(series_stats, continuing=continuing_method(manifest)))
 
 
-def _format_magnitude(value: float) -> str:
-    """Scale a statistic value to a short magnitude string, e.g. `12.4m`, `-2.6m`.
-
-    Always scaled to thousand/million/billion at one decimal place, so a
-    statistic (a citable figure the materialisation library computed) never
-    reads back as a literal observation value.
-    """
-    sign = "-" if value < 0 else ""
-    magnitude = abs(value)
-    if magnitude >= 1_000_000_000:
-        return f"{sign}{magnitude / 1_000_000_000:.1f}b"
-    if magnitude >= 1_000_000:
-        return f"{sign}{magnitude / 1_000_000:.1f}m"
-    if magnitude >= 1_000:
-        return f"{sign}{magnitude / 1_000:.1f}k"
-    return f"{sign}{magnitude:.1f}"
-
-
-def _format_percent(value: float) -> str:
-    return f"{value:.0f}"
+def _reading(series: SeriesStatisticsModel, description: VersionDescription | None) -> UnitReading:
+    """How `series`' unit reads: its facet's unit, labelled by the description's unit
+    when the two name the same ref, else the description's unit when the facet names
+    none and the description names one ref. A `{ref, label}` facet reads as its ref with that label."""
+    unit: UnitInput = series.facet.get("unit")
+    if isinstance(unit, Mapping) and isinstance(ref := unit.get("ref"), str):
+        label = unit.get("label")
+        return unit_reading(ref, label=label if isinstance(label, str) else None)
+    stated = description.about.unit if description is not None else None
+    if stated is None or stated.ref is None:
+        # A quotient's unit has no ref of its own to read.
+        return unit_reading(unit)
+    if unit is None:
+        return unit_reading(stated.ref, label=stated.label)
+    same = isinstance(unit, str) and unit.removeprefix("dcid:") == stated.ref.removeprefix("dcid:")
+    return unit_reading(unit, label=stated.label if same else None)
 
 
-def _unit_reading(unit: str) -> str | None:
-    """A plain-language current-vs-constant-prices reading of a recognised unit code.
-
-    Matches only the SDG/OECD price-basis form and this deployment's own
-    current- and constant-price refs. Every other code, recognised elsewhere
-    or not, has no reading here and renders as itself.
-    """
-    match = SDG_PRICE_BASIS_RE.match(unit)
-    if match:
-        return price_basis_with_magnitude(
-            current=match.group(1) == "CU",
-            year=match.group(2),
-            currency=match.group("currency"),
-            magnitude=match.group("magnitude"),
-        )
-    if unit in DEPLOYMENT_CURRENT_REFS:
-        return price_basis_with_magnitude(current=True, year=None, currency=unit, magnitude=None)
-    match = DEPLOYMENT_CONSTANT_RE.match(unit)
-    if match:
-        return price_basis_with_magnitude(
-            current=False,
-            year=match.group("year"),
-            currency=match.group("currency"),
-            magnitude=None,
-        )
+def _shared_unit(
+    readings: Sequence[UnitReading], description: VersionDescription | None
+) -> str | None:
+    """The unit label every listed series shares, else the description's unit, else
+    `None`."""
+    labels = {reading.label for reading in readings}
+    if readings and len(labels) == 1:
+        return labels.pop() or None
+    if not readings and description is not None and description.about.unit is not None:
+        return description.about.unit.label or None
     return None
 
 
-def _converted_reading(unit: Mapping[str, object]) -> str | None:
-    """A converted unit's price basis in words, with whose prices deflated it, such as
-    "constant 2024 prices, US dollars, donor prices". `None` for an object outside
-    the frame grammar's unit request."""
-    try:
-        request = unit_request_from_json(unit)
-    except FrameError:
-        return None
-    return price_basis_reading(
-        currency=request.currency,
-        prices=request.prices,
-        base_year=request.base_year,
-        deflation_basis=request.deflation_basis,
+def _series_lines(
+    listed: Sequence[ContinuedSeries],
+    readings: Sequence[UnitReading],
+    *,
+    coverage: CoverageModel,
+    labels: Mapping[str, str],
+    summed_ref: str | None,
+    family: str | None,
+    cell_labels: CellLabels,
+) -> str:
+    """One line per series through `common.reading.figures.series_summary`, headed by
+    what tells it apart from the others: its value of each role whose values differ
+    (`_role_header`), the StatVar when several are listed, the unit when units differ,
+    and any other facet value that differs. A lone series has no header and starts
+    "First"."""
+    reported = [series.reported for series in listed]
+    varying = _varying_roles(reported)
+    several_stat_vars = len({series.stat_var for series in reported}) > 1
+    several_units = len({reading.label for reading in readings}) > 1
+    facets = _varying_facets(reported)
+    lines = []
+    for series, reading in zip(listed, readings, strict=True):
+        row = series.reported
+        refs = {entity.role: entity.ref for entity in row.entities}
+        header = [
+            _role_header(role, refs.get(role), coverage, labels=labels, cell_labels=cell_labels)
+            for role in varying
+        ]
+        if several_stat_vars:
+            header.insert(0, _stat_var_name(row.stat_var, labels, summed_ref, family))
+        if several_units and reading.label:
+            header.append(reading.label)
+        header.extend(str(row.facet[key]) for key in facets if row.facet.get(key) is not None)
+        line = _summary(row, reading, label=", ".join(header) if len(listed) > 1 else None)
+        if series.estimates is not None:
+            line += "\n" + _estimates_sentence(series.estimates, reading)
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _cell_name(role: str, ref: str, *, labels: Mapping[str, str], cell_labels: CellLabels) -> str:
+    """A series' value of `role` by its label, found under the ref with or without its
+    `dcid:` marker. A breakdown code (`stat_var_<axis>`) keeps its value beside its
+    label, since a filter on the column names the value."""
+    if role.startswith(BREAKDOWN_COLUMN_PREFIX):
+        return cell_labels.text(role, ref)
+    bare = ref.removeprefix(ENTITY_DCID_MARKER)
+    return (
+        cell_labels.label(role, ref)
+        or labels.get(ref)
+        or labels.get(bare)
+        or labels.get(f"{ENTITY_DCID_MARKER}{bare}")
+        or bare
+    )
+
+
+def _varying_facets(series: Sequence[SeriesStatisticsModel]) -> list[str]:
+    """The facets other than the unit whose values differ across `series`, in the order
+    the series first hold them."""
+    keys = dict.fromkeys(key for row in series for key in row.facet if key != "unit")
+    return [key for key in keys if len({repr(row.facet.get(key)) for row in series}) > 1]
+
+
+def _varying_roles(series: Sequence[SeriesStatisticsModel]) -> list[str]:
+    """The roles whose value differs across `series`, in the order the series first
+    hold them. A series that holds no value of a role holds its absence, a value of
+    its own, so two series that differ only in whether they state a role differ."""
+    roles = list(dict.fromkeys(entity.role for row in series for entity in row.entities))
+    values = [{entity.role: entity.ref for entity in row.entities} for row in series]
+    return [role for role in roles if len({refs.get(role) for refs in values}) > 1]
+
+
+def _role_header(
+    role: str,
+    ref: str | None,
+    coverage: CoverageModel,
+    *,
+    labels: Mapping[str, str],
+    cell_labels: CellLabels,
+) -> str:
+    """A series' value of `role` in its header: the member's name (`_cell_name`), after
+    "from" or "to" on a flow axis (`preposition_of`) so a flow keeps its direction, or
+    "no provider stated", by the role's noun (`member_nouns`), when the series holds
+    none."""
+    if ref is None:
+        return f"no {member_nouns(coverage, role)[0]} stated"
+    name = _cell_name(role, ref, labels=labels, cell_labels=cell_labels)
+    preposition = preposition_of(coverage, role)
+    return name if preposition == "for" else f"{preposition} {name}"
+
+
+def _stat_var_name(
+    stat_var: str, labels: Mapping[str, str], summed_ref: str | None, family: str | None
+) -> str:
+    if stat_var == summed_ref and family is not None:
+        return family
+    return labels.get(stat_var) or stat_var.removeprefix("dcid:")
+
+
+def _summary(series: SeriesStatisticsModel, unit: UnitReading, *, label: str | None) -> str:
+    """One series as `series_summary` writes it; a series of one period states its one
+    value."""
+    if series.first.period == series.latest.period:
+        head = f"{label}: " if label else ""
+        return f"{head}{printed(series.first.value, unit=unit).text} ({series.first.period})"
+    text = series_summary(
+        first=SeriesPoint(series.first.period, series.first.value),
+        latest=SeriesPoint(series.latest.period, series.latest.value),
+        lowest=SeriesPoint(series.minimum.period, series.minimum.value),
+        highest=SeriesPoint(series.maximum.period, series.maximum.value),
+        unit=unit,
+        label=label,
+    )
+    return text if label else text[:1].upper() + text[1:]
+
+
+def _estimates_sentence(estimates: SeriesStatisticsModel, unit: UnitReading) -> str:
+    """The sentence for the estimates continuing a series past its reported end."""
+    first, latest = (
+        shown.text
+        for shown in printed_operands(
+            [estimates.first.value, estimates.latest.value], unit=unit
+        ).operands
+    )
+    method = estimates.facet.get("measurementMethod")
+    return (
+        f"Continued {estimates.first.period} to {estimates.latest.period} by the source's "
+        f"{method} values: first {first} ({estimates.first.period}), latest {latest} "
+        f"({estimates.latest.period})."
     )

@@ -20,6 +20,7 @@ from collections.abc import (
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
+from common.mcp.echoed_text import quoted_value
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import ValidationError
@@ -381,7 +382,8 @@ def seeds_hand_back(
             )
         lines += [lead, json.dumps({"parts": list(parts)})]
     lines += [
-        f'"{drop["name"]}" was left out: {drop["reason"]}. Tell the user, and say that '
+        f"{quoted_value(str(drop['name']), cap=False)} was left out: {drop['reason']}. "
+        "Tell the user, and say that "
         "searching for it again may find it."
         for drop in drops
     ]

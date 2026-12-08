@@ -953,6 +953,10 @@ async def test_search_sends_every_part_in_one_call_and_returns_every_reading():
         {"id": f"skill-{index}", "description": f"Skill {index}"} for index in range(5)
     ]
     assert found["more_skills"] == 2
+    assert found["skills_note"] == (
+        "Load the relevant ones with get_skill alongside fetch, so you have more context "
+        "before formulating your reply."
+    )
     assert ctx.state["orchestrator:specs"] == {SPEC_LIFE: SINGLE_BLOCK}
 
 
@@ -1403,6 +1407,45 @@ def _recorded_envelope() -> dict[str, Any]:
     }
 
 
+@pytest.mark.parametrize(
+    ("category", "shown"),
+    [
+        pytest.param("unresolved", ["time_text_not_parsed"], id="refused"),
+        pytest.param(
+            "absent", ["time_window_defaulted", "time_text_not_parsed"], id="absent-no-refusal"
+        ),
+    ],
+)
+async def test_a_no_data_part_shows_the_model_only_its_model_warnings(
+    category: str, shown: list[str]
+):
+    """A part Search could not read shows only the warnings that explain a refusal; one it
+    read and found empty, which the harness states as `unsupported`, shows every model
+    warning. The stored reading keeps every warning."""
+    stated = ["time_window_defaulted", "time_text_not_parsed", "skills_not_matchable"]
+    envelope = {
+        "status": "no_data",
+        "parts": [
+            {
+                "status": "no_data",
+                "variable_text": "aid to Atlantis",
+                "warnings": [
+                    {"code": code, "severity": "info", "message": code} for code in stated
+                ],
+                "no_data": {"category": category, "reason": "no_observations"},
+            }
+        ],
+    }
+    tools, ctx = _tools(_resolver(resolver_digest(envelope)))
+
+    found = await tools["search"](ctx, [{"variable": "aid to Atlantis"}])
+
+    (part,) = found["parts"]
+    (stored,) = ctx.state["orchestrator:searches"]
+    assert [w["code"] for w in part["warnings"] if w["code"] in stated] == shown
+    assert [w["code"] for w in stored["warnings"] if w["code"] in stated] == stated
+
+
 async def test_search_stores_a_reading_for_every_part_and_warnings_for_every_spec():
     envelope = _recorded_envelope()
     tools, ctx = _tools(_resolver(resolver_digest(envelope)))
@@ -1635,43 +1678,26 @@ CLIMATE_ENVELOPE = json.loads(
     ).read_text()
 )
 CLIMATE_TOTAL = "spec_8380f22015251b410d800a2774893073"
+WEAK = "retrieval_score_weak"
 
 
-@pytest.mark.parametrize(
-    ("part", "lacks"),
-    [
-        pytest.param(
-            {"variable": "climate finance"},
-            "a worldwide total with no breakdown by country",
-            id="no-party-asked",
-        ),
-        pytest.param(
-            {
-                "variable": "climate finance",
-                "entities": [{"text": "France", "role": "from"}, {"text": "Kenya", "role": "to"}],
-            },
-            "a worldwide total with no breakdown by country and no donor or recipient detail",
-            id="a-donor-and-a-recipient-asked",
-        ),
-    ],
-)
-async def test_a_fetched_weak_candidate_is_noted_with_what_it_covers_and_lacks(
-    part: dict[str, Any], lacks: str
-):
+async def test_a_weak_score_stays_out_of_the_model_view_and_marks_no_loose_match():
     tools, ctx = _tools(_resolver(resolver_digest(CLIMATE_ENVELOPE)))
-    await tools["search"](ctx, [part])
-    specs = ctx.state["orchestrator:specs"]
-    searched = loose_match_notes(ctx.state["orchestrator:searches"], specs=specs, plans=[])
 
+    found = await tools["search"](ctx, [{"variable": "climate finance"}])
     await tools["fetch"](CLIMATE_TOTAL, ctx)
 
-    # Nothing is noted until the turn uses the series.
-    assert searched == []
-    assert loose_match_notes(ctx.state["orchestrator:searches"], specs=specs, plans=[]) == [
-        'The closest series to "climate finance" is a loose match: Total climate-specific '
-        f"financial support provided worldwide, 2011 to 2022 (US dollars, SDG Global "
-        f"Database), {lacks}."
+    shown = [warning["code"] for part in found["parts"] for warning in part["warnings"]]
+    stored = [
+        warning["code"]
+        for reading in ctx.state["orchestrator:searches"]
+        for warning in reading["warnings"]
     ]
+    assert "place_scope_defaulted" in shown
+    assert WEAK not in shown
+    assert WEAK in stored
+    specs = ctx.state["orchestrator:specs"]
+    assert loose_match_notes(ctx.state["orchestrator:searches"], specs=specs, plans=[]) == []
 
 
 @pytest.mark.parametrize(

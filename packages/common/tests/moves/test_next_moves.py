@@ -6,6 +6,7 @@ connections."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import gc
 import json
 import logging
@@ -20,6 +21,7 @@ import httpx2
 import pytest
 from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves import jev as jev_
 from common.moves import rules as next_moves
 from common.moves.jev import (
@@ -36,7 +38,6 @@ from common.moves.jev import (
 )
 from common.moves.rules import (
     GOAL_MAX_CHARS,
-    MOVES_META_KEY,
     NEXT_LINE_LOG,
     NEXT_LINE_PREFIX,
     FrameFacts,
@@ -418,6 +419,25 @@ ONE_YEAR = {"count": 1, "first": "2022", "last": "2022", "complete_through": "20
             ["rank()", "growth()", "aggregate", "compare", "filter", "write_component"],
             id="unread-sum-code-reads-as-refused",
         ),
+        pytest.param(
+            dataclasses.replace(FLOW, summarised=True),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="a-summarised-frame-leaves-out-the-last-year-rank-and-whole-window-growth",
+        ),
+        pytest.param(
+            dataclasses.replace(
+                flow(calls=[rank_call(DONORS, through="2020"), growth_call(DONORS, first="2018")]),
+                summarised=True,
+            ),
+            ["rank()", "growth()", "aggregate", "compare", "share_of", "filter", "write_component"],
+            id="a-summarised-frame-keeps-calls-over-other-periods",
+        ),
+        pytest.param(
+            dataclasses.replace(FLOW, kept_by_limit=True),
+            ["rank()", "growth()", "compare", "filter", "write_component"],
+            id="a-frame-kept-by-a-limit-neither-sums-nor-shares",
+        ),
+        pytest.param(dataclasses.replace(FLOW, rows=1), [], id="a-one-row-frame-has-no-moves"),
     ],
 )
 def test_valid_moves(facts: FrameFacts, expected: list[str]) -> None:
@@ -436,6 +456,17 @@ def test_each_complete_call_renders_the_stated_arguments() -> None:
         'entity_by=["financingProvider"], change="relative")'
     )
     assert rendered["write_component"] == "write_component"
+
+
+def test_a_complete_rank_keeps_no_more_than_its_role_holds() -> None:
+    (rank,) = [
+        m
+        for m in valid_moves(flow(roles=[role(DONORS, 4), role(RECIPIENTS, 1)]))
+        if m.verb == "rank"
+    ]
+
+    assert rank.arguments is not None
+    assert rank.arguments["limit"] == 4
 
 
 @pytest.mark.parametrize(

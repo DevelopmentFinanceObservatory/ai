@@ -16,6 +16,7 @@ def _spec(
     facets: dict[str, Any] | None = None,
     facet_options: list[dict[str, Any]] | None = None,
     observations: dict[str, Any] | None = None,
+    requested_window: dict[str, Any] | str | None = None,
 ) -> dict[str, Any]:
     resolved: dict[str, Any] = {
         "rendered_sentence": sentence,
@@ -32,7 +33,10 @@ def _spec(
     }
     if observations is not None:
         resolved["observations"] = observations
-    return {"spec_id": spec_id, "resolved": resolved}
+    spec: dict[str, Any] = {"spec_id": spec_id, "resolved": resolved}
+    if requested_window is not None:
+        spec["definition"] = {"identity": {"requested_window": requested_window}}
+    return spec
 
 
 def _part(

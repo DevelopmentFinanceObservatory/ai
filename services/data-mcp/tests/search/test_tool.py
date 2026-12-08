@@ -9,16 +9,16 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.service.call_limit import CallDeadline, use_call_deadline
-from data_mcp.search import tool as search_tool
-from data_mcp.search.answer import render_answer
-from data_mcp.search.digest import render_digest
-from data_mcp.search.result import (
+from common.mcp.meta_keys import (
     SEARCH_CONTEXT_META_KEY,
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_REFUSED_META_KEY,
 )
+from common.service.call_limit import CallDeadline, use_call_deadline
+from data_mcp.search import tool as search_tool
+from data_mcp.search.answer import render_answer
+from data_mcp.search.digest import render_digest
 from data_mcp.search.tool import (
     TIME_FORMS,
     SearchContext,
@@ -666,7 +666,7 @@ async def test_skills_the_envelope_attaches_reach_the_digest() -> None:
     assert "- health-financing: Health aid purpose codes and deflation choices." in text_of(result)
 
 
-async def test_a_no_data_part_counts_the_stat_vars_it_checked_naming_none() -> None:
+async def test_a_no_data_part_counts_the_indicators_it_checked_naming_none() -> None:
     """`elected_count` counts the flagged match's family. For "top donors to guatemala
     since 2020" Search checked 6,310 StatVars, which the digest counts without naming
     one."""
@@ -685,7 +685,7 @@ async def test_a_no_data_part_counts_the_stat_vars_it_checked_naming_none() -> N
     assert result.is_error is False
     assert result.meta is not None
     assert result.meta[SEARCH_ENVELOPE_META_KEY] == envelope
-    assert "Checked 6,310 StatVars." in text_of(result)
+    assert "Checked 6,310 matching indicators. None has data for this ask." in text_of(result)
 
 
 # Refusal paths
@@ -846,6 +846,10 @@ async def test_non_json_search_response_refuses_rather_than_raising() -> None:
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
     assert result.structured_content["retry_mode"] == "do_not_retry"
+    # The decoder's line and column name a body no caller sees; only the log keeps them.
+    detail = result.structured_content["fix"]["detail"]
+    assert detail == "the search response body could not be read as JSON"
+    assert "Expecting value" not in result.structured_content["message"]
 
 
 async def test_invalid_utf8_search_response_refuses_rather_than_raising() -> None:

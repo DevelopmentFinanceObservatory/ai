@@ -21,7 +21,7 @@ import httpx
 import jsonschema
 import pytest
 import tiktoken
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from evals.planner_entry import (
     attribution,
     entry,

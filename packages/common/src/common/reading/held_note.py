@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
+from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from common.apis.held_back import (
@@ -25,7 +26,10 @@ from common.apis.held_back import (
     reached_held_back,
     reaches_left_out,
 )
+from common.reading.figures import printed, unit_reading
 from common.reading.periods import period_year
+
+_FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 
 _UNNAMED_SOURCE = "the source"
 
@@ -51,6 +55,57 @@ def held_back_note(run: HeldBack) -> str:
     return (
         f"{years} {verb} partly reported{shared} and {verb} left out of these figures,"
         f" which end in {run.start_year - 1}."
+    )
+
+
+def pertinent(run: HeldBack, requested_window: object) -> bool:
+    """Whether `run` is worth stating beside a read that asked for `requested_window`,
+    the identity's own record of the ask (`{"kind": "range", "start_year", "end_year"}`,
+    "latest", "all" or nothing).
+
+    A run is dropped only when a closed range ends before it starts or starts after it
+    ends; a `latest` or open ask keeps every run, since its newest years are what it
+    would have drawn.
+    """
+    if not isinstance(requested_window, Mapping) or requested_window.get("kind") != "range":
+        return True
+    first, last = (
+        period_year(requested_window.get("start_year")),
+        period_year(requested_window.get("end_year")),
+    )
+    if first is None or last is None:
+        return True
+    return run.start_year <= last and run.end_year >= first
+
+
+def held_sentence(run: HeldBack) -> str:
+    """The one sentence a get_data reply says of `run`.
+
+    A drawn run reads as `served_note`. A left-out run states its years, the share of
+    the prior year a partial run holds so far, that it is left out, and how to
+    include it: a `scope.window` range ending in the run's last year plus an
+    `include` of its kind.
+    """
+    if run.served:
+        return served_note(run)
+    years = _years(run.start_year, run.end_year)
+    verb = "is" if run.start_year == run.end_year else "are"
+    if run.kind == "projected":
+        lead = (
+            f"{_capitalised(_source_name(run.source_name))} also publishes projections"
+            f" for {years}, which {verb} left out."
+        )
+    else:
+        share = run.reported_share
+        held = (
+            f": {printed(share.share, unit=_FRACTION).text} of {share.against}'s {share.basis} so far"
+            if share
+            else ""
+        )
+        lead = f"{years} {verb} partly reported{held}, and {verb} left out."
+    return (
+        f"{lead} To include it, set scope.window to a range ending {run.end_year}"
+        f' and add "include": ["{run.kind}"].'
     )
 
 

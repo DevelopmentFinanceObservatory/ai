@@ -101,8 +101,8 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import windowed_identity
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.check import sets_on_role

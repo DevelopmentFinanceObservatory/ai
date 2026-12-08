@@ -32,8 +32,8 @@ import harness.agents.planner.translate.tool
 import harness.pipeline.translation.discovery.discover_source
 import harness.pipeline.translation.discovery.groups
 import pytest
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
 from harness.agents.planner import authored as authored_
 from harness.agents.planner.authored import authored_answer

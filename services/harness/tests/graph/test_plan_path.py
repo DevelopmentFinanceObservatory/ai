@@ -13,18 +13,21 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from analysis_mcp.digest.rank import render_rank_digest
+from analysis_mcp.digest.shared import DigestLists, listing
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.summary.checks import result_facts
 from analysis_mcp.summary.models import EntityRank, RankFacts
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
+from harness.agents.host import surface as surface_module
 from harness.agents.host.events import StepProgress
-from harness.cards.charts import limits as model_facing_limits
+from harness.agents.host.surface import digest_lists_meta
 from harness.cards.plan_card.display import card_rows
 from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
 from harness.cards.plan_card.sentences import failure_cause, failure_sentence
@@ -91,7 +94,6 @@ from ..support.graph.plan_path import (
     describes,
 )
 from ..support.graph.plan_turns import approve_answer, approve_turn, plan_nodes
-from ..support.replay_support import RUNNER_EXECUTION_IDENTITY
 
 _BRIEF = "Kenya's debt service since 2015"
 _QUESTION = "Kenya's debt service?"
@@ -823,19 +825,9 @@ def test_an_ask_answered_in_part_hands_back_its_steps_and_the_part_not_computed(
     }
 
 
-def _ranking(
-    entities: int,
-    *,
-    limit: int | None = None,
-    label: str = "",
-    years: tuple[str, ...] = ("2023",),
-    warnings: tuple[str, ...] = (),
-) -> StepSummary:
-    """The summary of a rank step over `entities` countries named `label` after
-    their number, as `analysis_mcp` renders its digest, with the row count of
-    the frame it keeps and, under a `limit`, the entries it ranked. Several
-    `years` rank each year on its own. `warnings` are the run's."""
-    per_period = len(years) > 1
+def _ranking(entities: int, *, limit: int | None = None, label: str = "") -> RankFacts:
+    """The facts of a rank over `entities` countries named `label` after their number,
+    keeping `limit` of them when given."""
     ranks = tuple(
         EntityRank(
             entity_key=(("observationAbout", f"country/C{number:02d}{label}"),),
@@ -843,249 +835,115 @@ def _ranking(
             rank=number + 1,
             row_count=1,
             coverage_fraction=1.0,
-            time_period=year,
+            time_period="2023",
         )
-        for year in years
         for number in range(entities)
     )
     full = {
         "resolved_unit": "dcid:Years",
-        "warnings": list(warnings),
-        "periods_in_window": list(years),
+        "warnings": [],
+        "periods_in_window": ["2023"],
         "overall_coverage_fraction": 1.0,
         "entity_ranks": [rank.model_dump(mode="json") for rank in ranks],
-        "per_period": per_period,
+        "per_period": False,
         "limit": limit,
     }
     result = result_facts({"verb": "rank", "parameters": {}, "result": full})
     assert isinstance(result, RankFacts)
-    digest = render_rank_digest(
-        rank_by=("observationAbout",),
-        result=result,
-        op_spec_hash="ops_" + "1" * 32,
-        content_version="ocv_" + "1" * 32,
-        execution_identity=ExecutionIdentity(**RUNNER_EXECUTION_IDENTITY),
-    )
-    ranked = len(ranks) if limit is not None else None
-    return StepSummary(digest, "rank", result.kept_rank_count, ranked)
+    return result
 
 
-def _handed_back(
-    digest: str,
-    tool: str | None,
-    rows: int | None = None,
-    ranked_before_limit: int | None = None,
-) -> list[str]:
-    """The lines the orchestrator reads of one `tool` step's `digest` in the hand-back."""
-    summary = StepSummary(digest, tool, rows, ranked_before_limit)
-    summaries = HandBack(refuses_to_describe, summaries=[summary]).listing({}, None)[
-        "step_summaries"
-    ]
-    return summaries[0].split("\n")
+def _studio_digest(result: RankFacts) -> str:
+    """`result`'s digest as a Studio verb call asks for it (`digest_lists_meta`)."""
+    with listing(DigestLists.of(digest_lists_meta()[DIGEST_LISTS_META_KEY])):
+        return render_rank_digest(rank_by=("observationAbout",), result=result)
 
 
 def _rows_of(digest: str) -> list[str]:
-    return [line for line in digest.split("\n") if line.startswith("  #")]
-
-
-def test_a_ranking_of_twelve_hands_back_its_first_row_its_last_row_and_its_count() -> None:
-    ranking = _ranking(12)
-    rows = _rows_of(ranking.digest)
-
-    handed = _handed_back(*ranking)
-
-    assert len(rows) == 12
-    assert "12 ranked entit(y/ies):" in handed
-    assert [row for row in rows if row in handed] == [rows[0], rows[-1]]
-
-
-def test_a_ranking_of_four_is_handed_back_whole() -> None:
-    ranking = _ranking(4)
-
-    assert _rows_of(ranking.digest) == [
-        line for line in _handed_back(*ranking) if line.startswith("  #")
-    ]
-
-
-@pytest.mark.parametrize("limit", [10, 20], ids=["limit-10", "limit-20"])
-def test_a_limited_ranking_hands_back_every_row_its_frame_keeps_and_no_others(limit: int) -> None:
-    """The digest lists the rows the frame keeps, a `limit` of 20 or fewer of the
-    70 ranked entities, and they are handed back whole."""
-    ranking = _ranking(70, limit=limit)
-    rows = _rows_of(ranking.digest)
-
-    handed = _handed_back(*ranking)
-
-    assert ranking.rows == limit and len(rows) == limit
-    assert f"{limit} ranked entit(y/ies):" in handed
-    assert f"limit {limit} (kept {limit} of 70 ranked entities)" in handed[0]
-    assert _rows_of("\n".join(handed)) == rows
-
-
-@pytest.mark.parametrize("periods", [3, 20], ids=["3-periods", "20-periods"])
-def test_a_limited_ranking_of_each_period_hands_back_its_header_and_closing_lines(
-    periods: int,
-) -> None:
-    """Blocks of 3 rows hold few lines each, yet a line per period would pass the
-    hand-back cap and cut the lines after them."""
-    years = tuple(str(2000 + offset) for offset in range(periods))
-    ranking = _ranking(40, limit=3, years=years, warnings=("the window is sparse",))
-
-    handed = _handed_back(*ranking)
-
-    assert f"kept {3 * periods} of {40 * periods} ranked rows" in handed[0]
-    assert not [line for line in handed if "ranked entit(y/ies)" in line or "#" in line]
-    assert any(line.startswith("unit: ") for line in handed)
-    assert "  - the window is sparse" in handed
+    return [line for line in digest.split("\n") if re.match(r"  \d+\. ", line)]
 
 
 @pytest.mark.parametrize(
-    ("limit", "kept"), [(None, 70), (24, 24), (30, 30)], ids=["unlimited", "limit-24", "limit-30"]
+    ("entities", "limit", "label", "drawn", "whole"),
+    [
+        (12, None, "", 9, False),
+        (70, 9, "", 9, True),
+        (70, 10, "", 9, False),
+        (70, 5, "", None, False),
+        (70, 20, "x" * 150, 20, False),
+    ],
+    ids=["unlimited", "limited-a-card-draws", "past-the-card", "no-release", "past-the-chars"],
 )
-def test_a_ranking_whose_frame_keeps_more_rows_than_the_digest_lists_hands_back_no_closing_row(
-    limit: int | None, kept: int
+def test_a_studio_rank_digest_lists_its_rows_only_for_a_limited_ranking_a_card_draws(
+    monkeypatch: pytest.MonkeyPatch,
+    entities: int,
+    limit: int | None,
+    label: str,
+    drawn: int | None,
+    whole: bool,
 ) -> None:
-    """The digest prints 20 rows. Rank 20 is the last row only of a frame that
-    keeps 20, so only the first row is handed back, with a marker that says
-    how many of the frame's rows the digest lists."""
-    ranking = _ranking(70, limit=limit)
-    rows = _rows_of(ranking.digest)
-
-    handed = _handed_back(*ranking)
-
-    assert ranking.rows == kept and len(rows) == 20
-    assert [row for row in rows if row in handed] == [rows[0]]
-    assert any(f"20 of the frame's {kept} rows" in line for line in handed)
-
-
-@pytest.mark.parametrize("drawn", [9, 5, None])
-def test_a_limited_ranking_over_the_card_cap_hands_back_its_first_and_last_row(
-    monkeypatch: pytest.MonkeyPatch, drawn: int | None
-) -> None:
-    """A frame that keeps more rows than a card draws under the admitted release
-    is trimmed even when the digest lists them all (here a card draws 9, or 5,
-    and the frame keeps 10). With no release admitted no card is drawn, and the
-    frame is trimmed the same way."""
+    """Studio's verb calls ask each digest for its lists as counts. A ranking that ran
+    with a limit keeps its rows when a card under the admitted release draws them all
+    within the character bound; any other prints its heading as a sentence and no
+    rows. With no release admitted no card is drawn, so no ranking keeps its rows."""
     if drawn is None:
-        monkeypatch.setattr(model_facing_limits, "held_limits", lambda: None)
+        monkeypatch.setattr(surface_module, "held_limits", lambda: None)
     else:
         admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=drawn))
-    ranking = _ranking(70, limit=10)
-    rows = _rows_of(ranking.digest)
 
-    handed = _handed_back(*ranking)
+    digest = _studio_digest(_ranking(entities, limit=limit, label=label))
 
-    assert [row for row in rows if row in handed] == [rows[0], rows[9]]
-
-
-def test_a_ranking_stored_without_its_limit_is_trimmed_to_its_first_and_last_kept_row() -> None:
-    """A summary stored before `ranked_before_limit` was carried has no value."""
-    ranking = _ranking(70, limit=10)._replace(ranked_before_limit=None)
-    rows = _rows_of(ranking.digest)
-
-    handed = _handed_back(*ranking)
-
-    assert [row for row in rows if row in handed] == [rows[0], rows[9]]
-    assert (
-        StepSummary.of({"tool": "rank", "digest": ranking.digest, "rows": 10}).ranked_before_limit
-        is None
-    )
+    assert len(_rows_of(digest)) == (limit if whole else 0)
+    assert digest.splitlines()[0].endswith(":" if whole else ".")
 
 
-def test_a_limited_ranking_too_long_to_hand_back_whole_is_trimmed_not_cut_mid_row() -> None:
-    ranking = _ranking(70, limit=20, label="x" * 150)
-    rows = _rows_of(ranking.digest)
-
-    handed = _handed_back(*ranking)
-
-    assert sum(len(line) + 1 for line in rows[:20]) > plan_done_module._WHOLE_RANKING_CHARS
-    assert [row for row in rows if row in handed] == [rows[0], rows[19]]
-
-
-@pytest.mark.parametrize("rows", [None, 0], ids=["unknown", "empty"])
-def test_a_ranking_of_unknown_or_empty_frame_hands_back_its_count_and_no_rows(
-    rows: int | None,
-) -> None:
-    ranking = _ranking(12)
-
-    handed = _handed_back(ranking.digest, "rank", rows)
-
-    assert "12 ranked entit(y/ies):" in handed
-    assert _rows_of("\n".join(handed)) == []
-
-
-# The shapes `analysis_mcp.digest.shared` writes for the six other per-entity digests:
-# the digest's opening line, the heading that states the count, one line.
-_COUNT_ONLY_SHAPES = {
-    "aggregate": (
-        "aggregate: sum grouped by reporter",
-        "6 group(s):",
-        "  reporter=dcid:USA [1 row]: 1.0",
-    ),
-    "growth": (
-        "growth: 2020..2023, entity_by reporter",
-        "6 entit(y/ies):",
-        "  reporter=dcid:USA: +10.0% (1 -> 2)",
-    ),
-    "filter": (
-        "filter: 1 predicate(s) applied, 6/6 row(s) kept (0 dropped)",
-        "6 kept row(s):",
-        "  reporter=dcid:USA: 1.0 [Count]",
-    ),
-    "join": (
-        "join: on reporter + time_period, 6 matched key(s) (0 left-only, 0 right-only, dropped)",
-        "6 matched key(s):",
-        "  reporter=dcid:USA [2021]: left=1.0, right=2.0",
-    ),
-    "quotient_of": (
-        "quotient_of: 6 matched period(s), in Count",
-        "6 quotient(s), numerator / denominator, in Count:",
-        "  2020: 1 / 2 = 0.5",
-    ),
-    "share_of": (
-        "share_of: 6 matched period(s), in per cent (Percent)",
-        "6 period share(s):",
-        "  2020: 1 / 2 = 50.000%",
-    ),
-}
-_KEYED_SHARE = (
-    "share_of: 1 key(s), 6 matched (key, period) pair(s), in per cent (Percent)",
-    "reporter=dcid:USA [6 period(s)], first 2020: 50.000%; latest 2025: 50.000%:",
-    "  2020: 1 / 2 = 50.000%",
-)
-
-
-def _entity_digest(shape: tuple[str, str, str], *, lines: int) -> str:
-    opening, heading, line = shape
-    return "\n".join([opening, "", heading, *[line] * lines, "", "unit: Count"])
+def _handed_back(digest: str, tool: str | None, ranked_before_limit: int | None = None) -> str:
+    """The text the orchestrator reads of one `tool` step's `digest` in the hand-back."""
+    summary = StepSummary(digest, tool, None, ranked_before_limit)
+    return HandBack(refuses_to_describe, summaries=[summary]).listing({}, None)["step_summaries"][0]
 
 
 @pytest.mark.parametrize(
-    ("tool", "shape"),
-    [*_COUNT_ONLY_SHAPES.items(), ("share_of", _KEYED_SHARE)],
-    ids=[*_COUNT_ONLY_SHAPES, "keyed share_of"],
+    ("tool", "ranked_before_limit", "kept"),
+    [("rank", 70, plan_done_module._WHOLE_RANKING_CHARS), ("rank", None, 800), ("growth", 70, 800)],
+    ids=["limited-ranking", "unlimited-ranking", "other-step"],
 )
-def test_a_per_entity_digest_past_four_lines_hands_back_its_count_and_none_of_its_lines(
-    tool: str, shape: tuple[str, str, str]
+def test_a_step_summary_is_handed_back_within_its_bound(
+    tool: str, ranked_before_limit: int | None, kept: int
 ) -> None:
-    _, heading, line = shape
+    """A limited ranking's digest, whose rows a card can draw, is handed back within the
+    larger bound; every other digest within the hand-back cap."""
+    digest = "x" * 5_000
 
-    handed = _handed_back(_entity_digest(shape, lines=5), tool)
-
-    assert heading in handed
-    assert line not in handed
-    assert _handed_back(_entity_digest(shape, lines=4), tool).count(line) == 4
+    assert len(_handed_back(digest, tool, ranked_before_limit)) == kept
 
 
-@pytest.mark.parametrize("tool", [None, "compare", "get_data"], ids=["no-tool", "compare", "data"])
-def test_a_digest_of_a_step_not_known_to_print_one_line_per_entity_is_handed_back_whole(
-    tool: str | None,
-) -> None:
-    """A summary stored without its tool, as a run paused before the tool was
-    kept leaves it, reads whole."""
-    digest = _entity_digest(_COUNT_ONLY_SHAPES["growth"], lines=9)
+@pytest.mark.parametrize("blank", [False, True], ids=["rows", "rows-between-blanks"])
+def test_a_digest_past_its_bound_keeps_whole_lines_and_counts_the_rest(blank: bool) -> None:
+    """A digest stored with its lists whole reads as a partial list once cut, so the
+    hand-back keeps whole lines and says how many lines with words it left out."""
+    lines = [f"  Country {i}: US${i}.5 million" for i in range(100)]
+    digest = ("\n\n" if blank else "\n").join(lines)
 
-    assert _handed_back(digest, tool) == digest.split("\n")
+    handed = _handed_back(digest, "growth")
+
+    assert len(handed) <= 800
+    *kept, last = handed.splitlines()
+    shown = [line for line in kept if line]
+    assert shown == lines[: len(shown)]
+    assert last == f"{100 - len(shown)} more lines are left out."
+
+
+def test_a_first_line_past_the_bound_is_cut_at_a_word_and_counts_the_rest() -> None:
+    first = " ".join(f"word{i}" for i in range(300))
+
+    handed = _handed_back(f"{first}\nsecond line\nthird line", "growth")
+
+    assert len(handed) <= 800
+    head, last = handed.splitlines()
+    assert head.endswith("…")
+    assert first.startswith(head.removesuffix("…"))
+    assert last == "2 more lines are left out."
 
 
 @pytest.mark.parametrize(

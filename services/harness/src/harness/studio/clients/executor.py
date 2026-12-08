@@ -77,20 +77,18 @@ from typing import Any
 
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import (
+    COMPONENT_REPLY_META_KEY,
+    MINT_ADMISSION_META_KEY,
+    PERIOD_META_KEY,
+    RESOLVED_PAYLOAD_META_KEY,
+)
 from common.mcp.refusal import RetryMode as WireRetryMode
 from common.reading.period_note import period_note
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
-from data_mcp.get_data.admission import (
-    BACKGROUND_ADMISSION,
-    MINT_ADMISSION_META_KEY,
-    background_outcome,
-)
+from data_mcp.get_data.admission import BACKGROUND_ADMISSION, background_outcome
 from mcp.types import REQUEST_TIMEOUT, ErrorData
-from presentation_mcp.assembler.contract import (
-    PERIOD_META_KEY,
-    RESOLVED_PAYLOAD_META_KEY,
-    period_members,
-)
+from presentation_mcp.assembler.contract import period_members
 
 from harness.agents.host.surface import studio_deadlines
 from harness.cards.frames.derived import derived_recipe
@@ -140,7 +138,6 @@ from harness.studio.clients.resolver import (
     attempt_budget,
     attempt_recorded,
     record_get_data,
-    without_write_token_text,
 )
 from harness.studio.clients.summaries import (
     Written,
@@ -784,21 +781,26 @@ class McpExecutor:
     async def _presentation_call(
         self, tool: str, args: dict[str, Any], *, on_progress: ProgressCallback | None
     ) -> tuple[Any, dict[str, Any], Any]:
-        """One call of presentation-mcp's `tool`: the result, its structured
-        content, and the create's write token taken off both."""
+        """One call of presentation-mcp's `tool`: the result, its body, and the create's
+        write token taken off the body. The body is a `describe_frame` view or a
+        refusal's envelope from `structuredContent`, else the component's payload from
+        `_meta` (`COMPONENT_REPLY_META_KEY`)."""
         if tool in {"write_component", "describe_component"}:
-            # The event stream carries the render, and a describe's result is
-            # read from its structured content alone, so neither the text
-            # projection nor the chart image presentation-mcp sends this
-            # undeclared client would reach anybody.
+            # The event stream carries the render, and a component's result is
+            # read from its `_meta` payload alone, so neither the text projection
+            # nor the chart image presentation-mcp sends this undeclared client
+            # would reach anybody.
             args = {**args, "include_projection": "none"}
         result = await self._presentation_calls.call(tool, args, on_progress=on_progress)
-        # A create's write token is a secret: taken off the result here,
-        # before anything reads it, and handed on only beside the component.
-        body = result.structured_content or {}
-        write_token = body.pop(WRITE_TOKEN_KEY, None)
-        result.content = without_write_token_text(result.content)
-        return result, body, write_token
+        # A describe_frame's view is its structured content; a component's payload rides
+        # in `_meta`. A create's write token is a secret: taken off the result's own
+        # payload here, before anything reads it, and handed on only beside the component.
+        stated = None if tool == "describe_frame" or result.is_error else result.meta or {}
+        payload = (
+            result.structured_content if stated is None else stated.get(COMPONENT_REPLY_META_KEY)
+        )
+        write_token = payload.pop(WRITE_TOKEN_KEY, None) if isinstance(payload, dict) else None
+        return result, dict(payload or {}), write_token
 
     async def _presentation(
         self, tool: str, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
@@ -812,8 +814,8 @@ class McpExecutor:
         if tool == "describe_frame":
             return await self._described_frame(args, body)
         envelope = (result.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
-        # The body is the model vocabulary. The resolved payload holds the
-        # labels the platform drew for the revision's relative periods.
+        # The body is the component's payload from `_meta`. The resolved payload
+        # holds the labels the platform drew for the revision's relative periods.
         return {
             "outcome": "ok",
             "frame_refs": [],
@@ -873,8 +875,9 @@ class McpExecutor:
         result, with the frame, lineage and stored StatVar count it was built
         from (`_Assembled`).
 
-        `reply` is the result's model vocabulary (`component_id`,
-        `revision`, the platform's fact summary) and `envelope` the resolved
+        `reply` is the component payload the result carries in
+        `_meta[COMPONENT_REPLY_META_KEY]` (`component_id`, `revision`, the
+        platform's fact summary) and `envelope` the resolved
         revision presentation-mcp carries beside it in
         `_meta[RESOLVED_PAYLOAD_META_KEY]`. The envelope becomes the wire
         `payload` verbatim and answers `type`, `catalog_version` and the

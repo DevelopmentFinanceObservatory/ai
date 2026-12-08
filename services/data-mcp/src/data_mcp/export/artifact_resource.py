@@ -48,7 +48,8 @@ from urllib.parse import urlsplit
 from common.mcp.refusal import (
     internal_error_message,
     log_unexpected_error,
-    render_validation_errors_without_input,
+    shape_mismatch_detail,
+    unparsed_detail,
 )
 from common.telemetry.tracing import current_trace_id
 from fastmcp.exceptions import ResourceError
@@ -365,7 +366,7 @@ async def _read_snapshot(subject_id: str, content_version: str) -> tuple[dict[st
     except ValueError as exc:
         _refuse(
             _UPSTREAM_RESPONSE_UNUSABLE,
-            f"the snapshot response body could not be parsed as JSON: {exc}",
+            unparsed_detail("snapshot response body", exc),
         )
 
     try:
@@ -376,8 +377,7 @@ async def _read_snapshot(subject_id: str, content_version: str) -> tuple[dict[st
         # un-stripped input for a failing field.
         _refuse(
             _UPSTREAM_RESPONSE_UNUSABLE,
-            f"the snapshot response did not match the manifest shape this service expects: "
-            f"{render_validation_errors_without_input(exc, Manifest)}",
+            shape_mismatch_detail("snapshot response", exc, Manifest),
         )
 
     return payload, manifest

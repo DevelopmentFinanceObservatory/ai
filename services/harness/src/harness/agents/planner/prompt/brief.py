@@ -34,6 +34,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from common.mcp.echoed_text import quoted_value
+
 from harness.agents.planner.draft.model import Draft, Reading, Readings, wire_form
 from harness.agents.planner.reads.reading_pins import HeldReadings
 from harness.cards.records.chips import named_spec_ids
@@ -112,7 +114,8 @@ def render_brief(
         sections.append(f"The user's change: {cut_user_text(change, MAX_QUESTION_CHARS)}")
     if answered is not None:
         said = cut_user_text(answered[1], MAX_QUESTION_CHARS)
-        sections.append(f'You asked: "{answered[0]}"\nThe user answered: {said}')
+        asked = quoted_value(answered[0], cap=False)
+        sections.append(f"You asked: {asked}\nThe user answered: {said}")
     if problems:
         listed = "\n".join(json.dumps(dict(p), separators=(",", ":")) for p in problems)
         sections.append(f"Problems to fix:\n{listed}")
@@ -183,9 +186,12 @@ def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
     if reading.spec_id is None:
         if reading.candidates:
             offered = "; ".join(f"{c.spec_id} ({c.label})" for c in reading.candidates)
-            return f'"{reading.text}": candidates {offered}, for ask_user options'
+            return (
+                f"{quoted_value(str(reading.text), cap=False)}: candidates {offered}, "
+                "for ask_user options"
+            )
         refused = f": {reading.refusal_code}" if reading.refusal_code else ""
-        return f'"{reading.text}": {reading.status}{refused}'
+        return f"{quoted_value(str(reading.text), cap=False)}: {reading.status}{refused}"
     fields = [f"{reading.spec_id}: {reading.sentence or reading.text or ''}"]
     sides = list(lowered.across) if lowered is not None else []
     if lowered is not None and lowered.sector:

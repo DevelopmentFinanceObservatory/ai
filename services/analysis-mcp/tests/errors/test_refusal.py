@@ -4,7 +4,7 @@ builds a well-shaped `ToolRefusal`, and `to_tool_result` renders it correctly.
 
 from __future__ import annotations
 
-import json
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import jsonschema
@@ -13,7 +13,8 @@ from analysis_mcp import server
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import RUNNER_CODES
-from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, internal_error_message
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.mcp.refusal import RetryMode, internal_error_message
 
 
 def test_every_code_has_exactly_one_retry_mode() -> None:
@@ -140,51 +141,44 @@ def test_to_tool_result_preamble_prefixes_content_but_not_structured_content() -
     }
 
 
-# The refusal envelope rendered into `content` itself, for a client that shows the model
-# only `content` and never reads `structured_content`. -----------------------------------
+# A refusal's text is its message in prose; the envelope rides in `_meta`. -------------
 
 
-def test_to_tool_result_appends_the_envelope_as_one_line_of_json_after_a_blank_line() -> None:
+def test_to_tool_result_text_is_the_message_and_the_envelope_rides_in_meta() -> None:
+    """This module carries no `retry_after_s` at all (see the module docstring), so the
+    envelope never includes one. data-mcp's equivalent does."""
     refusal = ToolRefusal.frame_not_held(
         spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32
     )
 
-    result = to_tool_result(refusal)
-    text = result.content[0].text  # type: ignore[union-attr]
-    message, _, envelope_line = text.partition("\n\n")
+    result = to_tool_result(refusal, preamble="Partial success: 2 of 3 resolved.")
 
-    assert message == refusal.message
-    assert "\n" not in envelope_line
-    assert json.loads(envelope_line) == {
+    assert [block.text for block in result.content] == [  # type: ignore[union-attr]
+        f"Partial success: 2 of 3 resolved.\n\n{refusal.message}"
+    ]
+    assert result.meta is not None
+    assert result.meta[REFUSAL_META_KEY] == {
         "code": "frame_not_held",
         "retry_mode": "correct_and_retry",
         "fix": refusal.fix,
     }
 
 
-def test_envelope_never_carries_a_retry_after_s_key() -> None:
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        ToolRefusal.internal_error(tool="aggregate"),
+        ToolRefusal.frame_not_held(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32),
+    ],
+    ids=["internal_error", "frame_not_held"],
+)
+def test_the_envelope_never_carries_a_retry_after_s_key(refusal: ToolRefusal) -> None:
     """This module carries no `retry_after_s` at all (see the module docstring), so the
-    envelope never includes one. data-mcp's equivalent does."""
-    refusal = ToolRefusal.internal_error(tool="aggregate")
-
+    envelope never includes one, whatever the code. data-mcp's equivalent does."""
     result = to_tool_result(refusal)
-    _, _, envelope_line = result.content[0].text.partition("\n\n")  # type: ignore[union-attr]
 
-    assert "retry_after_s" not in json.loads(envelope_line)
-
-
-def test_preamble_still_precedes_the_message_with_the_envelope_appended() -> None:
-    refusal = ToolRefusal.frame_not_held(
-        spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32
-    )
-
-    result = to_tool_result(refusal, preamble="Partial success: 2 of 3 resolved.")
-    text = result.content[0].text  # type: ignore[union-attr]
-
-    assert text.startswith("Partial success: 2 of 3 resolved.\n\n")
-    _, message, envelope_line = text.split("\n\n")
-    assert message == refusal.message
-    assert json.loads(envelope_line)["code"] == "frame_not_held"
+    assert result.meta is not None
+    assert "retry_after_s" not in result.meta[REFUSAL_META_KEY]
 
 
 # The fix contract: a fix names only arguments, and values, its tool accepts -------
@@ -195,7 +189,7 @@ _PAIR = {"spec_id": _SPEC, "content_version": _CV}
 
 # One refusal of each factory, and a registered tool that refuses with it.
 _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
-    "op_spec_invalid": ("rank", {"detail": "x"}),
+    "op_spec_invalid": ("rank", {"detail": "the op spec is malformed"}),
     "place_level_side_unnamed": (
         "aggregate",
         {"columns": ["observationAbout_type"], "available": ["financingRecipient_type"]},
@@ -213,7 +207,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "frame_integrity_failed": (
         "aggregate",
-        {"spec_id": _SPEC, "content_version": _CV, "reason": "r"},
+        {"spec_id": _SPEC, "content_version": _CV, "reason": "digest mismatch"},
     ),
     "share_units_differ": (
         "share_of",
@@ -243,7 +237,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "growth",
         {
             "detail": "anchor_record_missing",
-            "reason": "r",
+            "reason": "digest mismatch",
             "context": {"anchor_key": "rak_" + "1" * 32},
         },
     ),
@@ -260,7 +254,12 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "upstream_error": (
         "aggregate",
-        {"upstream_code": "x", "detail": "d", "retry_after_s": None, "service_failure": True},
+        {
+            "upstream_code": "x_failed",
+            "detail": "the upstream detail",
+            "retry_after_s": None,
+            "service_failure": True,
+        },
     ),
     "internal_error": ("aggregate", {"tool": "aggregate"}),
 }
@@ -300,6 +299,49 @@ async def test_a_fix_names_only_arguments_and_values_its_tool_accepts(factory: s
             assert value in properties, (factory, tool, key, value)
 
 
+# The fix keys whose values a model never sends: classifications, the tool's own
+# name, and internal ids a message counts and leaves unnamed.
+_UNSENT_FIX_KEYS = frozenset(
+    {"kind", "next_step", "tool", "service", "retryable", "accepted", "operations"}
+)
+# The refusals whose fix carries the engine's own account, kept for diagnosis, which
+# the message words for its reader instead: a rolling anchor's failed record names
+# the key a fresh `resolve_anchor` call replaces.
+_DIAGNOSTIC_KEYS = {"rolling_anchor_unresolved": frozenset({"detail", "anchor_key"})}
+
+
+def _fix_leaves(node: Any, key: str | None = None) -> Iterator[tuple[str | None, str]]:
+    """Each string or number in `node`, a fix, with the key it sits under, but under
+    `_UNSENT_FIX_KEYS`."""
+    if key in _UNSENT_FIX_KEYS:
+        return
+    if isinstance(node, Mapping):
+        for name, value in node.items():
+            yield from _fix_leaves(value, name)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _fix_leaves(value, key)
+    elif isinstance(node, (str, int, float)) and not isinstance(node, bool):
+        yield key, str(node)
+
+
+@pytest.mark.parametrize("factory", _FIX_SAMPLES)
+def test_a_refusal_message_states_every_value_its_fix_holds(factory: str) -> None:
+    """A model that reads only a refusal's text still has every id and value its fix
+    gives to copy into the next call."""
+    _, kwargs = _FIX_SAMPLES[factory]
+    refusal = getattr(ToolRefusal, factory)(**kwargs)
+    diagnostic = _DIAGNOSTIC_KEYS.get(factory, frozenset())
+    fix = {key: value for key, value in refusal.fix.items() if key not in diagnostic}
+    text = refusal.message.casefold()
+
+    missing = [
+        (key, leaf) for key, leaf in _fix_leaves(fix) if leaf.rstrip(".").casefold() not in text
+    ]
+
+    assert missing == [], refusal.message
+
+
 def test_to_tool_result_passes_the_refusal_fields_to_the_envelope() -> None:
     result = to_tool_result(
         ToolRefusal(
@@ -313,11 +355,7 @@ def test_to_tool_result_passes_the_refusal_fields_to_the_envelope() -> None:
     )
 
     assert result.is_error is True
-    assert result.content[0].text == (
-        "Resolved two of three.\n\nm é\n\n"
-        '{"code":"service_unavailable","retry_mode":"retry_after_delay",'
-        '"fix":{"k":1},"retry_after_s":2.5}'
-    )
+    assert result.content[0].text == "Resolved two of three.\n\nm é"
     assert result.structured_content == {
         "code": "service_unavailable",
         "retry_mode": "retry_after_delay",
@@ -327,5 +365,11 @@ def test_to_tool_result_passes_the_refusal_fields_to_the_envelope() -> None:
         "upstream_code": "u_1",
     }
     assert result.meta == {
-        REFUSAL_META_KEY: {"code": "service_unavailable", "upstream_code": "u_1"}
+        REFUSAL_META_KEY: {
+            "code": "service_unavailable",
+            "upstream_code": "u_1",
+            "retry_mode": "retry_after_delay",
+            "fix": {"k": 1},
+            "retry_after_s": 2.5,
+        }
     }

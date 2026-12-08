@@ -4,19 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any, Literal, NoReturn
 
-from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
-from common.telemetry.tracing import root_if_span_ended, start_telemetry_flush, turn_call_meta
-from data_mcp.search.result import (
+from common.mcp.meta_keys import (
     SEARCH_CONTEXT_META_KEY,
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_REFUSED_META_KEY,
 )
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
+from common.telemetry.tracing import root_if_span_ended, start_telemetry_flush, turn_call_meta
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
@@ -81,19 +80,6 @@ UNKNOWN_SOURCE = "Unknown source"
 
 # The licence a card's source states when its manifest citation carries none.
 LICENCE_NOT_STATED = "not stated by the platform"
-
-# The last line of the content block presentation-mcp appends to a create's
-# text, the same token as the structured content's `WRITE_TOKEN_KEY`.
-_WRITE_TOKEN_LINE = re.compile(rf"{WRITE_TOKEN_KEY}: \S+\s*$")
-
-
-def without_write_token_text(content: list[Any]) -> list[Any]:
-    """`content` without the text block that carries a create's write token
-    on its last line, so no summary or refusal text read from the content
-    can repeat the token."""
-    return [
-        block for block in content if not _WRITE_TOKEN_LINE.search(getattr(block, "text", "") or "")
-    ]
 
 
 def _canonical_arguments(arguments: dict[str, Any]) -> str:

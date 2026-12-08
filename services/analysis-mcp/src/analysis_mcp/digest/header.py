@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from common.mcp.echoed_text import escape_control_chars, truncate_value
+from common.mcp.warning_audience import for_model
 from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels, widest_cell_text
 from dfo_client_contract.analysis_summary import LIST_CAP
 
@@ -20,12 +21,14 @@ from analysis_mcp.digest.rank import render_rank_digest
 from analysis_mcp.digest.row_ops import render_filter_digest, render_join_digest
 from analysis_mcp.digest.share_of import render_share_of_digest
 from analysis_mcp.digest.shared import (
-    artifact_sections,
     cell_label,
+    counted,
     derived_note,
-    identity_block,
+    exclusions_sentences,
+    forget_caveats,
+    missing_periods_sentence,
     result_warnings_block,
-    time_line,
+    stating_move_facts,
 )
 from analysis_mcp.summary.checks import RecomputedInput, Rolling, VerbSummary
 from analysis_mcp.summary.models import (
@@ -40,19 +43,16 @@ from analysis_mcp.summary.models import (
     ShareOfFacts,
     SumOfFacts,
 )
-from analysis_mcp.summary.result import AnalysisWarning, StatVarsSummed
+from analysis_mcp.summary.result import AnalysisWarning
 
 logger = logging.getLogger(__name__)
 
 # The most characters a verb digest renders before it falls back to its header
 # (`_render_summary_digest`), counted before the preface sentences and the `Next:` line
-# a caller adds. Rendered with every cell labelled at `MAX_LABEL_CHARS` (200),
-# the largest digest of every spec-kit `analysis-summary` vector, every recorded bounded
-# summary and every recorded runner reply in analysis-mcp's and the harness's
-# `runner_replies.json`, in its normal, omitted and minimal forms, is 48,196 characters:
-# a recorded `filter` reply of 20 rows whose many key cells each carry a label. Rounded
-# up, 50,000. The two-level lists stay far below it: the largest keyed `share_of` is
-# 11,819 and the largest per-period `rank` 11,994 characters.
+# a caller adds. Rendered with every cell labelled at `MAX_LABEL_CHARS` (200), the
+# largest digest of every spec-kit `analysis-summary` vector is 8,995 characters (a
+# partitioned per-period `rank`), and of analysis-mcp's recorded bounded summaries
+# 4,955 (a `filter` of 20 rows). The ceiling is a backstop well above both.
 DIGEST_MAX_CHARS = 50_000
 
 # The cells `digest_cells` has seen the digest name while it renders, emptied when the
@@ -101,35 +101,27 @@ def _rolling_section(rolling: Rolling) -> str:
     return text
 
 
-def _summed_line(summed: Sequence[StatVarsSummed]) -> str:
-    """The line naming each dataset version the call read summed over its StatVars."""
-    reads = "; ".join(
-        f"{read.spec_id}, {read.content_version} added up over {read.count:,} StatVars"
-        for read in summed
-    )
-    return f"summed: {reads}."
-
-
 # The longest warning message `_answer_warnings_section` shows, once escaped. dfo-apis
 # writes each message to be read alone, so the cap sits above the catalogue's longest.
 _WARNING_MESSAGE_CHARS = 600
 
 
 def _answer_warnings_section(warnings: Sequence[AnalysisWarning]) -> str:
-    """The section naming each warning dfo-apis raised for the whole answer, its message
-    first and its code after it, the first `LIST_CAP` in the order stated."""
+    """The section naming each warning dfo-apis raised for the whole answer, by its
+    message, the first `LIST_CAP` in the order stated."""
     lines = ["Read before using these figures:"]
     for warning in warnings[:LIST_CAP]:
         message = escape_control_chars(warning.message)
         if len(message) > _WARNING_MESSAGE_CHARS:
             message = message[:_WARNING_MESSAGE_CHARS] + _TRUNCATED
-        lines.append(f"  - {message} (warning {truncate_value(warning.code)})")
+        lines.append(f"  - {message}")
     if len(warnings) > LIST_CAP:
-        lines.append(f"  ... and {len(warnings) - LIST_CAP} more warning(s) in warnings.")
+        more = counted(len(warnings) - LIST_CAP, ("warning", "warnings"))
+        lines.append(f"  ... and {more} more.")
     return "\n".join(lines)
 
 
-def digest_cells(summary: VerbSummary, *, heading: str | None = None) -> tuple[str, list[Cell]]:
+def digest_cells(summary: VerbSummary) -> tuple[str, list[Cell]]:
     """`render_summary_digest` of `summary` with no labels, and the `(column, value)`
     cells it names, in the order it names them: the cells whose labels the digest can
     show (`common.reading.breakdown_labels.label_cells`), and no cell the list caps leave out.
@@ -142,7 +134,7 @@ def digest_cells(summary: VerbSummary, *, heading: str | None = None) -> tuple[s
     token = cell_label.set(record)
     named_token = _named_cells.set(named)
     try:
-        return _render_summary_digest(summary, heading=heading), named
+        return _render_summary_digest(summary), named
     finally:
         _named_cells.reset(named_token)
         cell_label.reset(token)
@@ -151,85 +143,43 @@ def digest_cells(summary: VerbSummary, *, heading: str | None = None) -> tuple[s
 def render_summary_digest(
     summary: VerbSummary,
     *,
-    heading: str | None = None,
     labels: CellLabels = NO_LABELS,
     decided: bool = False,
 ) -> str:
     """The digest of a verb call the runner `summary` states, rendered by its
     verb's `render_*_digest` from the summary's facts, canonical parameters,
-    identity, derived marker, exclusions and time, with the latest year its
-    relative periods were filled from (`_rolling_section`) and the StatVars each
-    summed read added up (`_summed_line`) before the identity. Each warning the
-    answer raised for the whole answer follows the digest's first section
+    derived marker, exclusions and time, ending with the latest year its
+    relative periods were filled from (`_rolling_section`). Each warning the answer
+    raised for the whole answer follows the digest's heading block
     (`_answer_warnings_section`), whichever result the verb gives.
-    `heading`, when given, opens a `sum_of` or `quotient_of` digest in the verb's
-    place. Every key's cell reads as its label in `labels`, else as its
+    Every key's cell reads as its label in `labels`, else as its
     value. `decided` says `digest_cells` already settled that the verb digest fits
     with every named cell at its widest labelled text, so only the final length is
     checked against `DIGEST_MAX_CHARS`."""
     token = cell_label.set(labels.label)
     try:
         if decided:
-            return _render_summary_digest(summary, heading=heading, decided=True)
-        return _render_summary_digest(summary, heading=heading)
+            return _render_summary_digest(summary, decided=True)
+        return _render_summary_digest(summary)
     finally:
         cell_label.reset(token)
 
 
-# The line a digest states in place of a result past the summary's byte ceiling.
-DETAIL_OMITTED_LINE = "the result's detail is too large to state; read the frame"
+# The sentence a digest states in place of a result too large to show.
+DETAIL_OMITTED_LINE = "Too large to show here, so chart draws it and export_data downloads it"
 
 
-def _unstated_line(summary: VerbSummary) -> str | None:
-    """`not stated: ...`, naming the frame's role keys, exclusions and time where the
-    summary states neither them nor their counts, as a minimal header states no time,
-    and the derived marker where the summary is a minimal header, which leaves it out;
-    `None` when it states all four."""
-    unstated = [
-        name
-        for name, stated in (
-            ("role keys", summary.role_keys is not None or summary.role_key_count is not None),
-            ("exclusions", summary.exclusions is not None or summary.exclusion_counts is not None),
-            ("time", summary.time is not None),
-            ("derived marker", not summary.minimal_header),
-        )
-        if not stated
-    ]
-    return f"not stated: {', '.join(unstated)}" if unstated else None
-
-
-def render_header_digest(summary: VerbSummary, *, heading: str | None = None) -> str:
+def render_header_digest(summary: VerbSummary) -> str:
     """The digest of a summary that states its header alone, its result past the byte
-    ceiling (`VerbSummary.detail_omitted`) or its digest past `DIGEST_MAX_CHARS`: the
-    `heading`, else the verb, with its rows and role keys, the counts every header
-    states (StatVars, dropped keys, ranks before the limit), the line pointing to the
-    frame, the warnings (the result's where the summary holds one), exclusions and
-    time it states, and the identity. The first `LIST_CAP` warnings are listed with the count of all of them
-    where there are more. A minimal header names its role keys by count, and its
-    exclusions by rows per reason and side; what it states neither whole nor by count
-    is named as not stated (`_unstated_line`)."""
-    if summary.role_keys is not None:
-        keys = (
-            f", role keys {', '.join(summary.role_keys)}" if summary.role_keys else ", no role keys"
-        )
-    elif summary.role_key_count is not None:
-        keys = (
-            f", {summary.role_key_count} role key(s)"
-            if summary.role_key_count
-            else ", no role keys"
-        )
-    else:
-        keys = ""
-    counts = [f"{summary.stat_var_count} StatVar(s)"]
-    if summary.dropped_key_count:
-        counts.append(f"{summary.dropped_key_count} dropped key(s)")
-    if summary.right_dropped_key_count:
-        counts.append(f"{summary.right_dropped_key_count} right dropped key(s)")
-    if summary.ranked_before_limit is not None:
-        counts.append(f"{summary.ranked_before_limit} ranked before the limit")
+    ceiling (`VerbSummary.detail_omitted`) or its digest past `DIGEST_MAX_CHARS`: `{Verb}
+    result of {rows} rows.` and that it is too large to show, then the warnings (the
+    result's where the summary holds one, the first `LIST_CAP` beside the count of all of
+    them), what it leaves out (by rows per reason where a minimal header states only
+    those counts), missing periods and the derived note."""
+    verb = summary.verb.removesuffix("_of").replace("_", " ")
     sections = [
-        f"{heading or summary.verb}: {summary.rows} row(s){keys}, {', '.join(counts)}",
-        f"{DETAIL_OMITTED_LINE}.",
+        f"{verb[0].upper()}{verb[1:]} result of {counted(summary.rows, ('row', 'rows'))}. "
+        f"{DETAIL_OMITTED_LINE}."
     ]
     all_warnings = (
         summary.warnings if summary.result is None else getattr(summary.result, "warnings", ())
@@ -239,43 +189,26 @@ def render_header_digest(summary: VerbSummary, *, heading: str | None = None) ->
         total = len(all_warnings) if summary.warning_count is None else summary.warning_count
         block = result_warnings_block(shown)
         if total > len(shown):
-            block += f"\n  ... {total} warnings in all"
+            block += f"\n  ... {counted(total, ('warning', 'warnings'))} in all"
         sections.append(block)
-    sections.extend(
-        artifact_sections(
-            exclusions=summary.exclusions,
-            exclusion_counts=summary.exclusion_counts,
-            time_line=time_line(summary.time),
-        )
-    )
-    note = derived_note(summary.derived)
-    if note is not None:
+    sections.extend(exclusions_sentences(summary.exclusions, summary.exclusion_counts))
+    if (missing := missing_periods_sentence(summary.time)) is not None:
+        sections.append(missing)
+    if (note := derived_note(summary.derived)) is not None:
         sections.append(note)
-    unstated = _unstated_line(summary)
-    if unstated is not None:
-        sections.append(unstated)
-    sections.append(
-        identity_block(
-            op_spec_hash=summary.spec_id,
-            content_version=summary.content_version,
-            execution_identity=summary.execution_identity,
-        )
-    )
-    return "\n\n".join(sections)
+    return "\n".join(sections)
 
 
-def _render_summary_digest(
-    summary: VerbSummary, *, heading: str | None, decided: bool = False
-) -> str:
+def _render_summary_digest(summary: VerbSummary, *, decided: bool = False) -> str:
     """`summary`'s verb digest, or past `DIGEST_MAX_CHARS` its header digest
-    (`render_header_digest`), which keeps the counts, the line pointing to the frame
-    and the identity, logged as one warning. While `digest_cells` collects the cells
+    (`render_header_digest`), which keeps the counts, logged as one warning. While
+    `digest_cells` collects the cells
     (`_named_cells`), the size counted is the digest with each named cell at the most
     `_cell` writes under any label (`widest_cell_text`), so the call's one decision holds
     for the labelled render (`decided`). The labelled render is checked again, and a
     digest past the ceiling still renders as its header. The cells the verb digest
     named are forgotten on a fallback, since the header digest shows none of them."""
-    digest = _render_verb_digest(summary, heading=heading)
+    digest = _render_verb_digest(summary)
     named = None if decided else _named_cells.get()
     worst = len(digest) + sum(
         widest_cell_text(value) - len(truncate_value(value)) for _, value in named or ()
@@ -293,16 +226,17 @@ def _render_summary_digest(
     )
     if named is not None:
         named.clear()
-    return _with_added(summary, render_header_digest(summary, heading=heading))
+    forget_caveats()
+    return _with_added(summary, render_header_digest(summary))
 
 
-def _render_verb_digest(summary: VerbSummary, *, heading: str | None) -> str:
+def _render_verb_digest(summary: VerbSummary) -> str:
     parameters = summary.parameters
     result = summary.result
     render: Callable[..., str]
     own: dict[str, Any] = {}
     if result is None:
-        return _with_added(summary, render_header_digest(summary, heading=heading))
+        return _with_added(summary, render_header_digest(summary))
     match result:
         case AggregateFacts():
             render = render_aggregate_digest
@@ -322,66 +256,54 @@ def _render_verb_digest(summary: VerbSummary, *, heading: str | None) -> str:
             own = {
                 "rank_by": parameters.get("rank_by", ()),
                 "partition_by": parameters.get("partition_by", ()),
+                "ascending": parameters.get("ascending") is True,
             }
         case FilterFacts():
             render = render_filter_digest
-            own = {"predicate_count": len(parameters.get("predicates", ()))}
+            own = {"predicates": list(parameters.get("predicates", ()))}
         case CompareFacts():
             render = render_compare_digest
         case PairedFacts():
             render = render_paired_digest
-            own = {
-                "verb": summary.verb,
-                "on": parameters["on"],
-                **({} if heading is None else {"heading": heading}),
-            }
+            own = {"verb": summary.verb, "on": parameters["on"]}
         case SumOfFacts():
             render = render_sum_of_digest
-            own = {} if heading is None else {"heading": heading}
         case ShareOfFacts():
             render = render_share_of_digest
+            own = {
+                "numerator_entity": parameters.get("numerator_entity") or {},
+                "numerator_by": parameters.get("numerator_by") or (),
+            }
         case QuotientOfFacts():
             render = render_quotient_of_digest
-            own = {} if heading is None else {"heading": heading}
         case JoinFacts():
             render = render_join_digest
         case _:
             raise TypeError(f"no digest renders a {type(result).__name__}")
-    digest = render(
-        result=result,
-        **own,
-        op_spec_hash=summary.spec_id,
-        content_version=summary.content_version,
-        execution_identity=summary.execution_identity,
-        derived=summary.derived,
-        exclusions=summary.exclusions or (),
-        time=summary.time,
-    )
-    unstated = _unstated_line(summary)
-    return _with_added(
-        summary, digest if unstated is None else _before_identity(digest, [unstated])
-    )
+    with stating_move_facts(summary.move_facts):
+        digest = render(
+            result=result,
+            **own,
+            derived=summary.derived,
+            exclusions=summary.exclusions or (),
+            time=summary.time,
+        )
+    return _with_added(summary, digest)
 
 
 def _with_added(summary: VerbSummary, digest: str) -> str:
     """`digest` with each warning the answer raised for the whole answer after its
-    first section, the heading every digest opens with (`_answer_warnings_section`),
-    and the latest year the call's relative periods were filled from and the StatVars
-    each summed read added up, before its identity block."""
-    if summary.answer_warnings:
-        heading_text, _, rest = digest.partition("\n\n")
-        digest = "\n\n".join(
-            [heading_text, _answer_warnings_section(summary.answer_warnings), rest]
-        )
-    added = [
-        *([] if summary.rolling is None else [_rolling_section(summary.rolling)]),
-        *([_summed_line(summary.stat_vars_summed)] if summary.stat_vars_summed else []),
-    ]
-    return _before_identity(digest, added) if added else digest
-
-
-def _before_identity(digest: str, sections: Sequence[str]) -> str:
-    """`digest` with `sections` before its identity block, the one section every
-    digest ends with."""
-    head, _, identity = digest.rpartition("\n\n")
-    return "\n\n".join([head, *sections, identity])
+    heading block (`_answer_warnings_section`), and the latest year the call's
+    relative periods were filled from at its end. The heading block is the first line
+    and each line after it that is indented or follows a line ending in a colon, so a
+    sub-heading (a ranking's period or partitions) stays with its list. Only the warnings a model reads show
+    (`common.mcp.warning_audience`). The StatVars each summed read added up stay in
+    `structuredContent` (`VerbResult.stat_vars_summed`)."""
+    if shown := for_model(summary.answer_warnings):
+        lines = digest.split("\n")
+        end = 1
+        while end < len(lines) and (lines[end].startswith(" ") or lines[end - 1].endswith(":")):
+            end += 1
+        digest = "\n".join([*lines[:end], _answer_warnings_section(shown), *lines[end:]])
+    added = [] if summary.rolling is None else [_rolling_section(summary.rolling)]
+    return "\n".join([digest, *added])

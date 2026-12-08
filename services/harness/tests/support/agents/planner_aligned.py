@@ -8,8 +8,8 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.pipeline.results import Outcome
 from harness.pipeline.surface.parent import ParentSurface

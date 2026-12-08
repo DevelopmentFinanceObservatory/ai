@@ -131,7 +131,7 @@ async def test_an_exclusion_superseded_by_dfo_is_counted_under_its_publisher() -
     result = await _call_sources(_serving(_catalogue()))
 
     assert (
-        "- 1 dataset(s) from this publisher are served through DFO's own version instead."
+        "- 1 dataset from this publisher is served through DFO's own version instead."
         in text_of(result)
     )
 
@@ -183,7 +183,9 @@ async def test_a_catalogue_of_the_wrong_shape_refuses_upstream_response_unusable
 
     assert result.is_error is True
     assert result.structured_content is not None
-    assert "did not match the shape this service expects" in result.structured_content["message"]
+    detail = result.structured_content["fix"]["detail"]
+    assert detail == "2 fields in the source catalogue did not match the shape this service expects"
+    assert detail in result.structured_content["message"]
 
 
 # One dataset's documentation
@@ -212,10 +214,7 @@ async def test_documentation_reads_the_documentation_door_for_the_ref() -> None:
         "How DFO transforms it:\n- Download the source data: The complete CRS file is "
         "downloaded each run." in text
     )
-    assert (
-        "Releases, newest first:\n- 2026-09-22: Exclude donor core contributions (1 change(s))"
-        in text
-    )
+    assert "One release, 2026-09-22: Exclude donor core contributions (1 change)." in text
     assert "Data download: https://webfs-dcd.oecd.org/files/dotStat/DSD_CRS/CRS.parquet." in text
 
 
@@ -403,7 +402,7 @@ async def test_a_catalogue_description_is_cut_at_its_earliest_sentence_end() -> 
     assert "-- Is it aid?\n" in text_of(result)
 
 
-async def test_documentation_caps_its_lists_and_counts_the_rest() -> None:
+async def test_documentation_lists_its_notes_and_steps_whole_and_counts_its_releases() -> None:
     doc = _documentation(
         methodology={"description": "m" * 7_000},
         data_notes=[f"note {i}" for i in range(12)],
@@ -422,10 +421,11 @@ async def test_documentation_caps_its_lists_and_counts_the_rest() -> None:
     assert (
         "Methodology:\n" + "m" * 6_000 + "\n[Methodology cut at 6,000 of 7,000 characters.]" in text
     )
-    assert "- note 9\n- and 2 more" in text
-    assert "- step 9: does 9.\n- and 2 more steps" in text
-    assert "- 2026-03-01: release 3 (0 change(s))" in text
-    assert "release 4" not in text
+    assert "- note 11\n" in text
+    assert "- step 11: does 11.\n" in text
+    assert " more" not in text
+    assert "5 releases; the newest, 2026-01-01: release 1 (0 changes)." in text
+    assert "release 2" not in text
 
 
 async def test_a_request_invalid_with_no_detail_names_the_ref_itself() -> None:
@@ -453,20 +453,39 @@ def _wide_catalogue(datasets: int) -> dict[str, Any]:
             **entry["datasets"][0],
             "ref": f"provenance/Dataset{i}",
             "label": f"Dataset {i}",
-            "description": "word " * 100 + "end. Second sentence.",
+            "description": "word " * 100 + "e.g. end. Second sentence.",
         }
         for i in range(datasets)
     ]
     return catalogue
 
 
-async def test_a_description_sentence_is_cut_at_240_characters() -> None:
-    result = await _call_sources(_serving(_wide_catalogue(1)))
+@pytest.mark.parametrize(
+    ("description", "shown"),
+    [
+        pytest.param(
+            "word " * 30 + "e.g. end. Second sentence.",
+            "word " * 30 + "e.g. end.",
+            id="whole-first-sentence",
+        ),
+        pytest.param(
+            # About 600 characters with no sentence end.
+            " ".join(["runon"] * 100),
+            " ".join(["runon"] * 40) + " ...",
+            id="run-on-cut-at-a-word",
+        ),
+    ],
+)
+async def test_a_description_keeps_its_first_sentence_up_to_its_word_cap(
+    description: str, shown: str
+) -> None:
+    body = _wide_catalogue(1)
+    body["sources"][0]["datasets"][0]["description"] = description
+
+    result = await _call_sources(_serving(body))
 
     line = next(row for row in text_of(result).splitlines() if row.startswith("- Dataset 0 "))
-    sentence = line.split(" -- ", 1)[1]
-    assert len(sentence) == 240
-    assert sentence.endswith("…")
+    assert line.split(" -- ", 1)[1] == shown
 
 
 async def test_a_catalogue_over_the_result_cap_drops_its_descriptions_first() -> None:
@@ -671,7 +690,8 @@ async def test_a_publisher_listed_under_two_data_commons_keeps_a_heading_for_eac
     assert "## World Bank [Development Finance Observatory]" in text
 
 
-async def test_a_named_publisher_lists_its_first_datasets_without_descriptions() -> None:
+async def test_a_named_publisher_lists_every_dataset_without_descriptions() -> None:
+    # 30 datasets, nearly twice the live catalogue's largest publisher (16).
     body = _wide_catalogue(30)
     ref = body["sources"][0]["source"]["ref"]
 
@@ -680,32 +700,41 @@ async def test_a_named_publisher_lists_its_first_datasets_without_descriptions()
     summary = documents[ref]
     assert len(summary) <= named.NAMED_SOURCE_CAP
     assert " -- " not in summary
-    assert "- Dataset 19 [provenance/Dataset19]" in summary
-    assert "- Dataset 20 " not in summary
-    assert summary.endswith("- and 10 more.")
+    assert [line for line in summary.splitlines() if line.startswith("- Dataset ")] == [
+        f"- Dataset {i} [provenance/Dataset{i}] (1973-2024; Quarterly; OECD Terms and Conditions)"
+        for i in range(30)
+    ]
+    assert " more" not in summary
     assert "`sources`" not in summary
 
 
-async def test_a_named_publisher_drops_the_headings_of_entries_past_its_dataset_lines() -> None:
-    """Entries past the line limit lose their sub-headings and count in the tail,
-    unless one names a superseded edition."""
-    body = _wide_catalogue(20)
+async def test_a_named_publisher_heads_each_entry_and_lists_all_its_datasets() -> None:
+    """Every entry keeps its sub-heading over all its datasets, and an entry naming a
+    superseded edition says so after them."""
+    body = _wide_catalogue(2)
     first = body["sources"][0]
-    hidden = {**first, "data_commons": {"id": "base", "label": "Base"}}
+    other = {**first, "data_commons": {"id": "base", "label": "Base"}}
     superseded = {
         **first,
         "data_commons": {"id": "older", "label": "Older"},
         "exclusions": [{"ref": "provenance/Old", "reason": "superseded_by_dfo"}],
     }
-    body["sources"] += [hidden, superseded]
+    body["sources"] += [other, superseded]
     ref = first["source"]["ref"]
 
     summary = (await _named_documents(_serving(body), _publisher(ref, "Wide")))[ref]
 
-    assert f"## {first['source']['label']} [Base]" not in summary
-    assert f"## {first['source']['label']} [Older]" in summary
-    assert "served through DFO's own version instead." in summary
-    assert summary.endswith("- and 40 more.")
+    label = first["source"]["label"]
+    assert [line for line in summary.splitlines() if line.startswith("## ")] == [
+        f"## {label} [{first['data_commons']['label']}]",
+        f"## {label} [Base]",
+        f"## {label} [Older]",
+    ]
+    assert summary.count("- Dataset 1 [provenance/Dataset1]") == 3
+    assert summary.endswith(
+        "- 1 dataset from this publisher is served through DFO's own version instead."
+    )
+    assert " more" not in summary
 
 
 async def test_a_publisher_with_only_superseded_entries_says_dfo_serves_it_through_its_own_version() -> (

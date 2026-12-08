@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import jsonschema
 import pytest
-from common.mcp.refusal import REFUSAL_META_KEY, SERVICE_FAILURE, RetryMode
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.mcp.refusal import SERVICE_FAILURE, RetryMode, detail_sentence
 from data_mcp import server
 from data_mcp.refusals.codes import (
     ENTITY_CANDIDATE_CAP,
     RETRY_MODE_BY_CODE,
     TOOL_ARGUMENTS,
+    CeilingKind,
     ToolErrorCode,
 )
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
@@ -131,8 +134,10 @@ def test_correct_and_retry_message_names_the_alternatives() -> None:
             )
         ]
     )
-    assert "quarter" in refusal.message
-    assert "pick one of the listed alternatives" in refusal.message
+    assert refusal.message == (
+        "The quarter value asked for is not held. quarter takes year (Year), month (Month). "
+        'Call get_data again with one in scope.facets, e.g. {"quarter": {"ref": "year"}}.'
+    )
     assert refusal.fix["issues"][0]["alternatives"] == [
         {"ref": "year", "label": "Year"},
         {"ref": "month", "label": "Month"},
@@ -293,7 +298,7 @@ async def test_facet_not_available_keeps_the_axis_when_no_alternatives_exist() -
     # Search refuses an unmatched unit with no dataset or family in play, so the
     # message states the axis and the missing alternatives and nothing else.
     assert refusal.message == (
-        "Facet unavailable on ['unit'], and no alternative values were listed."
+        "The unit value asked for is not held. Because. No other value was listed."
     )
 
 
@@ -348,7 +353,10 @@ async def test_default_facet_undefined_relays_the_apis_refusal_without_a_cause_o
     assert refusal.fix["detail"] == "one or more facet axes could not be resolved"
     assert refusal.fix["retryable"] is False
     assert refusal.trace_id == "trace-1"
-    assert refusal.message == "The platform refused the requested data."
+    assert refusal.message == (
+        "The platform refused the requested data. One or more facet axes could not be resolved. "
+        "Repeating the request will not help."
+    )
 
 
 async def test_each_facet_issue_keeps_its_own_code_and_detail() -> None:
@@ -398,19 +406,34 @@ async def test_default_facet_undefined_asks_for_a_change_only_when_an_issue_list
 
 
 @pytest.mark.parametrize(
-    ("retryable", "mode"),
+    ("retryable", "alternatives", "mode", "said"),
     # `retryable` says whether the same request might succeed (apis
     # `dfo_platform/problem.py`), so `true` waits and repeats; it never asks for a change.
-    [(False, RetryMode.DO_NOT_RETRY), (True, RetryMode.RETRY_AFTER_DELAY)],
+    [
+        (False, [], RetryMode.DO_NOT_RETRY, "Repeating the request will not help."),
+        (True, [], RetryMode.RETRY_AFTER_DELAY, "wait a moment, then repeat it."),
+        (
+            False,
+            [{"ref": "USDollar", "label": "US Dollar"}],
+            RetryMode.CORRECT_AND_RETRY,
+            'scope.facets, e.g. {"unit": {"ref": "USDollar"}}.',
+        ),
+    ],
 )
-async def test_default_facet_undefined_takes_its_retry_mode_from_the_api(
-    retryable: bool, mode: RetryMode
+async def test_default_facet_undefined_takes_its_retry_mode_from_the_api_and_says_it(
+    retryable: bool, alternatives: list[dict[str, str]], mode: RetryMode, said: str
 ) -> None:
+    """The message states in words what the retry mode asks, since the model sees only
+    the message."""
     refusal = await _refusal_from(
-        422, code="default_facet_undefined", retryable=retryable, issues=[{"axis": "unit"}]
+        422,
+        code="default_facet_undefined",
+        retryable=retryable,
+        issues=[{"axis": "unit", "alternatives": alternatives}],
     )
     assert refusal.retry_mode is mode
     assert refusal.fix["retryable"] is retryable
+    assert refusal.message.endswith(said)
 
 
 async def test_over_ceiling_carries_detail_verbatim() -> None:
@@ -418,13 +441,33 @@ async def test_over_ceiling_carries_detail_verbatim() -> None:
     assert refusal.code == ToolErrorCode.OVER_CEILING
     assert refusal.fix == {"detail": "because", "ceiling_kind": "rows"}
     assert "None" not in refusal.message
-    assert "because" in refusal.message
+    assert "because" in refusal.message.casefold()
 
 
 def test_over_ceiling_message_and_fix_shape() -> None:
     refusal = ToolRefusal.over_ceiling(detail="5000 rows, 200 countries", ceiling_kind="rows")
     assert refusal.fix == {"detail": "5000 rows, 200 countries", "ceiling_kind": "rows"}
     assert "5000 rows, 200 countries" in refusal.message
+
+
+@pytest.mark.parametrize(
+    ("kind", "count", "cap", "lead"),
+    [
+        ("rows", 120000, 100000, "The request needs 120,000 rows, over the 100,000 one "),
+        ("requests", 40, None, "The request needs 40 requests to the data source: "),
+        ("bytes", None, None, "The request needs too many bytes: "),
+        ("member_cardinality", None, None, "The request needs too many member series: "),
+    ],
+)
+def test_over_ceiling_states_its_kind_count_and_cap_in_words(
+    kind: CeilingKind, count: int | None, cap: int | None, lead: str
+) -> None:
+    """The message states what the ceiling counts, and its count and cap as figures,
+    with no internal ceiling-kind name."""
+    refusal = ToolRefusal.over_ceiling(detail="because", ceiling_kind=kind, count=count, cap=cap)
+
+    assert refusal.message.startswith(lead)
+    assert f"({kind}" not in refusal.message
 
 
 @pytest.mark.parametrize(
@@ -443,7 +486,7 @@ async def test_over_ceiling_with_no_ceiling_kind_names_no_kind_whatever_its_deta
     )
     assert refusal.code == ToolErrorCode.OVER_CEILING
     assert refusal.fix == {"detail": detail}
-    assert refusal.message == f"Over the coverage ceiling: {detail}."
+    assert refusal.message == f"The request is too large to serve: {detail}."
 
 
 def test_over_ceiling_inserts_a_full_stop_between_detail_and_advice_when_missing() -> None:
@@ -845,7 +888,7 @@ async def test_request_invalid_without_a_pointer_still_names_the_detail() -> Non
         "problems": ["because"],
         "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
-    assert "because" in refusal.message
+    assert "because" in refusal.message.casefold()
 
 
 async def test_invalid_role_ref_maps_to_request_invalid_with_the_role() -> None:
@@ -917,8 +960,8 @@ async def test_definition_not_reproducible_maps_to_request_invalid_with_the_spec
         "accepted": list(TOOL_ARGUMENTS["get_data"]),
     }
     assert refusal.message == (
-        "The stored definition could not be rebuilt for this mint because it binds the "
-        "entity role(s) recipient, which the source no longer declares. Run search again "
+        "The stored definition cannot be rebuilt: at scope.entities.recipient, the source "
+        "no longer declares this role. Run search again "
         "without the role phrase and use the spec_id it returns. Or call get_data again "
         "with scope.entities, leaving out recipient."
     )
@@ -1192,19 +1235,19 @@ async def test_a_failed_operation_caused_by_upstream_version_changed_is_retried_
             "request_invalid",
             ToolErrorCode.REQUEST_INVALID,
             {"tool": "get_data", "accepted": list(TOOL_ARGUMENTS["get_data"])},
-            "The request was invalid: {detail}. Correct the argument and retry.",
+            "The request was invalid: {sentence} Correct the argument and retry.",
         ),
         (
             "invalid_role_ref",
             ToolErrorCode.REQUEST_INVALID,
             {"tool": "get_data", "accepted": list(TOOL_ARGUMENTS["get_data"])},
-            "The request was invalid: {detail}. Correct the argument and retry.",
+            "The request was invalid: {sentence} Correct the argument and retry.",
         ),
         (
             "role_incompatible",
             ToolErrorCode.REQUEST_INVALID,
             {"tool": "get_data", "accepted": list(TOOL_ARGUMENTS["get_data"])},
-            "The request was invalid: {detail}. Correct the argument and retry.",
+            "The request was invalid: {sentence} Correct the argument and retry.",
         ),
         (
             "capability_unavailable",
@@ -1242,7 +1285,7 @@ async def test_a_failed_operations_refusal_carries_the_operations_own_detail(
     assert refusal.upstream_code is None
     said = {"problems": [detail]} if code is ToolErrorCode.REQUEST_INVALID else {"detail": detail}
     assert refusal.fix == fix | said
-    assert refusal.message == message.format(detail=detail)
+    assert refusal.message == message.format(detail=detail, sentence=detail_sentence(detail))
 
 
 @pytest.mark.parametrize(
@@ -1356,12 +1399,13 @@ async def test_a_count_or_cap_that_is_not_an_integer_is_left_out(problem: str) -
     [
         (
             "facet_not_available",
-            "Facet unavailable on ['the requested axis'], and no alternative values were listed.",
+            "The facet value asked for is not held. Operation 'op_1' did not "
+            "complete successfully: facet_not_available. No other value was listed.",
         ),
         (
             "definition_not_reproducible",
-            "The stored definition could not be rebuilt for this mint because it binds an "
-            "entity role the source no longer declares. Run search again without the role "
+            "The stored definition cannot be rebuilt: at spec_id, the stored definition binds "
+            "an entity role the source no longer declares. Run search again without the role "
             "phrase and use the spec_id it returns.",
         ),
     ],
@@ -1843,45 +1887,31 @@ def test_operation_still_processing_words_each_last_reported_status() -> None:
         assert "same spec_id and scope" in each.message
 
 
-# 12. The refusal envelope rendered into `content` itself, for a client that shows the
-# model only `content` and never reads `structured_content`.
-def test_to_tool_result_appends_the_envelope_as_one_line_of_json_after_a_blank_line() -> None:
-    refusal = ToolRefusal.service_unavailable(service="dfo-apis", retry_after_s=3.0)
-
+# 12. A refusal's text is its message in prose; the envelope rides in `_meta`.
+@pytest.mark.parametrize(
+    ("refusal", "retry_after_s"),
+    [
+        (
+            ToolRefusal.service_unavailable(service="dfo-apis", retry_after_s=3.0),
+            {"retry_after_s": 3.0},
+        ),
+        (ToolRefusal.capability_unavailable(detail="graph is not deployed"), {}),
+    ],
+    ids=["wait", "no_wait"],
+)
+def test_to_tool_result_text_is_the_message_and_the_envelope_rides_in_meta(
+    refusal: ToolRefusal, retry_after_s: dict[str, float]
+) -> None:
     result = to_tool_result(refusal)
-    text = result.content[0].text  # type: ignore[union-attr]
-    message, _, envelope_line = text.partition("\n\n")
 
-    assert message == refusal.message
-    assert "\n" not in envelope_line
-    envelope = json.loads(envelope_line)
-    assert envelope == {
-        "code": "service_unavailable",
-        "retry_mode": "retry_after_delay",
+    assert [block.text for block in result.content] == [refusal.message]  # type: ignore[union-attr]
+    assert result.meta is not None
+    assert result.meta[REFUSAL_META_KEY] == {
+        "code": refusal.code.value,
+        "retry_mode": refusal.retry_mode.value,
         "fix": refusal.fix,
-        "retry_after_s": 3.0,
+        **retry_after_s,
     }
-
-
-def test_envelope_omits_retry_after_s_when_unset() -> None:
-    refusal = ToolRefusal.capability_unavailable(detail="graph is not deployed")
-
-    result = to_tool_result(refusal)
-    _, _, envelope_line = result.content[0].text.partition("\n\n")  # type: ignore[union-attr]
-
-    assert "retry_after_s" not in json.loads(envelope_line)
-
-
-def test_preamble_still_precedes_the_message_with_the_envelope_appended() -> None:
-    refusal = ToolRefusal.entity_not_found(role="country", query="Freedonia", near_matches=[])
-
-    result = to_tool_result(refusal, preamble="Described 3 of 4 dcids.")
-    text = result.content[0].text  # type: ignore[union-attr]
-
-    assert text.startswith("Described 3 of 4 dcids.\n\n")
-    _, message, envelope_line = text.split("\n\n")
-    assert message == refusal.message
-    assert json.loads(envelope_line)["code"] == "entity_not_found"
 
 
 # 13. A pin on the longest refusal text this server can produce, derived from the one
@@ -1942,29 +1972,63 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "default_facet_undefined": (
         "get_data",
-        {"issues": [], "detail": "d", "retryable": False, "spec_id": _SPEC},
+        {
+            "issues": [
+                FacetIssue(
+                    axis="unit",
+                    alternatives=[FacetAlternative(ref="USDollar", label="US dollars")],
+                    truncated=False,
+                    code="facet_not_available",
+                    detail="no rate table for this year",
+                )
+            ],
+            "detail": "the upstream detail",
+            "retryable": False,
+            "spec_id": _SPEC,
+            "entities": {"recipient": ["country/KEN"]},
+        },
     ),
-    "over_ceiling": ("get_data", {"detail": "d", "ceiling_kind": "rows", "count": 9, "cap": 5}),
-    "capability_unavailable": ("get_data", {"detail": "d", "option": "breakdown"}),
+    "over_ceiling": (
+        "get_data",
+        {"detail": "the upstream detail", "ceiling_kind": "rows", "count": 9, "cap": 5},
+    ),
+    "capability_unavailable": (
+        "get_data",
+        {"detail": "the upstream detail", "option": "breakdown"},
+    ),
     "upstream_version_changed": ("get_data", {"capability_version": "v2"}),
-    "entity_not_found": ("get_data", {"role": "recipient", "query": "q", "near_matches": ["a"]}),
+    "entity_not_found": (
+        "get_data",
+        {"role": "recipient", "query": "Freedonia", "near_matches": ["Fredonia"]},
+    ),
     "entity_ambiguous": (
         "get_data",
         {
             "role": "recipient",
-            "query": "q",
+            "query": "Freedonia",
             "candidates": [EntityCandidate(dcid="country/KEN", label="Kenya", type="Country")],
         },
     ),
     "upstream_error": (
         "get_data",
-        {"upstream_code": "x", "detail": "d", "retry_after_s": 1.0, "service_failure": True},
+        {
+            "upstream_code": "x_failed",
+            "detail": "the upstream detail",
+            "retry_after_s": 1.0,
+            "service_failure": True,
+        },
     ),
-    "upstream_response_unusable": ("search", {"detail": "d"}),
+    "upstream_response_unusable": ("search", {"detail": "the upstream detail"}),
     "service_unavailable": ("get_data", {"service": "dfo-apis", "retry_after_s": 1.0}),
     "definition_not_held": ("get_data", {"definition_id": _SPEC}),
-    "open_role_unavailable": ("get_data", {"pointer": "/identity/open_roles", "detail": "d"}),
-    "request_invalid": ("describe", {"tool": "describe", "pointer": "/ids/0", "detail": "d"}),
+    "open_role_unavailable": (
+        "get_data",
+        {"pointer": "/identity/open_roles", "detail": "the upstream detail"},
+    ),
+    "request_invalid": (
+        "describe",
+        {"tool": "describe", "pointer": "/ids/0", "detail": "the upstream detail"},
+    ),
     "spec_not_registered": (
         "export_data",
         {
@@ -1977,10 +2041,10 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "node_not_held": ("describe", {"dcids": ["country/ZZZ"]}),
     "frame_integrity_failed": (
         "get_data",
-        {"spec_id": _SPEC, "content_version": "cv_1", "reason": "r"},
+        {"spec_id": _SPEC, "content_version": "cv_1", "reason": "digest mismatch"},
     ),
-    "spec_not_exportable": ("get_data", {"detail": "d"}),
-    "rollup_not_summable": ("get_data", {"axes": ["stat_var"], "detail": "d"}),
+    "spec_not_exportable": ("get_data", {"detail": "the upstream detail"}),
+    "rollup_not_summable": ("get_data", {"axes": ["stat_var"], "detail": "the upstream detail"}),
     "operation_still_processing": (
         "get_data",
         {
@@ -2008,9 +2072,12 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "row_budget_full": ("get_data", {"requested": 10, "free": 1, "max_rows": 5}),
     "frame_ref_incomplete": ("export_data", {"argument": "frame_ref", "spec_id": "ops_1"}),
     "export_over_ceiling": ("export_data", {"export_format": "csv", "count": 9, "cap": 5}),
-    "allowance_exhausted": ("export_data", {"retry_after_s": 60.0, "detail": "d"}),
+    "allowance_exhausted": (
+        "export_data",
+        {"retry_after_s": 60.0, "detail": "the upstream detail"},
+    ),
     "provenance_unavailable": ("export_data", {"spec_id": _SPEC}),
-    "licence_not_redistributable": ("export_data", {"detail": "d"}),
+    "licence_not_redistributable": ("export_data", {"detail": "the upstream detail"}),
     "rendering_not_recorded": (
         "export_data",
         {"spec_id": _SPEC, "content_version": "cv_1", "options": ["currency"]},
@@ -2119,6 +2186,80 @@ async def test_tool_arguments_lists_each_tools_public_arguments() -> None:
     )
 
 
+# The fix keys whose values a model never sends: classifications, timings and the
+# tool's own name, which the call already states.
+_UNSENT_FIX_KEYS = frozenset(
+    {
+        "kind",
+        "next_step",
+        "tool",
+        "service",
+        "elapsed_s",
+        "waited_s",
+        "retryable",
+        "accepted",
+        "capability_version",
+        "last_status",
+        "pointer",
+        # An issue's own code, beside its detail.
+        "code",
+        # An echo of the entities the request named.
+        "entities",
+        # Written for the end user, whom Studio tells (`over_ceiling`'s, for one), or
+        # internal ids the message counts and leaves unnamed.
+        "remedy",
+        "members",
+    }
+)
+
+
+# The refusals whose `detail` is the engine's own account, kept for diagnosis, which the
+# message words for the user instead.
+_DIAGNOSTIC_DETAIL = frozenset({"rollup_not_summable"})
+
+
+def _fix_leaves(node: Any, key: str | None = None) -> Iterator[tuple[str | None, str]]:
+    """Each string or number in `node`, a fix, with the key it sits under, but under
+    `_UNSENT_FIX_KEYS`."""
+    if key in _UNSENT_FIX_KEYS:
+        return
+    if isinstance(node, Mapping):
+        for name, value in node.items():
+            yield from _fix_leaves(value, name)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _fix_leaves(value, key)
+    elif isinstance(node, (str, int, float)) and not isinstance(node, bool):
+        yield key, str(node)
+
+
+def _stated(leaf: str, message: str) -> bool:
+    """Whether `message` states `leaf`, case aside and a closing stop dropped. A
+    `problems` entry, `field: problem`, is stated when the field, dotted or as a JSON
+    Pointer, and the problem each are."""
+    text = message.casefold()
+    field, separator, problem = leaf.partition(": ")
+    if separator and " " not in field:
+        pointer = "/" + field.replace(".", "/")
+        named = field.casefold() in text or pointer.casefold() in text
+        return named and _stated(problem, message)
+    return leaf.rstrip(".").casefold() in text
+
+
+@pytest.mark.parametrize("sample", [*_FIX_SAMPLES, *_UPSTREAM_FIX_SAMPLES])
+def test_a_refusal_message_states_every_value_its_fix_holds(sample: str) -> None:
+    """A model that reads only a refusal's text still has every id and value its fix
+    gives to copy into the next call."""
+    _, refusal = _sampled_refusals()[sample]
+    fix = refusal.fix
+    if sample in _DIAGNOSTIC_DETAIL:
+        fix = {key: value for key, value in fix.items() if key != "detail"}
+
+    missing = [(key, leaf) for key, leaf in _fix_leaves(fix) if not _stated(leaf, refusal.message)]
+
+    assert missing == [], refusal.message
+
+
 # 14. `to_tool_result` passes the refusal's own fields, `capability_version` among them.
 @pytest.mark.parametrize(
     ("capability_version", "extra"),
@@ -2140,11 +2281,7 @@ def test_to_tool_result_carries_capability_version_in_structured_content_alone_a
         preamble="Resolved two of three.",
     )
 
-    assert result.content[0].text == (
-        "Resolved two of three.\n\nm\n\n"
-        '{"code":"service_unavailable","retry_mode":"retry_after_delay",'
-        '"fix":{},"retry_after_s":2.5}'
-    )
+    assert result.content[0].text == "Resolved two of three.\n\nm"
     assert result.structured_content == {
         "code": "service_unavailable",
         "retry_mode": "retry_after_delay",
@@ -2155,5 +2292,11 @@ def test_to_tool_result_carries_capability_version_in_structured_content_alone_a
         **extra,
     }
     assert result.meta == {
-        REFUSAL_META_KEY: {"code": "service_unavailable", "upstream_code": "u_1"}
+        REFUSAL_META_KEY: {
+            "code": "service_unavailable",
+            "upstream_code": "u_1",
+            "retry_mode": "retry_after_delay",
+            "fix": {},
+            "retry_after_s": 2.5,
+        }
     }

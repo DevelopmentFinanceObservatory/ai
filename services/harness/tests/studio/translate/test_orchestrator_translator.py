@@ -145,7 +145,7 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
             "text": "climate finance",
             "status": "chosen",
             "spec_id": "spec_c",
-            "warnings": [{"code": "retrieval_score_weak"}],
+            "departures": [{"code": "closest_match", "text": "This shows the closest."}],
             "asked_roles": ["recipient"],
             "fetch": {"summary": "12 observations"},
         }

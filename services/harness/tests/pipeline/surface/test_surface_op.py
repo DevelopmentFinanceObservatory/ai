@@ -29,6 +29,7 @@ _NAMED_CALLS = {"harness/cards/rolling/recipe_replay.py"}
 _POSITIONAL_CALLS = {
     "harness/pipeline/surface/vouched.py",
     "harness/public_mcp/ops/executor.py",
+    "model_view/capture.py",
     "planner_entry/record.py",
     "testkit/harness/data_mcp_definitions.py",
 }

@@ -16,10 +16,11 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
+from common.apis.held_back import HeldBack
 from common.mcp.refusal import RetryMode
 from common.mcp.skills import ordered_skill_ids
-from common.reading.held_note import held_fact_line, reached_runs
-from data_mcp.search.answer import source_codes
+from common.reading.held_note import held_fact_line, pertinent, reached_runs
+from data_mcp.search.answer import ambiguous_entities, source_codes
 from data_mcp.sources.render import (
     catalogue_tail,
     holding_question,
@@ -47,6 +48,15 @@ REFUSAL_ORIGIN_HARNESS = "harness"
 # vocabulary is info/warn/degraded. Anything unrecognised maps to "warn" --
 # an unknown severity reads as a caution.
 SEVERITY_TO_WIRE = {"info": "info", "warn": "warn", "warning": "warn", "degraded": "degraded"}
+
+# The codes of the warnings the harness adds to a Search part it reads as refused:
+# a `no_data` part with no nearest real spec, with Search's reason, and an
+# `unsupported` part, with Search's detail.
+NO_DATA_WARNING = "no_data"
+UNSUPPORTED_WARNING = "unsupported"
+# The codes of the warning the harness adds to a declined Search answer: Search's
+# reason, else the answer's kind.
+DECLINED_WARNING_CODES = frozenset({"out_of_scope", "requires_analysis", "declined"})
 
 
 class ResolverError(RuntimeError):
@@ -605,10 +615,9 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
     later resubmit of the reading, such as a chip's, posts again. Where what one
     posts is not readable they are none, with a warning logged, and
     `entity_groups_unreadable` is true, and that resubmit refuses. `held_back`
-    is each run of partial or projected years the read's window reaches,
-    served or left out, a served run ending where the window does
-    (`resolved.coverage.held_back`, `common.reading.held_note.reached_runs`), as JSON,
-    and is left out when there are none. These are keys
+    is each run of partial or projected years the read's window reaches and
+    the years asked bear on, served or left out, a served run ending where the
+    window does (`_held_runs`), as JSON, and is left out when there are none. These are keys
     `harness.cards.records.text.SearchReading.from_part` reads, and the
     orchestrator's search result shows the model none of them. The block's
     per-year counts (`resolved.headline.recent_years`) are left out, since a
@@ -621,7 +630,7 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
     facts = _wide_facts(spec)
     groups = readable_wire_groups(spec)
     coverage = resolved.get("coverage") or {}
-    held_back = [run.model_dump(mode="json") for run in reached_runs(coverage)]
+    held_back = [run.model_dump(mode="json") for run in _held_runs(spec)]
     return {
         "coverage_kind": coverage.get("kind"),
         "requested_window_kind": requested.get("kind") if isinstance(requested, Mapping) else None,
@@ -701,9 +710,12 @@ def _part_summary(envelope: dict[str, Any], part: dict[str, Any]) -> dict[str, A
     ):
         summary["resolved_sources"] = [mention.model_dump(mode="json") for mention in mentions]
     no_data = part.get("no_data") or {}
-    for key in ("category", "reason", "message"):
+    entities = ambiguous_entities(part)
+    for key in ("category", "reason") if entities else ("category", "reason", "message"):
         if value := no_data.get(key):
             summary[key] = value
+    if entities:
+        summary["ambiguous_entities"] = entities
     if no_data.get("reason") == "qualifier_not_bound":
         summary.update(_unapplied_phrases(no_data))
     if ambiguous := no_data.get("ambiguous_sources"):
@@ -727,14 +739,19 @@ def _part_summary(envelope: dict[str, Any], part: dict[str, Any]) -> dict[str, A
 
 
 def _held_lines(spec: Mapping[str, Any]) -> list[str]:
-    """One data line (`common.reading.held_note.held_fact_line`) per partial or
-    projected run the block's coverage states that its window reaches
-    (`common.reading.held_note.reached_runs`), served or left out. These are the lines
-    data-mcp's Search digest shows, without the line naming the `include` that
-    serves a run left out, since Studio's `fetch` sets `include` from the
-    user's words (`harness.tools.budgets.licensed_window`)."""
+    """One data line (`common.reading.held_note.held_fact_line`) per run `_held_runs`
+    keeps, served or left out: the lines data-mcp's Search digest shows."""
+    return [held_fact_line(run) for run in _held_runs(spec)]
+
+
+def _held_runs(spec: Mapping[str, Any]) -> list[HeldBack]:
+    """The partial or projected runs the block's coverage states that its window
+    reaches (`common.reading.held_note.reached_runs`) and that bear on the years
+    the identity's `requested_window` asked (`common.reading.held_note.pertinent`):
+    a run outside a closed range asked is left out."""
     coverage = (spec.get("resolved") or {}).get("coverage") or {}
-    return [held_fact_line(run) for run in reached_runs(coverage)]
+    requested = _identity(dict(spec)).get("requested_window")
+    return [run for run in reached_runs(coverage) if pertinent(run, requested)]
 
 
 def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
@@ -887,7 +904,7 @@ def _answer_kind_digest(
     }
     if kind == "catalogue":
         digest["status"] = None
-        shown, more = named_sources(envelope, documents, refused)
+        shown, rest = named_sources(envelope, documents, refused)
         if not shown:
             digest["reading"] = (
                 f"The question asked what data DFO holds.{named} {CATALOGUE_POINTER}"
@@ -895,19 +912,17 @@ def _answer_kind_digest(
             return digest
         holding = holding_sentence(shown)
         if holding:
-            reading = f"{holding} The question asked {holding_question(shown, more)}.{named}"
+            reading = f"{holding} The question asked {holding_question(shown, rest)}.{named}"
         else:
-            asking = holding_question(shown, more, subject="DFO")
+            asking = holding_question(shown, rest, subject="DFO")
             reading = f"The question asked {asking}.{named}"
-        reading += f" {catalogue_tail(shown, more, pointer=CATALOGUE_POINTER)}"
+        reading += f" {catalogue_tail(shown, rest, pointer=CATALOGUE_POINTER)}"
         digest["reading"] = reading
         digest["sources"] = shown
         return digest
     # A declined answer reads no documentation, so each source it names is unread.
-    sources, left = named_sources(envelope, {})
-    names = [name for name in (label, *(source["label"] for source in sources)) if name]
-    if left > 0:
-        names.append(f"{left} more the question named")
+    sources, rest = named_sources(envelope, {})
+    names = [name for name in (label, *(s["label"] for s in (*sources, *rest))) if name]
     named = f" It named {', '.join(names)}." if names else ""
     if reason == "out_of_scope":
         message = f"Search read this question as not about data DFO holds.{named}"
@@ -970,7 +985,7 @@ def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> 
             }
         warnings.append(
             {
-                "code": "no_data",
+                "code": NO_DATA_WARNING,
                 "severity": "warn",
                 "message": str(no_data.get("reason") or "the data is not available"),
             }
@@ -986,7 +1001,11 @@ def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> 
     unsupported = part.get("unsupported") or {}
     if unsupported.get("detail"):
         warnings.append(
-            {"code": "unsupported", "severity": "warn", "message": str(unsupported["detail"])}
+            {
+                "code": UNSUPPORTED_WARNING,
+                "severity": "warn",
+                "message": str(unsupported["detail"]),
+            }
         )
     return {
         "status": "unsupported",
@@ -1000,6 +1019,9 @@ def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> 
 
 __all__ = [
     "CATALOGUE_POINTER",
+    "DECLINED_WARNING_CODES",
+    "NO_DATA_WARNING",
+    "UNSUPPORTED_WARNING",
     "ResolverError",
     "chosen_part",
     "graph_envelope",

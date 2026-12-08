@@ -557,6 +557,52 @@ def test_a_no_data_part_summary_carries_the_message_when_search_gave_one() -> No
     assert stated["part_digests"][0]["message"] == message
 
 
+def test_an_ambiguous_part_summary_lists_each_entity_with_its_candidates_dcids() -> None:
+    """Search's message names Congo's candidates without the dcid a resend needs, so the
+    summary carries `ambiguous_entities` in its place."""
+    congo = {
+        "reason": "entity_ambiguous",
+        "category": "unresolved",
+        "message": '"Congo" matches more than one entity. Be more specific.',
+        "ambiguous_entities": [
+            {
+                "text": "Congo",
+                "candidates": [
+                    {"ref": "country/COD", "label": "Congo [DRC]", "kind": "country"},
+                    {"ref": "country/COG", "label": "Congo [Republic]", "kind": "country"},
+                ],
+            }
+        ],
+        "options": [
+            {
+                "mentions": ["Congo"],
+                "entity_choice": 0,
+                "data_query": {
+                    "parts": [{"entities": [{"text": "Congo", "role_text": "to", "dcid": ref}]}]
+                },
+            }
+            for ref in ("country/COD", "country/COG")
+        ],
+    }
+
+    summary = graph_envelope(
+        {"parts": [{"status": "no_data", "variable_text": "ODA", "no_data": congo}]}
+    )["part_digests"][0]
+
+    assert "message" not in summary
+    assert summary["reason"] == "entity_ambiguous"
+    assert summary["ambiguous_entities"] == [
+        {
+            "text": "Congo",
+            "role": "to",
+            "candidates": [
+                {"label": "Congo [DRC]", "dcid": "country/COD"},
+                {"label": "Congo [Republic]", "dcid": "country/COG"},
+            ],
+        }
+    ]
+
+
 def test_a_qualifier_not_bound_summary_names_the_phrases_and_the_flagged_match() -> None:
     """The orchestrator reads which phrases search could not apply, and what it
     found without them, from the summary alone."""
@@ -622,12 +668,13 @@ def test_a_part_summary_carries_the_departures_search_states() -> None:
 
 
 @pytest.mark.parametrize(
-    ("window", "served", "projected_served", "held"),
+    ("window", "served", "projected_served", "requested", "held"),
     [
         pytest.param(
             {"start_year": 2005, "end_year": 2010},
             False,
             False,
+            None,
             None,
             id="window-short-of-both",
         ),
@@ -635,6 +682,7 @@ def test_a_part_summary_carries_the_departures_search_states() -> None:
             {"start_year": 2024, "end_year": 2025},
             True,
             False,
+            None,
             [
                 "held: 2025 partial, 0.5% of 2024 value reported, served",
                 "held: 2026-2030 projected (World Bank IDS), left out",
@@ -642,9 +690,18 @@ def test_a_part_summary_carries_the_departures_search_states() -> None:
             id="served-partial-and-projections-left-out",
         ),
         pytest.param(
+            {"start_year": 2024, "end_year": 2025},
+            True,
+            False,
+            {"kind": "range", "start_year": 2024, "end_year": 2025},
+            ["held: 2025 partial, 0.5% of 2024 value reported, served"],
+            id="closed-range-drops-projections-after-it",
+        ),
+        pytest.param(
             {"start_year": 2020, "end_year": 2027},
             True,
             True,
+            None,
             [
                 "held: 2025 partial, 0.5% of 2024 value reported, served",
                 "held: 2026-2027 projected (World Bank IDS), served",
@@ -654,13 +711,18 @@ def test_a_part_summary_carries_the_departures_search_states() -> None:
     ],
 )
 def test_a_definite_part_summary_states_the_held_runs_its_window_reaches(
-    window: dict[str, int], served: bool, projected_served: bool, held: list[str] | None
+    window: dict[str, int],
+    served: bool,
+    projected_served: bool,
+    requested: dict[str, Any] | None,
+    held: list[str] | None,
 ) -> None:
     """Education aid asked for 2024 to 2028 reads CRS to 2025, a partly
     reported year the read serves: the summary the orchestrator reads says
     so as data lines, with no `include` line, since `fetch` sets `include`
-    itself. A window short of every run it left out states none."""
-    part = _definite("spec_a")
+    itself. A window short of every run it left out states none, and a closed
+    range asked states none it ends before."""
+    part = _definite("spec_a", identity={"requested_window": requested} if requested else None)
     part["spec"]["resolved"]["coverage"] = {
         "kind": "exact",
         "window": window,
@@ -1341,7 +1403,8 @@ def test_a_catalogue_answer_keeps_its_pointer_when_every_shown_read_succeeded() 
     held = ", ".join(f"Set {n}" for n in range(MAX_NAMED_SOURCES))
     assert digest["reading"].startswith(f"DFO holds {held}. ")
     assert digest["reading"].endswith(
-        f"The question named 2 more sources, not read here. {CATALOGUE_POINTER}"
+        "The question also named Set 8 [dc/d/Set8] and Set 9 [dc/d/Set9], not read here, "
+        f"so whether DFO holds them is unknown. {CATALOGUE_POINTER}"
     )
 
 
@@ -1377,7 +1440,7 @@ def test_a_catalogue_answer_does_not_call_a_refused_source_held() -> None:
     )
 
 
-def test_a_declined_answer_states_how_many_named_sources_it_leaves_out() -> None:
+def test_a_declined_answer_names_every_source_the_question_named() -> None:
     sources = [
         {"ref": f"dc/d/Set{n}", "label": f"Set {n}", "kind": "dataset"}
         for n in range(MAX_NAMED_SOURCES + 3)
@@ -1387,7 +1450,8 @@ def test_a_declined_answer_states_how_many_named_sources_it_leaves_out() -> None
         {"kind": "declined", "reason": "out_of_scope", "scope": {"sources": sources}}
     )
 
-    assert digest["warnings"][-1]["message"].endswith(", 3 more the question named.")
+    named = ", ".join(f"Set {n}" for n in range(MAX_NAMED_SOURCES + 3))
+    assert digest["warnings"][-1]["message"].endswith(f" It named {named}.")
     assert len(digest["sources"]) == MAX_NAMED_SOURCES
 
 

@@ -274,7 +274,7 @@ async def test_an_unhashable_sibling_is_skipped_and_named_nowhere_in_the_answer(
 
 
 async def test_elected_stat_vars_are_neither_named_to_the_caller_nor_stored() -> None:
-    """The digest counts them and names none; the store holds the identity alone."""
+    """The digest names none; the store holds the identity alone."""
     definition = _valid_definition("definite-elected")
     spec = _with_elected(
         {**_spec(spec_id=definition["spec_id"]), "definition": definition},
@@ -289,7 +289,6 @@ async def test_elected_stat_vars_are_neither_named_to_the_caller_nor_stored() ->
 
     assert result.is_error is False
     assert store.written == [_stored(definition)]
-    assert "2 StatVars" in text_of(result)
     assert "Count_Person_" not in text_of(result)
     assert result.structured_content is not None
     assert "Count_Person_" not in json.dumps(result.structured_content)

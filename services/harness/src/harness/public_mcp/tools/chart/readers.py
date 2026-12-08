@@ -17,7 +17,7 @@ from harness.cards.charts.rows import FrameUnread
 from harness.cards.rolling.cards import CardWithheld, ClosedWindow
 from harness.pipeline.contracts import HarnessCode
 from harness.public_mcp.ops.executor import OpExecutor, OpResult
-from harness.public_mcp.ops.refusals import narrowed
+from harness.public_mcp.ops.refusals import narrowed, retry_sentence
 from harness.public_mcp.tools.chart.words import READS_RETRY_S, ChartRefusalError
 
 logger = logging.getLogger(__name__)
@@ -141,8 +141,8 @@ def reads_out_of_time(retry_after_s: float = READS_RETRY_S) -> ChartRefusalError
     after `retry_after_s`."""
     return ChartRefusalError(
         "service_unavailable",
-        "The chart's reads of its frame did not end before the write. Repeat the call "
-        "after retry_after_s.",
+        "The chart's reads of its frame did not end before the write. "
+        + retry_sentence(RetryMode.RETRY_AFTER_DELAY, retry_after_s),
         {},
         retry_mode=RetryMode.RETRY_AFTER_DELAY,
         retry_after_s=retry_after_s,

@@ -7,6 +7,8 @@ import typing
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping, Sequence
 
+from common.mcp.echoed_text import quoted_value
+
 from harness.cards.plan_card.sentence_tables import DECLINE_REASONS
 from harness.pipeline.compilation.shapes import breakdown_level
 from harness.pipeline.evidence.entities import open_axes_for
@@ -1205,7 +1207,7 @@ def _sentence_share_of(requirement: ShareOfRequirement, plan: Plan) -> str:
     ):
         return (
             f"Share of {measure} {shape}, divided by {total} of {divisor} "
-            f'over the rows "{_label(narrowing, plan)}" keeps.'
+            f"over the rows {quoted_value(_label(narrowing, plan), cap=False)} keeps."
         )
     # A pooled share over a frame that names no place reads one level of it, which
     # the denominator's level filter keeps.

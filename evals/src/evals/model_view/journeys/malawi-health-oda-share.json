@@ -1,0 +1,58 @@
+{
+  "name": "malawi-health-oda-share",
+  "note": "One donor's share of health ODA to a country.",
+  "steps": [
+    {
+      "id": "search",
+      "tool": "search",
+      "args": {
+        "parts": [
+          {
+            "variable": "health ODA",
+            "entities": [
+              {
+                "text": "Malawi",
+                "role": "to"
+              }
+            ],
+            "time": "2022",
+            "open_roles": [
+              "donor"
+            ]
+          }
+        ],
+        "raw_query": "health ODA to Malawi by donor 2022"
+      }
+    },
+    {
+      "id": "data",
+      "tool": "get_data",
+      "args": {
+        "spec_id": "${search.spec_id}",
+        "goal": "Health ODA to Malawi by donor in 2022"
+      },
+      "note": "The first spec_id the search digest lists."
+    },
+    {
+      "id": "steps",
+      "tool": "run_steps",
+      "args": {
+        "steps": [
+          {
+            "id": "share",
+            "op": "share_of_total",
+            "args": {
+              "frame_ref": "${data.frame}",
+              "part": {
+                "financingProvider": "country/USA"
+              },
+              "over": "financingProvider"
+            }
+          }
+        ],
+        "goal": "The United States' share of health ODA to Malawi in 2022"
+      },
+      "note": "The part is the United States, a donor the frame holds; the journey asks for one donor's share."
+    }
+  ]
+}

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.agents.planner.reads import source_reads as planner_source_reads
 from harness.agents.planner.submit.alignment.pins import Unpinned
 from harness.pipeline.surface.tool_surface import ToolCallResult

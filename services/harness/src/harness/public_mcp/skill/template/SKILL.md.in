@@ -1,6 +1,6 @@
 # Using the Development Finance Observatory
 
-The Development Finance Observatory (DFO) serves aid, debt, investment and economic data from the OECD, World Bank, IMF and others. Rows stay on the server. Every tool answers with a digest: a short text naming what was found, its coverage, units, statistics and source, and the handle the next call takes.
+The Development Finance Observatory (DFO) serves aid, debt, investment and economic data from the OECD, World Bank, IMF and others. Rows stay on the server. Every tool answers with a digest: a short text naming what was found, its coverage, units, figures and source, and the ids the next call takes.
 
 The server lists seven tools:
 
@@ -18,18 +18,18 @@ The server lists seven tools:
 
 ## From question to cited figure
 
-1. `search` with the user's own words, one part per measure. It returns a `spec_id` per answer, or candidates to choose from, and names the source skills that apply.
-2. Read the search digest: its sentence says what the spec measures, and the `Scope choice` lines say which default it took.
+1. `search` with the user's own words, one part per measure. It returns a `spec_id` per answer, or candidates to choose from, and names the source skills that apply. To list every member of a side one by one ("by donor", "which countries"), leave that side out of `entities` and add its role to `open_roles`.
+2. Read the search digest: its sentence says what the spec measures, and each `Also published, in place of …` line names another option the source publishes.
 3. `get_data` on each `spec_id`. Its digest gives coverage, statistics, held-back years, the source line and the frame: a `{spec_id, content_version}` pair.
 4. `run_steps` over those frames. `get_data` is a tool of its own and never a step: a plan reads frames a result already returned, and never fetches.
 5. `chart` a frame when a picture helps, as a tool or as a step.
-6. Answer with figures the digests printed, and cite the source line.
+6. Answer with figures a digest or chart summary printed, and cite the source line. To show values use `chart`, and for rows `export_data`.
 
 A question about the catalogue itself (what datasets exist, who publishes them, how far back) goes to `describe("sources")`.
 
 ## Identifiers
 
-Use only ids a result printed. A guessed dcid refuses `node_not_held`; a guessed argument name refuses `request_invalid`.
+Use only ids a result printed. A guessed dcid or argument name is refused.
 
 - `spec_id` (`spec_` and 32 hex characters) names a dataset definition from `search`. `get_data` with a changed `scope` mints a new definition under a new `spec_id`; use the one it returns.
 - A frame is the pair `{spec_id, content_version}`: `spec_` with `cv_` for a fetched frame, `ops_` with `ocv_` for an analysis result. Pass both halves. A bare `spec_` id in a plan refuses, since it would fetch; a bare `ops_` id names no frame.
@@ -39,30 +39,25 @@ Use only ids a result printed. A guessed dcid refuses `node_not_held`; a guessed
 
 ## Reading a digest
 
-- Totals against members. A named population ("all donors", "Africa") binds the source's published total, which the sum of its members does not equal. Where the source publishes no total, search reports `whole_total_unpublished` and returns the members. Say which one a figure is.
+- Totals against members. A named population ("all donors", "Africa") binds the source's published total, which the sum of its members does not equal. Where the source publishes no total, the search digest says so and returns the members, whose sum is the total. Say which one a figure is.
 - Group totals in a frame. A flow frame marks each provider and recipient as `party`, `residual` or `total` (such as DAC Countries Total) in `*_party_kind` columns. Where members sit beside a group total, `rank`, `aggregate` and `share_of` leave the total out and list it under exclusions.
-- Gross against net, bilateral against inclusive. `Scope choice measure_basis: net disbursements ... [measure_basis:gross]` means net is the default and gross exists; `Scope choice provider: bilateral flows ... [provider:inclusive]` means core contributions to multilateral agencies are out. Search again with the user's words for the other option in `variable` ("gross ODA", "ODA including imputed multilateral"). Name the basis in the reply.
-- Held-back years. Partial and projected years are left out by default, and a `held:` line names them. They are served when the user names those years or asks about projections, through `get_data` with a `scope.window` range carrying `"include": ["partial"]` or `["projected"]`.
+- Gross against net, bilateral against inclusive. `Also published, in place of net disbursements, current USD: gross disbursements, current USD.` means net is the default and gross exists; `Also published, in place of bilateral flows only: bilateral plus imputed multilateral aid.` means core contributions to multilateral agencies are out. Search again with the user's words for the other option in `variable` ("gross ODA", "ODA including imputed multilateral"). Name the basis in the reply.
+- Held-back years. Partial and projected years are left out by default, and the `get_data` digest names them with the `scope.window` that includes them. Include them only when the user names those years or asks about projections.
 - Measure breaks. "The measure changes between X and Y" on a `Components:` line means a change across those years compares two measures.
-- Units. Statistics are abbreviated (`125.4m` is 125.4 million) in the frame's unit, usually current US dollars. A share is in `Percent`: 5.3 means 5.3%. A relative growth is a fraction in `RelativeChange`: 0.316 means +31.6%, so a filter for a rise of 30% or more is `value >= 0.30`.
-- Place levels. A spec naming no place covers every level: world, regions, income groups, countries, subdivisions. `rank`, `aggregate` and `share_of` refuse `place_levels_mixed` there until `place_level` is set to a level the refusal's `fix` names, such as `"Country"`.
-- `Next:` lines name operations that fit the frame, with arguments filled. Each is a `run_steps` step: give it an `id` and send it, alone or in a plan. A `chart` call there can also go to the `chart` tool.
+- Units. Figures print with a scale word in the frame's unit, usually current US dollars (`US$845.5 million`). A share, and a growth rate the source publishes, is in per cent: 5.3 means 5.3%. A `growth` step prints its rates in per cent but holds them as fractions (`RelativeChange`): +31.6% is 0.316, so a filter for a rise of 30% or more is `{"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 0.30}`.
+- Place levels. A spec naming no place covers every level: world, regions, income groups, countries, subdivisions. `rank`, `aggregate` and `share_of` refuse there until `place_level` is set to a level the refusal names, such as `"Country"`.
+- `Next:` lines name operations that fit the frame. One written as a call has its arguments filled: `growth(window_start="2015", …)` is the `run_steps` step `{"id": "g", "op": "growth", "args": {"window_start": "2015", …}}`, sent alone or in a plan. Ops after `also:` fit too but need their arguments. A `chart` there can also go to the `chart` tool.
 
 ## Refusals
 
-A refusal carries `code`, `retry_mode` and `fix`; `fix.problems` names each fault with its field.
+A refusal says what failed and the call to send next, with any id to copy. Where it lists candidates, the user chooses, and the next call sends the chosen one's id.
 
-- `correct_and_retry`: change the call as `fix` says and send it again.
-- `retry_after_delay`: wait `retry_after_s`, then send the same call. `operation_still_processing` means a build is running.
-- `refresh_then_retry`: fetch the frame again and use the new pair.
-- `do_not_retry`: take another route or tell the user.
-- `entity_ambiguous` and `source_ambiguous` list candidates; the user chooses, and the next call sends that candidate's `dcid` or `ref`.
-- `steps_invalid`: the plan ran nothing. Fix every problem it lists and send the whole plan again.
-- A `run_steps` error is retried by resending only the steps `fix.resend` lists, each corrected by its own entry's `retry_mode` and `fix`, with the handles in `completed` in place of the ids of finished steps not resent. `return` keeps only resent ids; drop it when none of its ids is resent. Wait for the longest `retry_after_s` first. Steps left out of `fix.resend` need your judgement: a step marked `may_have_written` may have made its chart already, and one marked `may_have_patched` needs its component read before any further edit.
+- A plan that was not run lists every problem by step and field. Fix them all and send the whole plan again.
+- A plan with a failed step gives one line per step that did not finish and closes with the steps to resend. Send those alone, corrected as their lines say, with each finished step's frame, printed on its line, in place of its id. Keep in `return` only resent ids, or leave it out. A step not resent says why on its line: one whose chart may already exist is not sent again.
 
 ## Citing
 
-A figure in a reply names its measure, basis and unit, its years, and the source line from the `get_data` digest, such as "Source: OECD DAC2A (2026), via the Development Finance Observatory; latest period 2024." A derived figure cites the frames it came from. Quote only numbers a digest or a chart's table printed. `export_data` with `bundle: true` adds a README and `CITATION.cff`.
+A figure in a reply names its measure, basis and unit, its years, and the source line from the `get_data` digest, such as "Source: OECD DAC2A (2026), via the Development Finance Observatory; latest period 2024." A derived figure cites the frames it came from. Quote only numbers a digest or chart summary printed. `export_data` with `bundle: true` adds a README and `CITATION.cff`.
 
 ## Source skills
 

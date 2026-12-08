@@ -2,15 +2,17 @@
 
 `search` names the skills that apply to its results, by id and description.
 `get_skill` loads one through `data_mcp.skills.client`: the first page of
-`SKILL.md` verbatim, front matter included, then the skill's other files with
-their sizes and the call that reads one, and one `resource_link` block per
-file. Structured content is the skill's SEP-2640 entry: `uri`, `frontmatter`,
-and `resources` as the full manifest of `uri`, `digest` and `size`; a skill whose
-entry FastMCP refuses (`skill_entry` raises `UnreadableSkillEntryError`) returns the same
-text and links with no structured content.
+`SKILL.md` verbatim from the end of its front matter, which `search` already
+gave as the skill's description, then the skill's other files with their sizes
+and the call that reads one. Structured content is the skill's SEP-2640 entry:
+`uri`, `frontmatter`, and `resources` as the full manifest of `uri`, `digest` and
+`size`; a skill whose entry FastMCP refuses (`skill_entry` raises
+`UnreadableSkillEntryError`) returns the same text with no structured content.
 
 With a `path` it reads one file through `read_skill_file`, by the bundle-relative
-path `SKILL.md` links it under, `SKILL.md` itself included. A file past 32,000
+path `SKILL.md` links it under, `SKILL.md` itself included, whose first page leaves
+its front matter out as the load does. Offsets count from the file's start, front
+matter included, so a page's closing line names the same call either way. A file past 32,000
 characters comes in pages: each page stops short of the end with a closing line
 naming the exact next call, carrying the file's digest, because the combined
 server strips structured content and the text is the whole surface there. A
@@ -28,7 +30,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastmcp.tools import ToolResult
-from mcp.types import ResourceLink, TextContent
+from mcp.types import TextContent
 from pydantic import Field
 
 from data_mcp.refusals.codes import ToolErrorCode
@@ -38,13 +40,13 @@ from data_mcp.skills.client import (
     SKILL_ID_MAX_CHARS,
     SKILL_MAIN_FILE,
     Skill,
-    SkillFile,
     SkillReadRefused,
     UnreadableSkillEntryError,
     check_digest,
     continuation_line,
     fetch_skill,
     fetch_skill_file,
+    frontmatter_block,
     offset_refusal,
     page_of,
     skill_entry,
@@ -69,20 +71,20 @@ def _files_block(skill: Skill) -> str:
     )
 
 
-def _resource_link(skill_id: str, file: SkillFile) -> ResourceLink:
-    return ResourceLink(
-        type="resource_link",
-        uri=skill_uri(skill_id, file.path),
-        name=file.path,
-        mime_type=file.media_type,
-        size=file.size,
-    )
+def _from_body(text: str, page_text: str, *, offset: int) -> str:
+    """`page_text`, the page of `text` at `offset`, less the front matter of `text`
+    when the page starts the file."""
+    block = frontmatter_block(text) if offset == 0 else None
+    if block is None:
+        return page_text
+    return page_text[len(block) + text.startswith("\ufeff") :].lstrip("\n")
 
 
 def _render(skill: Skill) -> str:
-    """The first page of `SKILL.md`, its closing line when it goes on, then the file list."""
+    """The first page of `SKILL.md` past its front matter, its closing line when it goes
+    on, then the file list."""
     page = page_of(skill.content_text, 0)
-    rendered = page.text
+    rendered = _from_body(skill.content_text, page.text, offset=0)
     if page.next_offset is not None:
         rendered = with_closing_line(
             rendered,
@@ -182,10 +184,7 @@ async def get_skill(
         entry = None
     log_skill_read(via="tool", kind="load", outcome="ok", skill_id=skill.id, path=SKILL_MAIN_FILE)
     return ToolResult(
-        content=[
-            TextContent(type="text", text=_render(skill)),
-            *(_resource_link(skill.id, file) for file in skill.other_files),
-        ],
+        content=[TextContent(type="text", text=_render(skill))],
         structured_content=entry,
         is_error=False,
     )
@@ -249,7 +248,7 @@ async def read_skill_file(
         return to_tool_result(refusal)
     log("ok", logged_id=file.skill_id, logged_path=file.path)
     page = page_of(text, offset)
-    rendered = page.text
+    rendered = _from_body(text, page.text, offset=offset) if path == SKILL_MAIN_FILE else page.text
     if page.next_offset is not None:
         rendered = with_closing_line(
             rendered,

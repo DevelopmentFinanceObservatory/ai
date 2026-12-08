@@ -7,6 +7,8 @@ from datetime import datetime
 from typing import Any, Literal, NamedTuple, cast
 
 from common.apis.held_back import HeldBack
+from common.mcp.echoed_text import quoted_value
+from common.mcp.warning_audience import for_model
 from common.reading.held_note import (
     NO_PROJECTIONS_NOTE,
     held_fact_line,
@@ -500,13 +502,10 @@ def measure_choice_text(
     return text if offered else ""
 
 
-# What marks a search part as a loose match: search's weak-score warning on a
-# reading search left as candidates, or its departure saying the answer shows
-# the closest measure it holds. Search attaches the weak-score warning to
-# `definite` readings too, and every recorded one bound the measure asked for
-# ("official development assistance" to gross ODA disbursements), so on a
-# `definite` reading the warning alone marks nothing.
-RETRIEVAL_SCORE_WEAK = "retrieval_score_weak"
+# What marks a search part as a loose match: its departure saying the answer
+# shows the closest measure it holds. Search's weak-score warning marks nothing:
+# on recorded searches a reading was wrong 4.5% of the time when it fired and
+# 4.8% when it did not.
 CLOSEST_MATCH = "closest_match"
 # What a loose match whose scope is the one place `Earth` lacks.
 _WORLDWIDE = "a worldwide total with no breakdown by country"
@@ -520,9 +519,8 @@ def loose_match_notes(
 ) -> list[str]:
     """One sentence for each spec_id the turn used as a loose match, on what its series covers and lacks.
 
-    A reading is a loose match when it carries a `closest_match` departure,
-    or `retrieval_score_weak` and is no `definite` reading. The turn used it
-    as `used_readings` reads it, a stated pin alignment moved onto a compile
+    A reading is a loose match when it carries a `closest_match` departure.
+    The turn used it as `used_readings` reads it, a stated pin alignment moved onto a compile
     (`PlanSource.aligned_from`) included: the looseness is the Search's that
     answered the user's words with that pin, and the compile moved only the
     input's basis or provider. The sentence
@@ -600,14 +598,11 @@ def used_readings(
 
 
 def _loose(reading: SearchReading) -> bool:
-    weak = reading.status != "definite" and any(
-        w.code == RETRIEVAL_SCORE_WEAK for w in reading.warnings
-    )
-    return weak or any(d.code == CLOSEST_MATCH for d in reading.departures)
+    return any(d.code == CLOSEST_MATCH for d in reading.departures)
 
 
 def _loose_match_note(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
-    asked = f' to "{reading.text}"' if reading.text else ""
+    asked = f" to {quoted_value(reading.text, cap=False)}" if reading.text else ""
     described = series_description(block) if block else None
     if described is not None:
         heading, byline = described
@@ -850,7 +845,7 @@ def part_name(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
     words = reading.text or reading.sentence
     scope = reading.scope
     if scope is None:
-        return f'"{words}"' if words else _unworded_name(block)
+        return quoted_value(words, cap=False) if words else _unworded_name(block)
     active = {choice.axis: choice.active for choice in scope.choices}
     stated = [*scope.entries, *(dropped.entry for dropped in scope.dropped_entries)]
     repinned = any(
@@ -862,7 +857,7 @@ def part_name(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
     )
     if repinned or contradicted:
         return _served_name(block) or reading.sentence or _unworded_name(block)
-    return f'"{words}"' if words else _unworded_name(block)
+    return quoted_value(words, cap=False) if words else _unworded_name(block)
 
 
 def _unworded_name(block: Mapping[str, Any] | None) -> str:
@@ -996,7 +991,11 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
     status = f"no data: {reading.refusal_code}" if reading.refusal_code else reading.status
     if reading.category:
         status += f" ({reading.category})"
-    head = f'{number}. "{reading.text}" {status}' if reading.text else f"{number}. {status}"
+    head = (
+        f"{number}. {quoted_value(reading.text, cap=False)} {status}"
+        if reading.text
+        else f"{number}. {status}"
+    )
     if reading.spec_id:
         head += f" {reading.spec_id}"
     if reading.origin != "search":
@@ -1137,7 +1136,9 @@ def _refusal_context(reading: SearchReading, *, detail: int) -> str:
 
 
 def _warning_codes(reading: SearchReading) -> str:
-    codes = dict.fromkeys(warning.code for warning in reading.warnings)
+    """The codes of `reading`'s warnings a model reads (`common.mcp.warning_audience`),
+    once each, a narrowing code marked `!`."""
+    codes = dict.fromkeys(warning.code for warning in for_model(reading.warnings))
     return ", ".join(("!" if code in NARROWING_WARNING_CODES else "") + code for code in codes)
 
 

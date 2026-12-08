@@ -392,12 +392,12 @@ _DEFINITE_6_WARNINGS: list[dict[str, Any]] = [
         "message": "coverage starts in 2016",
     },
     {
-        "code": "role_not_resolved",
+        "code": "role_text_not_recognised",
         "severity": "warning",
         "message": "role read as recipient by default",
     },
     {
-        "code": "unit_defaulted",
+        "code": "default_not_declared",
         "severity": "info",
         "message": "unit defaulted to current prices",
     },
@@ -407,12 +407,12 @@ _DEFINITE_6_WARNINGS: list[dict[str, Any]] = [
         "message": "coverage ends in 2022",
     },
     {
-        "code": "source_defaulted",
+        "code": "slot_defaulted",
         "severity": "info",
         "message": "source defaulted to broadest available",
     },
     {
-        "code": "role_not_resolved",
+        "code": "role_text_not_recognised",
         "severity": "warning",
         "message": "role read as provider by default",
     },
@@ -1047,7 +1047,7 @@ _UNSUPPORTED_CASES: list[CorpusCase] = [
             variable_text="malaria grants from France to Togo, source OECD DAC table 2a",
             part_warnings=[
                 {
-                    "code": "near_neighbor_ambiguous",
+                    "code": "time_window_defaulted",
                     "severity": "info",
                     "message": (
                         "an earlier variable-recall step compared two close candidate readings"
@@ -1099,7 +1099,7 @@ SENTENCE_PAIRS: list[SentencePair] = [
 # against this corpus:
 #
 #   definite:    4017 (definite_6_warned)                         -> 5700
-#   candidates:  1883 (candidates_6_skills_12, skills capped)     -> 2700
+#   candidates:  2628 (candidates_6_skills_12, all 12 skills)     -> 3700
 #   no_data:      407 (no_data_flagged)                           -> 600
 #   unsupported:  330 (unsupported_warnings_filtered)             -> 500
 #
@@ -1118,7 +1118,7 @@ SENTENCE_PAIRS: list[SentencePair] = [
 # to the next 50, that's 1100 and 350.
 BUDGETS: dict[str, StatusBudget] = {
     "definite": StatusBudget(ceiling=5700, marginal=1100),
-    "candidates": StatusBudget(ceiling=2700, marginal=350),
+    "candidates": StatusBudget(ceiling=3700, marginal=350),
     "no_data": StatusBudget(ceiling=600),
     "unsupported": StatusBudget(ceiling=500),
 }

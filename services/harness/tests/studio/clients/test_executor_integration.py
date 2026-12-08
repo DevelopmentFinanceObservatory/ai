@@ -29,6 +29,7 @@ from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.materialisation.stores.holder import get_store as get_frame_store
+from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.service.call_limit import CallDeadline
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.frames import register
@@ -108,7 +109,6 @@ from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn.slots.frames import frame_id_for, register_frames
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
-from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from testkit.env import clean_env
 
 from ...support.replay_support import FakeApis, data_mcp_client
@@ -651,7 +651,7 @@ async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_serv
     assert [step.step_id for step in outcome.steps] == ["health", "total", "health_share", "ranked"]
     rank_digest = outcome.steps[-1].digest
     # France's share of its own total, 0.75, in per cent.
-    assert "#1 donor=country/FRA: 75 [" in rank_digest
+    assert "\n  1. country/FRA: 75.0%\n" in rank_digest
 
 
 RANK_IDENTITY: dict[str, Any] = {
@@ -910,7 +910,7 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
     ]
     growth_digest = outcome.steps[-1].digest
     assert "1 place better" in growth_digest
-    assert "2 -> 1" in growth_digest
+    assert "(2nd to 1st)" in growth_digest
 
 
 TOP_DONOR_SPEC = "spec_" + "c" * 32
@@ -1112,8 +1112,10 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     }
     rank_step = outcome.steps[-1]
     assert rank_step.row_count == 3
-    assert "limit 3 (kept 3 of 6 ranked entities)" in rank_step.digest
-    assert "beyond_limit (ranked beyond the limit): 3 row(s)" in rank_step.digest
+    # The heading states the limit, so the rows ranked past it need no sentence of
+    # their own.
+    assert rank_step.digest.splitlines()[0] == "Top 3 of 6 donor values:"
+    assert "beyond" not in rank_step.digest
 
 
 APART_SPEC = "spec_" + "8" * 32
@@ -1611,7 +1613,7 @@ class _Platform:
             return self._result(await self._view(arguments["frame_ref"]))
         if tool == "describe_component":
             component_id = arguments["component_id"]
-            return self._result(
+            return self._component(
                 {
                     "component_id": component_id,
                     "revision": 1,
@@ -1627,9 +1629,21 @@ class _Platform:
         envelope = resolved_revision(
             stored["type"], component_id=component_id, frame_ref=stored["frame_ref"]
         )
-        return self._result(
+        return self._component(
             {"component_id": component_id, "revision": 1, "fact_summary": {}},
             meta={RESOLVED_PAYLOAD_META_KEY: envelope},
+        )
+
+    @staticmethod
+    def _component(
+        body: Mapping[str, Any], *, meta: dict[str, Any] | None = None
+    ) -> SimpleNamespace:
+        """A component reply as presentation-mcp answers one: `body` in `_meta` alone."""
+        return SimpleNamespace(
+            is_error=False,
+            structured_content=None,
+            content=[],
+            meta={**(meta or {}), COMPONENT_REPLY_META_KEY: dict(body)},
         )
 
     @staticmethod
@@ -2606,9 +2620,16 @@ class _ServedFramePlatform:
         )
         return SimpleNamespace(
             is_error=False,
-            structured_content={"component_id": "cmp_1", "revision": 1, "fact_summary": {}},
+            structured_content=None,
             content=[],
-            meta={RESOLVED_PAYLOAD_META_KEY: envelope},
+            meta={
+                RESOLVED_PAYLOAD_META_KEY: envelope,
+                COMPONENT_REPLY_META_KEY: {
+                    "component_id": "cmp_1",
+                    "revision": 1,
+                    "fact_summary": {},
+                },
+            },
         )
 
 
@@ -2720,7 +2741,7 @@ async def test_a_retrieval_that_ends_a_plan_is_described_and_drawn_on_dfo_apis_c
     # The digest the agent reads names the totals apis left out.
     (step,) = outcome.steps
     assert (
-        "Left out of the frame: 2 group totals on financingProvider (DACTotal, GroupOfSeven)"
+        "Left out of the frame: 2 group totals among providers (DACTotal and GroupOfSeven)"
         in step.digest
     )
     # data-mcp asked apis for the cut, with the kinds.

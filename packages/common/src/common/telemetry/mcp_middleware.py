@@ -10,8 +10,8 @@ has the mark, so an outside client cannot stamp a session on spans.
 
 `LangfuseToolIoMiddleware` puts the harness call's arguments and result on its SERVER
 span as the observation's input and output, on the same trust boundary. The exported
-values carry no component write token (`WRITE_TOKEN_KEY` is dropped at any depth and
-the line naming it is cut from text) and no `goal`, which only orders a digest's `Next:`
+values carry no component write token (`WRITE_TOKEN_KEY` is dropped at any depth; no
+child writes it in text) and no `goal`, which only orders a digest's `Next:`
 line and goes to Jev alone (`common.moves.jev`).
 
 This module imports fastmcp; `import common` and `common.telemetry.tracing` do not.
@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -31,13 +30,14 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
 
-from common.service.supplied_call import in_process_call, supplied_call_meta
-from common.telemetry.tracing import (
+from common.mcp.meta_keys import (
+    COMPONENT_REPLY_META_KEY,
     SESSION_META_KEY,
     TAGS_META_KEY,
     USER_META_KEY,
-    use_call_session,
 )
+from common.service.supplied_call import in_process_call, supplied_call_meta
+from common.telemetry.tracing import use_call_session
 from common.telemetry.uri_redaction import redact_uris
 
 logger = logging.getLogger(__name__)
@@ -52,11 +52,10 @@ IO_ATTRIBUTE_LIMIT = 16 * 1024
 TRUNCATION_MARKER = "...[truncated]"
 
 # The field presentation-mcp returns a component's write token under (top level in a
-# create's structured content), and the argument a revise sends it back as. The token is
-# a bearer secret granting revises of that component.
+# create's payload in `_meta`, `common.mcp.meta_keys.COMPONENT_REPLY_META_KEY`), and the
+# argument a revise sends it back as. The token is a bearer secret granting revises of
+# that component.
 WRITE_TOKEN_KEY = "write_token"
-
-_WRITE_TOKEN_LINE = re.compile(rf"\n?^{WRITE_TOKEN_KEY}: \S+[ \t]*$", re.MULTILINE)
 
 
 def from_harness() -> bool:
@@ -151,16 +150,15 @@ def _arguments_text(arguments: dict[str, Any] | None) -> str:
 
 
 def _result_text(result: ToolResult) -> str:
-    """The result's structured content as JSON, else its text blocks joined by newlines,
-    without the write token."""
+    """The result's structured content as JSON without the write token, else the
+    component payload presentation-mcp's write and describe replies carry in `_meta`
+    (`COMPONENT_REPLY_META_KEY`) likewise, else its text blocks joined by newlines."""
     if result.structured_content is not None:
         structured = _without_write_token(result.structured_content)
         return json.dumps(structured, ensure_ascii=False, default=str)
-    return "\n".join(
-        _WRITE_TOKEN_LINE.sub("", block.text)
-        for block in result.content
-        if isinstance(block, mt.TextContent)
-    )
+    if (reply := (result.meta or {}).get(COMPONENT_REPLY_META_KEY)) is not None:
+        return json.dumps(_without_write_token(reply), ensure_ascii=False, default=str)
+    return "\n".join(block.text for block in result.content if isinstance(block, mt.TextContent))
 
 
 def _exception_text(exc: Exception) -> str:

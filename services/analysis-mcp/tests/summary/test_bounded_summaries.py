@@ -30,7 +30,6 @@ from analysis_mcp.digest.rank import render_rank_digest
 from analysis_mcp.runner.client import _unread_summary
 from analysis_mcp.summary.checks import VerbSummary, result_facts
 from analysis_mcp.summary.models import AggregateFacts, Bounded, EntityRank, RankFacts, ShareOfFacts
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_client_contract.analysis_summary import (
     BOUNDED_MEMBER,
     CAP_STAMPS,
@@ -493,7 +492,7 @@ def test_a_bounded_list_offers_no_membership_test() -> None:
 
 
 def test_the_periods_one_side_alone_reports_are_read_as_the_summary_states_them() -> None:
-    """The periods-left-out line names `numerator_unmatched_periods` as stated, whatever
+    """The periods-left-out line counts `numerator_unmatched_periods` as stated, whatever
     the period lists beside it hold."""
     summary = _stamped(
         "share_of_keyed",
@@ -502,7 +501,7 @@ def test_the_periods_one_side_alone_reports_are_read_as_the_summary_states_them(
     )
     assert "1990" not in summary["bounded"]["numerator_periods"]
     digest = render_summary_digest(VerbSummary.parse(summary))
-    assert "only the numerator reports 1990, 1991, 1992, 1993, 1994 (9 total)" in digest
+    assert "Only the part has data for 9 years, so no figure is given there." in digest
 
 
 @pytest.mark.parametrize("entries", [5, 30], ids=["under the cap", "over the cap"])
@@ -789,11 +788,6 @@ def _passes_over_ranks(periods: int, *, partition_by: tuple[str, ...]) -> int:
         rank_by=("reporter",),
         partition_by=partition_by,
         result=counted,
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=ExecutionIdentity(
-            engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
-        ),
     )
     return _CountedRanks.passes
 

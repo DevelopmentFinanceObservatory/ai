@@ -41,12 +41,8 @@ from typing import Any, Literal, Protocol
 
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS
 from common.apis.move_facts import MoveFacts
-from common.mcp.refusal import (
-    REFUSAL_META_KEY,
-    RetryMode,
-    envelope_in_text,
-    log_unexpected_error,
-)
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.mcp.refusal import RetryMode, log_unexpected_error
 from common.moves.rules import frame_moves
 from fastmcp import FastMCP
 from fastmcp.exceptions import ValidationError
@@ -114,9 +110,9 @@ class OpResult:
         structured_content: The `structuredContent` a success carried, such as an MCP
             App view's layout.
         expansion: The child tools the op ran, in the order it ran them.
-        warnings: The caveats a success states: an analysis verb's structured
-            `warnings` (`op_result`), and a chart's caveats on the card it wrote
-            (`harness.public_mcp.tools.chart.run.card_warnings`).
+        warnings: The caveats on the card a chart wrote
+            (`harness.public_mcp.tools.chart.run.card_warnings`). An analysis verb's
+            caveats reach a step line through `RESULT_CAVEATS_META_KEY` in `meta`.
         component: The `{component_id, write_token}` handle of the component a chart
             wrote or left as it was, `None` for any other op.
     """
@@ -267,16 +263,15 @@ def op_result(op: str, result: ToolResult) -> OpResult:
     """`result`, a child tool's answer to the call `op` sent, as an `OpResult` whose
     `expansion` is `(op,)`. A success's frame is the pair an analysis verb's
     `structuredContent` names (`_frame_of`). A refusal is narrowed to a `ChildRefusal`
-    from its envelope (`_child_envelope`) and the `upstream_code` its `_meta` states; the
-    rest of it, text, blocks and `_meta`, is dropped here."""
+    from the envelope its `_meta` states (`_child_envelope`); the rest of it, text,
+    blocks and `_meta`, is dropped here."""
     if result.is_error:
         stated = (result.meta or {}).get(REFUSAL_META_KEY) or {}
         envelope = _child_envelope(result)
-        upstream_code = stated.get("upstream_code", envelope.get("upstream_code"))
         child = narrowed(
             op,
             envelope,
-            upstream_code=upstream_code,
+            upstream_code=envelope.get("upstream_code"),
             limit_name=stated.get("limit_name"),
             detail=stated.get("detail"),
         )
@@ -288,49 +283,23 @@ def op_result(op: str, result: ToolResult) -> OpResult:
         meta=result.meta,
         structured_content=result.structured_content,
         expansion=(op,),
-        warnings=_stated_warnings(result.structured_content),
-    )
-
-
-def _stated_warnings(structured: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
-    """The codes of the `warnings` a child's `structuredContent` states, as an analysis
-    verb's answer states them."""
-    stated = (structured or {}).get("warnings")
-    if not isinstance(stated, list):
-        return ()
-    return tuple(
-        OpWarning(code=str(warning["code"]))
-        for warning in stated
-        if isinstance(warning, Mapping) and "code" in warning
     )
 
 
 def _child_envelope(result: ToolResult) -> dict[str, Any]:
-    """The refusal envelope of `result`, a child's refusal: its `structuredContent`
-    when that is the envelope, else the envelope line its refusal text ends with
-    (`common.mcp.refusal.refusal_text`). presentation-mcp answers a client that draws views,
-    or may, with a notice view in `structuredContent` and the envelope in the text
-    alone. The code is the one `_meta` carries under `REFUSAL_META_KEY`, which every
-    child's refusal states."""
-    structured = result.structured_content
-    if isinstance(structured, dict) and "code" in structured and "retry_mode" in structured:
-        envelope = dict(structured)
-    else:
-        envelope = _text_envelope(result.content) or {}
+    """The refusal envelope of `result`, a child's refusal, as every child's refusal
+    states it in `_meta` under `REFUSAL_META_KEY`
+    (`common.mcp.refusal_result.refusal_result`), whatever its `structuredContent`
+    holds."""
     stated = (result.meta or {}).get(REFUSAL_META_KEY) or {}
-    if stated.get("code"):
-        envelope["code"] = stated["code"]
-    envelope.setdefault("code", "internal_error")
+    envelope = {
+        key: stated[key]
+        for key in ("code", "retry_mode", "fix", "retry_after_s", "upstream_code")
+        if key in stated
+    }
+    if not envelope.get("code"):
+        envelope["code"] = "internal_error"
     return envelope
-
-
-def _text_envelope(content: Sequence[ContentBlock]) -> dict[str, Any] | None:
-    """The envelope line the last refusal text in `content` ends with, `None` when no
-    block ends with one."""
-    for block in reversed(content):
-        if isinstance(block, TextContent) and (line := envelope_in_text(block.text)) is not None:
-            return line
-    return None
 
 
 def verb_handler(verb: str) -> OpHandler:

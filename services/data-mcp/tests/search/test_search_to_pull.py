@@ -2,8 +2,8 @@
 
 One `Client(mcp)` session, one `httpx2.MockTransport` handler routing by path,
 walking every step a real caller would: resolve a spec_id through `search`,
-mint it through `get_data`, then read the resource link `get_data`'s own
-result carries. Two distinct sentinel URLs prove the only one a caller can
+mint it through `get_data`, then read the artifact resource `get_data`'s own
+manifest names. Two distinct sentinel URLs prove the only one a caller can
 reach is the one minted at resource-read time.
 """
 
@@ -19,12 +19,13 @@ from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
-from mcp.types import ResourceLink
 from testkit.net import no_network  # noqa: F401 (imported for its autouse fixture)
 
 from ..support.get_data_tool import (
+    NODES_PATH,
     _identity_doc,
     _manifest_response,
+    not_held_nodes,
     stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
 )
 from ..support.upstream_client import SyncHandler, _client
@@ -89,6 +90,8 @@ def _routing_handler() -> SyncHandler:
             return httpx2.Response(200, json=mint_payload)
         if request.method == "GET" and request.url.path.startswith("/api/datasets/"):
             return httpx2.Response(200, json=snapshot_payload)
+        if request.method == "POST" and request.url.path == NODES_PATH:
+            return not_held_nodes(request)
         raise AssertionError(f"unexpected call to {request.method} {request.url.path}")
 
     return handler
@@ -126,10 +129,9 @@ async def test_no_signed_url_survives_the_full_search_to_pull_sequence() -> None
             assert _no_sentinel_anywhere(dumped_get_data_content)
             assert _no_sentinel_anywhere(dumped_get_data_structured)
 
-            resource_link = next(
-                block for block in get_data_result.content if isinstance(block, ResourceLink)
-            )
-            read_contents = await client.read_resource(str(resource_link.uri))
+            assert get_data_result.structured_content is not None
+            (artifact,) = get_data_result.structured_content["artifacts"]
+            read_contents = await client.read_resource(artifact["resource_uri"])
 
     doc = json.loads(read_contents[0].text)
     assert doc["url"].endswith(_RESOURCE_READ_SENTINEL)

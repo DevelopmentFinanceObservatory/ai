@@ -6,9 +6,11 @@ The registered tools (`verbs`) compute in dfo-apis' analysis runner.
 `run_on_runner` sends a validated op-spec as a one-node tree
 (`analysis_mcp.runner.tree.verb_tree`) and turns the runner's summary into the reply, its
 `VerbResult` and its digest (`digest.render_summary_digest`), whose breakdown
-cells, and place and party cells of the frame's role columns, read as their labels
+cells, and place and party cells, read as their labels
 (`common.reading.breakdown_labels`), read from the graph nodes of the cells the digest names
-(`digest.digest_cells`). A digest with no cell labelled is rendered once.
+(`digest.digest_cells`), whether a cell sits in the result's own role columns or in a
+parameter such as a compare's sides. A digest with no cell labelled is rendered once.
+A filter's digest lists its predicates in the caller's order (`in_callers_order`).
 
 On a public call (`rebuild_lost_frames`), a call or a replay refused with a code the same
 request can get past (`common.mcp.refusal.REPOST_RECOVERS_CODES`, the upstream refreshing under
@@ -46,6 +48,7 @@ from typing import TYPE_CHECKING, Any
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
+from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, RESULT_CAVEATS_META_KEY
 from common.mcp.refusal import REPOST_RECOVERS_CODES
 from common.moves.rules import moves_meta
 from common.reading.breakdown_labels import (
@@ -55,14 +58,17 @@ from common.reading.breakdown_labels import (
     label_cells,
 )
 from common.service.call_limit import current_call_deadline
+from common.service.supplied_call import in_process_call
+from common.telemetry.mcp_middleware import call_meta
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.digest.header import digest_cells, render_summary_digest
+from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import Pair, replay_derived, run_tree
-from analysis_mcp.runner.derived import read_graph_nodes
+from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
 from analysis_mcp.runner.tree import Tree, newest_ref, record_spec_reads, spec_root, verb_tree
 from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
@@ -276,7 +282,6 @@ async def run_on_runner(
     follows_tree: bool = False,
     rebuild_lost_frames: bool = False,
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
-    heading: str | None = None,
 ) -> ToolResult:
     """`_run_on_runner`, reading each frame's record lookup once for the call
     (`common.materialisation.records.record_verdict.lookups_for_call`), so a rebuild or a call sent again
@@ -290,7 +295,6 @@ async def run_on_runner(
             follows_tree=follows_tree,
             rebuild_lost_frames=rebuild_lost_frames,
             refine=refine,
-            heading=heading,
         )
 
 
@@ -303,7 +307,6 @@ async def _run_on_runner(
     follows_tree: bool,
     rebuild_lost_frames: bool,
     refine: Callable[[ToolRefusal], ToolRefusal] | None,
-    heading: str | None,
 ) -> ToolResult:
     """The reply every registered verb returns for `op_spec`, computed by the runner.
     A rolling call's `anchor_key` sends the roots of its anchor record beside the
@@ -316,9 +319,7 @@ async def _run_on_runner(
     upstream refreshed under is sent once more (see the module docstring). Without it,
     the runner's refusal is returned as it stands, and the harness decides whether to
     send the step again.
-    `refine`, when given, rewrites a runner refusal before it is returned. `heading`, when
-    given, opens the digest of a `sum_of` or `quotient_of` computed under another tool's
-    name.
+    `refine`, when given, rewrites a runner refusal before it is returned.
 
     `structured_content` is the summary's `VerbResult` fields and `content` the
     digest rendered from its facts. `_meta` names
@@ -399,7 +400,10 @@ async def _run_on_runner(
         if lost is not None and answer.lost_frames:
             return to_tool_result(answer.not_rebuilt())
         return to_tool_result(answer if refine is None else refine(answer))
-    digest, cells = digest_cells(answer, heading=heading)
+    answer = in_callers_order(answer, op_spec)
+    lists = _digest_lists()
+    with stating_caveats() as caveats, listing(lists):
+        digest, cells = digest_cells(answer)
     # The moves carry the digest as it stands before the labels and sentences, which Jev
     # reads.
     meta = _moves_meta(answer, digest=digest)
@@ -430,7 +434,8 @@ async def _run_on_runner(
         label_cells(
             cells,
             read_nodes=read_graph_nodes,
-            entity_columns=entity_role_columns(answer.role_keys or ()),
+            entity_columns=entity_role_columns(column for column, _ in cells),
+            expected=(DerivedUnread,),
             deadline_at=_label_deadline_at(),
         ),
         reserve_s=0.0,
@@ -438,7 +443,10 @@ async def _run_on_runner(
         what="reading the cell labels",
     )
     if labels.labels:
-        digest = render_summary_digest(answer, heading=heading, labels=labels, decided=True)
+        with stating_caveats() as caveats, listing(lists):
+            digest = render_summary_digest(answer, labels=labels, decided=True)
+    if caveats:
+        meta = {**(meta or {}), RESULT_CAVEATS_META_KEY: list(caveats)}
     content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
         content=content,
@@ -446,6 +454,47 @@ async def _run_on_runner(
         is_error=False,
         meta=meta,
     )
+
+
+def in_callers_order(answer: VerbSummary, op_spec: OpSpecVariant) -> VerbSummary:
+    """`answer` with a filter's predicates in the order the caller stated them, for the
+    digest alone. The runner states the canonical predicates, each `category_match`'s
+    values sorted (`analysis_mcp.opspec.identity`), which the frame's identity and every
+    cache keep; a heading listing "Germany, Gavi or IDA" in dcid order reads as a
+    reordering of what was asked. Each canonical predicate takes the place of the
+    caller's predicate on its kind and column, and a `category_match` the caller's order
+    of the same values; a predicate the caller's list does not match keeps its own."""
+    predicates = answer.parameters.get("predicates")
+    stated = getattr(op_spec, "predicates", None)
+    if not predicates or not stated:
+        return answer
+    asked = [predicate.model_dump(mode="json") for predicate in stated]
+
+    def place(predicate: Mapping[str, Any]) -> int:
+        key = (predicate.get("kind"), predicate.get("column"))
+        return next(
+            (at for at, own in enumerate(asked) if (own["kind"], own.get("column")) == key),
+            len(asked),
+        )
+
+    def values(predicate: Mapping[str, Any]) -> dict[str, Any]:
+        own = asked[at] if (at := place(predicate)) < len(asked) else None
+        held = predicate.get("values")
+        if own is None or not isinstance(held, list) or set(own.get("values", ())) != set(held):
+            return dict(predicate)
+        return {**predicate, "values": list(own["values"])}
+
+    ordered = [values(predicate) for predicate in sorted(predicates, key=place)]
+    return answer.model_copy(update={"parameters": {**answer.parameters, "predicates": ordered}})
+
+
+def _digest_lists() -> DigestLists | None:
+    """How the request asks the digest to print its lists: Studio's in-process verb
+    calls send `DIGEST_LISTS_META_KEY` (`harness.agents.host.surface.digest_lists_meta`);
+    `None` for any other call, which prints every list whole."""
+    if not in_process_call():
+        return None
+    return DigestLists.of((call_meta() or {}).get(DIGEST_LISTS_META_KEY))
 
 
 def _moves_meta(answer: VerbSummary, *, digest: str) -> dict[str, Any] | None:

@@ -1,0 +1,66 @@
+{
+  "name": "kenya-oda-donors",
+  "note": "The second screenshot session: net ODA to Kenya by provider in 2024, the top ten, and a ranked bar.",
+  "steps": [
+    {
+      "id": "search",
+      "tool": "search",
+      "args": {
+        "parts": [
+          {
+            "variable": "net ODA",
+            "entities": [
+              {
+                "text": "Kenya",
+                "role": "to"
+              }
+            ],
+            "time": "2024",
+            "open_roles": [
+              "provider"
+            ]
+          }
+        ],
+        "raw_query": "net ODA to Kenya by provider in 2024"
+      }
+    },
+    {
+      "id": "data",
+      "tool": "get_data",
+      "args": {
+        "spec_id": "${search.spec_id}",
+        "goal": "Net ODA to Kenya by provider in 2024"
+      },
+      "note": "The first spec_id the search digest lists."
+    },
+    {
+      "id": "steps",
+      "tool": "run_steps",
+      "args": {
+        "steps": [
+          {
+            "id": "top",
+            "op": "top_n",
+            "args": {
+              "frame_ref": "${data.frame}",
+              "by": "financingProvider",
+              "n": 10
+            }
+          }
+        ],
+        "goal": "The ten largest providers of net ODA to Kenya in 2024"
+      }
+    },
+    {
+      "id": "chart",
+      "tool": "chart",
+      "args": {
+        "frame_ref": "${steps.frames.top}",
+        "recipe": "ranked_bar",
+        "compare": "financingProvider",
+        "title": "Net ODA to Kenya by provider"
+      },
+      "note": "Draws the top_n step's frame, the chart the session drew after its ranking."
+    }
+  ]
+}

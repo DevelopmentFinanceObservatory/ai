@@ -9,7 +9,8 @@ from datetime import UTC, date, datetime
 from typing import Any, NamedTuple
 
 from common.apis.dcid import DCID_MAX_LENGTH, has_dot_segment, is_dcid
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import RetryMode, shape_mismatch_detail
+from common.reading.sentences import first_sentence
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict
@@ -34,9 +35,6 @@ _LEADING_DATE = re.compile(r"(?P<year>\d{4})-(?P<month>\d{2})(?:-(?P<day>\d{2}))
 CATALOGUE_ROUTE = "/api/graph/sources"
 _DOCUMENTATION_ROUTE = "/api/graph/documentation/{dcid}"
 
-# A dataset's description is cut to its first sentence in the catalogue, and
-# that sentence to this many characters, so the whole catalogue stays one tool result.
-CATALOGUE_DESCRIPTION_CAP = 240
 # One result, catalogue or documentation, stays under this many characters,
 # the same bound `get_skill` puts on a skill body. A catalogue over it drops
 # its description sentences first; anything still over is cut at a line break.
@@ -222,17 +220,6 @@ def refusal_from_upstream(exc: UpstreamError, ref: str | None) -> ToolResult:
     return to_tool_result(refusal)
 
 
-def first_sentence(text: str, cap: int) -> str:
-    """`text` up to its first sentence end, then cut to `cap` characters."""
-    flat = " ".join(text.split())
-    ends = [at for at in (flat.find(end) for end in (". ", "! ", "? ")) if at != -1]
-    if ends:
-        flat = flat[: min(ends) + 1]
-    if len(flat) <= cap:
-        return flat
-    return flat[: cap - 1].rstrip() + "…"
-
-
 def facts(*values: str | None) -> str:
     """The stated facts of `values`, joined; `""` when none is stated."""
     stated = [value for value in values if value]
@@ -253,6 +240,11 @@ def bounded(content: str, *, what: str, cap: int = RESULT_CAP_CHARS) -> str:
     return f"{kept}\n[Cut to fit one result: {left} more lines of {what} left out.]"
 
 
+# The most words of a description's first sentence a line keeps, about 240 characters;
+# a run-on sentence past it is cut at a word with " ...", so no summary trips `bounded`.
+DESCRIPTION_WORDS = 40
+
+
 def dataset_line(dataset: _Dataset, *, with_description: bool) -> str:
     """`- label [ref] (years; cadence; licence)`, and `with_description` the
     first sentence of its description."""
@@ -261,7 +253,7 @@ def dataset_line(dataset: _Dataset, *, with_description: bool) -> str:
     if stated:
         line += f" ({stated})"
     if with_description and dataset.description:
-        line += f" -- {first_sentence(dataset.description, CATALOGUE_DESCRIPTION_CAP)}"
+        line += f" -- {first_sentence(dataset.description, cap=DESCRIPTION_WORDS)}"
     return line
 
 
@@ -270,10 +262,13 @@ def superseded_line(entry: CatalogueEntry) -> str | None:
     superseded = [x for x in entry.exclusions if x.reason == "superseded_by_dfo"]
     if not superseded:
         return None
-    return (
-        f"- {len(superseded)} dataset(s) from this publisher are served through DFO's "
-        "own version instead."
+    count = len(superseded)
+    held = (
+        "1 dataset from this publisher is"
+        if count == 1
+        else f"{count:,} datasets from this publisher are"
     )
+    return f"- {held} served through DFO's own version instead."
 
 
 def release_dates(licence: _License, *, today: date) -> str:
@@ -313,7 +308,7 @@ async def read_documentation(
     except ValueError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the source documentation did not match the shape this service expects: {exc}"
+                detail=shape_mismatch_detail("source documentation", exc, _Documentation)
             )
         )
 
@@ -330,10 +325,9 @@ class NamedSourceReads(NamedTuple):
 # The retry modes of a refusal that a retry may change; any other mode is final.
 _RETRYABLE_MODES = frozenset({RetryMode.RETRY_AFTER_DELAY, RetryMode.REFRESH_THEN_RETRY})
 
-# A named source's summary stays under this many characters, and a named
-# publisher's summary lists at most this many datasets; `sources` reads the rest.
-NAMED_SOURCE_CAP = 3_000
-_NAMED_DATASET_LINES = 20
+# A guard against runaway text in a named source's summary, not a list limit: the
+# live catalogue's largest publisher, the OECD, lists 16 datasets in 2,579 characters.
+NAMED_SOURCE_CAP = 6_000
 
 
 def named_scope_sources(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -398,7 +392,7 @@ def _documentation_summary(ref: str, doc: _Documentation, *, today: date) -> str
     if details.publisher:
         lines.append(f"Publisher: {details.publisher}.")
     if details.description:
-        lines.append(first_sentence(details.description, CATALOGUE_DESCRIPTION_CAP))
+        lines.append(first_sentence(details.description, cap=DESCRIPTION_WORDS))
     coverage = facts(scope.years_covered, scope.granularity, scope.currency)
     if scope.countries:
         coverage = facts(coverage, f"{len(scope.countries)} countries")
@@ -414,35 +408,27 @@ def _documentation_summary(ref: str, doc: _Documentation, *, today: date) -> str
 def publisher_summary(ref: str, label: str, entries: Sequence[CatalogueEntry]) -> str:
     """A named publisher's summary, under `NAMED_SOURCE_CAP`: a heading with its
     label, then one sub-heading per catalogue entry, with the data commons it
-    sits in, over that entry's dataset lines without descriptions. It lists at
-    most `_NAMED_DATASET_LINES` datasets and counts the rest. An entry past that
-    limit loses its sub-heading too, unless it names a superseded edition.
+    sits in, over that entry's dataset lines without descriptions: every dataset,
+    one short line each.
 
     When the entries hold no dataset but name superseded editions, only those
     lines follow the heading, which the digest reads as a holding served through
     DFO's own version. The summary is `""` when they hold neither. Like
     `_documentation_summary`, it names no tool."""
     lines: list[str] = []
-    listed = 0
-    total = sum(len(entry.datasets) for entry in entries)
-    if total == 0:
+    if not any(entry.datasets for entry in entries):
         superseded_only = [line for entry in entries if (line := superseded_line(entry))]
         if not superseded_only:
             return ""
         return "\n".join([f"# {label} [{ref}]", *superseded_only])
     for entry in entries:
         superseded = superseded_line(entry)
-        full = listed >= _NAMED_DATASET_LINES
-        if superseded is None and (full or not entry.datasets):
+        if superseded is None and not entry.datasets:
             continue
         lines.append(f"## {entry.source.label} [{entry.data_commons.label}]")
-        shown = entry.datasets[: _NAMED_DATASET_LINES - listed]
-        lines.extend(dataset_line(dataset, with_description=False) for dataset in shown)
-        listed += len(shown)
+        lines.extend(dataset_line(dataset, with_description=False) for dataset in entry.datasets)
         if superseded is not None:
             lines.append(superseded)
-    if total > listed:
-        lines.append(f"- and {total - listed} more.")
     return bounded(
         "\n".join(
             [

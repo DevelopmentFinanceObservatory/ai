@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from data_mcp.skills.client import frontmatter_block
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.public_mcp.catalogue import GLOSS, Catalogue, read_catalogue
@@ -178,8 +179,10 @@ async def test_mcp_advertises_and_serves_the_skill_beside_the_skills_api_ones(
         "skill://dfo/_manifest",
     ]
     assert not loaded.is_error
+    # `get_skill` reads past the front matter.
+    body = SKILL_MD[len(frontmatter_block(SKILL_MD) or "") :].lstrip("\n")
     assert other.content[0].text == (
-        f"{SKILL_MD}\n"
+        f"{body}\n"
         'Files in this skill; read one with get_skill(skill_id="oda-concepts", path=…):\n'
         f"- {SKILL_REFERENCE} ({len(SKILL_REFERENCE_MD.encode())} B)"
     )

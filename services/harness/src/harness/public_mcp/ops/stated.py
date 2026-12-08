@@ -51,9 +51,12 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from common.apis.move_facts import UNREAD_CODE, MoveFacts
-from common.mcp.echoed_text import truncate_value
+from common.mcp.echoed_text import quoted_value
+from common.reading.lists import joined
+from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
 from pydantic import JsonValue
 
+from harness.public_mcp.ops.refusals import row_of
 from harness.public_mcp.ops.roles import ROLE_WORDS
 
 type Verb = Literal["rank", "growth", "aggregate", "share_of"]
@@ -145,7 +148,7 @@ def menu(facts: MoveFacts) -> Menu:
     no_sums = _values_refusal(facts)
     if no_sums is None and facts.checked is not True:
         no_sums = PickRefusal(
-            code=SUM_UNSTATED, message="dfo-apis did not check which sums run over this frame."
+            code=SUM_UNSTATED, message="Which totals run over this frame was not checked."
         )
     if no_sums is None:
         entries.append(_sum("aggregate", (), facts.sum_all))
@@ -165,13 +168,23 @@ def resolve(word: str, columns: Sequence[str]) -> str | PickRefusal:
     for column in ROLE_WORDS.get(word.strip().lower(), ()):
         if column in columns:
             return column
-    listed = ", ".join(columns) if columns else "none"
+    named = [_column_words(column) for column in columns]
+    listed = f" Name {joined(named, conjunction='or')}." if columns else " This frame has none."
     return PickRefusal(
         code=ROLE_UNRESOLVED,
-        message=f"{truncate_value(word)!r} names none of the columns this frame's facts state a call over: "
-        f"{listed}.",
+        message=f"{quoted_value(word)} names none of the columns this call can be over." + listed,
         fix={"columns": list(columns)},
     )
+
+
+def _column_words(column: str) -> str:
+    """`column` as a model reads it: the noun of its role with the key it passes back,
+    such as "the provider (financingProvider)", else the key alone."""
+    if column == TIME_PERIOD:
+        return f"the period ({column})"
+    if (nouns := role_nouns(column)) != MEMBER_NOUNS:
+        return f"the {nouns[0]} ({column})"
+    return column
 
 
 def choose(
@@ -208,17 +221,13 @@ def choose(
     if not of_verb:
         if stated.no_sums is not None and verb in ("aggregate", "share_of"):
             return _no_sums(stated.no_sums, verb)
-        return _unstated(MOVE_UNSTATED, verb, f"dfo-apis states no {verb} for this frame.")
+        return _unstated(MOVE_UNSTATED, verb, _phrase(verb, ()))
     columns = _resolved(by, of_verb, verb=verb, place_level=place_level)
     if isinstance(columns, PickRefusal):
         return columns
-    over = f"{verb} over {', '.join(columns)}" if columns else verb
-    if verb == "aggregate":
-        over = f"sum grouped by {', '.join([*columns, TIME_PERIOD])}"
-        if len(columns) > 1:
-            return _unstated(
-                SUM_UNSTATED, verb, f"dfo-apis states no fact on whether a {over} runs."
-            )
+    over = _phrase(verb, columns)
+    if verb == "aggregate" and len(columns) > 1:
+        return _unstated(SUM_UNSTATED, verb, over)
     kept = [
         entry
         for entry in of_verb
@@ -231,12 +240,39 @@ def choose(
 
 
 def facts_unavailable(verb: Verb) -> PickRefusal:
-    """The refusal over a frame whose move facts cannot be read, naming `verb`."""
-    return _unstated(
-        "facts_unavailable",
-        verb,
-        "No move facts can be read for this frame, so no stated call can be picked.",
+    """The refusal over a frame whose move facts cannot be read, naming `verb`, the verb
+    to call directly, and where its arguments are listed. The macro prefixes its name."""
+    return PickRefusal(
+        code="facts_unavailable",
+        message=f"Which call to make cannot be worked out for this frame. {_direct(verb)}",
+        fix={"verb": verb},
     )
+
+
+def _direct(verb: Verb) -> str:
+    """The sentence sending a caller to `verb` itself, and to the listing of its
+    arguments."""
+    return f"Call {verb} directly; describe op:{verb} lists the arguments it takes."
+
+
+# What each verb computes, in words.
+_COMPUTES: dict[str, str] = {
+    "rank": "ranking",
+    "growth": "growth calculation",
+    "aggregate": "total",
+    "share_of": "share of the total",
+}
+
+
+def _phrase(verb: Verb, columns: Sequence[str]) -> str:
+    """What `verb` over `columns` computes, in words: a ranking of providers, a total by
+    recipient and period. An `aggregate` always groups by period (`time_period`), whose
+    grain the stated facts do not give, so it reads as "period"."""
+    if verb == "aggregate":
+        return f"total by {joined([*(role_nouns(c)[0] for c in columns), 'period'])}"
+    if not columns:
+        return _COMPUTES[verb]
+    return f"{_COMPUTES[verb]} of {joined([role_nouns(c)[1] for c in columns])}"
 
 
 def columns_of(verb: str, arguments: Mapping[str, object]) -> tuple[str, ...] | None:
@@ -325,21 +361,18 @@ def _picked(
         return PickRefusal(
             code=MOVE_UNSTATED,
             message=(
-                f"The {over} the frame's facts state runs over {span}, and the window named "
+                f"The {over} recorded for this frame runs over {span}, and the window named "
                 f"is not inside it{order}. Name calendar years inside it{order}, leave the "
                 f"window out, or call {verb} directly."
             ),
             fix={"verb": verb, **bounds},
         )
     if not kept:
-        if verb in ("rank", "growth"):
-            return _unstated(MOVE_UNSTATED, verb, f"dfo-apis states no {over} for this frame.")
-        return _unstated(SUM_UNSTATED, verb, f"dfo-apis states no fact on whether a {over} runs.")
+        code = MOVE_UNSTATED if verb in ("rank", "growth") else SUM_UNSTATED
+        return _unstated(code, verb, over)
     code = kept[0].code or UNREAD_CODE
     if code == UNREAD_CODE and verb in ("aggregate", "share_of"):
-        return _unstated(
-            SUM_UNSTATED, verb, f"dfo-apis states no fact on whether a {over} runs over this frame."
-        )
+        return _unstated(SUM_UNSTATED, verb, over)
     return _stated_refusal(code, verb=verb, over=over)
 
 
@@ -380,8 +413,8 @@ def _values_refusal(facts: MoveFacts) -> PickRefusal | None:
     if facts.additive_across_entities is None:
         return PickRefusal(
             code=SUM_UNSTATED,
-            message="dfo-apis states no fact on whether this frame's values add up across "
-            "entities.",
+            message="Whether this frame's values add up across its places and parties is not "
+            "recorded.",
         )
     measure = (
         facts.stat_vars,
@@ -394,23 +427,24 @@ def _values_refusal(facts: MoveFacts) -> PickRefusal | None:
     checks = (
         (
             facts.additive_across_entities is not True,
-            "This frame's values do not add up across entities, such as rates or shares, "
-            "so a total of them means nothing.",
+            "This frame's values do not add up across its places and parties, such as rates "
+            "or shares, so a total of them means nothing.",
         ),
         (any(fact is None for fact in measure), None),
         (
             facts.stat_vars != 1,
-            f"This frame holds {facts.stat_vars} StatVars, so a total across them adds "
+            f"This frame holds {facts.stat_vars} measures, so a total across them adds "
             "different measures.",
         ),
         (
             facts.units != 1,
-            f"This frame holds values in {facts.units} declared units, so a total of them "
-            "adds different units.",
+            f"This frame holds values in {facts.units} units, so a total of them adds "
+            "different units.",
         ),
         (
             facts.facets_uniform is not True,
-            "This frame mixes the values of a facet, so a total of them adds different measures.",
+            "This frame mixes values measured in different ways, so a total of them adds "
+            "different measures.",
         ),
         (
             facts.composed_unit is not False,
@@ -432,8 +466,7 @@ def _values_refusal(facts: MoveFacts) -> PickRefusal | None:
         if reason is None:
             return PickRefusal(
                 code=SUM_UNSTATED,
-                message="dfo-apis states no fact on whether this frame holds one measure "
-                "whose values add up.",
+                message="Whether this frame holds one measure whose values add up is not recorded.",
             )
         return PickRefusal(code=SUM_NOT_ADDITIVE, message=reason)
     return None
@@ -444,22 +477,39 @@ def _no_sums(refusal: PickRefusal, verb: Verb) -> PickRefusal:
     directly, and `sum_not_additive` names none, since no verb sums such values."""
     if refusal.code == SUM_NOT_ADDITIVE:
         return refusal
-    return _unstated(refusal.code, verb, refusal.message)
+    return PickRefusal(
+        code=refusal.code, message=f"{refusal.message} {_direct(verb)}", fix={"verb": verb}
+    )
 
 
 def _stated_refusal(code: str, *, verb: Verb, over: str) -> PickRefusal:
-    """A stated entry's own refusal `code`."""
-    fix: dict[str, Any] = {"verb": verb}
-    message = f"dfo-apis states that the {over} over this frame refuses {code}."
+    """A stated entry's own refusal `code`, worded as `verb`'s row words it, and naming
+    `verb` to call directly. A mix of place levels under a macro that takes
+    `place_level` asks for it."""
     if code == PLACE_LEVELS_MIXED and verb in ("rank", "aggregate"):
-        fix["argument"] = "place_level"
-        message += " Set place_level to keep one level of place."
-    return PickRefusal(code=code, message=message, fix=fix)
-
-
-def _unstated(code: str, verb: Verb, reason: str) -> PickRefusal:
+        return PickRefusal(
+            code=code,
+            message=(
+                f"A {over} over this frame would pool places or parties that contain one "
+                "another, such as a region and its countries. Set place_level to keep one "
+                f"level of place, or call {verb} directly."
+            ),
+            fix={"verb": verb, "argument": "place_level"},
+        )
+    row = row_of(verb, code, name=verb)
+    reason = "" if row is None else " " + row.worded(name=verb)
     return PickRefusal(
         code=code,
-        message=f"{reason} Call {verb} directly, where the call states what it computes.",
+        message=f"A {over} over this frame was refused.{reason} {_direct(verb)}",
+        fix={"verb": verb},
+    )
+
+
+def _unstated(code: str, verb: Verb, over: str) -> PickRefusal:
+    """The refusal of a macro whose `over`, what `verb` computes over this frame, has no
+    record of whether it runs: it names `verb` to call directly."""
+    return PickRefusal(
+        code=code,
+        message=f"Whether a {over} runs over this frame is not recorded. {_direct(verb)}",
         fix={"verb": verb},
     )
