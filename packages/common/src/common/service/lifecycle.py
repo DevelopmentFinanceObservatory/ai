@@ -33,8 +33,10 @@ from typing import Any, Final, Literal
 logger = logging.getLogger(__name__)
 
 # Seconds from the gate shutting to the end of the shutdown's last wait: the drain of
-# kept tasks, and each store's wait for its worker threads.
-SHUTDOWN_BUDGET_S: Final = 8.0
+# kept tasks, each store's wait for its worker threads, and every other wait a lifespan
+# bounds by `Lifecycle.deadline`. `harness.server.GRACEFUL_SHUTDOWN_S` adds up the
+# harness's shutdown against Cloud Run's 10 s.
+SHUTDOWN_BUDGET_S: Final = 7.5
 
 
 class Lifecycle:

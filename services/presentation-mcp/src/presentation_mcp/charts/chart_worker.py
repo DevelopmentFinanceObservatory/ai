@@ -45,6 +45,8 @@ from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any
 
+from common.service.lifecycle import LIFECYCLE
+
 from presentation_mcp.charts import chart_image
 
 logger = logging.getLogger(__name__)
@@ -112,8 +114,9 @@ class ChartWorker:
 
     async def stop(self) -> None:
         """Stop the worker: let it finish the render in hand and exit, for up
-        to `_STOP_WAIT_S`, then kill it. A render still waiting its turn gets
-        None."""
+        to `_STOP_WAIT_S` and no later than the process shutdown's deadline
+        (`common.service.lifecycle.LIFECYCLE.deadline`), then kill it. A render still
+        waiting its turn gets None."""
         lock, self._lock = self._lock, None
         if lock is None:
             return
@@ -123,7 +126,8 @@ class ChartWorker:
             # hand, and exits.
             with contextlib.suppress(OSError):
                 streams[1].write_eof()
-            await asyncio.to_thread(process.join, _STOP_WAIT_S)
+            left_s = LIFECYCLE.deadline() - asyncio.get_running_loop().time()
+            await asyncio.to_thread(process.join, max(min(_STOP_WAIT_S, left_s), 0))
             if process.is_alive():
                 process.kill()
                 await asyncio.to_thread(process.join)

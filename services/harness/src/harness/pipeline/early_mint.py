@@ -226,9 +226,18 @@ class EarlyMints:
 
     async def aclose(self) -> None:
         """Cancel every call still running, at shutdown, once the process lifecycle's
-        gate has shut, which refuses every later offer."""
-        tasks = list(self._tasks)
+        gate has shut, which refuses every later offer, and wait for them to unwind
+        until the shutdown's deadline (`LIFECYCLE.deadline`). A call still unwinding
+        then is left to end on its own, and logged at WARNING."""
+        tasks = [task for task in self._tasks if not task.done()]
         for task in tasks:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        if tasks:
+            left_s = LIFECYCLE.deadline() - asyncio.get_running_loop().time()
+            _, unwinding = await asyncio.wait(tasks, timeout=max(left_s, 0))
+            if unwinding:
+                logger.warning(
+                    "early mint: %d call(s) still unwinding at the shutdown deadline",
+                    len(unwinding),
+                )
         self._sets.clear()
