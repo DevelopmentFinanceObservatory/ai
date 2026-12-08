@@ -86,6 +86,56 @@ def test_frame_words(view: dict[str, Any], expected: str) -> None:
     assert frame_words(view) == expected
 
 
+_LABELS = {
+    _GDP: "Gross domestic product growth rate",
+    "country/KEN": "Kenya",
+    "dc/base/WorldDevelopmentIndicators": "World Development Indicators",
+}
+
+
+@pytest.mark.parametrize(
+    ("view", "expected"),
+    [
+        pytest.param(
+            {
+                "dimensions": [
+                    _dimension("stat_var", [_GDP]),
+                    _dimension("observationAbout", ["country/KEN"]),
+                    _dimension("provenance", ["dc/base/WorldDevelopmentIndicators"]),
+                ],
+                "period_grain": "year",
+                "coverage": ["2015", "2022"],
+                "labels": _LABELS,
+            },
+            "Yearly data, 2015 to 2022.\n"
+            f"stat_var: Gross domestic product growth rate ({_GDP})\n"
+            "observationAbout: Kenya\n"
+            "provenance: World Development Indicators (dc/base/WorldDevelopmentIndicators)\n"
+            "Pass an id in brackets to describe for what it means.",
+            id="structural: places by label, the measure and source with the id describe takes",
+        ),
+        pytest.param(
+            {
+                "dimension": "financingRecipient",
+                "values": ["country/COD", "country/COG", "country/KEN", "country/XXX"],
+                "total_count": 4,
+                "labels": {
+                    "country/COD": "Congo",
+                    "country/COG": "Congo",
+                    "country/KEN": "Kenya",
+                },
+            },
+            "financingRecipient: 4 values.\n- Congo (country/COD)\n- Congo (country/COG)\n"
+            "- Kenya\n- country/XXX\n"
+            "A step takes the id in brackets where two values share a label.",
+            id="one dimension: a shared label keeps its id, an unlabelled value prints its id",
+        ),
+    ],
+)
+def test_frame_words_print_labels_first(view: dict[str, Any], expected: str) -> None:
+    assert frame_words(view) == expected
+
+
 def test_a_view_the_words_cannot_read_still_returns_its_data(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
