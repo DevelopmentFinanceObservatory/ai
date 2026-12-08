@@ -480,6 +480,21 @@ def in_callers_order(answer: VerbSummary, op_spec: OpSpecVariant) -> VerbSummary
             if value is not None
         }
 
+    def rolling_offset(predicate: Mapping[str, Any]) -> tuple[Any, Any] | None:
+        reference = predicate.get("rolling") or predicate.get("value")
+        if not isinstance(reference, dict) or "offset" not in reference:
+            return None
+        return reference.get("anchor"), reference["offset"]
+
+    def same_rolling(predicate: Mapping[str, Any], own: Mapping[str, Any]) -> bool:
+        reference = rolling_offset(predicate)
+        return (
+            reference is not None
+            and (predicate.get("kind"), predicate.get("column"), predicate.get("op"))
+            == (own["kind"], own.get("column"), own.get("op"))
+            and reference == rolling_offset(own)
+        )
+
     def same_place(predicate: Mapping[str, Any], own: Mapping[str, Any]) -> bool:
         return (predicate.get("kind"), predicate.get("column")) == (own["kind"], own.get("column"))
 
@@ -487,6 +502,7 @@ def in_callers_order(answer: VerbSummary, op_spec: OpSpecVariant) -> VerbSummary
     places: dict[int, int] = {}
     for matches in (
         lambda predicate, own: held(predicate) == held(own),
+        same_rolling,
         same_place,
     ):
         for index, predicate in enumerate(predicates):
