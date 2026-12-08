@@ -6,11 +6,11 @@ Arguments, plan rules and worked plans for `run_steps`, with the calls before an
 
 `search` takes `parts`, one per measure, each in the user's words:
 
-- `variable`: what is measured. Gross, net, commitments or "including imputed multilateral" go here when the user said them.
+- `variable`: what is measured. Gross, net, commitments or "including imputed multilateral" go here when the user said them. A breakdown by a category is asked here with "by <category>" wording ("ODA by sector"), or by naming the role in `open_roles`.
 - `entities`: `{text, role?}` per place or party, `role` as spoken: `from`, `donor`, `creditor` for the giving side; `to`, `recipient`, `debtor` for the receiving side. `members: true` asks for each member of a set ("African countries" is `{text: "Africa", members: true}`). `name` or `dcid`, never both, separates two places written alike.
-- `time`: `"2020"`, `"2015 to 2024"`, `"since 2015"`, `"between 2015 and the latest"` or `"latest"`.
+- `time`: `"2020"`, `"2015 to 2024"`, `"since 2015"`, `"between 2015 and the latest"` or `"latest"`. A future or target year goes here as `YYYY`, so search answers that the year is unavailable when it is.
 - `unit`: only a unit the user stated, such as `"constant 2023 US dollars"`.
-- `open_roles`: a side listed member by member, such as `["donor"]` for "which donors". A total across a side sends none and names the population as an entity ("all donors").
+- `open_roles`: a side listed member by member, such as `["donor"]` for "which donors". A total across a side sends none and names the population as an entity ("all donors"). A party whose members several reporting organisations file comes back as those members, to be summed from `get_data`.
 - `separate: true` on each part of a comparison, so search does not merge parts that differ in one place or category.
 
 ## get_data

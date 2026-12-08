@@ -313,6 +313,27 @@ def test_to_wire_request_carries_open_roles_as_given() -> None:
     assert wire["input"]["parts"][0]["open_roles"] == ["creditor"]
 
 
+def test_category_ranking_opens_the_category_axis_in_variable_text() -> None:
+    # The descriptions teach "by <category>" in `variable`; no operation field
+    # exists, so the wire's `variable_text` is the only carrier of the axis.
+    description = SearchPart.model_json_schema()["properties"]["variable"]["description"]
+    assert "by <category>" in description
+
+    wire = to_wire_request(
+        [
+            SearchPart(
+                variable="ODA by sector",
+                entities=[SearchEntity(text="United States", role="from")],
+            )
+        ]
+    )
+
+    assert wire["input"]["parts"][0] == {
+        "variable_text": "ODA by sector",
+        "entities": [{"text": "United States", "role_text": "from"}],
+    }
+
+
 @pytest.mark.parametrize(
     ("entities", "expected_entities"),
     [

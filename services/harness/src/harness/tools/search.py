@@ -122,7 +122,10 @@ def build_search(ctx: ToolContext) -> FunctionType:
         earlier turn gave as donors or recipients keep that side when the
         user points back at them ("those donors"): each goes with `from` or
         `to`, since search refuses names it cannot place on a side
-        (`role_not_resolved`). A "by
+        (`role_not_resolved`). A breakdown by a category is asked in
+        `variable` with "by <category>" wording ("ODA by sector"). A future or
+        target year goes in `time` as `YYYY`, so search answers that the year
+        is unavailable when it is. A "by
         creditor" or "which donors" question leaves that flow side open in
         `open_roles`. A total across a side leaves it out of `open_roles` and
         names the population the user asked for: "aid to Ethiopia from all
@@ -131,7 +134,9 @@ def build_search(ctx: ToolContext) -> FunctionType:
         official donors only. For a named population, search binds the
         source's published total. Where the source publishes none, search
         departs `whole_total_unpublished` and returns the members, whose sum
-        is the total. Where the source holds no series of that total, such as
+        is the total. A party whose members several reporting organisations
+        file comes back as those members, to be summed from the fetched
+        frame. Where the source holds no series of that total, such as
         "official donors" on the CRS, search finds no data. Search
         lists "official donors" member by member only where the dataset holds
         no private donors, and otherwise refuses `entity_role_not_admitted`:
