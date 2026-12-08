@@ -2243,15 +2243,21 @@ def test_a_rank_digest_prints_each_total_it_states(
     [
         pytest.param(0.0412, "The ranked values cover 4.12% of the data.", id="a-fraction"),
         pytest.param(0.99996, "The ranked values cover 99.996% of the data.", id="nearly-all"),
+        # Float noise below one prints alike with one past the widening cap.
+        pytest.param(1 - 2**-53, None, id="alike-past-the-cap"),
     ],
 )
-def test_a_rank_digest_states_its_coverage_below_the_whole(coverage: float, sentence: str) -> None:
-    """Values covering less than all of the data never read as covering 100% of it."""
+def test_a_rank_digest_states_its_coverage_below_the_whole(
+    coverage: float, sentence: str | None
+) -> None:
+    """Values covering less than all of the data never read as covering 100% of it: a
+    fraction that prints alike with the whole states no coverage."""
     lines = _stated_rank_digest(
         _RANKED, kept=2, kept_total=None, ranked_total=None, coverage=coverage
     )
 
-    assert sentence in lines
+    covers = [line for line in lines if line.startswith("The ranked values cover")]
+    assert covers == ([] if sentence is None else [sentence])
 
 
 def test_a_share_of_another_measure_names_both_measures() -> None:

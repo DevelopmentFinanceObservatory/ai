@@ -475,11 +475,13 @@ def render_rank_digest(
         sections.append(pooled)
     if result.overall_coverage_fraction < 1:
         # The covered part and the whole print as operands and the per cent is their
-        # `share`, so a fraction below one never reads as 100% of the data.
+        # `share` (`_share_text`), so a fraction below one never reads as 100% of the
+        # data: one that prints alike with the whole states no coverage.
         covered, whole = printed_operands(
             [result.overall_coverage_fraction, 1.0], unit=_FRACTION, toward="difference"
         ).operands
-        sections.append(f"The ranked values cover {share(covered, whole).text} of the data.")
+        if part := _share_text(result.overall_coverage_fraction, covered, _Whole(1.0, whole)):
+            sections.append(f"The ranked values cover {part} of the data.")
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
     return finish_sections(
