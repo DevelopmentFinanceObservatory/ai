@@ -359,11 +359,19 @@ _UNREAD = {
 
 @pytest.mark.parametrize("name", sorted(_UNREAD))
 def test_a_full_summary_reads_no_entry_its_digest_leaves_out(name: str) -> None:
-    """Every entry the bound drops holds a malformed field the cut does not read,
-    and the summary renders as it did: a dropped entry is never read into a model."""
+    """Every entry the bound drops, and no series point restates, holds a malformed
+    field the cut does not read, and the summary renders as it did: a dropped entry is
+    never read into a model. A series point is an entry of the list as the list states
+    it (`series_points`), so the model reads it whether the cut keeps it or not."""
     summary = copy.deepcopy(_SUMMARIES[name])
     listed, unread = _UNREAD[name]
-    kept = {json.dumps(entry) for entry in bound_summary(summary)["bounded"][listed]}
+    bounded = bound_summary(summary)["bounded"]
+    stated = [
+        point[entry]
+        for point in bounded.get("series_points", ())
+        for entry in ("first", "latest", "lowest", "highest")
+    ]
+    kept = {json.dumps(entry) for entry in [*bounded[listed], *stated]}
     dropped = [entry for entry in summary["result"][listed] if json.dumps(entry) not in kept]
     assert dropped
     for entry in dropped:

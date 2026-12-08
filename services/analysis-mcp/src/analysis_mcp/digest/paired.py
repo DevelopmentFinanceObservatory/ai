@@ -7,10 +7,12 @@ from collections.abc import Mapping, Sequence
 from common.reading.figures import unit_reading
 from dfo_analysis_engine.artifact import Exclusion, Time
 
+from analysis_mcp.digest.compare import series_point_line
 from analysis_mcp.digest.shared import (
     SideNames,
     column_nouns,
     counted,
+    counts_only,
     cut_list_sentence,
     finish_sections,
     key_text,
@@ -92,7 +94,8 @@ def render_paired_digest(
 ) -> str:
     """Render `result` (the `PairedFacts` of a `compare` or `sum_of` with `on`) into the
     digest text the call returns: what is compared or summed, member by member, the
-    periods the members share, and the cells when the list is whole."""
+    periods the members share, and the cells when the list is whole, else each
+    member's series from its stated points (`series_points`) and the count."""
     compare = verb == "compare"
     names = _paired_names(result, summed=not compare, on=on)
     cells = result.cells
@@ -119,6 +122,12 @@ def render_paired_digest(
                 for cell in held
             )
     else:
+        if result.series_points and not counts_only():
+            toward = "difference" if compare else "sum"
+            sections.extend(
+                f"  {series_point_line(points, label=key_text(points.key), unit=unit, toward=toward)}"
+                for points in result.series_points
+            )
         word = ("difference", "differences") if compare else ("sum", "sums")
         sections.append(cut_list_sentence(cells.count, word, columns=list(on), by_period=True))
     sections.extend(_left_out_lines(result, on=on, nouns=nouns))

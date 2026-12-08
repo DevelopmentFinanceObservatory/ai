@@ -294,6 +294,34 @@ class PooledParties(Facts):
     private_value: float | None = None
 
 
+class SeriesPoints[T](Facts):
+    """One series of a per-period list, as the rule states it whatever the cut keeps
+    (`series_points` in `dfo_client_contract.analysis_summary`): its key (`()` for the
+    one series of an un-keyed list, or an aggregate's `group_key` less its period), how
+    many entries it holds, and its entries of the earliest and the latest period and of
+    the least and the greatest measure, an extreme that ties going to the earliest
+    period. The rule states them for 1 to `list_cap` keys and checks them against the
+    list (`check_wire_summary`), so a result past the cap or from a dfo-apis that
+    predates them states none."""
+
+    key: ReadKey
+    count: int = Field(ge=1)
+    first: T
+    latest: T
+    lowest: T
+    highest: T
+
+
+def unkeyed_points[T](points: Sequence[SeriesPoints[T]]) -> SeriesPoints[T] | None:
+    """The points of an un-keyed list's one series, or `None` when the result states
+    none or keys its series."""
+    match points:
+        case (point,) if not point.key:
+            return point
+        case _:
+            return None
+
+
 class GroupSummary(Facts):
     group_key: KeyPairs
     value: ReadNumber
@@ -311,6 +339,7 @@ class AggregateFacts(_BoundedFacts):
     expected_cell_count: int
     present_cell_count: int
     group_summaries: Bounded[GroupSummary]
+    series_points: tuple[SeriesPoints[GroupSummary], ...] = ()
     period_label: str | None = None
     pooled_parties: Bounded[PooledParties] = Field(default_factory=_none)
 
@@ -468,6 +497,7 @@ class CompareFacts(_BoundedFacts):
     left_coverage_fraction: float
     right_coverage_fraction: float
     period_comparisons: Bounded[PeriodComparison]
+    series_points: tuple[SeriesPoints[PeriodComparison], ...] = ()
 
 
 class PeriodSum(Facts):
@@ -503,6 +533,7 @@ class SumOfFacts(_BoundedFacts):
     left_coverage_fraction: float
     right_coverage_fraction: float
     period_sums: Bounded[PeriodSum]
+    series_points: tuple[SeriesPoints[PeriodSum], ...] = ()
     left_out: Bounded[PeriodLeftOut]
 
 
@@ -571,6 +602,7 @@ class PairedFacts(_BoundedFacts):
     left_coverage_fraction: float
     right_coverage_fraction: float
     cells: Bounded[PairedCell]
+    series_points: tuple[SeriesPoints[PairedCell], ...] = ()
     member_count: int = Field(ge=0)
     left_unmatched_keys: Bounded[KeyPairs]
     right_unmatched_keys: Bounded[KeyPairs]
@@ -634,6 +666,7 @@ class ShareOfFacts(_TwoSidedFacts):
     `first_share` and `latest_share` are the first and the latest of all."""
 
     period_shares: Bounded[PeriodShare]
+    series_points: tuple[SeriesPoints[PeriodShare], ...] = ()
     key_share_counts: tuple[KeyShareCount, ...]
     first_share: PeriodShare | None = None
     latest_share: PeriodShare | None = None
@@ -654,6 +687,7 @@ class QuotientOfFacts(_TwoSidedFacts):
 
     unit: Annotated[ComposedUnit, PlainValidator(_composed_unit)]
     period_quotients: Bounded[PeriodQuotient]
+    series_points: tuple[SeriesPoints[PeriodQuotient], ...] = ()
     keys_with_zero_denominator: Bounded[KeyPairs]
     zero_denominator_cell_count: int = Field(ge=0)
     zero_denominator_periods: Bounded[str]
