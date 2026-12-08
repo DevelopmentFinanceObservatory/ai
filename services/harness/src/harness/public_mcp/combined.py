@@ -37,8 +37,8 @@ The child's public shape (`harness.public_mcp.server.middleware.public_tool`) ap
 after the transform, so a shape's paragraphs, such as `get_data`'s type columns, and its
 public field texts, such as `get_data`'s `scope.facets`, are listed whole.
 
-The parent serves the `dfo` skill (`harness.public_mcp.skill`), generated from the
-catalogue: through `get_skill`, `describe("skill:dfo")`, the `skill://dfo/...`
+The parent serves the `dfo` skill (`harness.public_mcp.skill`), its plan reference
+generated from the catalogue: through `get_skill`, `describe("skill:dfo")`, the `skill://dfo/...`
 resources and the Skills over MCP extension. Every other skill id reads the Skills
 API.
 

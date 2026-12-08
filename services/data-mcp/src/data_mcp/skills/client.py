@@ -136,12 +136,6 @@ class SkillSummary(BaseModel):
         return self.resources[1:]
 
     @property
-    def searchable(self) -> bool:
-        """Whether search can name this skill: attached and not excluded. The `dfo`
-        skill's source-skill index lists these (`harness.public_mcp.skill.generate`)."""
-        return self.attached and not self.excluded
-
-    @property
     def advertised(self) -> bool:
         """Whether the skill is marked for every conversation, so the skill listings
         (`resources/list`, `skills/list`) name it: its front matter's `metadata`
