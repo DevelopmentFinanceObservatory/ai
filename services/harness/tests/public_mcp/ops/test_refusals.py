@@ -794,29 +794,51 @@ def test_places_at_several_levels_are_named_by_plain_nouns() -> None:
 
 
 @pytest.mark.parametrize(
-    "types",
+    ("types", "levels", "said"),
     [
-        pytest.param(["AdministrativeArea", "Region"], id="other-places"),
-        pytest.param(["Continent,Place", "Continent"], id="one-level"),
-        pytest.param(["UNGeoRegion", "UNGeoRegion,Region"], id="one-unlevelled-noun"),
+        pytest.param(
+            ["AdministrativeArea", "Region"],
+            ["administrative areas", "regions"],
+            "The places sit at several levels: administrative areas and regions.",
+            id="types-no-table-names",
+        ),
+        pytest.param(
+            ["UNGeoRegion", "UNGeoRegion,Region"],
+            ["UN regions", "regions"],
+            "The places sit at several levels: UN regions and regions.",
+            id="a-table-noun-beside-a-type-of-its-own",
+        ),
+        pytest.param(
+            ["Country", "SpecialAdministrativeRegion,Region"],
+            ["countries", "regions", "special administrative regions"],
+            "The places sit at several levels: countries, regions, and special "
+            "administrative regions.",
+            id="a-level-beside-types-of-their-own",
+        ),
+        pytest.param(
+            ["ProvisionalNode"],
+            ["World Bank groups"],
+            "The places are all World Bank groups, which share no level.",
+            id="one-type-at-no-level",
+        ),
     ],
 )
-def test_places_whose_types_read_as_one_noun_are_named_by_their_types(
-    types: list[str],
+def test_places_of_types_no_table_names_read_as_plain_nouns_of_their_own(
+    types: list[str], levels: list[str], said: str
 ) -> None:
-    """Types the nouns do not tell apart keep the column and the types, so the
-    message never says "several levels" and names one."""
+    """Each place type reads as a noun of its own, so places at several levels never
+    read as one noun, and neither the type column nor a type name reaches the model."""
     refused = AnalysisRefusal.place_levels_mixed(column="observationAbout_type", types=types)
 
     served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
 
     refusal = served.refusal or {}
-    assert "place_levels" not in refusal["fix"]
-    assert (refusal["fix"]["column"], refusal["fix"]["types"]) == (
-        "observationAbout_type",
-        types,
-    )
-    assert "several levels" not in refusal["message"]
+    assert refusal["fix"]["place_levels"] == levels
+    assert {"column", "types"}.isdisjoint(refusal["fix"])
+    assert said in refusal["message"]
+    # The level to keep is an argument value; no other type name is printed.
+    names = {name for cell in types for name in cell.split(",")} - {"Country"}
+    assert not any(name in refusal["message"] for name in ("observationAbout_type", *names))
     assert _unstated(refusal) == []
 
 

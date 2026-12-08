@@ -1166,7 +1166,8 @@ def _whole_lists(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
 
 
 # The noun each place level reads as, in the order a refusal lists them, then the noun of
-# each place type that names no level, which a place at no level reads as.
+# each place type that names no level, which a place at no level reads as. Every noun is
+# distinct, so places of distinct types never read as one noun.
 _LEVEL_NOUNS: Mapping[str, str] = MappingProxyType(
     {
         "Country": "countries",
@@ -1187,42 +1188,81 @@ _UNLEVELLED_NOUNS: Mapping[str, str] = MappingProxyType(
         UNTYPED: "places with no type",
     }
 )
-_OTHER_PLACES = "other places"
+_TABLE_NOUNS = frozenset(
+    noun.casefold() for noun in (*_LEVEL_NOUNS.values(), *_UNLEVELLED_NOUNS.values())
+)
+# The words of a type name: a run of capitals before a capitalised word or the end (an
+# acronym), a capitalised or lower-case word, or a number.
+_TYPE_WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+def _plural_word(word: str) -> str:
+    if word.isupper():
+        return word + "s"
+    if re.search(r"[^aeiou]y$", word):
+        return word[:-1] + "ies"
+    if word.endswith(("s", "x", "z", "ch", "sh")):
+        return word + "es"
+    return word + "s"
+
+
+def _type_noun(place_type: str) -> str:
+    """The plain noun of a place type no table names: its words lower-cased, acronyms
+    and numbers kept, the last word made plural ("AdministrativeArea" reads
+    "administrative areas", "AdministrativeArea3" "administrative areas 3"). A noun
+    that reads as a table's noun is "other" ones, so it stays distinct."""
+    words = [
+        w if w.isupper() or w.isdigit() else w.lower() for w in _TYPE_WORDS.findall(place_type)
+    ]
+    last = next((i for i in reversed(range(len(words))) if not words[i].isdigit()), None)
+    if last is None:
+        return place_type
+    words[last] = _plural_word(words[last])
+    noun = " ".join(words)
+    return f"other {noun}" if noun.casefold() in _TABLE_NOUNS else noun
 
 
 def _level_nouns(types: Sequence[str]) -> list[str]:
     """The nouns of the levels the places of `types`, the distinct cells of a place type
-    column, sit at (`levels_of`): a place at no level reads as the noun of its types
-    that name none."""
+    column, sit at (`levels_of`): a place at no level reads as the noun of each of its
+    types, a table's (`_UNLEVELLED_NOUNS`) or its own (`_type_noun`). Distinct types read
+    as distinct nouns, so places sharing no level read as two nouns or more."""
     nouns: set[str] = set()
     for cell in types:
         levels = levels_of(cell) & _LEVEL_NOUNS.keys()
         if levels:
             nouns.update(_LEVEL_NOUNS[level] for level in levels)
             continue
-        unlevelled = {_UNLEVELLED_NOUNS[t] for t in cell.split(",") if t in _UNLEVELLED_NOUNS}
-        nouns.update(unlevelled or {_OTHER_PLACES})
-    order = [*_LEVEL_NOUNS.values(), *_UNLEVELLED_NOUNS.values(), _OTHER_PLACES]
-    return [noun for noun in order if noun in nouns]
+        nouns.update(_UNLEVELLED_NOUNS.get(t) or _type_noun(t) for t in cell.split(",") if t)
+    tabled = [
+        noun for noun in (*_LEVEL_NOUNS.values(), *_UNLEVELLED_NOUNS.values()) if noun in nouns
+    ]
+    return [*tabled, *sorted(nouns - set(tabled))]
 
 
 def _place_levels(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
     """`fix` with the place type column and its Data Commons types replaced by the
     levels the places sit at, in nouns (`place_levels`), where the row names them: a
-    model reads the levels and the `place_level` to keep, and filters on no type. Types
-    whose places read as one noun keep the column and the types, which the nouns
-    would not tell apart."""
+    model reads the levels and the `place_level` to keep, and filters on no type."""
     if row is None or "place_levels" not in row.data:
         return fix
     types = fix.get("types")
     if fix.get("column") != type_column(PLACE_ROLE) or not isinstance(types, list | tuple):
         return fix
-    nouns = _level_nouns([str(cell) for cell in types])
-    if len(nouns) < 2:
+    if not types:
         return fix
     del fix["column"], fix["types"]
-    fix["place_levels"] = nouns
+    fix["place_levels"] = _level_nouns([str(cell) for cell in types])
     return fix
+
+
+def _place_level_words(d: Mapping[str, Any], _: str) -> str:
+    """The levels the places sit at; places of one type that names no level, such as
+    World Bank groups, which may contain one another, share none."""
+    nouns = d["place_levels"]
+    if len(nouns) == 1:
+        return f" The places are all {nouns[0]}, which share no level."
+    return f" The places sit at several levels: {_listing(nouns)}."
 
 
 def _counted(subject: str, items: Any, count: Any, noun: str) -> str:
@@ -1499,10 +1539,7 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
     (("unit",), lambda d, _: f" The unit is {_unit(d['unit'])}."),
     (("value", "column", "candidates"), _code_label),
     (("candidates", "candidate_count", "truncated"), _matches),
-    (
-        ("place_levels",),
-        lambda d, _: f" The places sit at several levels: {_listing(d['place_levels'])}.",
-    ),
+    (("place_levels",), _place_level_words),
     (("column", "types"), _levels),
     (
         ("place_level",),
