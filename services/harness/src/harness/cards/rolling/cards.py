@@ -627,10 +627,10 @@ def _walk_withheld(exc: Exception, fault: bool) -> CardWithheld:
 
 
 def _closed_withheld() -> CardWithheld:
-    """The answer to a card written once the process lifecycle's gate has shut, or
-    whose column read or replay the shutdown ended, or that would start one after it:
-    pending, as for a caller that stopped waiting, so nothing is held against the
-    series."""
+    """The answer to a card that needs a read, a replay or a kept frame once the
+    process lifecycle's gate has shut, or whose column read or replay the shutdown
+    ended: pending, as for a caller that stopped waiting, so nothing is held against
+    the series."""
     return _withheld(
         HarnessCode.ROLLING_REPLAY_PENDING,
         _PENDING_MESSAGE,
@@ -887,8 +887,19 @@ class RollingCards:
     shielded, so a caller that goes away leaves it to the others waiting on it, and
     a mint it sent keeps its answer; the work ends itself at its own hard stop. Its
     exception is marked read when it ends, since every caller may have gone by then.
-    The process lifecycle keeps the work and its shutdown ends it; no card is admitted
-    and no work starts once its gate has shut (`common.service.lifecycle.LIFECYCLE`).
+    The process lifecycle keeps the work and its shutdown ends it
+    (`common.service.lifecycle.LIFECYCLE`).
+
+    Once the lifecycle's gate has shut, a card that needs no shared work goes through:
+    a write whose intent is no mapping, a card on a dataset frame stating no relative
+    period, a revise whose patch can break no rule, and `frame` of a dataset frame. Each
+    entry reads the gate just before it first needs shared work, and answers closed
+    when it is shut: `frame` before it looks up a derived frame's kept recipe,
+    `kept_window` before it looks up a kept window, `admit` before a revise reads the
+    stored card and before a rolling card reads its frame's view. A write that passed
+    those checks before the gate shut goes on, and may read the frames, columns and
+    replays kept here after an await; it starts and joins no work, since every
+    `SingleFlight` reads the gate as well.
     """
 
     def __init__(
@@ -973,18 +984,19 @@ class RollingCards:
                 `retryable`), so whether the frame rolls is not known, and
                 `rolling_replay_refused` for a recipe whose tree rolls and that
                 carries no anchor, which dfo-apis' runner never stores, or whose
-                tree the engine cannot read. `rolling_replay_pending` too once the
-                process lifecycle's gate has shut, checked before any kept frame is
-                read (`_closed_withheld`).
+                tree the engine cannot read. `rolling_replay_pending` too for a
+                derived frame once the process lifecycle's gate has shut, checked
+                before its kept recipe is looked up (`_closed_withheld`); a dataset
+                frame still answers `None`.
         """
-        if not LIFECYCLE.admitting:
-            raise _closed_withheld()
         if not str(ref.get("spec_id", "")).startswith(_DERIVED_PREFIX):
             return None
         frame = _drawn_frame(ref)
         if not isinstance(frame, FrameRef):
             # No store holds a frame under a pair of another form.
             return None
+        if not LIFECYCLE.admitting:
+            raise _closed_withheld()
         key = (frame.spec_id, frame.content_version)
         if key in self._frames:
             self._frames.move_to_end(key)
@@ -1061,9 +1073,12 @@ class RollingCards:
 
         Raises:
             WindowUnread: `service_unavailable` once the process lifecycle's gate has
-                shut, which starts no read, or when its shutdown ended the read.
+                shut, checked before the kept window is looked up, or when its shutdown
+                ended the read.
             Exception: Whatever `read` raised, `TimeoutError` for a read past the limit.
         """
+        if not LIFECYCLE.admitting:
+            raise WindowUnread(_UNAVAILABLE, _CLOSED)
         key = (str(frame.get("spec_id")), str(frame.get("content_version")))
         if (held := self._windows.get(key)) is not None:
             if self._clock() < held[0]:
@@ -1314,11 +1329,11 @@ class RollingCards:
 
         Raises:
             CardWithheld: A rule refuses the write. Nothing is to be sent. Once the
-                process lifecycle's gate has shut, every write is withheld pending
-                (`_closed_withheld`), before any kept frame, window or replay is read.
+                process lifecycle's gate has shut, a write that needs shared work is
+                withheld pending (`_closed_withheld`, or `WindowUnread` from
+                `kept_window`) before its first read or kept-cache lookup, as the class
+                docstring states; one that needs none goes through.
         """
-        if not LIFECYCLE.admitting:
-            raise _closed_withheld()
         intent = args.get("intent")
         if not isinstance(intent, Mapping):
             return AdmittedWrite(args=dict(args))
@@ -1338,6 +1353,8 @@ class RollingCards:
             await self._refuse_closed_window(intent)
             return AdmittedWrite(args=dict(args), stored_card=_resolved_later(intent))
         _refuse_title(intent.get("title"), frame)
+        if not LIFECYCLE.admitting:
+            raise _closed_withheld()
         target = await self._frame_for(
             frame,
             select=intent.get("select") or {},
@@ -1437,6 +1454,8 @@ class RollingCards:
         names_digits = _YEAR.search(str(patch.get("title") or "")) is not None
         if not (moves_periods or names_digits):
             return None
+        if not LIFECYCLE.admitting:
+            raise _closed_withheld()
         body = await read_stored(component_id)
         stored = body.get("stored_intent") if body is not None else None
         if body is None or not isinstance(stored, Mapping):

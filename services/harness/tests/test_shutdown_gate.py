@@ -31,7 +31,7 @@ from data_mcp.get_data import mint
 from data_mcp.get_data.manifest import ArtifactEntry
 from fastmcp.tools import ToolResult
 from harness.cards.rolling import cards as rolling_cards
-from harness.cards.rolling.cards import CardWithheld, RollingCards
+from harness.cards.rolling.cards import CardWithheld, RollingCards, WindowUnread
 from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
 from harness.pipeline import early_mint
 from harness.pipeline.contracts import HarnessCode
@@ -174,7 +174,7 @@ async def _place_read(scene: _Scene) -> None:
     assert type(raised.value) is PlacesUnavailableError
 
 
-_DERIVED_REF = {"spec_id": "ops_a", "content_version": "ocv_a"}
+_DERIVED_REF = {"spec_id": "ops_" + "a" * 32, "content_version": "ocv_" + "b" * 32}
 
 
 def _rolling_cards(scene: _Scene) -> RollingCards:
@@ -213,6 +213,17 @@ async def _rolling_check(scene: _Scene) -> None:
         await cards.frame(_DERIVED_REF)
 
     _assert_closed_withheld(withheld.value)
+
+
+async def _kept_window(scene: _Scene) -> None:
+    cards = _rolling_cards(scene)
+    key = (_DERIVED_REF["spec_id"], _DERIVED_REF["content_version"])
+    dict.__setitem__(cards._windows, key, (time.monotonic() + 600, {"kind": "all"}))
+
+    with pytest.raises(WindowUnread) as unread:
+        await cards.kept_window(_DERIVED_REF, scene.no_calls("window read"))
+
+    assert unread.value.code == "service_unavailable"
 
 
 async def _live_refresh(scene: _Scene) -> None:
@@ -374,6 +385,7 @@ async def _flight(scene: _Scene) -> None:
         _place_read,
         _card_write,
         _rolling_check,
+        _kept_window,
         _live_refresh,
         _statistics_read,
         _mint_post,
