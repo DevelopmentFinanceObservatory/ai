@@ -110,7 +110,7 @@
     },
     {
       "id": "share_of_capped_25_periods",
-      "digest_chars": 291
+      "digest_chars": 262
     },
     {
       "id": "share_of_single_period",
@@ -150,7 +150,7 @@
     },
     {
       "id": "vector_aggregate_by_reporter",
-      "digest_chars": 108
+      "digest_chars": 103
     },
     {
       "id": "vector_aggregate_by_reporter_and_year",
@@ -162,15 +162,15 @@
     },
     {
       "id": "vector_aggregate_by_year",
-      "digest_chars": 215
+      "digest_chars": 210
     },
     {
       "id": "vector_aggregate_by_year_long",
-      "digest_chars": 215
+      "digest_chars": 209
     },
     {
       "id": "vector_aggregate_by_year_ties",
-      "digest_chars": 214
+      "digest_chars": 209
     },
     {
       "id": "vector_aggregate_daily",
@@ -182,7 +182,7 @@
     },
     {
       "id": "vector_aggregate_ties",
-      "digest_chars": 108
+      "digest_chars": 103
     },
     {
       "id": "vector_compare",
@@ -206,7 +206,7 @@
     },
     {
       "id": "vector_growth",
-      "digest_chars": 375
+      "digest_chars": 351
     },
     {
       "id": "vector_growth_annual",
@@ -262,11 +262,11 @@
     },
     {
       "id": "vector_quotient_of_unkeyed",
-      "digest_chars": 204
+      "digest_chars": 199
     },
     {
       "id": "vector_quotient_of_unkeyed_long",
-      "digest_chars": 200
+      "digest_chars": 194
     },
     {
       "id": "vector_rank",
@@ -358,11 +358,11 @@
     },
     {
       "id": "vector_share_of_unkeyed",
-      "digest_chars": 354
+      "digest_chars": 325
     },
     {
       "id": "vector_share_of_unkeyed_long",
-      "digest_chars": 353
+      "digest_chars": 321
     },
     {
       "id": "vector_sum_of",

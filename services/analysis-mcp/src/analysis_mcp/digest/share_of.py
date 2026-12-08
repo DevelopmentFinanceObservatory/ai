@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from common.mcp.echoed_text import truncate_value
-from common.reading.figures import Printed, SeriesPoint, difference, printed_operands, unit_reading
+from common.reading.figures import Printed, SeriesPoint, printed_operands, unit_reading
 from common.reading.figures import printed as printed_figure
 from common.reading.figures import share as share_of_printed
 from dfo_analysis_engine.artifact import Exclusion, Time
@@ -113,18 +113,15 @@ def _series_text(points: SeriesPoints[PeriodShare], *, label: str | None = None)
     )
 
 
-def _extremes_line(
-    points: SeriesPoints[PeriodShare], result: ShareOfFacts, *, first: Printed, latest: Printed
-) -> str:
+def _extremes_line(points: SeriesPoints[PeriodShare], result: ShareOfFacts) -> str:
     """The lowest and the highest share of a cut list, from its stated points, each
-    printed as `_share_texts` prints a share, and the change from the `first` to the
-    `latest` printed per cent (`difference`)."""
+    printed as `_share_texts` prints a share."""
     extremes = (points.lowest, points.highest)
     texts = _share_texts(extremes, result)
     low, high = (texts[share.numerator_value, share.denominator_value][0] for share in extremes)
     return (
-        f"  lowest {low.text} in {points.lowest.time_period}, highest {high.text} in "
-        f"{points.highest.time_period}; change {difference(first, latest).signed}"
+        f"  Lowest {low.text} ({points.lowest.time_period}), highest {high.text} "
+        f"({points.highest.time_period})."
     )
 
 
@@ -155,9 +152,8 @@ def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
         per_cent, part_text, whole_text = texts[share.numerator_value, share.denominator_value]
         lines.append(f"  {share.time_period}: {per_cent.text}, {part_text} of {whole_text}")
     points = unkeyed_points(result.series_points)
-    if not shares.complete and points is not None and len(listed) == 2:
-        first, latest = (texts[s.numerator_value, s.denominator_value][0] for s in listed)
-        lines.append(_extremes_line(points, result, first=first, latest=latest))
+    if not shares.complete and points is not None:
+        lines.append(_extremes_line(points, result))
     if not list_prints(shares):
         span = span_text(listed[0].time_period, listed[-1].time_period)
         lines.append(

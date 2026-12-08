@@ -52,6 +52,7 @@ from analysis_mcp.summary.models import (
     SumOfFacts,
 )
 from analysis_mcp.summary.result import AnalysisWarning
+from common.apis.move_facts import MoveFacts
 from common.mcp.echoed_text import escape_control_chars, truncate_value
 from dfo_analysis_engine.artifact import ENTITY_CAP, Exclusion, Interval
 from dfo_analysis_engine.engine.join import run_join
@@ -3496,6 +3497,30 @@ def test_a_zero_denominator_is_stated_once_for_neither_side() -> None:
     assert shared.exclusions_sentences(records) == [
         "1 recipient had a denominator of zero, so no figure is given for it."
     ]
+
+
+@pytest.mark.parametrize(
+    ("count", "nouns", "columns", "axis_count", "head"),
+    [
+        (30, ("reporter value", "reporter values"), ["reporter"], 30, "30 reporter values."),
+        (32, ("row", "rows"), ["reporter"], 32, "32 rows, by reporter value."),
+        (31, ("row", "rows"), ["reporter"], 32, "31 rows, by reporter value (32)."),
+        (120, ("mean", "means"), ["time_period"], 120, "120 means, by period."),
+    ],
+)
+def test_a_cut_list_of_one_entry_per_value_states_its_count_once(
+    count: int, nouns: tuple[str, str], columns: list[str], axis_count: int, head: str
+) -> None:
+    facts = MoveFacts.model_validate(
+        {
+            "periods": {"count": axis_count},
+            "roles": [{"column": "reporter", "count": axis_count}],
+        }
+    )
+    with shared.stating_move_facts(facts):
+        sentence = shared.cut_list_sentence(count, nouns, columns=columns)
+
+    assert sentence == f"{head} top_n ranks them and chart draws them."
 
 
 def test_a_cut_list_names_the_statvar_column_as_measures() -> None:

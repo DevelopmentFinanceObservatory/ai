@@ -155,7 +155,7 @@ def test_a_cut_period_aggregate_states_its_series_before_its_count() -> None:
     assert _digest(_VECTORS["aggregate-by-year-long"]["bounded"]) == [
         "Mean by period, 1900 to 2019: first US$1,000 (1900), latest US$1,473 (2019), "
         "lowest US$739 (2017), highest US$2,101 (1903); change +US$473 (+47.3%).",
-        "120 means, by period (120). top_n ranks them and chart draws them.",
+        "120 means, by period. top_n ranks them and chart draws them.",
     ]
 
 
@@ -167,7 +167,7 @@ def test_a_cut_period_aggregate_states_its_series_before_its_count() -> None:
             [
                 "  1990: 0.100%, US$1.00 of US$1,000",
                 "  2029: 0.100%, US$1.00 of US$1,000",
-                "  lowest 0.100% in 1990, highest 12.4% in 2004; change 0 percentage points",
+                "  Lowest 0.100% (1990), highest 12.4% (2004).",
             ],
         ),
         (
@@ -175,7 +175,7 @@ def test_a_cut_period_aggregate_states_its_series_before_its_count() -> None:
             [
                 "  1900: 10.0%, US$100 of US$1,000",
                 "  2019: 14.7%, US$147 of US$1,000",
-                "  lowest 7.39% in 2017, highest 21.0% in 1903; change +4.7 percentage points",
+                "  Lowest 7.39% (2017), highest 21.0% (1903).",
             ],
         ),
     ],
@@ -185,8 +185,6 @@ def test_a_cut_share_series_prints_its_lowest_and_highest_under_its_first_and_la
 ) -> None:
     vector = _VECTORS[name]
     [whole] = _whole_series(vector)
-    assert (whole["lowest"], whole["highest"]) == tuple(
-        re.findall(r"(?:lowest|highest) \S+ in (\S+?)[,;]", lines[-1])
-    )
+    assert [whole["lowest"], whole["highest"]] == re.findall(r"\((\S+)\)", lines[-1])
 
     assert _digest(vector["bounded"])[1:4] == lines

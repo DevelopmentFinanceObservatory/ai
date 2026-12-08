@@ -290,29 +290,44 @@ def period_range_text(periods: Bounded[str]) -> str:
     return span_text(shown[0], shown[-1])
 
 
+def _axes(columns: Sequence[str], *, by_period: bool) -> list[tuple[str, int | None]]:
+    """Each axis a cut list varies by, with its count from the result's move facts
+    where they state one."""
+    facts = _move_facts.get()
+    roles = {role.column: role.count for role in (facts.roles or ())} if facts is not None else {}
+    axes: list[tuple[str, int | None]] = [
+        (column_nouns(column)[0], roles.get(column))
+        for column in columns
+        if column != _PERIOD_COLUMN
+    ]
+    if by_period or _PERIOD_COLUMN in columns:
+        axes.append(("period", facts.periods.count or None if facts is not None else None))
+    return axes
+
+
+def _axes_phrase(axes: Sequence[tuple[str, int | None]]) -> str:
+    parts = [f"{noun} ({count:,})" if count else noun for noun, count in axes]
+    return f"by {joined(parts)}" if parts else ""
+
+
 def axes_text(columns: Sequence[str], *, by_period: bool = False) -> str:
     """What a cut list varies by: `by provider (29) and year (5)`, each count from the
     result's move facts where it states one."""
-    facts = _move_facts.get()
-    roles = {role.column: role.count for role in (facts.roles or ())} if facts is not None else {}
-    parts = []
-    for column in columns:
-        if column == _PERIOD_COLUMN:
-            continue
-        noun = column_nouns(column)[0]
-        parts.append(f"{noun} ({roles[column]:,})" if column in roles else noun)
-    if by_period or _PERIOD_COLUMN in columns:
-        count = facts.periods.count if facts is not None else None
-        parts.append(f"period ({count:,})" if count else "period")
-    return f"by {joined(parts)}" if parts else ""
+    return _axes_phrase(_axes(columns, by_period=by_period))
 
 
 def cut_list_sentence(
     count: int, nouns: tuple[str, str], *, columns: Sequence[str], by_period: bool = False
 ) -> str:
     """The sentence a list too long to print reads as: its count, what it varies by, and
-    the calls that show it."""
-    axes = axes_text(columns, by_period=by_period)
+    the calls that show it. A list of one entry per value of its one axis states the
+    count once: it names the axis without its count (`120 means, by period`), or not at
+    all where the list's noun names it (`30 reporter values`)."""
+    axes = _axes(columns, by_period=by_period)
+    if len(axes) == 1 and axes[0][1] == count:
+        noun = axes[0][0]
+        axes = [] if noun == nouns[0] else [(noun, None)]
+    axes = _axes_phrase(axes)
     head = f"{counted(count, nouns)}, {axes}" if axes else counted(count, nouns)
     return f"{head}. top_n ranks them and chart draws them."
 
