@@ -141,6 +141,13 @@ SEARCH_PART = {
     ],
     "time": "2019 to 2022",
 }
+# A frame of more than 20 periods, where a digest cuts its per-period list and
+# states the series' first, latest, lowest and highest points in a series line.
+LONG_SEARCH_PART = {
+    "variable": "gross ODA disbursements",
+    "entities": [{"text": "France", "role": "from"}],
+    "time": "1990 to 2022",
+}
 # The verbs every surface must offer: the analysis tools of the 16-tool surface,
 # and ops of run_steps on the 7-tool one.
 VERBS = ("growth", "aggregate", "rank", "share_of", "compare", "filter")
@@ -776,39 +783,69 @@ def _head(text: str, *, ok: bool = False) -> str:
 
 
 _NUMBER = r"[-+]?\d[\d,]*(?:\.\d+)?"
+# A money figure as the digests print it: "US$14.5 billion", "+US$7.5 billion", or
+# a bare number.
+_MONEY = rf"[-+]?(?:US\$)?{_NUMBER}(?:\s*(?:thousand|million|billion|trillion))?"
 # A labelled value: "  time_period=2019 [2019, 3 rows]: 60367070000", or a kept
 # row "  stat_var=dcid:..., time_period=2019: 26900500000 [CurrencyUSD]". The
 # label before the last colon must hold an "=" or a year, which leaves out echoes
 # such as "  rows: 0".
 _VALUE = rf"^\s+.*(?:=|\b\d{{4}}\b)[^:]*:\s*{_NUMBER}(?:\s*\[[^\]]*\]|\s*\([^)]*\))?\s*$"
-# The result line each verb's digest states, as the 7-tool surface's digests
-# write them. growth and change_over state a percentage after the entity
-# ("...(country/DEU): +49.3% (value 0.49...)"); rank and top_n a numbered entity
-# and its value ("#1 ...(country/DEU): 135701510000 [...]"); share_of and
-# share_of_total a period's quotient ("2019: 14543970000 / 60367070000 =
-# 24.093%"); compare a period's two sides and delta ("2019: 145 -> 269 (delta
-# 124)").
-FIGURE_SHAPES: dict[str, re.Pattern[str]] = {
-    verb: re.compile(pattern)
-    for verb, pattern in {
-        "growth": rf"^\s+\S[^:]*:\s*{_NUMBER}%",
-        "change_over": rf"^\s+\S[^:]*:\s*{_NUMBER}%",
-        "aggregate": _VALUE,
-        "total_by": _VALUE,
-        "filter": _VALUE,
-        "rank": rf"^\s+#\d+\s[^:]*:\s*{_NUMBER}\b",
-        "top_n": rf"^\s+#\d+\s[^:]*:\s*{_NUMBER}\b",
-        "share_of": rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*/\s*{_NUMBER}\s*=\s*{_NUMBER}%",
-        "share_of_total": rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*/\s*{_NUMBER}\s*=\s*{_NUMBER}%",
-        "compare": rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*->\s*{_NUMBER}\s*\(delta {_NUMBER}\)",
+# The result lines each verb's digest states, in both wordings the digests have
+# had. Before dfo-ai #476 they printed raw numbers: growth and change_over a
+# percentage after the entity ("...(country/DEU): +49.3% (value 0.49...)"); rank
+# and top_n a "#1" entity and its value ("#1 ...(country/DEU): 135701510000
+# [...]"); share_of and share_of_total a period's quotient ("2019: 14543970000 /
+# 60367070000 = 24.093%"); compare a period's two sides and delta ("2019: 145 ->
+# 269 (delta 124)"). Since then they print scaled money ("2019: US$60.4 billion",
+# "1. Germany: US$135.7 billion (46.5%)", "2019: 24.0%, US$14.5 billion of
+# US$60.4 billion", "first US$12.4 billion in 2019 (Germany ...)").
+_SHARE_OLD = rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*/\s*{_NUMBER}\s*=\s*{_NUMBER}%"
+_SHARE_NEW = rf"^\s+\d{{4}}\S*:\s*{_NUMBER}%,\s*{_MONEY} of {_MONEY}"
+_PERCENT = rf"^\s+\S[^:]*:\s*{_NUMBER}%"
+_RANK_OLD = rf"^\s+#\d+\s[^:]*:\s*{_NUMBER}\b"
+_RANK_NEW = rf"^\s+\d+\.\s[^:]*:\s*{_MONEY}"
+_PERIOD_NEW = rf"^\s+\d{{4}}:\s*{_MONEY}\s*$"
+# A list cut to its 20 largest entries prints one series line in place of its
+# entries: "first US$313 (1990), latest ..." or "first 43.196% (1990), latest ...".
+_CUT_SERIES = rf"^.*\bfirst\s+{_MONEY}%?\s+\(\d{{4}}\),\s+latest\s"
+FIGURE_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
+    verb: tuple(re.compile(pattern) for pattern in patterns)
+    for verb, patterns in {
+        "growth": (_PERCENT,),
+        "change_over": (_PERCENT,),
+        "aggregate": (_VALUE, _PERIOD_NEW, _CUT_SERIES),
+        "total_by": (_VALUE, _PERIOD_NEW, _CUT_SERIES),
+        "filter": (_VALUE, rf"^\s+.*(?:=|\b\d{{4}}\b)[^:]*:\s*{_MONEY}"),
+        "rank": (_RANK_OLD, _RANK_NEW),
+        "top_n": (_RANK_OLD, _RANK_NEW),
+        "share_of": (_SHARE_OLD, _SHARE_NEW, _CUT_SERIES),
+        "share_of_total": (_SHARE_OLD, _SHARE_NEW, _CUT_SERIES),
+        "compare": (
+            rf"^\s+\d{{4}}\S*:\s*{_NUMBER}\s*->\s*{_NUMBER}\s*\(delta {_NUMBER}\)",
+            rf"^\s+(?:first|latest)\s+{_MONEY}\s+in\s+\d{{4}}",
+            _CUT_SERIES,
+        ),
     }.items()
 }
+# A series line states four points, each a value and its year: "first US$60.4
+# billion (2019)" or "first US$12.4 billion in 2019".
+SERIES_POINTS = ("first", "latest", "lowest", "highest")
 
 
 def _figure_lines(verb: str, text: str) -> list[str]:
-    """The lines of `verb`'s digest that state a result figure in its own shape."""
-    shape = FIGURE_SHAPES[verb]
-    return [line.strip() for line in text.splitlines() if shape.match(line)]
+    """The lines of `verb`'s digest that state a result figure in either wording."""
+    shapes = FIGURE_SHAPES[verb]
+    return [line.strip() for line in text.splitlines() if any(s.match(line) for s in shapes)]
+
+
+def missing_series_points(text: str) -> list[str]:
+    """The points of SERIES_POINTS that `text` does not state with a value and a year."""
+    return [
+        point
+        for point in SERIES_POINTS
+        if not re.search(rf"\b{point}\s+{_MONEY}\s*(?:\(\d{{4}}\)|in\s+\d{{4}})", text)
+    ]
 
 
 class Flow:
@@ -885,20 +922,18 @@ async def run_flow(label: str, url: str, token: str, *, transcript: Path) -> Flo
     return flow_result
 
 
-async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
-    """search -> get_data -> every analysis verb, recording an Outcome per call."""
-    outcomes = flow_result.outcomes
-    tools = {tool.name: tool for tool in await flow.client.list_tools()}
-    flow_result.tools = sorted(tools)
-
+async def _load_frame(
+    flow: Flow, outcomes: list[Outcome], part: dict[str, Any], *, suffix: str = ""
+) -> dict[str, str] | None:
+    """search -> get_data for `part`, recording both; the frame's ref, or None on a fault."""
     start = time.monotonic()
-    search, error = await _attempt(flow, "search", {"parts": [SEARCH_PART]})
+    search, error = await _attempt(flow, "search", {"parts": [part]})
     text = _text(search) if search else error
     spec_ids = re.findall(r"spec_[0-9a-f]{32}", text)
     ok = search is not None and not search.is_error and bool(spec_ids)
-    outcomes.append(Outcome("search", ok, "tool", _head(text, ok=ok), _ms(start)))
+    outcomes.append(Outcome(f"search{suffix}", ok, "tool", _head(text, ok=ok), _ms(start)))
     if not ok:
-        return
+        return None
 
     start = time.monotonic()
     data, error = await _attempt(flow, "get_data", {"spec_id": spec_ids[0]})
@@ -906,10 +941,23 @@ async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
     ref = re.search(r"spec_id=(spec_[0-9a-f]{32}), content_version=(cv_[0-9a-f]+)", text)
     ok = data is not None and not data.is_error and ref is not None
     coverage = next((line for line in text.splitlines() if line.startswith("Coverage:")), "")
-    outcomes.append(Outcome("get_data", ok, "tool", coverage if ok else _head(text), _ms(start)))
+    outcomes.append(
+        Outcome(f"get_data{suffix}", ok, "tool", coverage if ok else _head(text), _ms(start))
+    )
     if ref is None or not ok:
+        return None
+    return {"spec_id": ref.group(1), "content_version": ref.group(2)}
+
+
+async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
+    """search -> get_data -> every analysis verb, then a long series, recording an Outcome per call."""
+    outcomes = flow_result.outcomes
+    tools = {tool.name: tool for tool in await flow.client.list_tools()}
+    flow_result.tools = sorted(tools)
+
+    frame_ref = await _load_frame(flow, outcomes, SEARCH_PART)
+    if frame_ref is None:
         return
-    frame_ref = {"spec_id": ref.group(1), "content_version": ref.group(2)}
 
     if "run_steps" in tools:
         offered = [op for op in _run_steps_ops(tools["run_steps"]) if op not in NOT_VERBS]
@@ -937,6 +985,40 @@ async def _flow_calls(flow: Flow, flow_result: FlowResult) -> None:
         else:
             result, error = await _attempt(flow, verb, args)
         outcomes.append(_verb_outcome(verb, via, result, error, start))
+
+    await _long_series(flow, outcomes, tools, via)
+
+
+async def _long_series(
+    flow: Flow, outcomes: list[Outcome], tools: dict[str, Any], via: str
+) -> None:
+    """A per-period sum over more than 20 years must state its first, latest, lowest and highest."""
+    frame_ref = await _load_frame(flow, outcomes, LONG_SEARCH_PART, suffix=" (long)")
+    if frame_ref is None:
+        return
+    verb = "total_by" if via == "run_steps" or "total_by" in tools else "aggregate"
+    args = {"frame_ref": frame_ref, **VERB_ARGS[verb]}
+    start = time.monotonic()
+    if via == "run_steps":
+        result, error = await _attempt(
+            flow, "run_steps", {"steps": [{"id": "s1", "op": verb, "args": args}]}
+        )
+    else:
+        result, error = await _attempt(flow, verb, args)
+    call = f"{verb} (long)"
+    if result is None or result.is_error:
+        detail = _head(error if result is None else _text(result))
+        outcomes.append(Outcome(call, False, via, detail, _ms(start)))
+        return
+    text = _text(result)
+    missing = missing_series_points(text)
+    if missing:
+        detail = f"no value and year for {', '.join(missing)}: {_head(text)}"
+        outcomes.append(Outcome(call, False, via, detail, _ms(start)))
+        return
+    outcomes.append(
+        Outcome(call, True, via, "first, latest, lowest and highest stated", _ms(start))
+    )
 
 
 def print_table(result: FlowResult) -> None:
