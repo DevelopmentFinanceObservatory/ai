@@ -673,6 +673,58 @@ def test_a_relative_growth_over_years_states_its_rate_a_year_compounded(
     assert digest.splitlines()[0] == sentence
 
 
+@pytest.mark.parametrize(
+    ("measure_is_count", "sentence"),
+    [
+        (
+            True,
+            "The value went from 1.10 billion in 1991 to 1.46 billion in 2025, a change of "
+            "+32.7%, or +0.836% a year compounded.",
+        ),
+        (
+            False,
+            "The value went from 1.10 billion in 1991 to 1.46 billion in 2025, a change of +32.7%.",
+        ),
+        (
+            None,
+            "The value went from 1.10 billion in 1991 to 1.46 billion in 2025, a change of +32.7%.",
+        ),
+    ],
+    ids=["count", "not-count", "unknown"],
+)
+def test_a_unitless_growth_compounds_a_year_only_for_a_count(
+    measure_is_count: bool | None, sentence: str
+) -> None:
+    """A population, which carries no unit: its rate a year reads only when the result
+    says the measure is a count, since a unitless figure is often itself a rate."""
+    result = facts(
+        GrowthFacts,
+        frame=None,
+        resolved_unit=None,
+        measure_is_count=measure_is_count,
+        facet_selections=(),
+        warnings=(),
+        window_start="1991",
+        window_end="2025",
+        change="relative",
+        entity_growths=(
+            EntityGrowth(
+                entity_key=(),
+                value_start=1.1e9,
+                value_end=1.46e9,
+                growth_rate=1.46e9 / 1.1e9 - 1,
+                realised_coverage_fraction=1.0,
+            ),
+        ),
+    )
+
+    digest = render_growth_digest(
+        window_start="1991", window_end="2025", entity_by=(), result=result
+    )
+
+    assert digest.splitlines()[0] == sentence
+
+
 _FIGURE = re.compile(
     r"^([-+]?)(?:US\$)?([\d,]+(?:\.(\d+))?)(?: (million|billion|trillion))?"
     r"(%| percentage points?)?$"

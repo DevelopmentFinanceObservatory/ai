@@ -1,7 +1,7 @@
 {
   "recorded_with": {
-    "dfo_apis": "627c976a926bad7ff7873c65123cebae88d599e1",
-    "dfo_spec_kit": "d8ffbc5b5a15afa349a2b832b81fe7ff09fe51a8"
+    "dfo_apis": "700c11f9d0a7299bbc4bf4cf514046a09fd706a5",
+    "dfo_spec_kit": "cd255f2be987474dc68bf65ce24a0bee03e3afad"
   },
   "/api/datasets/analysis {\"latest\":false,\"rolling\":\"tree\",\"tree\":{\"arguments\":{\"left_entity\":{},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"ocv_176afd2faad2161b261c4f446e024ecc\",\"spec_id\":\"ops_2719a7dd1ebc0c15567f9fb24ff4c75c\"},\"other\":{\"content_version\":\"ocv_ba4115e9215ab63ab0de4904d4f09366\",\"spec_id\":\"ops_a5234dfadca6deb24f4d31c07140e0e6\"}},\"verb\":\"compare\"}}": {
     "status": 200,
@@ -2206,8 +2206,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2233,8 +2233,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2257,8 +2257,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2309,8 +2309,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2854,8 +2854,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -3780,8 +3780,8 @@
       "status": 422,
       "detail": "unit='converted to current prices, pounds sterling' is not one of the units this frame declares: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4064,8 +4064,8 @@
       "status": 422,
       "detail": "unit='dcid:USDollar per dcid:SquareKilometer' is not one of the units this frame declares: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4130,8 +4130,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4157,8 +4157,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4181,8 +4181,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4233,8 +4233,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -5561,8 +5561,8 @@
       "status": 422,
       "detail": "Only 33.3% of the expected grid is present (6 cell(s) missing), below the 50% floor. Narrow group_by to a coarser grain and retry. The grid counts the breakdown column(s) ['stat_var_crsPurpose'], whose empty cells may be no gap: pass allow_sparse_breakdowns=true to count coverage without them.",
       "code": "coverage_insufficient",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -6070,8 +6070,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -6940,8 +6940,8 @@
       "status": 422,
       "detail": "rank_by ['reporter'] holds more than one row for an entity in the window, so there is no one value to rank it by. Pass aggregation (how), such as \"sum\", to reduce the rows, or rank by more of ['reporter'].",
       "code": "role_ambiguous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7093,6 +7093,7 @@
             "base_year": 2020,
             "deflation_basis": "donor"
           },
+          "measure_is_count": null,
           "facet_selections": [],
           "facet_selections_count": 0,
           "warnings": [],
@@ -7309,6 +7310,7 @@
             "currency": "USD",
             "prices": "current"
           },
+          "measure_is_count": null,
           "facet_selections": [],
           "facet_selections_count": 0,
           "warnings": [],
@@ -7535,6 +7537,7 @@
             },
             "denominator": "dcid:SquareKilometer"
           },
+          "measure_is_count": null,
           "facet_selections": [],
           "facet_selections_count": 0,
           "warnings": [],
@@ -7755,6 +7758,7 @@
               "stat_var": "dcid:Count_Person"
             }
           },
+          "measure_is_count": null,
           "facet_selections": [],
           "facet_selections_count": 0,
           "warnings": [],
@@ -7846,8 +7850,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7898,8 +7902,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -8067,6 +8071,7 @@
         },
         "bounded": {
           "resolved_unit": "USDollar",
+          "measure_is_count": null,
           "facet_selections": [],
           "facet_selections_count": 0,
           "warnings": [],
@@ -8170,8 +8175,8 @@
       "status": 404,
       "detail": "the frame spec_6c09c7172ee773753e041cd711e3de27, cv_72ed3e117dc140e357377ee2717c90c6 cannot be read: not held. Run the analysis with latest=True to read its dataset's current version",
       "code": "snapshot_not_found",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -8297,6 +8302,7 @@
         },
         "bounded": {
           "resolved_unit": "USDollar",
+          "measure_is_count": null,
           "facet_selections": [],
           "facet_selections_count": 0,
           "warnings": [],
@@ -8502,6 +8508,7 @@
         },
         "bounded": {
           "resolved_unit": "dcid:USDollar",
+          "measure_is_count": null,
           "facet_selections": [],
           "facet_selections_count": 0,
           "warnings": [],
@@ -8700,6 +8707,7 @@
         },
         "bounded": {
           "resolved_unit": "dcid:USDollar",
+          "measure_is_count": null,
           "facet_selections": [],
           "facet_selections_count": 0,
           "warnings": [],
@@ -8931,6 +8939,7 @@
         },
         "bounded": {
           "resolved_unit": "dcid:USDollar",
+          "measure_is_count": null,
           "facet_selections": [],
           "facet_selections_count": 0,
           "warnings": [],
@@ -10527,8 +10536,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10555,8 +10564,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'dcid:USDollar per Count_Person', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10580,8 +10589,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10632,8 +10641,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11390,8 +11399,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11418,8 +11427,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -12357,8 +12366,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -12877,8 +12886,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -12929,8 +12938,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15069,8 +15078,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15373,8 +15382,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -17094,8 +17103,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -17455,8 +17464,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -17480,8 +17489,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -17532,8 +17541,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -17584,8 +17593,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -17646,8 +17655,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "509c3b61f7a942d7bbf0823e03a8fc04",
-      "capability_version": "dset_a3131a8b05d77abb",
+      "trace_id": "1e41379c8b8044d5b66d2c3fa36dd33c",
+      "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
