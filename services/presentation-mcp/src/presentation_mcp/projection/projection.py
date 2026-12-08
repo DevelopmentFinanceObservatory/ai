@@ -42,7 +42,7 @@ from common.reading.figures import (
     series_summary,
     unit_reading,
 )
-from common.reading.periods import span_words
+from common.reading.periods import span_words, states_span
 from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
 from dfo_spec_kit.units import UnpricedMoney, parse_unit
 
@@ -750,9 +750,10 @@ def _subject(envelope: Mapping[str, Any]) -> str:
     match component["type"]:
         case "line_chart":
             window = component["x_axis"]["window"]
-            text = (
-                f"{one_line(component['y_axis']['label'])} for "
-                f"{_counted(envelope)}, {span_words(window['start'], window['end'])}"
+            text = _spanned(
+                one_line(component["y_axis"]["label"]),
+                f" for {_counted(envelope)}",
+                span_words(window["start"], window["end"]),
             )
         case "bar_chart":
             axis = component["category_axis"]
@@ -761,7 +762,9 @@ def _subject(envelope: Mapping[str, Any]) -> str:
                 if axis["mode"] == "entity"
                 else span_words(axis["window"]["start"], axis["window"]["end"])
             )
-            text = f"{one_line(component['value_axis']['label'])} for {_counted(envelope)}, {span}"
+            text = _spanned(
+                one_line(component["value_axis"]["label"]), f" for {_counted(envelope)}", span
+            )
         case "table":
             rows = component["rows"]
             dimensions = [one_line(label) for label in _row_labels(component)]
@@ -775,6 +778,13 @@ def _subject(envelope: Mapping[str, Any]) -> str:
             return describe(component)
     names = [str(one.get("label", "")) for one in component.get("series") or ()]
     return _md(_sentence_case(text, names=names))
+
+
+def _spanned(label: str, rest: str, span: str) -> str:
+    """`label` then `rest`, then `span` unless `label` states it already
+    (`common.reading.periods.states_span`)."""
+    text = f"{label}{rest}"
+    return text if not span or states_span(label, span) else f"{text}, {span}"
 
 
 def _counted(envelope: Mapping[str, Any]) -> str:

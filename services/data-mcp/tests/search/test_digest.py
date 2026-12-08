@@ -697,6 +697,24 @@ def test_a_partial_option_covering_the_years_the_digest_states_does_not_repeat_t
     assert not any("only)" in line for line in lines)
 
 
+def test_a_partial_option_whose_label_states_its_years_does_not_repeat_them() -> None:
+    """dfo-apis labels some options with their years already, as "bilateral plus imputed
+    multilateral, 2011 to 2024"."""
+    spec = _scope_spec()
+    choices = spec["resolved"]["scope_choices"]["choices"]
+    option = choices[1]["options"][0]
+    option["label"] = "African countries and regional flows, 2011 to 2024"
+    option["availability"] = {"status": "partial", "years": [[2011, 2024]]}
+
+    lines = render_digest(_envelope("definite", spec=spec)).splitlines()
+
+    assert (
+        "Also published, in place of African countries only: "
+        "African countries and regional flows, 2011 to 2024." in lines
+    )
+    assert not any("only)" in line for line in lines)
+
+
 def test_a_search_warning_sent_in_lower_case_starts_a_sentence() -> None:
     digest = render_digest(_envelope("definite", warnings=[_DEFAULTED]))
 

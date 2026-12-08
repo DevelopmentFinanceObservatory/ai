@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from common.reading.periods import span_words
+from common.reading.periods import span_words, states_span
 
 
 @pytest.mark.parametrize(
@@ -19,3 +19,18 @@ from common.reading.periods import span_words
 )
 def test_span_words(start: object, end: object, words: str) -> None:
     assert span_words(start, end) == words
+
+
+@pytest.mark.parametrize(
+    ("text", "span", "stated"),
+    [
+        ("bilateral plus imputed multilateral, 2011 to 2024", "2011 to 2024", True),
+        ("GDP, 2022", "2022", True),
+        ("GDP per capita", "2011 to 2024", False),
+        ("flows, 2011 to 20245", "2011 to 2024", False),
+        ("flows, 12022", "2022", False),
+        ("anything", "", False),
+    ],
+)
+def test_states_span(text: str, span: str, stated: bool) -> None:
+    assert states_span(text, span) is stated

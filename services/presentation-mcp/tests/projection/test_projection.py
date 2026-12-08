@@ -740,6 +740,34 @@ def test_a_title_starts_lowercase_unless_it_opens_with_a_name_or_an_acronym(
     assert drawn_text(envelope) == drawn
 
 
+@pytest.mark.parametrize(
+    ("member", "axis", "label", "drawn"),
+    [
+        pytest.param(
+            "line_chart",
+            "y_axis",
+            "Disbursements, 2015 to 2024",
+            "disbursements, 2015 to 2024 for Ethiopia",
+            id="line",
+        ),
+        pytest.param(
+            "bar_chart",
+            "value_axis",
+            "Disbursements in 2024",
+            "disbursements in 2024 for Ethiopia, Ghana and Kenya",
+            id="bar",
+        ),
+    ],
+)
+def test_an_axis_label_that_states_its_years_takes_no_second_window(
+    member: str, axis: str, label: str, drawn: str
+) -> None:
+    envelope = resolved_revision(member)
+    envelope["component"][axis]["label"] = label
+
+    assert drawn_text(envelope) == drawn
+
+
 def _many_series(member: str, count: int) -> dict[str, Any]:
     envelope = resolved_revision(member)
     template = envelope["component"]["series"][0]

@@ -114,6 +114,20 @@ def test_the_lead_names_the_data_by_its_title_and_leaves_out_fixed_entities() ->
     assert digest.split("\n\n")[0] == "Net ODA to Kenya, 2015 to 2024, in US dollars."
 
 
+def test_a_title_that_states_its_years_takes_no_second_window() -> None:
+    description = _description().model_copy(update={"title": "Net ODA to Kenya, 2015 to 2024"})
+
+    digest = render_get_data_digest(
+        manifest=strip_manifest(_manifest_payload()),
+        entity_labels={"country/KEN": "Kenya"},
+        dropped_roles=[],
+        description=description,
+    )
+
+    assert digest.split("\n\n")[0].startswith("Net ODA to Kenya, 2015 to 2024")
+    assert digest.count("2015 to 2024") == 1
+
+
 def test_the_lead_names_the_measure_when_the_title_is_a_gap() -> None:
     description = _description(measure={"label": "net disbursements"}).model_copy(
         update={"gaps": ["title"]}

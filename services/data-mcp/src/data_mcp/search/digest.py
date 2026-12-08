@@ -28,7 +28,7 @@ from common.mcp.refusal import detail_sentence
 from common.reading.figures import unit_reading
 from common.reading.held_note import held_fact_line, pertinent, reached_runs
 from common.reading.lists import joined
-from common.reading.periods import span_words
+from common.reading.periods import span_words, states_span
 from common.reading.role_nouns import role_nouns
 
 from data_mcp.search.answer import (
@@ -611,12 +611,15 @@ def _served_span(spec: Mapping[str, Any]) -> tuple[Any, Any] | None:
 
 def _offered_label(option: Mapping[str, Any], served: tuple[Any, Any] | None) -> str:
     """The option's label, with the years it covers when they are fewer than the
-    years the digest already states for the data."""
+    years the digest already states for the data and the label does not state them."""
+    label = str(option["label"])
     years = option.get("years") or []
     if not years or [tuple(span) for span in years] == [served]:
-        return str(option["label"])
-    covered = ", ".join(span_words(start, end) for start, end in years)
-    return f"{option['label']} ({covered} only)"
+        return label
+    spans = [span_words(start, end) for start, end in years]
+    if all(states_span(label, span) for span in spans):
+        return label
+    return f"{label} ({', '.join(spans)} only)"
 
 
 def _dropped_scope_entry_lines(spec: Mapping[str, Any]) -> list[str]:

@@ -45,7 +45,7 @@ from common.reading.breakdown_labels import BREAKDOWN_COLUMN_PREFIX
 from common.reading.figures import SERIES_LINE_CAP
 from common.reading.held_note import held_sentence, pertinent, reached_runs
 from common.reading.lists import joined
-from common.reading.periods import span_words
+from common.reading.periods import span_words, states_span
 from common.reading.role_nouns import residual_members_text, role_nouns
 from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES, WHOLE_SIDE_POPULATIONS
 
@@ -265,7 +265,8 @@ def lead_line(
     direction (`_bound_entities`): "from France to Kenya", "for Kenya and Uganda". A
     subject that is neither a title nor a measure, "The data" or an unlabelled family
     ("The OECD DAC2a family", `family_titled` false), says the data is flows before a
-    flow's parties: "The data on flows to Kenya". Then the years served (a requested range the source fell short of reads
+    flow's parties: "The data on flows to Kenya". Then the years served, unless the
+    subject states them already (a requested range the source fell short of reads
     "requested 2010 to 2023, but the source has 2012 to 2023"), `unit`, the label every
     series shares, and a count of each role the identity leaves open
     (`_role_count`). A summed frame says what it summed.
@@ -277,7 +278,8 @@ def lead_line(
         flow = named.startswith(("from ", "to "))
         bare = (family is not None and not family_titled) or pieces[0] == _NO_SUBJECT
         pieces[0] += f" on flows {named}" if flow and bare else f" {named}"
-    if span := _span_text(manifest.coverage, identity.get("requested_window")):
+    span = _span_text(manifest.coverage, identity.get("requested_window"))
+    if span and not states_span(pieces[0], span):
         pieces.append(span)
     if unit:
         pieces.append(f"in {unit}")
