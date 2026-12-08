@@ -16124,6 +16124,8 @@ def _propose_for_creditors(
 
 
 _KENYA_RECEIVES = Entity(name="Kenya", role="recipient")
+_ODA = "ODA gross disbursements"
+_TOTAL_ODA = f"total {_ODA}"
 _US_GIVES = Entity(name="United States", role="donor")
 
 
@@ -16133,10 +16135,11 @@ def _propose_us_share_of_kenya(
     ask_over: tuple[PartyRole, ...],
     whole_spans_donors: bool,
     over: tuple[PartyRole, ...] | None,
+    part_measure: str = _ODA,
 ) -> dict[str, Any]:
     """Propose the United States' share of ODA to Kenya, under an ask totalling across
     `ask_over`, over a whole spanning every donor or naming the United States and
-    Kenya alone, with the share stating `over`."""
+    Kenya alone, with the share stating `over` and the part reading `part_measure`."""
     ctx = _FakeToolContext()
     ctx.state[ASKS_STATE_KEY] = ["The United States' share of ODA to Kenya, each year"]
     ctx.state[ASK_BREAKDOWNS_STATE_KEY] = (
@@ -16146,7 +16149,7 @@ def _propose_us_share_of_kenya(
     whole = DatasetRequirement(
         id="whole",
         decision_ids=["measure"],
-        measure="total ODA gross disbursements",
+        measure=_TOTAL_ODA,
         period=period,
         entities=(_KENYA_RECEIVES,) if whole_spans_donors else (_KENYA_RECEIVES, _US_GIVES),
         across=("donor",) if whole_spans_donors else (),
@@ -16160,7 +16163,7 @@ def _propose_us_share_of_kenya(
             DatasetRequirement(
                 id="part",
                 decision_ids=["measure"],
-                measure="ODA gross disbursements",
+                measure=part_measure,
                 entities=(_US_GIVES, _KENYA_RECEIVES),
                 period=period,
             ),
@@ -16194,22 +16197,28 @@ _DIVIDES_BY_ITSELF = {
 }
 
 
+# The step `share` divides by itself: its part reads its whole's series.
+_READS_ITS_WHOLE = {"requirement_id": "share", "numerator": "part", "denominator": "whole_by_year"}
+
+
 @pytest.mark.parametrize(
-    ("ask_over", "whole_spans_donors", "over", "code", "detail"),
+    ("ask_over", "whole_spans_donors", "over", "part_measure", "code", "detail"),
     [
         pytest.param(
             ("donor",),
             False,
             None,
+            _ODA,
             ProblemCode.WHOLE_IS_ITS_MEMBER,
             _DIVIDES_BY_ITSELF,
             id="ask-over-donor",
         ),
-        pytest.param(("donor",), True, None, None, None, id="ask-over-donor-whole-spans"),
+        pytest.param(("donor",), True, None, _ODA, None, None, id="ask-over-donor-whole-spans"),
         pytest.param(
             (),
             False,
             None,
+            _ODA,
             ProblemCode.SHARE_WHOLE_UNSTATED,
             {"requirement_id": "share", "ask": 0},
             id="no-party-share-states-none",
@@ -16218,11 +16227,34 @@ _DIVIDES_BY_ITSELF = {
             (),
             False,
             ("donor",),
+            _ODA,
             ProblemCode.WHOLE_IS_ITS_MEMBER,
             _DIVIDES_BY_ITSELF,
             id="no-party-share-over-donor",
         ),
-        pytest.param((), True, ("donor",), None, None, id="no-party-share-over-donor-spans"),
+        pytest.param((), True, ("donor",), _ODA, None, None, id="no-party-share-over-donor-spans"),
+        # Stating that the whole totals across no party, the share reads the
+        # whole's own measure for the United States and Kenya, listed the
+        # other way round, so it would answer 100%.
+        pytest.param(
+            (),
+            False,
+            (),
+            _TOTAL_ODA,
+            ProblemCode.SHARE_OF_ITSELF,
+            _READS_ITS_WHOLE,
+            id="no-party-share-over-none-reads-its-whole",
+        ),
+        # Health aid within all aid between the same two parties is a share by measure.
+        pytest.param(
+            (),
+            False,
+            (),
+            "ODA gross disbursements to health",
+            None,
+            None,
+            id="no-party-share-over-none-by-measure",
+        ),
     ],
 )
 def test_a_share_whose_whole_names_its_own_donor_is_refused_until_the_whole_spans_donors(
@@ -16230,6 +16262,7 @@ def test_a_share_whose_whole_names_its_own_donor_is_refused_until_the_whole_span
     ask_over: tuple[PartyRole, ...],
     whole_spans_donors: bool,
     over: tuple[PartyRole, ...] | None,
+    part_measure: str,
     code: ProblemCode | None,
     detail: dict[str, Any] | None,
 ) -> None:
@@ -16237,7 +16270,11 @@ def test_a_share_whose_whole_names_its_own_donor_is_refused_until_the_whole_span
     # States and Kenya alone divided the United States by itself, 99.7%.
     # Handed with no ask over donors, the share states the party itself.
     result = _propose_us_share_of_kenya(
-        decision, ask_over=ask_over, whole_spans_donors=whole_spans_donors, over=over
+        decision,
+        ask_over=ask_over,
+        whole_spans_donors=whole_spans_donors,
+        over=over,
+        part_measure=part_measure,
     )
 
     if code is None:

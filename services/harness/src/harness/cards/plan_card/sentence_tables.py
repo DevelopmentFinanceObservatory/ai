@@ -143,7 +143,7 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.ENTITY_NOT_ON_FRAME: (
         "a country or entity named is not broken out in the data the calculation reads"
     ),
-    CompileIssueCode.DEGENERATE_SIDES: "a comparison set one series against itself",
+    CompileIssueCode.DEGENERATE_SIDES: "a step set one series against itself",
     CompileIssueCode.SUM_SIDES_OVERLAP: (
         "the parts of a sum overlap, so adding them would count some values twice"
     ),
