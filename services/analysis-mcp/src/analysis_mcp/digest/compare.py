@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from operator import itemgetter
-from typing import Literal
+from typing import Any, Literal
 
 from common.reading.figures import (
     Printed,
@@ -32,7 +32,16 @@ from analysis_mcp.digest.shared import (
     side_names,
     span_text,
 )
-from analysis_mcp.summary.models import Bounded, CompareFacts, SumOfFacts
+from analysis_mcp.summary.models import (
+    Bounded,
+    CompareFacts,
+    PairedCell,
+    PeriodComparison,
+    PeriodSum,
+    SeriesPoints,
+    SumOfFacts,
+    unkeyed_points,
+)
 
 _KEYS = (frozenset[str](), frozenset[str]())
 
@@ -56,6 +65,24 @@ class _Period:
     right: Printed
 
 
+type _Entry = PeriodComparison | PeriodSum | PairedCell
+
+
+def _points(entries: Sequence[_Entry]) -> list[_Point]:
+    return [_Point(entry.time_period, entry.left_value, entry.right_value) for entry in entries]
+
+
+def _stated_points(points: SeriesPoints[Any] | None) -> list[_Point]:
+    """A series' stated first, latest, lowest and highest entries as points, once per
+    period and in period order, so the first is the earliest and the latest the last;
+    none when the result states no points."""
+    if points is None:
+        return []
+    entries = (points.first, points.lowest, points.highest, points.latest)
+    by_period = {entry.time_period: entry for entry in entries}
+    return _points([by_period[period] for period in sorted(by_period)])
+
+
 def _printed_periods(
     points: Sequence[_Point], *, unit: UnitReading, toward: Literal["difference", "sum"]
 ) -> list[_Period]:
@@ -69,6 +96,17 @@ def _printed_periods(
         figure = difference(left, right) if toward == "difference" else total((left, right))
         periods.append(_Period(point.period, figure, left, right))
     return periods
+
+
+def _extremes(periods: Sequence[_Period]) -> tuple[_Period, _Period]:
+    """The lowest and the highest of `periods` by their printed figures, the earliest
+    of equal ones; the first period for both when none prints a value."""
+    valued = [
+        (amount, period) for period in periods if (amount := period.figure.amount) is not None
+    ]
+    if not valued:
+        return periods[0], periods[0]
+    return min(valued, key=itemgetter(0))[1], max(valued, key=itemgetter(0))[1]
 
 
 def _summary_lines(
@@ -94,11 +132,7 @@ def _summary_lines(
 
     if latest.period == first.period:
         return [f"  {line(first)}"]
-    valued = [
-        (amount, period) for period in periods if (amount := period.figure.amount) is not None
-    ]
-    lowest = min(valued, key=itemgetter(0))[1] if valued else first
-    highest = max(valued, key=itemgetter(0))[1] if valued else first
+    lowest, highest = _extremes(periods)
     change = difference(first.figure, latest.figure)
     return [
         f"  first {line(first)}",
@@ -106,6 +140,31 @@ def _summary_lines(
         f"  lowest {lowest.figure.text} in {lowest.period}, highest "
         f"{highest.figure.text} in {highest.period}; change {change.signed}",
     ]
+
+
+def series_point_line(
+    points: SeriesPoints[Any],
+    *,
+    label: str,
+    unit: UnitReading,
+    toward: Literal["difference", "sum"],
+) -> str:
+    """One keyed series of gaps (right less left) or sums as a line, from its stated
+    points: "Kenya: first -US$58 (1990), latest ..., lowest ..., highest ...; change
+    ...". Each figure is its sides' printed gap or sum (`_printed_periods`), the lowest
+    and highest picked on the printed figures, the earliest on a tie, and the change is
+    the latest printed figure less the first (`difference`)."""
+    periods = _printed_periods(_stated_points(points), unit=unit, toward=toward)
+    first, latest = periods[0], periods[-1]
+    if latest.period == first.period:
+        return f"{label}: {first.figure.text} ({first.period})"
+    lowest, highest = _extremes(periods)
+    change = difference(first.figure, latest.figure)
+    return (
+        f"{label}: first {first.figure.text} ({first.period}), latest {latest.figure.text} "
+        f"({latest.period}), lowest {lowest.figure.text} ({lowest.period}), highest "
+        f"{highest.figure.text} ({highest.period}); change {change.signed}"
+    )
 
 
 def _lacks_sentences(
@@ -178,7 +237,9 @@ def render_compare_digest(
     """Render `result` (the `CompareFacts` the analysis runner's reply states) into the
     digest text a successful `compare` tool call returns: what the difference is (right
     minus left), the periods both sides report, and a summary of the differences, never
-    one line per period. A list the summary cuts prints its count."""
+    one line per period: read from the list when it is whole, else from its stated
+    series points (`series_points`), followed by the count. A list cut with no points
+    stated prints its count alone."""
     names = side_names(result, summed=False, keys=_KEYS)
     full = _full(result)
     heading = _heading(names.label, result.intersected_periods, full=full)
@@ -186,12 +247,16 @@ def render_compare_digest(
     both = result.intersected_periods
     unit = shared_unit(result.left_resolved_unit, result.right_resolved_unit)
     comparisons = result.period_comparisons
-    points = [_Point(c.time_period, c.left_value, c.right_value) for c in comparisons.shown]
-    summed = comparisons.complete and points
-    periods = _printed_periods(points, unit=unit, toward="difference") if summed else []
+    whole = comparisons.complete
+    points = (
+        _points(comparisons.shown)
+        if whole
+        else _stated_points(unkeyed_points(result.series_points))
+    )
+    periods = _printed_periods(points, unit=unit, toward="difference")
     lines = _summary_lines(periods, names=names, toward="difference") if periods else []
     sections = _closed(heading, lines)
-    if summed:
+    if whole and periods:
         if (sign := _sign_sentence(periods, names)) is not None:
             sections.append(sign)
     elif comparisons.count:
@@ -225,19 +290,23 @@ def render_sum_of_digest(
     """Render `result` (the `SumOfFacts` the analysis runner's reply states) into the
     digest text a successful `sum_of` tool call returns: what is summed, the periods
     both sides report, a summary of the sums, and the periods one side alone reports,
-    which the sum leaves out."""
+    which the sum leaves out. The summary reads the list when it is whole, else its
+    stated series points (`series_points`), before the count."""
     names = side_names(result, summed=True, keys=_KEYS)
     heading = _heading(names.label, result.intersected_periods, full=_full(result))
     names = short_sides(names)
     both = result.intersected_periods
     unit = unit_reading(result.unit)
     sums = result.period_sums
-    points = [_Point(s.time_period, s.left_value, s.right_value) for s in sums.shown]
-    summed = sums.complete and points
-    periods = _printed_periods(points, unit=unit, toward="sum") if summed else []
+    points = (
+        _points(sums.shown)
+        if sums.complete
+        else _stated_points(unkeyed_points(result.series_points))
+    )
+    periods = _printed_periods(points, unit=unit, toward="sum")
     lines = _summary_lines(periods, names=names, toward="sum") if periods else []
     sections = _closed(heading, lines)
-    if not summed and sums.count:
+    if not sums.complete and sums.count:
         nouns = period_nouns(both.shown)
         sections.append(
             f"{counted(sums.count, ('sum', 'sums'))}, one per {nouns[0]}. Use chart to draw them."

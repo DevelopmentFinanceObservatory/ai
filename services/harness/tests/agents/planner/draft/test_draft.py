@@ -2159,7 +2159,7 @@ def _searched(
     digest = resolver_digest(envelope)
     state: dict[str, Any] = {ORCHESTRATOR_BRIEF_KEY: question}
     unasked = [[] for _ in digest["part_digests"]]
-    store_search(state, digest, asked=unasked, held_open=unasked, share_sides=unasked)
+    store_search(state, digest, asked=unasked, held_open=unasked)
     return Readings.from_state(state)
 
 

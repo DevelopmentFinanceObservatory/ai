@@ -441,7 +441,6 @@ def _part_readings(
         digest,
         asked=[reading.asked_roles] if reading is not None else (),
         held_open=[reading.open_roles] if reading is not None else (),
-        share_sides=[reading.share_over] if reading is not None else (),
     )
     return list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
 

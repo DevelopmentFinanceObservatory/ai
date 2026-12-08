@@ -14,7 +14,7 @@
     },
     {
       "id": "compare_capped_25_periods",
-      "digest_chars": 148
+      "digest_chars": 342
     },
     {
       "id": "compare_on_capped_30_members_14_unmatched",
@@ -110,7 +110,7 @@
     },
     {
       "id": "share_of_capped_25_periods",
-      "digest_chars": 217
+      "digest_chars": 262
     },
     {
       "id": "share_of_single_period",
@@ -130,7 +130,7 @@
     },
     {
       "id": "sum_of_capped_25_periods_25_left_only",
-      "digest_chars": 188
+      "digest_chars": 408
     },
     {
       "id": "sum_of_on_capped_30_members_14_unmatched",
@@ -150,11 +150,27 @@
     },
     {
       "id": "vector_aggregate_by_reporter",
-      "digest_chars": 108
+      "digest_chars": 103
+    },
+    {
+      "id": "vector_aggregate_by_reporter_and_year",
+      "digest_chars": 514
+    },
+    {
+      "id": "vector_aggregate_by_reporter_and_year_wide",
+      "digest_chars": 120
     },
     {
       "id": "vector_aggregate_by_year",
-      "digest_chars": 80
+      "digest_chars": 210
+    },
+    {
+      "id": "vector_aggregate_by_year_long",
+      "digest_chars": 209
+    },
+    {
+      "id": "vector_aggregate_by_year_ties",
+      "digest_chars": 209
     },
     {
       "id": "vector_aggregate_daily",
@@ -166,15 +182,19 @@
     },
     {
       "id": "vector_aggregate_ties",
-      "digest_chars": 108
+      "digest_chars": 103
     },
     {
       "id": "vector_compare",
-      "digest_chars": 140
+      "digest_chars": 326
     },
     {
       "id": "vector_compare_daily",
-      "digest_chars": 151
+      "digest_chars": 346
+    },
+    {
+      "id": "vector_compare_one_period",
+      "digest_chars": 165
     },
     {
       "id": "vector_compare_stat_var_changes",
@@ -182,11 +202,11 @@
     },
     {
       "id": "vector_filter",
-      "digest_chars": 145
+      "digest_chars": 125
     },
     {
       "id": "vector_growth",
-      "digest_chars": 375
+      "digest_chars": 351
     },
     {
       "id": "vector_growth_annual",
@@ -207,6 +227,10 @@
     {
       "id": "vector_paired_compare_same_stat_vars",
       "digest_chars": 198
+    },
+    {
+      "id": "vector_paired_compare_series",
+      "digest_chars": 668
     },
     {
       "id": "vector_paired_compare_unmatched",
@@ -230,11 +254,19 @@
     },
     {
       "id": "vector_quotient_of_keyed_daily",
-      "digest_chars": 340
+      "digest_chars": 441
+    },
+    {
+      "id": "vector_quotient_of_keyed_series",
+      "digest_chars": 459
     },
     {
       "id": "vector_quotient_of_unkeyed",
-      "digest_chars": 109
+      "digest_chars": 199
+    },
+    {
+      "id": "vector_quotient_of_unkeyed_long",
+      "digest_chars": 194
     },
     {
       "id": "vector_rank",
@@ -293,32 +325,56 @@
       "digest_chars": 173
     },
     {
+      "id": "vector_rank_totals_all_zero",
+      "digest_chars": 136
+    },
+    {
+      "id": "vector_rank_totals_limit",
+      "digest_chars": 694
+    },
+    {
+      "id": "vector_rank_totals_not_summable",
+      "digest_chars": 92
+    },
+    {
+      "id": "vector_rank_totals_partitioned_per_period",
+      "digest_chars": 191
+    },
+    {
       "id": "vector_share_of_keyed",
-      "digest_chars": 558
+      "digest_chars": 534
     },
     {
       "id": "vector_share_of_keyed_monthly",
-      "digest_chars": 502
+      "digest_chars": 612
     },
     {
       "id": "vector_share_of_keyed_review",
-      "digest_chars": 1940
+      "digest_chars": 3146
     },
     {
       "id": "vector_share_of_keyed_ties",
-      "digest_chars": 173
+      "digest_chars": 149
     },
     {
       "id": "vector_share_of_unkeyed",
-      "digest_chars": 279
+      "digest_chars": 325
+    },
+    {
+      "id": "vector_share_of_unkeyed_long",
+      "digest_chars": 321
     },
     {
       "id": "vector_sum_of",
-      "digest_chars": 311
+      "digest_chars": 527
+    },
+    {
+      "id": "vector_sum_of_long",
+      "digest_chars": 470
     },
     {
       "id": "vector_sum_of_monthly",
-      "digest_chars": 323
+      "digest_chars": 538
     },
     {
       "id": "vector_sum_of_two_donors",

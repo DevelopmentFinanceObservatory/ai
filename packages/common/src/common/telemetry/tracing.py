@@ -1049,6 +1049,21 @@ class RequestSpan:
     observation: Any | None
     span: Any
 
+    def set_attributes(self, attributes: Mapping[str, Any]) -> None:
+        """Put `attributes` on the request's span, and under Langfuse into the
+        observation's metadata as well. Never raises."""
+        if not attributes:
+            return
+        try:
+            self.span.set_attributes(dict(attributes))
+        except Exception:
+            logger.debug("failed to set request span attributes -- continuing", exc_info=True)
+        if self.observation is not None:
+            try:
+                self.observation.update(metadata=dict(attributes))
+            except Exception:
+                logger.debug("failed to set request span metadata -- continuing", exc_info=True)
+
     def record_outcome(self, *, level: EventLevel, status_message: str) -> None:
         """Mark the request's span with how the request ended. Never raises.
 

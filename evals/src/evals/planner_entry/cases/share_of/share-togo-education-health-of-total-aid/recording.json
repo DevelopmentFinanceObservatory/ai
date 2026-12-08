@@ -1,48 +1,105 @@
 {
   "answers": [
     "0b7cbbe38a0b4bcf",
-    "0d12ae616f0c84c0",
-    "2b010adfbb45f88d",
-    "2c1e88578225acbd",
+    "109f8777e471875e",
+    "15375848c191ea59",
+    "1b41b09bf1c33bf0",
+    "2a2b9387d8078e6f",
+    "31be992e76833448",
+    "41f4a42766ed094c",
     "6e1c8e30b22889ff",
-    "80028d9e3c921091",
     "809eab2956587f43",
-    "89226df12e7ba677",
-    "9099e045960c63ae",
-    "b076e9ccad77d481",
-    "f5d8796b4abe2da9"
+    "9bfd70f79a0dab65",
+    "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-02T11:18:22+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:49:26+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "bfc7131534179624c97386d8f5b6a843b46df6c6",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 18875,
-            "jev_output_tokens": 4106,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0,
-              "resolve_entities": 280
+              "response_cache_layer2": 2
             },
-            "total": 6430
+            "total": 12
           },
-          "trace_id": "4fe5a28327594f53a68a22b9301784d8",
-          "warnings": []
+          "trace_id": "5b124832a6a24260b5885d67999c6f9d",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Gross"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDCreditorReportingSystem",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "destination"
+                ],
+                "noted_words": [
+                  "aid"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                  "on": "part",
+                  "severity": "info"
+                }
+              ],
+              "window": "named"
+            },
             "assumptions": [
               {
                 "binding_ref": "how:crsTypeOfFlow",
@@ -59,42 +116,499 @@
                 "text": "every provider"
               }
             ],
-            "dataset_options": [
+            "departures": [],
+            "entity_refs": [
               {
-                "dataset": {
-                  "label": "IATI",
-                  "ref": "dataset/InternationalAidTransparencyInitiative"
+                "refs": [
+                  "country/TGO"
+                ],
+                "text": "Togo"
+              }
+            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Gross"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDCreditorReportingSystem",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "destination"
+                  ],
+                  "noted_words": [
+                    "aid"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
                 },
-                "input": {
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "on": "part",
+                    "severity": "info"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [
+                {
+                  "binding_ref": "how:crsTypeOfFlow",
+                  "kind": "declared_default",
+                  "refs": [
+                    "CRSTypeOfFlow10"
+                  ],
+                  "text": "official development assistance"
+                },
+                {
+                  "binding_ref": "origin:",
+                  "kind": "open_role",
+                  "refs": [],
+                  "text": "every provider"
+                }
+              ],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/TGO"
+                  ]
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2025,
+                  "include": [
+                    "partial"
+                  ],
+                  "kind": "range",
+                  "start_year": 2016
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "crsCooperationModality"
+                  },
+                  {
+                    "binding": {
+                      "ref": "CRSPurposeCode110",
+                      "state": "value"
+                    },
+                    "property": "crsPurpose"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "crsTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "CRSTypeOfFlow10",
+                      "state": "value"
+                    },
+                    "property": "crsTypeOfFlow"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Gross",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "separate": true,
+              "variable_text": "education aid"
+            },
+            "operations": [],
+            "restatement": {
+              "entities": [
+                {
+                  "role_text": "to",
+                  "text": "Togo"
+                }
+              ],
+              "operations": [],
+              "separate": true,
+              "sources": [],
+              "time_text": "2016 to 2025",
+              "variable_text": "education aid"
+            },
+            "separate": true,
+            "sources": [
+              {
+                "current": true,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "gross disbursements",
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2016,
+                  "last": 2025
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "measure_label": "disbursements",
+                "request": {
                   "entries": [
                     {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/TGO"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2025,
+                          "include": [
+                            "partial"
+                          ],
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
                           {
-                            "role_text": "to",
-                            "text": "Togo"
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSPurposeCode110",
+                              "state": "value"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDCreditorReportingSystem",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "aid"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [
+                          {
+                            "binding_ref": "how:crsTypeOfFlow",
+                            "kind": "declared_default",
+                            "refs": [
+                              "CRSTypeOfFlow10"
+                            ],
+                            "text": "official development assistance"
+                          },
+                          {
+                            "binding_ref": "origin:",
+                            "kind": "open_role",
+                            "refs": [],
+                            "text": "every provider"
                           }
                         ],
-                        "operations": [
-                          {
-                            "phrase": "share of total aid",
-                            "verb": "share_of"
-                          }
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/TGO"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2025,
+                            "include": [
+                              "partial"
+                            ],
+                            "kind": "range",
+                            "start_year": 2016
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsCooperationModality"
+                            },
+                            {
+                              "binding": {
+                                "ref": "CRSPurposeCode110",
+                                "state": "value"
+                              },
+                              "property": "crsPurpose"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "CRSTypeOfFlow10",
+                                "state": "value"
+                              },
+                              "property": "crsTypeOfFlow"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_4d0a3f837530f4cea9021eef65ffb1b8"
                         ],
-                        "separate": true,
-                        "sources": [
+                        "publishers": [
                           {
-                            "polarity": "include",
-                            "ref": "dataset/InternationalAidTransparencyInitiative",
-                            "text": "IATI"
+                            "label": "OECD Creditor Reporting System (CRS)",
+                            "ref": "provenance/OECDCreditorReportingSystem"
                           }
-                        ],
-                        "time_text": "2016 to 2025",
-                        "variable_text": "education aid"
-                      }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "education aid"
                     },
                     {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDCreditorReportingSystem",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "aid"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [],
+                        "window": "named"
+                      },
                       "assumptions": [
                         {
                           "binding_ref": "how:crsTypeOfFlow",
@@ -177,16 +691,73 @@
                           }
                         ]
                       },
-                      "operations": [
-                        {
-                          "phrase": "share of total aid",
-                          "verb": "share_of"
-                        }
-                      ],
+                      "operations": [],
                       "separate": true,
                       "variable_text": "health aid"
                     },
                     {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Net"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2A",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "aid"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "slot_defaulted",
+                            "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                            "message": "The answer covers official development assistance of every aid type.",
+                            "on": "part",
+                            "severity": "warn"
+                          }
+                        ],
+                        "window": "named"
+                      },
                       "assumptions": [
                         {
                           "binding_ref": "how:dac2aAidType",
@@ -203,7 +774,6 @@
                           "label": "official donors (DAC)",
                           "side_classes": [
                             "official",
-                            "private",
                             "residual"
                           ],
                           "total": "DACOfficialDonors",
@@ -277,57 +847,14 @@
                   ],
                   "kind": "dataset_resubmit"
                 },
-                "measure_differs": false,
-                "measure_label": "disbursements",
-                "years": [
-                  2021,
-                  2022,
-                  2023,
-                  2024,
-                  2025
-                ]
-              }
-            ],
-            "departures": [
-              {
-                "asked": "share of total aid",
-                "code": "operation_not_applied",
-                "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
-              }
-            ],
-            "entity_refs": [
-              {
-                "refs": [
-                  "country/TGO"
-                ],
-                "text": "Togo"
-              }
-            ],
-            "operations": [
-              {
-                "phrase": "share of total aid",
-                "verb": "share_of"
-              }
-            ],
-            "restatement": {
-              "entities": [
-                {
-                  "role_text": "to",
-                  "text": "Togo"
+                "series": 8,
+                "status": "offered",
+                "years": {
+                  "first": 2021,
+                  "last": 2025
                 }
-              ],
-              "operations": [
-                {
-                  "phrase": "share of total aid",
-                  "verb": "share_of"
-                }
-              ],
-              "separate": true,
-              "sources": [],
-              "time_text": "2016 to 2025",
-              "variable_text": "education aid"
-            },
-            "separate": true,
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -438,7 +965,7 @@
                     "start_year": 2016
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -2055,7 +2582,7 @@
                   "served_count": 257
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -4202,42 +4729,52 @@
                     "destination": "XOF"
                   }
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2024,
+                  "gap_years": [
+                    2003,
+                    2004,
+                    2005
+                  ],
+                  "gaps_known": true,
+                  "start_year": 2000
+                }
               },
               "spec_id": "spec_41366b4b5bcbd927500b92eabe59e911"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 240,
-                "bind": 215,
-                "dataset_offers": 54,
-                "materialise": 1406,
-                "options": 125,
-                "phase_bind": 218,
+                "answer": 203,
+                "bind": 46,
+                "jev_bind": 209,
+                "materialise": 509,
+                "options": 188,
+                "phase_bind": 191,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 233,
-                "phase_outcome": 208,
-                "phase_place_bindings": 181,
+                "phase_materialise": 237,
+                "phase_outcome": 292,
+                "phase_place_bindings": 219,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 179,
+                "phase_settle": 501,
                 "phase_unit_hold_shape": 0,
-                "recall": 1566,
-                "shape": 1510,
-                "shape_admission": 10,
-                "shape_arcs": 1,
+                "recall": 403,
+                "shape": 1534,
+                "shape_admission": 595,
+                "shape_arcs": 75,
                 "shape_denominators": 1,
-                "shape_groups": 348,
-                "shape_labels": 28,
-                "shape_probe": 201,
-                "shape_probe_coverage": 42,
-                "shape_quantity": 608,
-                "shape_rank": 210
+                "shape_groups": 328,
+                "shape_labels": 38,
+                "shape_probe": 164,
+                "shape_probe_coverage": 1,
+                "shape_quantity": 65,
+                "shape_rank": 196
               },
-              "total": 6135
+              "total": 4532
             },
             "variable_text": "education aid",
             "warnings": [
@@ -4257,6 +4794,53 @@
             ]
           },
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Gross"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDCreditorReportingSystem",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "destination"
+                ],
+                "noted_words": [
+                  "aid"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [],
+              "window": "named"
+            },
             "assumptions": [
               {
                 "binding_ref": "how:crsTypeOfFlow",
@@ -4273,15 +4857,282 @@
                 "text": "every provider"
               }
             ],
-            "dataset_options": [
+            "departures": [
               {
-                "dataset": {
-                  "label": "IATI",
-                  "ref": "dataset/InternationalAidTransparencyInitiative"
+                "asked": "2016 to 2025",
+                "binding_ref": "when:",
+                "code": "year_unavailable",
+                "shown": "2016 to 2024",
+                "text": "You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024."
+              }
+            ],
+            "entity_refs": [
+              {
+                "refs": [
+                  "country/TGO"
+                ],
+                "text": "Togo"
+              }
+            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Gross"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDCreditorReportingSystem",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "destination"
+                  ],
+                  "noted_words": [
+                    "aid"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
                 },
-                "input": {
+                "warnings": [],
+                "window": "named"
+              },
+              "assumptions": [
+                {
+                  "binding_ref": "how:crsTypeOfFlow",
+                  "kind": "declared_default",
+                  "refs": [
+                    "CRSTypeOfFlow10"
+                  ],
+                  "text": "official development assistance"
+                },
+                {
+                  "binding_ref": "origin:",
+                  "kind": "open_role",
+                  "refs": [],
+                  "text": "every provider"
+                }
+              ],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/TGO"
+                  ]
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2025,
+                  "kind": "range",
+                  "start_year": 2016
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "crsCooperationModality"
+                  },
+                  {
+                    "binding": {
+                      "refs": [
+                        "CRSPurposeCode120",
+                        "CRSPurposeCode130"
+                      ],
+                      "state": "set"
+                    },
+                    "property": "crsPurpose"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "crsTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "CRSTypeOfFlow10",
+                      "state": "value"
+                    },
+                    "property": "crsTypeOfFlow"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Gross",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "separate": true,
+              "variable_text": "health aid"
+            },
+            "operations": [],
+            "restatement": {
+              "entities": [
+                {
+                  "role_text": "to",
+                  "text": "Togo"
+                }
+              ],
+              "operations": [],
+              "separate": true,
+              "sources": [],
+              "time_text": "2016 to 2025",
+              "variable_text": "health aid"
+            },
+            "separate": true,
+            "sources": [
+              {
+                "current": true,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "gross disbursements",
+                "series": 113,
+                "status": "offered",
+                "years": {
+                  "first": 2016,
+                  "last": 2024
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "measure_label": "disbursements",
+                "request": {
                   "entries": [
                     {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDCreditorReportingSystem",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "aid"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
                       "assumptions": [
                         {
                           "binding_ref": "how:crsTypeOfFlow",
@@ -4364,43 +5215,290 @@
                           }
                         ]
                       },
-                      "operations": [
-                        {
-                          "phrase": "share of total aid",
-                          "verb": "share_of"
-                        }
-                      ],
+                      "operations": [],
                       "separate": true,
                       "variable_text": "education aid"
                     },
                     {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/TGO"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2025,
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
                           {
-                            "role_text": "to",
-                            "text": "Togo"
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "refs": [
+                                "CRSPurposeCode120",
+                                "CRSPurposeCode130"
+                              ],
+                              "state": "set"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDCreditorReportingSystem",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "aid"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [],
+                          "window": "named"
+                        },
+                        "assumptions": [
+                          {
+                            "binding_ref": "how:crsTypeOfFlow",
+                            "kind": "declared_default",
+                            "refs": [
+                              "CRSTypeOfFlow10"
+                            ],
+                            "text": "official development assistance"
+                          },
+                          {
+                            "binding_ref": "origin:",
+                            "kind": "open_role",
+                            "refs": [],
+                            "text": "every provider"
                           }
                         ],
-                        "operations": [
-                          {
-                            "phrase": "share of total aid",
-                            "verb": "share_of"
-                          }
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/TGO"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2025,
+                            "kind": "range",
+                            "start_year": 2016
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsCooperationModality"
+                            },
+                            {
+                              "binding": {
+                                "refs": [
+                                  "CRSPurposeCode120",
+                                  "CRSPurposeCode130"
+                                ],
+                                "state": "set"
+                              },
+                              "property": "crsPurpose"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "CRSTypeOfFlow10",
+                                "state": "value"
+                              },
+                              "property": "crsTypeOfFlow"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_14e15b3aef97f8e1e6480addebbfdf0e"
                         ],
-                        "separate": true,
-                        "sources": [
+                        "publishers": [
                           {
-                            "polarity": "include",
-                            "ref": "dataset/InternationalAidTransparencyInitiative",
-                            "text": "IATI"
+                            "label": "OECD Creditor Reporting System (CRS)",
+                            "ref": "provenance/OECDCreditorReportingSystem"
                           }
-                        ],
-                        "time_text": "2016 to 2025",
-                        "variable_text": "health aid"
-                      }
+                        ]
+                      },
+                      "separate": true,
+                      "variable_text": "health aid"
                     },
                     {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Net"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC2A",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "aid"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": [
+                            {
+                              "axis": "origin",
+                              "entities": [
+                                "DACOfficialDonors"
+                              ]
+                            }
+                          ]
+                        },
+                        "warnings": [
+                          {
+                            "code": "slot_defaulted",
+                            "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                            "message": "The answer covers official development assistance of every aid type.",
+                            "on": "part",
+                            "severity": "warn"
+                          }
+                        ],
+                        "window": "named"
+                      },
                       "assumptions": [
                         {
                           "binding_ref": "how:dac2aAidType",
@@ -4417,7 +5515,6 @@
                           "label": "official donors (DAC)",
                           "side_classes": [
                             "official",
-                            "private",
                             "residual"
                           ],
                           "total": "DACOfficialDonors",
@@ -4491,64 +5588,14 @@
                   ],
                   "kind": "dataset_resubmit"
                 },
-                "measure_differs": false,
-                "measure_label": "disbursements",
-                "years": [
-                  2021,
-                  2022,
-                  2023,
-                  2024,
-                  2025
-                ]
-              }
-            ],
-            "departures": [
-              {
-                "asked": "share of total aid",
-                "code": "operation_not_applied",
-                "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
-              },
-              {
-                "asked": "2016 to 2025",
-                "binding_ref": "when:",
-                "code": "year_unavailable",
-                "shown": "2016 to 2024",
-                "text": "You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024."
-              }
-            ],
-            "entity_refs": [
-              {
-                "refs": [
-                  "country/TGO"
-                ],
-                "text": "Togo"
-              }
-            ],
-            "operations": [
-              {
-                "phrase": "share of total aid",
-                "verb": "share_of"
-              }
-            ],
-            "restatement": {
-              "entities": [
-                {
-                  "role_text": "to",
-                  "text": "Togo"
+                "series": 3,
+                "status": "offered",
+                "years": {
+                  "first": 2021,
+                  "last": 2025
                 }
-              ],
-              "operations": [
-                {
-                  "phrase": "share of total aid",
-                  "verb": "share_of"
-                }
-              ],
-              "separate": true,
-              "sources": [],
-              "time_text": "2016 to 2025",
-              "variable_text": "health aid"
-            },
-            "separate": true,
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -4648,7 +5695,7 @@
                     "start_year": 2016
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -6780,7 +7827,7 @@
                   "served_count": 377
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -8928,42 +9975,47 @@
                     "destination": "XOF"
                   }
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2024,
+                  "gaps_known": true,
+                  "start_year": 2000
+                }
               },
               "spec_id": "spec_a8d4c5c99db30ac1a8e2aa9d0fbae87a"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 761,
-                "bind": 155,
-                "dataset_offers": 67,
-                "materialise": 531,
-                "options": 359,
-                "phase_bind": 200,
+                "answer": 420,
+                "bind": 40,
+                "jev_bind": 568,
+                "materialise": 346,
+                "options": 293,
+                "phase_bind": 192,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 249,
-                "phase_outcome": 2126,
-                "phase_place_bindings": 142,
+                "phase_materialise": 216,
+                "phase_outcome": 385,
+                "phase_place_bindings": 655,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 168,
+                "phase_resolve_places": 0,
+                "phase_settle": 115,
                 "phase_unit_hold_shape": 0,
-                "recall": 5,
-                "shape": 1030,
-                "shape_admission": 3,
+                "recall": 403,
+                "shape": 972,
+                "shape_admission": 48,
                 "shape_arcs": 2,
-                "shape_denominators": 1,
-                "shape_groups": 248,
-                "shape_labels": 18,
-                "shape_probe": 353,
-                "shape_probe_coverage": 2,
-                "shape_quantity": 117,
-                "shape_rank": 212
+                "shape_denominators": 7,
+                "shape_groups": 381,
+                "shape_labels": 14,
+                "shape_probe": 121,
+                "shape_probe_coverage": 1,
+                "shape_quantity": 1,
+                "shape_rank": 208
               },
-              "total": 5794
+              "total": 4605
             },
             "variable_text": "health aid",
             "warnings": [
@@ -8978,6 +10030,68 @@
             ]
           },
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Net"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC2A",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "destination"
+                ],
+                "noted_words": [
+                  "aid"
+                ],
+                "whole_named": [],
+                "whole_sides": [
+                  {
+                    "axis": "origin",
+                    "entities": [
+                      "DACOfficialDonors"
+                    ]
+                  }
+                ]
+              },
+              "warnings": [
+                {
+                  "code": "slot_defaulted",
+                  "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                  "message": "The answer covers official development assistance of every aid type.",
+                  "on": "part",
+                  "severity": "warn"
+                }
+              ],
+              "window": "named"
+            },
             "assumptions": [
               {
                 "binding_ref": "how:dac2aAidType",
@@ -8986,692 +10100,6 @@
                   "DAC2aAidType206"
                 ],
                 "text": "official development assistance"
-              }
-            ],
-            "dataset_options": [
-              {
-                "dataset": {
-                  "label": "OECD Creditor Reporting System (CRS)",
-                  "ref": "provenance/OECDCreditorReportingSystem"
-                },
-                "input": {
-                  "entries": [
-                    {
-                      "assumptions": [
-                        {
-                          "binding_ref": "how:crsTypeOfFlow",
-                          "kind": "declared_default",
-                          "refs": [
-                            "CRSTypeOfFlow10"
-                          ],
-                          "text": "official development assistance"
-                        },
-                        {
-                          "binding_ref": "origin:",
-                          "kind": "open_role",
-                          "refs": [],
-                          "text": "every provider"
-                        }
-                      ],
-                      "entry_kind": "identity",
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/TGO"
-                          ]
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2025,
-                          "include": [
-                            "partial"
-                          ],
-                          "kind": "range",
-                          "start_year": 2016
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsCooperationModality"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSPurposeCode110",
-                              "state": "value"
-                            },
-                            "property": "crsPurpose"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSTypeOfFlow10",
-                              "state": "value"
-                            },
-                            "property": "crsTypeOfFlow"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Gross",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "operations": [
-                        {
-                          "phrase": "share of total aid",
-                          "verb": "share_of"
-                        }
-                      ],
-                      "separate": true,
-                      "variable_text": "education aid"
-                    },
-                    {
-                      "assumptions": [
-                        {
-                          "binding_ref": "how:crsTypeOfFlow",
-                          "kind": "declared_default",
-                          "refs": [
-                            "CRSTypeOfFlow10"
-                          ],
-                          "text": "official development assistance"
-                        },
-                        {
-                          "binding_ref": "origin:",
-                          "kind": "open_role",
-                          "refs": [],
-                          "text": "every provider"
-                        }
-                      ],
-                      "entry_kind": "identity",
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/TGO"
-                          ]
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2025,
-                          "kind": "range",
-                          "start_year": 2016
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsCooperationModality"
-                          },
-                          {
-                            "binding": {
-                              "refs": [
-                                "CRSPurposeCode120",
-                                "CRSPurposeCode130"
-                              ],
-                              "state": "set"
-                            },
-                            "property": "crsPurpose"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSTypeOfFlow10",
-                              "state": "value"
-                            },
-                            "property": "crsTypeOfFlow"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Gross",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "operations": [
-                        {
-                          "phrase": "share of total aid",
-                          "verb": "share_of"
-                        }
-                      ],
-                      "separate": true,
-                      "variable_text": "health aid"
-                    },
-                    {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "to",
-                            "text": "Togo"
-                          }
-                        ],
-                        "operations": [],
-                        "sources": [
-                          {
-                            "polarity": "include",
-                            "ref": "provenance/OECDCreditorReportingSystem",
-                            "text": "OECD Creditor Reporting System (CRS)"
-                          }
-                        ],
-                        "time_text": "2016 to 2025",
-                        "variable_text": "total aid"
-                      }
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
-                },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2016,
-                  2017,
-                  2018,
-                  2019,
-                  2020,
-                  2021,
-                  2022,
-                  2023,
-                  2024,
-                  2025
-                ]
-              },
-              {
-                "dataset": {
-                  "label": "OECD DAC2b",
-                  "ref": "provenance/OECDDAC2B"
-                },
-                "input": {
-                  "entries": [
-                    {
-                      "assumptions": [
-                        {
-                          "binding_ref": "how:crsTypeOfFlow",
-                          "kind": "declared_default",
-                          "refs": [
-                            "CRSTypeOfFlow10"
-                          ],
-                          "text": "official development assistance"
-                        },
-                        {
-                          "binding_ref": "origin:",
-                          "kind": "open_role",
-                          "refs": [],
-                          "text": "every provider"
-                        }
-                      ],
-                      "entry_kind": "identity",
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/TGO"
-                          ]
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2025,
-                          "include": [
-                            "partial"
-                          ],
-                          "kind": "range",
-                          "start_year": 2016
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsCooperationModality"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSPurposeCode110",
-                              "state": "value"
-                            },
-                            "property": "crsPurpose"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSTypeOfFlow10",
-                              "state": "value"
-                            },
-                            "property": "crsTypeOfFlow"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Gross",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "operations": [
-                        {
-                          "phrase": "share of total aid",
-                          "verb": "share_of"
-                        }
-                      ],
-                      "separate": true,
-                      "variable_text": "education aid"
-                    },
-                    {
-                      "assumptions": [
-                        {
-                          "binding_ref": "how:crsTypeOfFlow",
-                          "kind": "declared_default",
-                          "refs": [
-                            "CRSTypeOfFlow10"
-                          ],
-                          "text": "official development assistance"
-                        },
-                        {
-                          "binding_ref": "origin:",
-                          "kind": "open_role",
-                          "refs": [],
-                          "text": "every provider"
-                        }
-                      ],
-                      "entry_kind": "identity",
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/TGO"
-                          ]
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2025,
-                          "kind": "range",
-                          "start_year": 2016
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsCooperationModality"
-                          },
-                          {
-                            "binding": {
-                              "refs": [
-                                "CRSPurposeCode120",
-                                "CRSPurposeCode130"
-                              ],
-                              "state": "set"
-                            },
-                            "property": "crsPurpose"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSTypeOfFlow10",
-                              "state": "value"
-                            },
-                            "property": "crsTypeOfFlow"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Gross",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "operations": [
-                        {
-                          "phrase": "share of total aid",
-                          "verb": "share_of"
-                        }
-                      ],
-                      "separate": true,
-                      "variable_text": "health aid"
-                    },
-                    {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "to",
-                            "text": "Togo"
-                          }
-                        ],
-                        "operations": [],
-                        "sources": [
-                          {
-                            "polarity": "include",
-                            "ref": "provenance/OECDDAC2B",
-                            "text": "OECD DAC2b"
-                          }
-                        ],
-                        "time_text": "2016 to 2025",
-                        "variable_text": "total aid"
-                      }
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
-                },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2016,
-                  2017,
-                  2018,
-                  2019,
-                  2020,
-                  2021,
-                  2022,
-                  2023,
-                  2024
-                ]
-              },
-              {
-                "dataset": {
-                  "label": "IATI",
-                  "ref": "dataset/InternationalAidTransparencyInitiative"
-                },
-                "input": {
-                  "entries": [
-                    {
-                      "assumptions": [
-                        {
-                          "binding_ref": "how:crsTypeOfFlow",
-                          "kind": "declared_default",
-                          "refs": [
-                            "CRSTypeOfFlow10"
-                          ],
-                          "text": "official development assistance"
-                        },
-                        {
-                          "binding_ref": "origin:",
-                          "kind": "open_role",
-                          "refs": [],
-                          "text": "every provider"
-                        }
-                      ],
-                      "entry_kind": "identity",
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/TGO"
-                          ]
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2025,
-                          "include": [
-                            "partial"
-                          ],
-                          "kind": "range",
-                          "start_year": 2016
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsCooperationModality"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSPurposeCode110",
-                              "state": "value"
-                            },
-                            "property": "crsPurpose"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSTypeOfFlow10",
-                              "state": "value"
-                            },
-                            "property": "crsTypeOfFlow"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Gross",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "operations": [
-                        {
-                          "phrase": "share of total aid",
-                          "verb": "share_of"
-                        }
-                      ],
-                      "separate": true,
-                      "variable_text": "education aid"
-                    },
-                    {
-                      "assumptions": [
-                        {
-                          "binding_ref": "how:crsTypeOfFlow",
-                          "kind": "declared_default",
-                          "refs": [
-                            "CRSTypeOfFlow10"
-                          ],
-                          "text": "official development assistance"
-                        },
-                        {
-                          "binding_ref": "origin:",
-                          "kind": "open_role",
-                          "refs": [],
-                          "text": "every provider"
-                        }
-                      ],
-                      "entry_kind": "identity",
-                      "identity": {
-                        "entities": {
-                          "destination": [
-                            "country/TGO"
-                          ]
-                        },
-                        "identity_version": "spec1",
-                        "requested_window": {
-                          "end_year": 2025,
-                          "kind": "range",
-                          "start_year": 2016
-                        },
-                        "shape": {
-                          "kind": "statvar_schema",
-                          "measured_property": "amount",
-                          "measurement_qualifier": "Nominal",
-                          "population_type": "FinancialFlow",
-                          "stat_type": "measuredValue"
-                        },
-                        "slots": [
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsCooperationModality"
-                          },
-                          {
-                            "binding": {
-                              "refs": [
-                                "CRSPurposeCode120",
-                                "CRSPurposeCode130"
-                              ],
-                              "state": "set"
-                            },
-                            "property": "crsPurpose"
-                          },
-                          {
-                            "binding": {
-                              "state": "unbound"
-                            },
-                            "property": "crsTypeOfFinance"
-                          },
-                          {
-                            "binding": {
-                              "ref": "CRSTypeOfFlow10",
-                              "state": "value"
-                            },
-                            "property": "crsTypeOfFlow"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Disbursement",
-                              "state": "value"
-                            },
-                            "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Gross",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
-                          }
-                        ]
-                      },
-                      "operations": [
-                        {
-                          "phrase": "share of total aid",
-                          "verb": "share_of"
-                        }
-                      ],
-                      "separate": true,
-                      "variable_text": "health aid"
-                    },
-                    {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "to",
-                            "text": "Togo"
-                          }
-                        ],
-                        "operations": [],
-                        "sources": [
-                          {
-                            "polarity": "include",
-                            "ref": "dataset/InternationalAidTransparencyInitiative",
-                            "text": "IATI"
-                          }
-                        ],
-                        "time_text": "2016 to 2025",
-                        "variable_text": "total aid"
-                      }
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
-                },
-                "measure_differs": true,
-                "measure_label": "disbursements",
-                "years": [
-                  2021,
-                  2022,
-                  2023,
-                  2024,
-                  2025
-                ]
               }
             ],
             "departures": [
@@ -9685,7 +10113,13 @@
               {
                 "binding_ref": "origin:",
                 "code": "whole_total_read",
-                "text": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
+                "text": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']."
+              },
+              {
+                "binding_ref": "origin:",
+                "code": "official_donors_read",
+                "shown": "OECD DAC2a",
+                "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
               }
             ],
             "entity_refs": [
@@ -9696,6 +10130,155 @@
                 "text": "Togo"
               }
             ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Net"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC2A",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "destination"
+                  ],
+                  "noted_words": [
+                    "aid"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": [
+                    {
+                      "axis": "origin",
+                      "entities": [
+                        "DACOfficialDonors"
+                      ]
+                    }
+                  ]
+                },
+                "warnings": [
+                  {
+                    "code": "slot_defaulted",
+                    "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                    "message": "The answer covers official development assistance of every aid type.",
+                    "on": "part",
+                    "severity": "warn"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [
+                {
+                  "binding_ref": "how:dac2aAidType",
+                  "kind": "declared_default",
+                  "refs": [
+                    "DAC2aAidType206"
+                  ],
+                  "text": "official development assistance"
+                }
+              ],
+              "entity_groups": {
+                "origin": {
+                  "holds_multilaterals": true,
+                  "label": "official donors (DAC)",
+                  "side_classes": [
+                    "official",
+                    "residual"
+                  ],
+                  "total": "DACOfficialDonors",
+                  "whole_of": [
+                    "official"
+                  ]
+                }
+              },
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/TGO"
+                  ],
+                  "origin": [
+                    "DACOfficialDonors"
+                  ]
+                },
+                "facets": {
+                  "provenance": {
+                    "ref": "provenance/ONEDAC2aBilateral",
+                    "state": "value"
+                  }
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2025,
+                  "kind": "range",
+                  "start_year": 2016
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Net",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "total aid"
+            },
             "operations": [],
             "restatement": {
               "entities": [
@@ -9709,6 +10292,1084 @@
               "time_text": "2016 to 2025",
               "variable_text": "total aid"
             },
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "net disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDCreditorReportingSystem",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "aid"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [
+                        {
+                          "binding_ref": "how:crsTypeOfFlow",
+                          "kind": "declared_default",
+                          "refs": [
+                            "CRSTypeOfFlow10"
+                          ],
+                          "text": "official development assistance"
+                        },
+                        {
+                          "binding_ref": "origin:",
+                          "kind": "open_role",
+                          "refs": [],
+                          "text": "every provider"
+                        }
+                      ],
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/TGO"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2025,
+                          "include": [
+                            "partial"
+                          ],
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSPurposeCode110",
+                              "state": "value"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "education aid"
+                    },
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDCreditorReportingSystem",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "aid"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [],
+                        "window": "named"
+                      },
+                      "assumptions": [
+                        {
+                          "binding_ref": "how:crsTypeOfFlow",
+                          "kind": "declared_default",
+                          "refs": [
+                            "CRSTypeOfFlow10"
+                          ],
+                          "text": "official development assistance"
+                        },
+                        {
+                          "binding_ref": "origin:",
+                          "kind": "open_role",
+                          "refs": [],
+                          "text": "every provider"
+                        }
+                      ],
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/TGO"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2025,
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "refs": [
+                                "CRSPurposeCode120",
+                                "CRSPurposeCode130"
+                              ],
+                              "state": "set"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "health aid"
+                    },
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/TGO"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2025,
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "aid"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "slot_defaulted",
+                              "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                              "message": "The answer covers official development assistance of every aid type.",
+                              "on": "part",
+                              "severity": "warn"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [
+                          {
+                            "binding_ref": "how:dac2aAidType",
+                            "kind": "declared_default",
+                            "refs": [
+                              "DAC2aAidType206"
+                            ],
+                            "text": "official development assistance"
+                          }
+                        ],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/TGO"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2025,
+                            "kind": "range",
+                            "start_year": 2016
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_a3dc79b54e1ac4021c3d0aa2e5cf55a8",
+                          "spec_fad18ed9bf3213f7c8dcd0aa784bfc1f"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "variable_text": "total aid"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 720,
+                "status": "offered",
+                "years": {
+                  "first": 2016,
+                  "last": 2024
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "measure_label": "net disbursements (bilateral flows)",
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2016,
+                  "last": 2024
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": true,
+                "measure_label": "disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDCreditorReportingSystem",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "aid"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [
+                          {
+                            "code": "retrieval_score_weak",
+                            "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                            "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                            "on": "part",
+                            "severity": "info"
+                          }
+                        ],
+                        "window": "named"
+                      },
+                      "assumptions": [
+                        {
+                          "binding_ref": "how:crsTypeOfFlow",
+                          "kind": "declared_default",
+                          "refs": [
+                            "CRSTypeOfFlow10"
+                          ],
+                          "text": "official development assistance"
+                        },
+                        {
+                          "binding_ref": "origin:",
+                          "kind": "open_role",
+                          "refs": [],
+                          "text": "every provider"
+                        }
+                      ],
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/TGO"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2025,
+                          "include": [
+                            "partial"
+                          ],
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSPurposeCode110",
+                              "state": "value"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "education aid"
+                    },
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "amount"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          },
+                          {
+                            "axis": "nettingBasis",
+                            "kind": "elected",
+                            "value": "Gross"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDCreditorReportingSystem",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "destination"
+                          ],
+                          "noted_words": [
+                            "aid"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [],
+                        "window": "named"
+                      },
+                      "assumptions": [
+                        {
+                          "binding_ref": "how:crsTypeOfFlow",
+                          "kind": "declared_default",
+                          "refs": [
+                            "CRSTypeOfFlow10"
+                          ],
+                          "text": "official development assistance"
+                        },
+                        {
+                          "binding_ref": "origin:",
+                          "kind": "open_role",
+                          "refs": [],
+                          "text": "every provider"
+                        }
+                      ],
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/TGO"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2025,
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "refs": [
+                                "CRSPurposeCode120",
+                                "CRSPurposeCode130"
+                              ],
+                              "state": "set"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "separate": true,
+                      "variable_text": "health aid"
+                    },
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/TGO"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2025,
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "aid"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": [
+                              {
+                                "axis": "origin",
+                                "entities": [
+                                  "DACOfficialDonors"
+                                ]
+                              }
+                            ]
+                          },
+                          "warnings": [
+                            {
+                              "code": "slot_defaulted",
+                              "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                              "message": "The answer covers official development assistance of every aid type.",
+                              "on": "part",
+                              "severity": "warn"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [
+                          {
+                            "binding_ref": "how:dac2aAidType",
+                            "kind": "declared_default",
+                            "refs": [
+                              "DAC2aAidType206"
+                            ],
+                            "text": "official development assistance"
+                          }
+                        ],
+                        "entity_groups": {
+                          "origin": {
+                            "holds_multilaterals": true,
+                            "label": "official donors (DAC)",
+                            "side_classes": [
+                              "official",
+                              "residual"
+                            ],
+                            "total": "DACOfficialDonors",
+                            "whole_of": [
+                              "official"
+                            ]
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/TGO"
+                            ],
+                            "origin": [
+                              "DACOfficialDonors"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2025,
+                            "kind": "range",
+                            "start_year": 2016
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_a3dc79b54e1ac4021c3d0aa2e5cf55a8",
+                          "spec_fad18ed9bf3213f7c8dcd0aa784bfc1f"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "variable_text": "total aid"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 62,
+                "status": "offered",
+                "years": {
+                  "first": 2021,
+                  "last": 2025
+                }
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -9787,7 +11448,7 @@
                     "start_year": 2016
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -9825,7 +11486,6 @@
                     "label": "official donors (DAC)",
                     "side_classes": [
                       "official",
-                      "private",
                       "residual"
                     ],
                     "total": "DACOfficialDonors",
@@ -10734,7 +12394,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -12844,36 +14504,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 616,
-                "bind": 195,
-                "composite_plans": 2,
-                "dataset_offers": 1247,
-                "materialise": 509,
-                "options": 337,
-                "phase_bind": 141,
+                "answer": 447,
+                "bind": 35,
+                "composite_plans": 267,
+                "jev_bind": 85,
+                "materialise": 55,
+                "options": 589,
+                "phase_bind": 119,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 303,
-                "phase_place_bindings": 55,
+                "phase_materialise": 4,
+                "phase_outcome": 72,
+                "phase_place_bindings": 6,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 65,
+                "phase_settle": 13,
                 "phase_unit_hold_shape": 0,
-                "recall": 1277,
-                "shape": 487,
-                "shape_admission": 40,
-                "shape_arcs": 3,
-                "shape_denominators": 2,
-                "shape_groups": 13,
+                "recall": 11,
+                "shape": 234,
+                "shape_admission": 3,
+                "shape_arcs": 2,
+                "shape_denominators": 1,
+                "shape_groups": 9,
                 "shape_labels": 1,
-                "shape_probe": 154,
-                "shape_probe_coverage": 7,
-                "shape_quantity": 103,
-                "shape_rank": 46
+                "shape_probe": 116,
+                "shape_probe_coverage": 2,
+                "shape_quantity": 77,
+                "shape_rank": 15
               },
-              "total": 5239
+              "total": 1937
             },
             "variable_text": "total aid",
             "warnings": [
@@ -12889,7 +14549,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). You asked for a share. This shows the amounts behind it, because Search does not compute shares. Assumed: official development assistance; every provider. Gross ODA disbursements to Togo from 34 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). You asked for a share. This shows the amounts behind it, because Search does not compute shares. You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. Assumed: official development assistance; every provider. Net disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']. Assumed: official development assistance.",
+        "rendered_sentence": "Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: official development assistance; every provider. Gross ODA disbursements to Togo from 34 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. Assumed: official development assistance; every provider. Net disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance. Assumed: official development assistance.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -13101,22 +14761,6 @@
             "segment": "byline",
             "states": [],
             "text": "."
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": " "
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
           },
           {
             "entity_refs": [],
@@ -13382,22 +15026,6 @@
             "segment": "byline",
             "states": [],
             "text": "."
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 1,
-            "segment": "departure",
-            "states": [],
-            "text": " "
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 1,
-            "segment": "departure",
-            "states": [],
-            "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
           },
           {
             "entity_refs": [],
@@ -13689,7 +15317,23 @@
             "part_index": 2,
             "segment": "departure",
             "states": [],
-            "text": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
+            "text": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']."
+          },
+          {
+            "entity_refs": [],
+            "kind": "text",
+            "part_index": 2,
+            "segment": "departure",
+            "states": [],
+            "text": " "
+          },
+          {
+            "entity_refs": [],
+            "kind": "text",
+            "part_index": 2,
+            "segment": "departure",
+            "states": [],
+            "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
           },
           {
             "entity_refs": [],
@@ -13748,12 +15392,6 @@
               "text": "Togo"
             }
           ],
-          "operations": [
-            {
-              "phrase": "share of total aid",
-              "verb": "share_of"
-            }
-          ],
           "separate": true,
           "time": "2016 to 2025",
           "variable": "education aid"
@@ -13763,12 +15401,6 @@
             {
               "role": "to",
               "text": "Togo"
-            }
-          ],
-          "operations": [
-            {
-              "phrase": "share of total aid",
-              "verb": "share_of"
             }
           ],
           "separate": true,
@@ -13791,8 +15423,8 @@
   "task": "share-togo-education-health-of-total-aid",
   "translation": {
     "answers": [
-      "64303deb22565f4c",
-      "cfa4d4b3f86d8b95"
+      "46297615e7e04615",
+      "d4e1242a7b9f974b"
     ],
     "resolved": {}
   }
