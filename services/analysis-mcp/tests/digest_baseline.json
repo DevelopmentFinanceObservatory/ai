@@ -213,6 +213,14 @@
       "digest_chars": 315
     },
     {
+      "id": "vector_growth_count_measure",
+      "digest_chars": 306
+    },
+    {
+      "id": "vector_growth_rate_measure",
+      "digest_chars": 222
+    },
+    {
       "id": "vector_join",
       "digest_chars": 207
     },

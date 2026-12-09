@@ -72,6 +72,7 @@ from pydantic import (
     Field,
     PlainValidator,
     Strict,
+    StrictBool,
     ValidationError,
     ValidationInfo,
     field_validator,
@@ -352,7 +353,12 @@ class EntityGrowth(Facts):
 
 
 class GrowthFacts(_BoundedFacts):
+    """A growth result's facts. `measure_is_count` says whether the input measure is a
+    count (a population, a number of projects): `True`, `False`, or `None` when dfo-apis
+    cannot tell or predates the fact."""
+
     resolved_unit: Unit = None
+    measure_is_count: StrictBool | None = None
     warnings: tuple[str, ...] = ()
     entity_growths: Bounded[EntityGrowth]
     change: Literal["relative", "absolute"]

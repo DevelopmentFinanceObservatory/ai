@@ -160,9 +160,10 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     StatVar in one unit with uniform facets, so each entity holds one row in the year it
     ranks and any `aggregation` it states adds nothing. Its `limit` is `RANK_LIMIT`, or
     the ranked role's count when that is smaller. A `rank` that runs on a role of
-    several values otherwise is named. A `growth` that runs is a complete call. On a
-    `summarised` frame a complete `growth` from the first period to the last, and a
-    complete `rank` over the last period alone, are left out.
+    several values otherwise is named. The first stated `growth` that runs is a complete
+    call, and the engine states its preferred change first, so the line offers one
+    growth. On a `summarised` frame a complete `growth` from the first period to the
+    last, and a complete `rank` over the last period alone, are left out.
 
     The other verbs are named from the stated facts. A sum or share of the values means
     something only when they add up: one StatVar in one unit with uniform facets, no
@@ -209,12 +210,18 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
             complete.append(Move("rank", {"frame_ref": ref, **rank, "limit": limit}))
     elif ranks:
         named["rank"] = Move("rank")
-    complete.extend(
-        Move("growth", {"frame_ref": ref, **call.arguments})
-        for call in runs
-        if call.verb == "growth"
-        and not (facts.summarised and _over_every_period(call.arguments, stated))
+    # The facts state one growth a change, the preferred first; one growth is offered.
+    growth = next(
+        (
+            call
+            for call in runs
+            if call.verb == "growth"
+            and not (facts.summarised and _over_every_period(call.arguments, stated))
+        ),
+        None,
     )
+    if growth is not None:
+        complete.append(Move("growth", {"frame_ref": ref, **growth.arguments}))
 
     # Unchecked facts give no sum's verdict, so the sums are named from the facts alone.
     checked = stated.checked is True

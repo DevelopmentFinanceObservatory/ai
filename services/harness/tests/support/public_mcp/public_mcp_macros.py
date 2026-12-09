@@ -31,11 +31,13 @@ def stated_move_facts(
     rank_code: str | None = None,
     growth_code: str | None = None,
     growth: bool = True,
+    changes: tuple[str, ...] = ("relative",),
     windowed: bool = True,
 ) -> MoveFacts:
     """Move facts as dfo-apis states them, with the calls the engine states: a `rank`
     per role summing only when `additive` and refusing `rank_code`, and, with `growth`,
-    one `growth` over every role holding more than one value refusing `growth_code`.
+    one `growth` a change in `changes` over every role holding more than one value
+    refusing `growth_code`.
     Unless `windowed`, the rank states no window, as over a frame of one span."""
     count, first, last = periods
     rank_sum = {"aggregation": "sum"} if additive else {}
@@ -49,17 +51,18 @@ def stated_move_facts(
         for column, _ in roles
     ]
     if growth:
-        calls.append(
+        calls.extend(
             {
                 "verb": "growth",
                 "arguments": {
                     "window_start": first,
                     "window_end": last,
                     "entity_by": [column for column, n in roles if n > 1],
-                    "change": "relative",
+                    "change": change,
                 },
                 "code": growth_code,
             }
+            for change in changes
         )
     return MoveFacts.model_validate(
         {

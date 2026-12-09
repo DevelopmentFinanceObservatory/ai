@@ -4,6 +4,7 @@ rule, the path a refusal keeps, and where `stated_facts` reads the facts."""
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
 from collections import Counter
@@ -12,8 +13,11 @@ from typing import Any, cast
 
 import httpx2
 import pytest
+from analysis_mcp.digest.growth import render_growth_digest
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.tree import root_node
+from analysis_mcp.summary.checks import result_facts
+from analysis_mcp.summary.models import EntityGrowth, GrowthFacts
 from common.apis.client import LiveApisClient
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.apis.move_facts import MoveFacts
@@ -31,6 +35,8 @@ from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import FrameFacts, moves_meta
 from data_mcp.upstream import holder as client_holder
+from dfo_analysis_engine.calls import move_facts as engine_move_facts
+from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
@@ -465,6 +471,13 @@ async def test_change_over_single_series_is_the_stated_growth_over_the_named_win
             {"change": "absolute"}, stated_move_facts(), None, "move_unstated", id="unstated-change"
         ),
         pytest.param(
+            {"change": "absolute"},
+            stated_move_facts(changes=("relative", "absolute")),
+            [PROVIDER],
+            None,
+            id="explicit-change-matches-the-second-stated-growth",
+        ),
+        pytest.param(
             {"window_start": "2019", "window_end": "2019"},
             stated_move_facts(),
             None,
@@ -497,6 +510,77 @@ async def test_change_over_runs_only_the_stated_growth(
     )
     if code is not None:
         assert (result.refusal or {})["fix"]["verb"] == "growth"
+    elif "change" in args:
+        assert [growth["change"] for growth in executor.sent("growth")] == [args["change"]]
+
+
+class _GrowthOverCounts(RecordingExecutor):
+    """Answers `growth` with the digest of Nigeria's population from 1991 to 2025 in the
+    change the call sends, its measure a count as the runner states for a count root."""
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        await super().call(tool, arguments)
+        growth = EntityGrowth(
+            entity_key=(("observationAbout", "country/NGA"),),
+            value_start=88.0e6,
+            value_end=232.0e6,
+            growth_rate=232.0 / 88.0 - 1,
+            realised_coverage_fraction=1.0,
+        )
+        result = result_facts(
+            {
+                "verb": "growth",
+                "parameters": dict(arguments),
+                "result": {
+                    "resolved_unit": None,
+                    "measure_is_count": True,
+                    "warnings": [],
+                    "change": arguments["change"],
+                    "entity_growths": [growth.model_dump(mode="json")],
+                },
+            }
+        )
+        assert isinstance(result, GrowthFacts)
+        digest = render_growth_digest(
+            window_start=arguments["window_start"],
+            window_end=arguments["window_end"],
+            entity_by=arguments["entity_by"],
+            result=result,
+        )
+        return OpResult(op=tool, content=[TextContent(type="text", text=digest)], expansion=(tool,))
+
+
+async def test_change_over_a_count_runs_the_relative_growth_the_engine_states_first() -> None:
+    """dfo-apis' engine states a count frame's relative growth first, as a population
+    has no unit, so `change_over` with no change asked sends that growth, and its digest
+    states the rate a year compounded."""
+    frame = Frame.build(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:Count_Person",
+                "observationAbout": "country/NGA",
+                "time_period": year,
+                "value": value,
+            }
+            for year, value in (("1991", 88.0e6), ("2008", 150.0e6), ("2025", 232.0e6))
+        ],
+    )
+    stated = engine_move_facts(frame, partial_periods=(), measure_is_count=True)
+    executor = _GrowthOverCounts()
+
+    result = await _run(
+        "change_over",
+        {"frame_ref": ETH},
+        MoveFacts.model_validate(dataclasses.asdict(stated)),
+        executor,
+    )
+
+    assert result.code is None
+    assert [growth["change"] for growth in executor.sent("growth")] == ["relative"]
+    [text] = result.content
+    assert isinstance(text, TextContent)
+    assert "a year compounded" in text.text
 
 
 async def test_change_over_of_several_stat_vars_sends_one_growth_and_no_sum() -> None:

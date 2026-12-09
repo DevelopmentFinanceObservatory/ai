@@ -25,7 +25,7 @@ from analysis_mcp.digest.shared import (
     LEAD_CHARS,
     two_sided_pooled_lines,
 )
-from analysis_mcp.summary.checks import VerbSummary
+from analysis_mcp.summary.checks import VerbSummary, result_facts
 from analysis_mcp.summary.models import (
     AggregateFacts,
     Bounded,
@@ -59,6 +59,7 @@ from dfo_analysis_engine.engine.join import run_join
 from dfo_client_contract.analysis_summary import LIST_CAP
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
+from pydantic import ValidationError
 
 from ..support import paired_frames
 from ..support.digest_corpus import (
@@ -671,6 +672,115 @@ def test_a_relative_growth_over_years_states_its_rate_a_year_compounded(
     digest = render_growth_digest(window_start=start, window_end=end, entity_by=(), result=result)
 
     assert digest.splitlines()[0] == sentence
+
+
+@pytest.mark.parametrize(
+    ("measure_is_count", "sentence"),
+    [
+        (
+            True,
+            "The value went from 1.10 billion in 1991 to 1.46 billion in 2025, a change of "
+            "+32.7%, or +0.836% a year compounded.",
+        ),
+        (
+            False,
+            "The value went from 1.10 billion in 1991 to 1.46 billion in 2025, a change of +32.7%.",
+        ),
+        (
+            None,
+            "The value went from 1.10 billion in 1991 to 1.46 billion in 2025, a change of +32.7%.",
+        ),
+    ],
+    ids=["count", "not-count", "unknown"],
+)
+def test_a_unitless_growth_compounds_a_year_only_for_a_count(
+    measure_is_count: bool | None, sentence: str
+) -> None:
+    """A population, which carries no unit: its rate a year reads only when the result
+    says the measure is a count, since a unitless figure is often itself a rate."""
+    result = facts(
+        GrowthFacts,
+        frame=None,
+        resolved_unit=None,
+        measure_is_count=measure_is_count,
+        facet_selections=(),
+        warnings=(),
+        window_start="1991",
+        window_end="2025",
+        change="relative",
+        entity_growths=(
+            EntityGrowth(
+                entity_key=(),
+                value_start=1.1e9,
+                value_end=1.46e9,
+                growth_rate=1.46e9 / 1.1e9 - 1,
+                realised_coverage_fraction=1.0,
+            ),
+        ),
+    )
+
+    digest = render_growth_digest(
+        window_start="1991", window_end="2025", entity_by=(), result=result
+    )
+
+    assert digest.splitlines()[0] == sentence
+
+
+@pytest.mark.parametrize("lines", ["all", "counts"])
+def test_a_growth_of_one_named_entity_keeps_its_line_whatever_the_lines_mode(lines: str) -> None:
+    """One entity prints its line, rate a year included, under a caller that asks for
+    counts too: a list of one has no lines to cut."""
+    result = facts(
+        GrowthFacts,
+        frame=None,
+        resolved_unit=None,
+        measure_is_count=True,
+        facet_selections=(),
+        warnings=(),
+        window_start="1991",
+        window_end="2025",
+        change="relative",
+        entity_growths=(
+            EntityGrowth(
+                entity_key=(("reporter", "dcid:USA"),),
+                value_start=1.1e9,
+                value_end=1.46e9,
+                growth_rate=1.46e9 / 1.1e9 - 1,
+                realised_coverage_fraction=1.0,
+            ),
+        ),
+    )
+
+    with shared.listing(shared.DigestLists.model_validate({"lines": lines})):
+        digest = render_growth_digest(
+            window_start="1991", window_end="2025", entity_by=("reporter",), result=result
+        )
+
+    assert digest.splitlines()[1] == (
+        "  dcid:USA: +32.7% (+0.836% a year compounded), from 1.10 billion to 1.46 billion"
+    )
+
+
+@pytest.mark.parametrize("stated", ["true", 1, "1", "false", 0])
+def test_growth_facts_refuse_a_measure_is_count_that_is_not_a_boolean(stated: object) -> None:
+    """Only `true`, `false` and `null` state the fact; a string or number a runner
+    wrote must not read as a count."""
+    result = {
+        "resolved_unit": None,
+        "measure_is_count": stated,
+        "warnings": [],
+        "change": "relative",
+        "entity_growths": [],
+    }
+
+    with pytest.raises(ValidationError, match="measure_is_count"):
+        result_facts(
+            {
+                "verb": "growth",
+                "parameters": {"window_start": "1991", "window_end": "2025"},
+                "result": result,
+            }
+        )
 
 
 _FIGURE = re.compile(
