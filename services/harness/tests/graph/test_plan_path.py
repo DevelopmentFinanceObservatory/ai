@@ -900,6 +900,12 @@ def test_a_studio_rank_digest_lists_its_rows_only_for_a_limited_ranking_a_card_d
     assert digest.splitlines()[0].endswith(":" if whole else ".")
 
 
+# What one step summary may carry in a hand-back, and what a get_data summary may
+# carry once its series lines are dropped.
+_CAP = plan_done_module._HAND_BACK_CAP
+_CEILING = plan_done_module._LISTED_HAND_BACK_CEILING
+
+
 def _handed_back(
     digest: str,
     tool: str | None,
@@ -917,7 +923,11 @@ def _handed_back(
 
 @pytest.mark.parametrize(
     ("tool", "ranked_before_limit", "kept"),
-    [("rank", 70, plan_done_module._WHOLE_RANKING_CHARS), ("rank", None, 800), ("growth", 70, 800)],
+    [
+        ("rank", 70, plan_done_module._WHOLE_RANKING_CHARS),
+        ("rank", None, _CAP),
+        ("growth", 70, _CAP),
+    ],
     ids=["limited-ranking", "unlimited-ranking", "other-step"],
 )
 def test_a_step_summary_is_handed_back_within_its_bound(
@@ -939,7 +949,7 @@ def test_a_digest_past_its_bound_keeps_whole_lines_and_counts_the_rest(blank: bo
 
     handed = _handed_back(digest, "growth")
 
-    assert len(handed) <= 800
+    assert len(handed) <= _CAP
     *kept, last = handed.splitlines()
     shown = [line for line in kept if line]
     assert shown == lines[: len(shown)]
@@ -951,7 +961,7 @@ def test_a_first_line_past_the_bound_is_cut_at_a_word_and_counts_the_rest() -> N
 
     handed = _handed_back(f"{first}\nsecond line\nthird line", "growth")
 
-    assert len(handed) <= 800
+    assert len(handed) <= _CAP
     head, last = handed.splitlines()
     assert head.endswith("…")
     assert first.startswith(head.removesuffix("…"))
@@ -986,26 +996,27 @@ _SERIES = (4, 14)
     [
         ((_SERIES,), [*_GET_DATA_LINES[:4], "10 more lines are left out."]),
         (((4, 7), (7, 14)), [*_GET_DATA_LINES[:7], "7 more lines are left out."]),
+        (((4, 8), (8, 14)), [*_GET_DATA_LINES[:4], "10 more lines are left out."]),
         (
-            ((4, 8), (8, 14)),
-            [*_GET_DATA_LINES[:4], "4 more lines are left out.", "6 more lines are left out."],
+            tuple((line, line + 1) for line in range(*_SERIES)),
+            [*_GET_DATA_LINES[:7], "7 more lines are left out."],
         ),
     ],
-    ids=["one-run", "last-run-dropped", "both-runs-dropped"],
+    ids=["one-run", "last-run-dropped", "both-runs-dropped", "one-run-per-series"],
 )
 def test_a_get_data_digest_past_its_bound_drops_whole_series_runs_and_keeps_every_caveat(
     list_lines: tuple[tuple[int, int], ...], shown: list[str]
 ) -> None:
     """A get_data digest lists its series before its source, caveats and warnings, so
     keeping leading lines would drop them. The runs of series lines it declares go
-    whole, the last run first, each counted in its place, so no run is shown in part,
-    and every other line is kept."""
+    whole, the last run first, so no run is shown in part, the leading runs that fit
+    stay, touching dropped runs share one count, and every other line is kept."""
     digest = "\n".join(_GET_DATA_LINES)
-    assert len(digest) > 800
+    assert len(digest) > _CAP
 
     handed = _handed_back(digest, "get_data", list_lines=list_lines)
 
-    assert len(handed) <= 800
+    assert len(handed) <= _CAP
     assert handed.splitlines() == [*shown, *_GET_DATA_LINES[_SERIES[1] :]]
 
 
@@ -1013,14 +1024,15 @@ def test_a_composed_get_data_digest_hands_back_its_source_and_warnings_and_count
     None
 ):
     """The list lines `compose_get_data_digest` declares, sent as get_data's `_meta`
-    and read back by the harness, are the series lines: the hand-back counts them and
-    keeps the lead, Source and every warning."""
+    and read back by the harness, are one run per series line: a digest just past the
+    bound keeps its leading series, counts the rest, and keeps the lead, Source and
+    every warning."""
     payload = {
         "schema_version": 1,
         "content_version": "cv_1",
         "coverage": {
-            "rows": 80,
-            "dimensions": [{"count": 8, "label": "recipient"}],
+            "rows": 30,
+            "dimensions": [{"count": 3, "label": "recipient"}],
             "window": {"start_year": 2015, "end_year": 2024},
         },
         "citation": {
@@ -1037,7 +1049,7 @@ def test_a_composed_get_data_digest_hands_back_its_source_and_warnings_and_count
             for i in range(4)
         ],
         "artifacts": [],
-        "series_count": 8,
+        "series_count": 3,
         "definition": {
             "schema_version": 1,
             "spec_id": "spec_" + "2" * 32,
@@ -1064,7 +1076,7 @@ def test_a_composed_get_data_digest_hands_back_its_source_and_warnings_and_count
                 "maximum": {"value": 14.2e6, "period": "2017"},
             }
         )
-        for i in range(8)
+        for i in range(3)
     ]
     digest = compose_get_data_digest(
         manifest=strip_manifest(payload), entity_labels={}, dropped_roles=[], series_stats=stats
@@ -1073,7 +1085,7 @@ def test_a_composed_get_data_digest_hands_back_its_source_and_warnings_and_count
         json.dumps({DIGEST_LIST_LINES_META_KEY: [list(span) for span in digest.list_lines]})
     )
     lines = digest.text.splitlines()
-    assert len(digest.text) > 800
+    assert len(digest.text) > _CAP
 
     handed = _handed_back(
         digest.text,
@@ -1081,8 +1093,14 @@ def test_a_composed_get_data_digest_hands_back_its_source_and_warnings_and_count
         list_lines=declared_list_lines(meta, digest.text, step_id="aid", tool="get_data"),
     ).splitlines()
 
-    assert "8 more lines are left out." in handed
-    assert not [line for line in handed if line.startswith("Var")]
+    runs = digest.list_lines
+    assert len(runs) == 3
+    assert [line for line in handed if line.startswith("Var")] == [
+        lines[start] for start, _ in runs[:2]
+    ]
+    assert "1 more line is left out." in handed
+    dropped = {line for start, end in runs[2:] for line in lines[start:end]}
+    assert not dropped & set(handed)
     assert handed[0] == lines[0]
     kept = [line for line in lines if line.startswith(("Source:", "Warning "))]
     assert len(kept) == 5
@@ -1096,7 +1114,7 @@ def test_a_get_data_digest_declaring_no_list_lines_keeps_its_leading_lines() -> 
 
     handed = _handed_back(digest, "get_data", list_lines=None)
 
-    assert len(handed) <= 800
+    assert len(handed) <= _CAP
     *kept, last = handed.splitlines()
     assert kept == _GET_DATA_LINES[: len(kept)]
     assert last.endswith("more lines are left out.")
@@ -1104,24 +1122,50 @@ def test_a_get_data_digest_declaring_no_list_lines_keeps_its_leading_lines() -> 
 
 
 @pytest.mark.parametrize(
-    ("list_lines", "counted"),
-    [((), None), (((4, 9), (9, 14)), ["5 more lines are left out."] * 2)],
+    ("list_lines", "counted", "warnings"),
+    [((), None, 2), (((4, 9), (9, 14)), ["10 more lines are left out."], 12)],
     ids=["no-list-lines", "every-list-line-dropped"],
 )
 def test_a_digest_keeps_every_line_outside_its_list_lines_past_its_bound(
-    list_lines: tuple[tuple[int, int], ...], counted: list[str] | None
+    list_lines: tuple[tuple[int, int], ...], counted: list[str] | None, warnings: int
 ) -> None:
     """Lines outside the declared list lines are kept even when the text then passes
-    the bound: a digest that declares none whole, and one whose list lines are all
-    dropped with each run counted in its place."""
-    lines = [*_GET_DATA_LINES[:14], *(f"Warning {i}: " + "w" * 60 for i in range(12))]
+    the bound, up to the ceiling: a digest that declares none whole, and one whose list
+    lines are all dropped with one count in their place."""
+    lines = [*_GET_DATA_LINES[:14], *(f"Warning {i}: " + "w" * 60 for i in range(warnings))]
 
     handed = _handed_back("\n".join(lines), "get_data", list_lines=list_lines)
 
-    assert len(handed) > 800
+    assert len(handed) > _CAP
     assert handed.splitlines() == (
         lines if counted is None else [*lines[:4], *counted, *lines[14:]]
     )
+
+
+@pytest.mark.parametrize(
+    ("list_lines", "head"),
+    [
+        ((_SERIES,), [*_GET_DATA_LINES[:4], "10 more lines are left out."]),
+        ((), _GET_DATA_LINES[:14]),
+    ],
+    ids=["every-list-line-dropped", "no-list-lines"],
+)
+def test_a_digest_whose_other_lines_pass_the_ceiling_keeps_its_leading_lines(
+    list_lines: tuple[tuple[int, int], ...], head: list[str]
+) -> None:
+    """Lines outside the list lines are kept only up to the ceiling. Past it, the
+    leading lines that fit stay and a last line counts the rest."""
+    warnings = [f"Warning {i}: " + "w" * 60 for i in range(30)]
+    lines = [*_GET_DATA_LINES[:14], *warnings]
+
+    handed = _handed_back("\n".join(lines), "get_data", list_lines=list_lines)
+
+    assert len(handed) <= _CEILING
+    *kept, last = handed.splitlines()
+    assert kept[: len(head)] == head
+    shown = kept[len(head) :]
+    assert shown == warnings[: len(shown)]
+    assert last == f"{len(warnings) - len(shown)} more lines are left out."
 
 
 @pytest.mark.parametrize(

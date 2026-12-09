@@ -1,5 +1,4 @@
-"""The get_data digest, with its series lines: `compose_get_data_digest`, and its text
-alone, `render_get_data_digest`."""
+"""The get_data digest, with its series lines: `compose_get_data_digest`."""
 
 from __future__ import annotations
 
@@ -70,8 +69,8 @@ class GetDataDigest:
 
     Attributes:
         text: The digest a model reads.
-        list_lines: The series lines and their estimates sentences, as `[start, end)`
-            pairs of 0-based indices into `text.splitlines()`
+        list_lines: One run per series, its line and any estimates sentence, as
+            `[start, end)` pairs of 0-based indices into `text.splitlines()`
             (`common.mcp.meta_keys.DIGEST_LIST_LINES_META_KEY`). Empty when the digest
             lists no series.
     """
@@ -142,8 +141,8 @@ def compose_get_data_digest(
         years worth stating (`held_line`), any dropped-role, remint or degraded-fetch
         notes, and the remaining warnings a model reads (`common.mcp.warning_audience`).
         The warnings and caveats print in full within the budgets `budgeted_notes`
-        keeps, and a last line counts the rest by kind. `list_lines` spans the series
-        section.
+        keeps, and a last line counts the rest by kind. `list_lines` holds one run
+        per series.
     """
     family = None if summed is None else family_name(summed, manifest.citation)
     # Only the warnings a model reads render (`for_model`).
@@ -190,20 +189,20 @@ def compose_get_data_digest(
     sections.extend(notes.coverage)
     if note := period_note(manifest.coverage.model_dump(mode="json")):
         sections.append(note)
-    series_at: int | None = None
+    series: list[str] = []
+    series_at = 0
     if listed:
-        series_at = len(sections)
-        sections.append(
-            _series_lines(
-                listed,
-                readings,
-                coverage=manifest.coverage,
-                labels=entity_labels,
-                summed_ref=None if summed is None else summed.ref,
-                family=family,
-                cell_labels=cell_labels,
-            )
+        series = _series_lines(
+            listed,
+            readings,
+            coverage=manifest.coverage,
+            labels=entity_labels,
+            summed_ref=None if summed is None else summed.ref,
+            family=family,
+            cell_labels=cell_labels,
         )
+        series_at = len(sections)
+        sections.append("\n".join(series))
     elif statistics_fetch_failed and _within_cap(manifest.series_count):
         sections.append(STATISTICS_UNFETCHED)
     elif manifest.series_count and manifest.series_count > STATISTICS_SERIES_CAP:
@@ -234,7 +233,7 @@ def compose_get_data_digest(
         sections.append(notes.rest)
     return GetDataDigest(
         text=_SECTION_BREAK.join(sections),
-        list_lines=() if series_at is None else (_line_span(sections, series_at),),
+        list_lines=_series_runs(sections, series_at, series),
     )
 
 
@@ -242,43 +241,20 @@ def compose_get_data_digest(
 _SECTION_BREAK = "\n\n"
 
 
-def _line_span(sections: Sequence[str], index: int) -> tuple[int, int]:
-    """The `[start, end)` lines of `sections[index]` in the sections joined by
-    `_SECTION_BREAK`, counted as `str.splitlines` counts them."""
+def _series_runs(
+    sections: Sequence[str], index: int, series: Sequence[str]
+) -> tuple[tuple[int, int], ...]:
+    """The `[start, end)` lines of each entry of `series`, joined by newlines as
+    `sections[index]`, in the sections joined by `_SECTION_BREAK`, counted as
+    `str.splitlines` counts them."""
     before = "".join(section + _SECTION_BREAK for section in sections[:index])
     start = len(before.splitlines())
-    return start, start + len(sections[index].splitlines())
-
-
-def render_get_data_digest(
-    *,
-    manifest: Manifest,
-    entity_labels: Mapping[str, str],
-    dropped_roles: Sequence[str],
-    remint_persist_failed: bool = False,
-    degraded_frame: MaterialisationOutcome | None = None,
-    series_stats: Sequence[SeriesStatisticsModel] | None = None,
-    statistics_fetch_failed: bool = False,
-    breakdown: BreakdownLevel | None = None,
-    description: VersionDescription | None = None,
-    summed: SummedFamily | None = None,
-    cell_labels: CellLabels = NO_LABELS,
-) -> str:
-    """The text of the digest `compose_get_data_digest` renders from the same
-    arguments, for a reader with no use for where its list lines sit."""
-    return compose_get_data_digest(
-        manifest=manifest,
-        entity_labels=entity_labels,
-        dropped_roles=dropped_roles,
-        remint_persist_failed=remint_persist_failed,
-        degraded_frame=degraded_frame,
-        series_stats=series_stats,
-        statistics_fetch_failed=statistics_fetch_failed,
-        breakdown=breakdown,
-        description=description,
-        summed=summed,
-        cell_labels=cell_labels,
-    ).text
+    runs = []
+    for entry in series:
+        end = start + len(entry.splitlines())
+        runs.append((start, end))
+        start = end
+    return tuple(runs)
 
 
 def _source_names(manifest: Manifest, description: VersionDescription | None) -> dict[str, str]:
@@ -366,12 +342,12 @@ def _series_lines(
     summed_ref: str | None,
     family: str | None,
     cell_labels: CellLabels,
-) -> str:
+) -> list[str]:
     """One line per series through `common.reading.figures.series_summary`, headed by
     what tells it apart from the others: its value of each role whose values differ
     (`_role_header`), the StatVar when several are listed, the unit when units differ,
     and any other facet value that differs. A lone series has no header and starts
-    "First"."""
+    "First". A series with estimates carries its estimates sentence on a second line."""
     reported = [series.reported for series in listed]
     varying = _varying_roles(reported)
     several_stat_vars = len({series.stat_var for series in reported}) > 1
@@ -394,7 +370,7 @@ def _series_lines(
         if series.estimates is not None:
             line += "\n" + _estimates_sentence(series.estimates, reading)
         lines.append(line)
-    return "\n".join(lines)
+    return lines
 
 
 def _cell_name(role: str, ref: str, *, labels: Mapping[str, str], cell_labels: CellLabels) -> str:
