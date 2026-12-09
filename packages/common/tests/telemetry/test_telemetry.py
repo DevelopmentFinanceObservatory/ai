@@ -11,6 +11,7 @@ import langfuse
 import pytest
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import (
+    RequestSpan,
     backend,
     current_trace_id,
     end_turn_segment,
@@ -1107,6 +1108,15 @@ def _fastmcp_request_span():
     return otel_trace.get_tracer(__name__).start_as_current_span(
         "request", record_exception=False, set_status_on_exception=False
     )
+
+
+def test_request_span_set_attributes_updates_the_observation_metadata_even_when_the_span_write_fails():
+    span, observation = MagicMock(), MagicMock()
+    span.set_attributes.side_effect = RuntimeError("otel down")
+
+    RequestSpan(observation=observation, span=span).set_attributes({"dfo.search.part_keys": ("a",)})
+
+    observation.update.assert_called_once_with(metadata={"dfo.search.part_keys": ("a",)})
 
 
 def test_use_request_span_under_otel_marks_an_error_outcome_on_the_request_span(otel_exporter):

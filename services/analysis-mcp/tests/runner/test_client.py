@@ -1821,12 +1821,17 @@ async def test_a_side_keyed_by_parameters_reads_as_its_label(
 
 def _canonical_filter(body: dict[str, Any]) -> httpx2.Response:
     """The recorded filter answer, stating the sent predicates as the runner does, each
-    `category_match`'s values sorted."""
+    `category_match`'s values sorted and the predicates in the order of their JSON."""
     sent = body["tree"]["arguments"]["predicates"]
-    canonical = [
-        {**predicate, "values": sorted(predicate["values"])} if "values" in predicate else predicate
-        for predicate in sent
-    ]
+    canonical = sorted(
+        (
+            {**predicate, "values": sorted(predicate["values"])}
+            if "values" in predicate
+            else predicate
+            for predicate in sent
+        ),
+        key=lambda predicate: json.dumps(predicate, sort_keys=True),
+    )
     recorded = _recorded_ready("filter")
     summary = recorded["summary"]
     return httpx2.Response(
@@ -1869,6 +1874,91 @@ async def test_a_filters_heading_keeps_the_callers_order_and_its_identity(
     assert len(identities) == 2 and identities[0] == identities[1]
     assert "the place is Uganda or Kenya" in headings[0]
     assert "the place is Kenya or Uganda" in headings[1]
+
+
+async def test_a_filters_heading_keeps_two_thresholds_on_one_column_in_the_callers_order(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """Two thresholds on `value` share a kind and a column; each canonical one takes the
+    place of the caller's threshold it restates, so the heading reads in the asked order
+    though the runner states `gte` first."""
+    _install(_canonical_filter, nodes=_SIDES)
+
+    result = await verbs.filter_verb(
+        frame_ref=_FRAME,
+        predicates=(
+            {"kind": "ordered_threshold", "column": "value", "op": "lte", "value": 500.0},
+            {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 100.0},
+        ),
+    )
+
+    assert result.is_error is False, result.content
+    heading = result.content[0].text.splitlines()[0]
+    assert heading.index("at most") < heading.index("at least"), heading
+
+
+def _resolved_rolling_filter(body: dict[str, Any]) -> httpx2.Response:
+    """The recorded filter answer, stating each relative-year threshold as the runner
+    does: the literal period it resolves to, with its `rolling` reference, the
+    predicates in the order of their JSON."""
+    latest = 2022
+    sent = body["tree"]["arguments"]["predicates"]
+    resolved = sorted(
+        (
+            {
+                **predicate,
+                "value": str(latest + predicate["value"]["offset"]),
+                "rolling": {**predicate["value"], "rule": "half1"},
+            }
+            if isinstance(predicate.get("value"), dict)
+            else predicate
+            for predicate in sent
+        ),
+        key=lambda predicate: json.dumps(predicate, sort_keys=True),
+    )
+    recorded = _recorded_ready("filter")
+    summary = recorded["summary"]
+    return httpx2.Response(
+        200,
+        json={
+            **recorded,
+            "summary": {
+                **summary,
+                "parameters": {**summary["parameters"], "predicates": resolved},
+            },
+        },
+    )
+
+
+async def test_a_filters_heading_keeps_relative_year_thresholds_in_the_callers_order(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """The runner resolves relative years to literal periods, so the canonical
+    predicates no longer equal the caller's; they match on operator and offset, and the
+    upper bound asked first stays first though the runner states the lower bound first."""
+    _install(_resolved_rolling_filter, nodes=_SIDES)
+
+    result = await verbs.filter_verb(
+        frame_ref=_FRAME,
+        predicates=(
+            {
+                "kind": "ordered_threshold",
+                "column": "time_period",
+                "op": "lte",
+                "value": {"anchor": "latest", "offset": 0},
+            },
+            {
+                "kind": "ordered_threshold",
+                "column": "time_period",
+                "op": "gte",
+                "value": {"anchor": "latest", "offset": -4},
+            },
+        ),
+    )
+
+    assert result.is_error is False, result.content
+    heading = result.content[0].text.splitlines()[0]
+    assert heading.index("at most") < heading.index("at least"), heading
 
 
 async def test_a_failed_place_name_read_leaves_the_rank_digest_naming_ids(

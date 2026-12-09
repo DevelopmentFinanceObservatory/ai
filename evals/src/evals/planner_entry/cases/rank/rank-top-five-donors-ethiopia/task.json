@@ -19,13 +19,6 @@
           "open_roles": [
             "donor"
           ],
-          "operations": [
-            {
-              "verb": "rank",
-              "phrase": "top five donors",
-              "over": "origin"
-            }
-          ],
           "sources": [
             {
               "text": "OECD DAC2a"

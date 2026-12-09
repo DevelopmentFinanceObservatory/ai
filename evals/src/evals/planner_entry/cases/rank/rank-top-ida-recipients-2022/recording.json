@@ -1,39 +1,107 @@
 {
   "answers": [
-    "0d12ae616f0c84c0",
+    "1b41b09bf1c33bf0",
     "1e701f9c7dcdb0d2",
-    "89226df12e7ba677",
-    "9099e045960c63ae",
-    "b076e9ccad77d481"
+    "2a2b9387d8078e6f",
+    "41f4a42766ed094c",
+    "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-11-21T16:51:04+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:48:51+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "92e83a3ba99289e8648717b8e85974341f717c81",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 8583,
-            "jev_output_tokens": 2031,
+            "jev_input_tokens": 8277,
+            "jev_output_tokens": 1847,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "coverage": 0
+              "confirm_pins": 0,
+              "coverage": 0,
+              "interpret_parts": 0,
+              "sources": 62
             },
-            "total": 4317
+            "total": 3150
           },
-          "trace_id": "be520c3c4fab4492800fccf24d258c4a",
-          "warnings": []
+          "trace_id": "52f1ba710b2a4e4db3c90b1344c8c9b5",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "named",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "named",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "named",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "named",
+                  "value": "Gross"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC2A",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "origin"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "measure": "measure_30cca6671c6fedabbf4633981dddbd83",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                  "on": "part",
+                  "severity": "info"
+                },
+                {
+                  "code": "slot_defaulted",
+                  "measure": "measure_30cca6671c6fedabbf4633981dddbd83",
+                  "message": "The answer covers official development assistance of every aid type.",
+                  "on": "part",
+                  "severity": "warn"
+                }
+              ],
+              "window": "named"
+            },
             "assumptions": [
               {
                 "binding_ref": "how:dac2aAidType",
@@ -44,13 +112,7 @@
                 "text": "official development assistance"
               }
             ],
-            "departures": [
-              {
-                "asked": "top ten recipients",
-                "code": "operation_not_applied",
-                "text": "You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings."
-              }
-            ],
+            "departures": [],
             "entity_refs": [
               {
                 "refs": [
@@ -59,13 +121,139 @@
                 "text": "International Development Association"
               }
             ],
-            "operations": [
-              {
-                "over": "destination",
-                "phrase": "top ten recipients",
-                "verb": "rank"
-              }
-            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "named",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "named",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "named",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "named",
+                    "value": "Gross"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC2A",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "origin"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "measure": "measure_30cca6671c6fedabbf4633981dddbd83",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "on": "part",
+                    "severity": "info"
+                  },
+                  {
+                    "code": "slot_defaulted",
+                    "measure": "measure_30cca6671c6fedabbf4633981dddbd83",
+                    "message": "The answer covers official development assistance of every aid type.",
+                    "on": "part",
+                    "severity": "warn"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [
+                {
+                  "binding_ref": "how:dac2aAidType",
+                  "kind": "declared_default",
+                  "refs": [
+                    "DAC2aAidType206"
+                  ],
+                  "text": "official development assistance"
+                }
+              ],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "origin": [
+                    "InternationalDevelopmentAssociation"
+                  ]
+                },
+                "facets": {
+                  "provenance": {
+                    "ref": "provenance/ONEDAC2aBilateral",
+                    "state": "value"
+                  }
+                },
+                "identity_version": "spec1",
+                "open_roles": [
+                  "destination"
+                ],
+                "requested_window": {
+                  "end_year": 2022,
+                  "kind": "range",
+                  "start_year": 2022
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Gross",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "gross disbursements"
+            },
+            "operations": [],
             "restatement": {
               "entities": [
                 {
@@ -76,17 +264,284 @@
               "open_roles": [
                 "recipient"
               ],
-              "operations": [
-                {
-                  "over": "destination",
-                  "phrase": "top ten recipients",
-                  "verb": "rank"
-                }
-              ],
+              "operations": [],
               "sources": [],
               "time_text": "2022",
               "variable_text": "gross disbursements"
             },
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "gross disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "origin": [
+                            "InternationalDevelopmentAssociation"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "open_roles": [
+                          "destination"
+                        ],
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2022
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "named",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "named",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "named",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "named",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "origin"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_30cca6671c6fedabbf4633981dddbd83",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            },
+                            {
+                              "code": "slot_defaulted",
+                              "measure": "measure_30cca6671c6fedabbf4633981dddbd83",
+                              "message": "The answer covers official development assistance of every aid type.",
+                              "on": "part",
+                              "severity": "warn"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [
+                          {
+                            "binding_ref": "how:dac2aAidType",
+                            "kind": "declared_default",
+                            "refs": [
+                              "DAC2aAidType206"
+                            ],
+                            "text": "official development assistance"
+                          }
+                        ],
+                        "identity": {
+                          "entities": {
+                            "origin": [
+                              "InternationalDevelopmentAssociation"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "open_roles": [
+                            "destination"
+                          ],
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2022
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_c989e8c276ba986878c33699f4fe956e",
+                          "spec_8aa49e71be9401538e97114d6d7bbe01"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "variable_text": "gross disbursements"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 6998,
+                "status": "offered",
+                "years": {
+                  "first": 2022,
+                  "last": 2022
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "measure_label": "gross disbursements (bilateral flows)",
+                "series": 91,
+                "status": "offered",
+                "years": {
+                  "first": 2022,
+                  "last": 2022
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "reason": "no_data",
+                "status": "greyed"
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -165,7 +620,7 @@
                     "start_year": 2022
                   }
                 },
-                "coverage_stamp": "860f403d263f3638d66bddbac61c88a64e4547fde8d831505d582ff18781ffad",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -250,7 +705,13 @@
                     "basis": "fallback",
                     "currency": "USD",
                     "label": "US Dollar",
-                    "ref": "CurrencyUSD"
+                    "prices": [
+                      "current"
+                    ],
+                    "ref": "CurrencyUSD",
+                    "stated_prices": [
+                      "current"
+                    ]
                   }
                 },
                 "headline": {
@@ -327,12 +788,23 @@
                   "financialFlowType",
                   "nettingBasis"
                 ],
+                "price_bases": [
+                  {
+                    "prices": "current",
+                    "via": "served"
+                  },
+                  {
+                    "prices": "constant",
+                    "via": "unit_request"
+                  }
+                ],
                 "published_tables": "OECD DAC2a",
-                "rendered_sentence": "International Development Association's gross disbursements (bilateral flows) to 91 recipients for official development assistance in 2022. Current US dollars \u00b7 OECD DAC2a.",
+                "rendered_sentence": "International Development Association's gross disbursements (bilateral flows) to 81 recipients and 10 unallocated amounts for official development assistance in 2022. Current US dollars \u00b7 OECD DAC2a.",
                 "role_axis_facts": [
                   {
                     "member_count": 91,
                     "members_available": true,
+                    "residual_count": 10,
                     "role": "destination"
                   }
                 ],
@@ -995,7 +1467,7 @@
                             "measured_property": "grantEquivalent",
                             "netting_basis": null
                           },
-                          "label": "grant equivalents (OECD headline), current USD",
+                          "label": "grant equivalents, current USD",
                           "option_id": "measure_basis:grant_equivalent"
                         },
                         {
@@ -1367,7 +1839,7 @@
                   ],
                   "id": "spec_b84704bb0e9a0d4cd673dde2299a0709",
                   "ledger": [],
-                  "rule_version": "scope1:8fa547c2d7d0eaa55e822a30541be40b"
+                  "rule_version": "scope1:53882235e0394c954e2f07d945a163aa"
                 },
                 "sentence_plan": [
                   {
@@ -1427,7 +1899,7 @@
                     "states": [
                       "where:"
                     ],
-                    "text": "91 recipients"
+                    "text": "81 recipients and 10 unallocated amounts"
                   },
                   {
                     "entity_refs": [],
@@ -1823,7 +2295,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_347c5393b96434eb",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -3904,33 +4376,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 259,
-                "bind": 126,
-                "materialise": 313,
-                "options": 37,
-                "phase_bind": 175,
+                "answer": 240,
+                "bind": 10,
+                "composite_plans": 1,
+                "jev_bind": 125,
+                "materialise": 189,
+                "options": 25,
+                "phase_bind": 194,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 227,
-                "phase_place_bindings": 144,
+                "phase_materialise": 6,
+                "phase_outcome": 654,
+                "phase_place_bindings": 687,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 10,
-                "recall": 1293,
-                "shape": 1723,
-                "shape_admission": 92,
+                "phase_settle": 14,
+                "phase_unit_hold_shape": 0,
+                "recall": 240,
+                "shape": 758,
+                "shape_admission": 96,
                 "shape_arcs": 2,
                 "shape_availability": 1,
                 "shape_denominators": 0,
-                "shape_groups": 222,
-                "shape_labels": 14,
+                "shape_groups": 52,
+                "shape_labels": 13,
                 "shape_probe": 0,
-                "shape_quantity": 494,
-                "shape_rank": 846
+                "shape_quantity": 1,
+                "shape_rank": 587
               },
-              "total": 4311
+              "total": 3143
             },
             "variable_text": "gross disbursements",
             "warnings": [
@@ -3946,7 +4421,7 @@
               },
               {
                 "code": "role_scope_defaulted",
-                "message": "No recipient was named, so the answer covers all 91 recipients with data from International Development Association.",
+                "message": "No recipient was named, so the answer covers all 81 recipients and 10 unallocated amounts with data from International Development Association.",
                 "params": {
                   "axis": "destination"
                 },
@@ -3954,7 +4429,7 @@
               },
               {
                 "code": "whole_total_available",
-                "message": "The source publishes the total of developing countries as developing countries (DAC).",
+                "message": "The source also publishes a total for developing countries, \"developing countries (DAC)\".",
                 "params": {
                   "total": "DACDevelopingCountries",
                   "total_label": "developing countries (DAC)",
@@ -3970,7 +4445,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "International Development Association's gross disbursements (bilateral flows) to 91 recipients for official development assistance in 2022. Current US dollars \u00b7 OECD DAC2a. You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings. Assumed: official development assistance.",
+        "rendered_sentence": "International Development Association's gross disbursements (bilateral flows) to 81 recipients and 10 unallocated amounts for official development assistance in 2022. Current US dollars \u00b7 OECD DAC2a. Assumed: official development assistance.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -4036,7 +4511,7 @@
             "states": [
               "where:"
             ],
-            "text": "91 recipients"
+            "text": "81 recipients and 10 unallocated amounts"
           },
           {
             "entity_refs": [],
@@ -4164,22 +4639,6 @@
             "entity_refs": [],
             "kind": "text",
             "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": " "
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": "You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings."
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
             "segment": "assumption",
             "states": [],
             "text": " "
@@ -4229,13 +4688,6 @@
           ],
           "open_roles": [
             "recipient"
-          ],
-          "operations": [
-            {
-              "over": "destination",
-              "phrase": "top ten recipients",
-              "verb": "rank"
-            }
           ],
           "time": "2022",
           "variable": "gross disbursements"

@@ -174,6 +174,11 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "A share_of_total's whole is one of its own members. Take the share over the "
         "side the members sit on."
     ),
+    ProblemCode.SHARE_WHOLE_UNSTATED: (
+        "A share_of answering an ask that totals across no side states no over. Set over "
+        "to the side its per totals across, as donor for one donor's share of the aid every "
+        "donor gives, or to none where it totals across no side."
+    ),
     ProblemCode.RESULT_SCOPE_UNSTATED: (
         "A step answering an ask keeps one figure per member of a side the ask does "
         "not name. Total the read, or rank or group by that side."

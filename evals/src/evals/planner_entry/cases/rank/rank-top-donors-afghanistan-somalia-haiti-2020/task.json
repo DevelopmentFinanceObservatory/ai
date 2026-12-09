@@ -25,13 +25,6 @@
               "role": "to"
             }
           ],
-          "operations": [
-            {
-              "phrase": "top 6 donors",
-              "over": "origin",
-              "verb": "rank"
-            }
-          ],
           "variable": "aid"
         }
       ]

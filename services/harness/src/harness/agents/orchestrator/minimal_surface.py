@@ -3,7 +3,6 @@
 Each tool description is one sentence of at most 30 tokens, counted as
 characters over four, and each parameter description at most 12 tokens, or
 about 20 where it states a rule the answer depends on (`MINIMAL_RULE_PATHS`).
-`search` adds a second short sentence on `share_of` within the same 30.
 `MINIMAL_FULL_PATHS` keeps the full text of make_charts' chart type, title and
 select, the select as `harness.tools.texts.HYDROGEN_PARAM_DESCRIPTIONS` words
 it. Names, types, enums, required fields and structure stay as
@@ -29,10 +28,7 @@ from harness.plan.texts import (
 )
 
 MINIMAL_TOOL_DESCRIPTIONS: dict[str, str] = {
-    "search": (
-        "Search DFO's data per measure asked; returns spec_ids or candidates. "
-        "With share_of, variable names the numerator alone."
-    ),
+    "search": "Search DFO's data per measure asked; returns spec_ids or candidates.",
     "fetch": "Retrieve the data behind a spec_id a search returned, as frames to chart.",
     "make_charts": (
         "Draw charts on the user's canvas from frames a fetch or plan returned, "
@@ -64,10 +60,9 @@ MINIMAL_RULE_PATHS: dict[str, frozenset[str]] = {
     "search": frozenset(
         {
             "parts.entities.role",
+            "parts.variable",
             "parts.time",
             "parts.open_roles",
-            "parts.operations.phrase",
-            "parts.operations.over",
         }
     ),
     "plan": frozenset({"asks", "asks.by", "asks.over", "asks.across_years"}),
@@ -76,7 +71,7 @@ MINIMAL_RULE_PATHS: dict[str, frozenset[str]] = {
 MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "search": {
         "parts": "One measured variable the question asks for.",
-        "parts.variable": "What is measured, in the user's words.",
+        "parts.variable": "As spoken; 'ODA by sector' for a breakdown; a future year goes in time.",
         "parts.entities": "Places or parties, each with its role as spoken.",
         "parts.entities.text": "The entity as spoken, e.g. 'France'.",
         "parts.entities.role": "Flow side: 'from' donor, 'to' recipient; 'creditor', 'debtor' for debt.",
@@ -86,11 +81,6 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "parts.time": "'YYYY', 'YYYY to YYYY', 'since YYYY', 'between YYYY and the latest' or 'latest'.",
         "parts.unit": "Unit or price basis the user stated, if any.",
         "parts.open_roles": "Side to list by member, e.g. ['creditor']; none for a total or a named side.",
-        "parts.operations": "What the question computes over this part.",
-        "parts.operations.verb": "What the question asks to compute.",
-        "parts.operations.phrase": "User's wording, e.g. 'top 5'. With share_of, variable names the numerator alone.",
-        "parts.operations.over": "origin: donors, creditors; destination: recipients, debtors; else no flow side.",
-        "parts.operations.target_year": "The year a forecast projects to.",
         "parts.sources": "Publishers or datasets the user named.",
         "parts.sources.text": "The source as the user said it, e.g. 'IDS'.",
         "parts.sources.ref": "Chosen candidate's ref from source_ambiguous.",

@@ -388,7 +388,13 @@ def by_sector(step: Step) -> bool:
 
 
 def add_pooled_share(
-    state: Lowering, step: Step, numerator: str, denominator: str, *, axis: str
+    state: Lowering,
+    step: Step,
+    numerator: str,
+    denominator: str,
+    *,
+    axis: str,
+    over: Mapping[str, list[str]] | None = None,
 ) -> None:
     """A share of each member of side `axis` in the total over every member, with
     the pooled denominator on the card as the planner's default, which admission
@@ -396,7 +402,8 @@ def add_pooled_share(
     share over entities nobody named). The per-axis option the decision lists would divide by a
     total with no `axis` side, or by one resting on the numerator's own rows; a
     switch to it is the server's revision, whose refusal shows under the row. The
-    option the user picked on the card (`Step.picked`) is theirs."""
+    option the user picked on the card (`Step.picked`) is theirs. `over` is the
+    share's own `over` where the step states one (`share_over`)."""
     slot = f"{step.id}_total"
     picked = step.picked.scope if step.picked is not None else None
     if picked is not None:
@@ -424,6 +431,7 @@ def add_pooled_share(
             "axis": axis,
             "denominator_scope": chosen,
             "decision_ids": [slot],
+            **(over or {}),
         },
     )
 

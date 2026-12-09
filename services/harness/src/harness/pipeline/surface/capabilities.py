@@ -152,7 +152,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
             ToolOutput(extract=Extract.SPEC_IDS_FROM_ENVELOPE, artifact=ArtifactKind.SPEC_ID),
         ),
         implementation_version="1",
-        input_schema_hash="1500328221eaacf4f12ce82b536eecea63b5ae7fb660988fce5cb1dc836cf96d",
+        input_schema_hash="e823da6135f1f2a9da9c849eb6b12db775dde08adb995bd7e457cbb0bc693fb5",
         # Above data-mcp's `Settings.upstream_read_timeout_s` (50 s), itself above
         # the apis service's 45 s search deadline, so a slow search returns the apis service's own
         # 503 or 504 as a typed refusal before this call times out.

@@ -18,7 +18,6 @@ from data_mcp.search.tool import (
     TIME_FORMS,
     SearchContext,
     SearchEntity,
-    SearchOperation,
     SearchPart,
     SearchSource,
     search,
@@ -314,6 +313,24 @@ def test_to_wire_request_carries_open_roles_as_given() -> None:
     assert wire["input"]["parts"][0]["open_roles"] == ["creditor"]
 
 
+def test_category_ranking_opens_the_category_axis_in_variable_text() -> None:
+    # No operation field exists, so the wire's `variable_text` is the only carrier
+    # of the axis.
+    wire = to_wire_request(
+        [
+            SearchPart(
+                variable="ODA by sector",
+                entities=[SearchEntity(text="United States", role="from")],
+            )
+        ]
+    )
+
+    assert wire["input"]["parts"][0] == {
+        "variable_text": "ODA by sector",
+        "entities": [{"text": "United States", "role_text": "from"}],
+    }
+
+
 @pytest.mark.parametrize(
     ("entities", "expected_entities"),
     [
@@ -329,7 +346,6 @@ def test_country_rankings_keep_the_scope_the_user_named(
             SearchPart(
                 variable="external debt",
                 entities=entities,
-                operations=[SearchOperation(verb="rank", phrase="top 5 countries", over="place")],
             )
         ],
     )
@@ -339,54 +355,15 @@ def test_country_rankings_keep_the_scope_the_user_named(
     assert "open_roles" not in part
 
 
-@pytest.mark.parametrize(
-    ("operations", "expected"),
-    [
-        (None, None),
-        (
-            [SearchOperation(verb="rank", phrase="top 5 creditors", over="origin")],
-            [{"verb": "rank", "phrase": "top 5 creditors", "over": "origin"}],
-        ),
-        (
-            [SearchOperation(verb="forecast", phrase="to 2050", target_year=2050)],
-            [{"verb": "forecast", "phrase": "to 2050", "target_year": 2050}],
-        ),
-    ],
-)
-def test_to_wire_request_sends_operations_only_when_set(
-    operations: list[SearchOperation] | None, expected: list[dict[str, object]] | None
-) -> None:
-    wire = to_wire_request([SearchPart(variable="x", operations=operations)])
-
-    assert wire["input"]["parts"][0].get("operations") == expected
-
-
-@pytest.mark.parametrize(
-    ("operation", "error_type"),
-    [
-        ({"verb": "rank", "phrase": "top 5", "order": "desc"}, "extra_forbidden"),
-        ({"verb": "sort", "phrase": "top 5"}, "literal_error"),
-        ({"verb": "rank", "phrase": "top 5", "over": "donor"}, "literal_error"),
-        ({"verb": "rank", "phrase": "top\n5"}, "value_error"),
-        ({"verb": "rank", "phrase": "   "}, "value_error"),
-        ({"verb": "rank", "phrase": "top 5", "target_year": 2050}, "value_error"),
-        ({"verb": "forecast", "phrase": "to 2300", "target_year": 2300}, "less_than_equal"),
-    ],
-)
-def test_an_operation_the_door_would_refuse_is_refused_locally(
-    operation: dict[str, object], error_type: str
-) -> None:
+def test_a_part_carrying_operations_is_refused() -> None:
     with pytest.raises(ValidationError) as refused:
-        SearchOperation.model_validate(operation)
+        SearchPart.model_validate(
+            {"variable": "x", "operations": [{"verb": "rank", "phrase": "top 5"}]}
+        )
 
-    assert [error["type"] for error in refused.value.errors()] == [error_type]
-
-
-def test_an_empty_operations_list_is_refused() -> None:
-    with pytest.raises(ValidationError) as refused:
-        SearchPart.model_validate({"variable": "x", "operations": []})
-
-    assert [error["type"] for error in refused.value.errors()] == ["too_short"]
+    assert [(error["type"], error["loc"]) for error in refused.value.errors()] == [
+        ("extra_forbidden", ("operations",))
+    ]
 
 
 def test_to_wire_request_entity_with_no_role_omits_role_text() -> None:
@@ -498,7 +475,7 @@ def test_docstring_worked_example_validates_against_search_part() -> None:
     assert parts[0].entities[0].role == "to"
 
 
-def test_docstring_ranking_example_opens_the_creditor_side_and_ranks_it() -> None:
+def test_docstring_ranking_example_opens_the_creditor_side() -> None:
     assert search.__doc__ is not None
     match = re.search(
         r"\"Who are Kenya's top 5 creditors\?\" is `(\{.*?\})`", search.__doc__, re.DOTALL
@@ -510,31 +487,7 @@ def test_docstring_ranking_example_opens_the_creditor_side_and_ranks_it() -> Non
 
     (wire_part,) = wire["input"]["parts"]
     assert wire_part["open_roles"] == ["creditor"]
-    assert [operation["verb"] for operation in wire_part["operations"]] == ["rank"]
-
-
-def test_recipient_ranking_uses_destination_without_a_role_placeholder() -> None:
-    wire = to_wire_request(
-        [
-            SearchPart(
-                variable="ODA",
-                operations=[
-                    SearchOperation(
-                        verb="rank",
-                        phrase="top 5 recipients",
-                        over="destination",
-                    )
-                ],
-            )
-        ],
-    )
-
-    (wire_part,) = wire["input"]["parts"]
-    assert "entities" not in wire_part
-    assert "open_roles" not in wire_part
-    assert wire_part["operations"] == [
-        {"verb": "rank", "phrase": "top 5 recipients", "over": "destination"}
-    ]
+    assert "operations" not in wire_part
 
 
 # End-to-end tool wiring of the result's three parts and is_error
