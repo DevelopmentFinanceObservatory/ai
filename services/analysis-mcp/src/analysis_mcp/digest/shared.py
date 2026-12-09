@@ -24,7 +24,8 @@ periods as one sentence (`missing_periods_sentence`), and coverage only below fu
 
 Studio's verb calls ask for lists as counts (`DigestLists`, read from the request's
 `_meta` by `analysis_mcp.runner.pipeline`): each list prints its heading and totals
-without its lines, except a limited ranking within both of the request's bounds.
+without its lines, except a limited ranking within both of the request's bounds and a
+whole growth of one entity, whose one line carries its rate.
 A digest still past `DIGEST_MAX_CHARS` renders as its header.
 """
 
@@ -85,7 +86,8 @@ class DigestLists(BaseModel):
     """How a caller asks a digest to print its lists, sent on a verb call's request
     `_meta` under `common.mcp.meta_keys.DIGEST_LISTS_META_KEY`. `lines="counts"` prints
     each list's heading and totals without its lines, except a limited ranking of at
-    most `whole_ranking_rows` rows whose lines fit `whole_ranking_chars`."""
+    most `whole_ranking_rows` rows whose lines fit `whole_ranking_chars` and a whole
+    growth of one entity (`digest.growth.render_growth_digest`)."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 

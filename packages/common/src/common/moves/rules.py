@@ -160,9 +160,10 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     StatVar in one unit with uniform facets, so each entity holds one row in the year it
     ranks and any `aggregation` it states adds nothing. Its `limit` is `RANK_LIMIT`, or
     the ranked role's count when that is smaller. A `rank` that runs on a role of
-    several values otherwise is named. A `growth` that runs is a complete call. On a
-    `summarised` frame a complete `growth` from the first period to the last, and a
-    complete `rank` over the last period alone, are left out.
+    several values otherwise is named. The first stated `growth` that runs is a complete
+    call, and the engine states its preferred change first, so the line offers one
+    growth. On a `summarised` frame a complete `growth` from the first period to the
+    last, and a complete `rank` over the last period alone, are left out.
 
     The other verbs are named from the stated facts. A sum or share of the values means
     something only when they add up: one StatVar in one unit with uniform facets, no
