@@ -1305,8 +1305,11 @@ def _paired_call() -> Awaitable[Any]:
             _paired_call,
             "recipient by recipient, 2021 to 2022: 2 recipients paired.",
             (
-                # A difference offers no relative growth (`output_shape._kept_calls`).
-                "Next: aggregate, compare, filter, write_component"
+                # A difference offers no relative growth (`output_shape._kept_calls`), so
+                # the absolute growth the engine also states is the one offered.
+                'Next: growth(frame_ref={ref}, window_start="2021", window_end="2022", '
+                'entity_by=["financingRecipient"], change="absolute") '
+                "· also: aggregate, compare, filter, write_component"
             ),
         ),
         (
@@ -1315,8 +1318,11 @@ def _paired_call() -> Awaitable[Any]:
             _paired_call,
             "recipient by recipient, 2011 to 2022: 40 recipients paired.",
             (
-                # A difference offers no relative growth (`output_shape._kept_calls`).
-                "Next: aggregate, compare, filter, write_component"
+                # A difference offers no relative growth (`output_shape._kept_calls`), so
+                # the absolute growth the engine also states is the one offered.
+                'Next: growth(frame_ref={ref}, window_start="2011", window_end="2022", '
+                'entity_by=["financingRecipient"], change="absolute") '
+                "· also: aggregate, compare, filter, write_component"
             ),
         ),
     ],
