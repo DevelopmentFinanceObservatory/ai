@@ -1,7 +1,7 @@
 {
   "recorded_with": {
-    "dfo_apis": "f5a361b0c9773ea903c186eaa38d5dbca8ae6980",
-    "dfo_spec_kit": "cd255f2be987474dc68bf65ce24a0bee03e3afad"
+    "dfo_apis": "acda3ebc3fad72077588d089c49507e55cffbff6",
+    "dfo_spec_kit": "018ab19ad64c6f9eb02f6c410f306b5e225dae5e"
   },
   "/api/datasets/analysis {\"anchor_roots\":[{\"content_version\":\"cv_0eef7253a9193ce42eccdbffc5b450f7\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"latest\":false,\"tree\":{\"arguments\":{\"change\":\"relative\",\"entity_by\":[\"reporter\"],\"rolling\":{\"population\":[{\"bindings\":{},\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"window_end\":{\"anchor\":\"latest\",\"offset\":0,\"rule\":\"half1\"},\"window_start\":{\"anchor\":\"latest\",\"offset\":-3,\"rule\":\"half1\"}},\"window_end\":\"2022\",\"window_start\":\"2019\"},\"inputs\":{\"data\":{\"content_version\":\"cv_0eef7253a9193ce42eccdbffc5b450f7\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"verb\":\"growth\"}}": {
     "status": 200,
@@ -108,6 +108,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -417,6 +418,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -846,6 +859,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -1201,6 +1226,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -1545,6 +1582,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -1969,6 +2018,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -2317,6 +2378,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -2733,6 +2806,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -3073,6 +3158,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -3508,6 +3605,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -3848,6 +3957,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -4111,6 +4221,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -4382,6 +4493,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -4643,6 +4755,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -4901,6 +5014,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -5177,6 +5291,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -5470,6 +5585,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2022",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -6555,6 +6682,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -6884,6 +7012,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -7213,6 +7342,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -7524,6 +7654,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -7803,6 +7934,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2021",
+                "window_end": "2022",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -8121,6 +8264,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -8937,6 +9081,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -9255,6 +9400,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -9549,6 +9695,18 @@
                   "donor"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2018",
+                "window_end": "2024",
+                "entity_by": [
+                  "donor"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -10147,6 +10305,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2024",
+                "entity_by": [
+                  "donor"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -10712,6 +10882,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -11021,6 +11192,18 @@
                   "donor"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2024",
+                "entity_by": [
+                  "donor"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -11607,6 +11790,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -12073,6 +12257,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": null,
           "ordinal": false,
           "composed_unit": false,
@@ -12228,7 +12413,7 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or narrow the input to a frame_ref that carries only one. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -12364,6 +12549,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": null,
           "ordinal": false,
           "composed_unit": false,
@@ -12968,7 +13154,7 @@
       "status": 422,
       "detail": "unit='converted to constant 2024 prices, US dollars, donor prices' is not one of the units this frame declares: ['converted to current prices, euros']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -13444,7 +13630,7 @@
       "status": 422,
       "detail": "unit='converted to current prices, euros' is not one of the units this frame declares: ['CurrencyUSD']. Retry with one of these instead.",
       "code": "unit_heterogeneous",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -13595,6 +13781,16 @@
                 "window_end": "2023",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -14313,7 +14509,7 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or include 'stat_var' in group_by to keep each StatVar apart. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -14459,6 +14655,18 @@
                   "financingProvider"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [
+                  "financingProvider"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -15375,6 +15583,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [
+                  "financingRecipient"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -16176,6 +16396,18 @@
                   "financingRecipient"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2024",
+                "entity_by": [
+                  "financingRecipient"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -17138,6 +17370,16 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -17969,7 +18211,7 @@
       "status": 422,
       "detail": "unit='converted to constant 2024 prices, US dollars, donor prices' is not one of the units this frame declares: ['converted to current prices, euros']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -18543,6 +18785,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2021",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -20284,6 +20538,16 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2015",
+                "window_end": "2024",
+                "entity_by": [],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -20592,7 +20856,7 @@
       "status": 422,
       "detail": "The financingProvider parties in this frame cannot be pooled or ranked: the frame carries no 'financingProvider_party_kind' column, so its parties cannot be told apart from the group totals that hold them. Retrieve the data again with get_data and place_types=true, which adds 'financingProvider_party_kind', and retry with that frame_ref, or filter the frame to a single financingProvider party.",
       "code": "place_levels_mixed",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -20691,6 +20955,16 @@
                 "window_end": "2023",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -21432,7 +21706,7 @@
       "status": 404,
       "detail": "the frame spec_00000000000000000000000000000000, cv_00000000000000000000000000000000 cannot be read: not held. Run the analysis with latest=True to read its dataset's current version",
       "code": "snapshot_not_found",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -23007,6 +23281,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2023",
+                "entity_by": [
+                  "donor"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -23271,6 +23557,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -23493,6 +23780,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": null,
           "ordinal": true,
           "composed_unit": false,
@@ -23528,6 +23816,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2010",
+                "window_end": "2012",
+                "entity_by": [
+                  "recipient"
+                ],
+                "change": "relative"
+              },
+              "code": "derived_input_ordinal"
             }
           ]
         },
@@ -23810,6 +24110,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": null,
           "ordinal": true,
           "composed_unit": false,
@@ -24020,6 +24321,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -24176,7 +24478,7 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or narrow the input to a frame_ref that carries only one. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -24306,6 +24608,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -24546,6 +24849,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -24751,6 +25055,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -24967,6 +25272,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -25174,6 +25480,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -25374,6 +25681,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -25502,7 +25810,7 @@
       "status": 422,
       "detail": "No entity has rows in both 2019 and 2022, and growth reads each entity's value in those two endpoint years. Of 2 entit(y/ies), 2 have no row in 2019 and 0 have no row in 2022. 2 entit(y/ies) have rows in both 2020 and 2022; retry with window_start and window_end set to those years.",
       "code": "growth_gap_year",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -25613,6 +25921,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -25819,6 +26128,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -26026,6 +26336,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -26226,6 +26537,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -26433,6 +26745,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -26652,6 +26965,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -26853,6 +27167,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -26968,7 +27283,7 @@
       "status": 422,
       "detail": "No entity has rows in both 2015 and 2020, and growth reads each entity's value in those two endpoint years. Of 1 entit(y/ies), 1 have no row in 2015 and 0 have no row in 2020. 1 entit(y/ies) have rows in both 2017 and 2020; retry with window_start and window_end set to those years.",
       "code": "growth_gap_year",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -27071,6 +27386,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -27450,7 +27766,7 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or narrow the input to a frame_ref that carries only one. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -27581,6 +27897,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -27614,6 +27931,18 @@
                   "financingProvider"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [
+                  "financingProvider"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -29465,6 +29794,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -29496,6 +29826,16 @@
                 "window_end": "2023",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -30221,6 +30561,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -30235,6 +30576,16 @@
                 "window_end": "2024",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2022",
+                "window_end": "2024",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -30473,7 +30824,7 @@
       "status": 422,
       "detail": "numerator_unit or denominator_unit='converted to constant 2024 prices, US dollars, donor prices' is not one of the units this frame declares: ['converted to current prices, euros']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -30601,6 +30952,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -30615,6 +30967,16 @@
                 "window_end": "2024",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2022",
+                "window_end": "2024",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -30959,6 +31321,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -30973,6 +31336,16 @@
                 "window_end": "2024",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2022",
+                "window_end": "2024",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -31297,6 +31670,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": null,
           "ordinal": false,
           "composed_unit": true,
@@ -31311,6 +31685,16 @@
                 "window_end": "2022",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2022",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -31584,6 +31968,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -31762,7 +32147,7 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or narrow the input to a frame_ref that carries only one. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -31917,6 +32302,18 @@
                   "financingProvider"
                 ],
                 "change": "absolute"
+              },
+              "code": "unit_heterogeneous"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [
+                  "financingProvider"
+                ],
+                "change": "relative"
               },
               "code": "unit_heterogeneous"
             }
@@ -32455,6 +32852,16 @@
                 "window_end": "2023",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": "stat_var_unresolved"
             }
@@ -32999,6 +33406,18 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [
+                  "financingProvider"
+                ],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -33535,6 +33954,16 @@
                 "window_end": "2023",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": "stat_var_unresolved"
             }
@@ -34079,6 +34508,18 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [
+                  "financingProvider"
+                ],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -34585,6 +35026,16 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -35034,6 +35485,16 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -35471,6 +35932,16 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -35865,6 +36336,7 @@
           "stat_vars": 2,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -36151,6 +36623,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": "stat_var_unresolved"
             }
@@ -36464,6 +36948,18 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -36775,6 +37271,18 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -37068,6 +37576,18 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -37357,6 +37877,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": "stat_var_unresolved"
             }
@@ -37934,6 +38466,18 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2021",
+                "window_end": "2022",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -38228,6 +38772,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2021",
+                "window_end": "2022",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": "stat_var_unresolved"
             }
@@ -38803,6 +39359,18 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -39099,6 +39667,18 @@
                 "change": "absolute"
               },
               "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": "stat_var_unresolved"
             }
           ]
         },
@@ -39351,6 +39931,16 @@
                 "window_end": "2023",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -39685,7 +40275,7 @@
       "status": 422,
       "detail": "left_entity names column(s) this frame has no grain for: ['financingProvider']. Available: ['financingProvider', 'financingRecipient', 'stat_var_crsCooperationModality', 'stat_var_crsPurpose', 'stat_var_crsTypeOfFinance', 'stat_var_crsTypeOfFlow'].",
       "code": "role_ambiguous",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -39832,6 +40422,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": null,
+          "measure_is_count": false,
           "dimensionless": null,
           "ordinal": false,
           "composed_unit": false,
@@ -39848,6 +40439,16 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
+              },
+              "code": "non_finite_result"
             }
           ]
         },
@@ -40227,7 +40828,7 @@
       "status": 422,
       "detail": "left resolved to unit 'converted to constant 2024 prices, US dollars, donor prices', right to 'converted to constant 2024 prices, US dollars, recipient prices' -- combining values across different units is silently wrong, not merely inconvenient. The two sides are on different deflation bases, so their constant-price amounts measure different things. Call get_data for both sides in current prices, then retry with the new frame_refs.",
       "code": "cross_frame_unit_mismatch",
-      "trace_id": "8556aba5e4bf4dbaafa98433fccdfb96",
+      "trace_id": "37d02fed414b4993989a90db7738a6ad",
       "capability_version": "dset_eb503b2b7561dacd",
       "retryable": false,
       "retry_mode": "correct_and_retry",
@@ -40344,6 +40945,16 @@
                 "window_end": "2024",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2015",
+                "window_end": "2024",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -41083,6 +41694,16 @@
                 "window_end": "2023",
                 "entity_by": [],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
               },
               "code": null
             }
@@ -42265,6 +42886,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [
+                  "financingProvider"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -43283,6 +43916,19 @@
                   "financingRecipient"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2000",
+                "window_end": "2023",
+                "entity_by": [
+                  "financingProvider",
+                  "financingRecipient"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -44623,6 +45269,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": null,
           "ordinal": true,
           "composed_unit": false,
@@ -44656,6 +45303,16 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2010",
+                "window_end": "2012",
+                "entity_by": [],
+                "change": "relative"
+              },
+              "code": "derived_input_ordinal"
             }
           ]
         },
@@ -44902,6 +45559,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -45263,6 +45932,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -45641,6 +46322,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -46022,6 +46715,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -46392,6 +47097,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -46765,6 +47482,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -47146,6 +47875,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2022",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -47489,6 +48230,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2022",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -47823,6 +48576,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2022",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -48162,6 +48927,18 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2022",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -48496,6 +49273,18 @@
                   "reporter"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2020",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -48837,6 +49626,18 @@
                   "donor"
                 ],
                 "change": "absolute"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2019",
+                "window_end": "2023",
+                "entity_by": [
+                  "donor"
+                ],
+                "change": "relative"
               },
               "code": null
             }
@@ -49352,6 +50153,18 @@
                   "stat_var_crsPurpose"
                 ],
                 "change": "absolute"
+              },
+              "code": "stat_var_unresolved"
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2005",
+                "window_end": "2023",
+                "entity_by": [
+                  "stat_var_crsPurpose"
+                ],
+                "change": "relative"
               },
               "code": "stat_var_unresolved"
             }
@@ -50424,6 +51237,16 @@
                 "change": "absolute"
               },
               "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2005",
+                "window_end": "2023",
+                "entity_by": [],
+                "change": "relative"
+              },
+              "code": null
             }
           ]
         },
@@ -51330,6 +52153,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -51535,6 +52359,7 @@
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
@@ -51741,6 +52566,7 @@
           "stat_vars": 0,
           "facets_uniform": true,
           "additive_across_entities": false,
+          "measure_is_count": false,
           "dimensionless": true,
           "ordinal": false,
           "composed_unit": false,
