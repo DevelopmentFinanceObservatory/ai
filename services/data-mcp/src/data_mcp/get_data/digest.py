@@ -28,7 +28,8 @@ have. `strip_manifest`'s `CoverageModel` carries `{rows, dimensions, window}`
 with neither `kind` nor `has_data`, and a manifest's facet values are plain
 strings, so reusing `data_mcp.search.digest`'s renderers here would either silently
 misrender ("no data" on every frame) or raise (`AttributeError` on a bare
-string). `render_get_data_digest` is the public entry point.
+string). `data_mcp.get_data.statistics_digest.compose_get_data_digest` is the entry
+point.
 """
 
 from __future__ import annotations
@@ -177,7 +178,7 @@ def _members_with_rows(trace: Mapping[str, object]) -> int:
 
 
 def statistics_needs_fetch(series_count: int | None) -> bool:
-    """True when `render_get_data_digest` will use fetched per-series rows for `series_count`.
+    """True when `compose_get_data_digest` will use fetched per-series rows for `series_count`.
 
     `get_data/tool.py` calls this before touching the network, so a call
     whose count is `None` (an old record), `0`, or past

@@ -20,7 +20,7 @@ from common.apis.dcid import ENTITY_DCID_MARKER
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
-from common.mcp.meta_keys import FRAME_REF_META_KEY
+from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.mcp.warning_audience import withheld_codes
 from common.moves.rules import FrameFacts, moves_meta, moves_taker
@@ -92,7 +92,11 @@ from data_mcp.get_data.manifest import (
     strip_manifest,
 )
 from data_mcp.get_data.models import Breakdown
-from data_mcp.get_data.statistics_digest import render_get_data_digest, summarised
+from data_mcp.get_data.statistics_digest import (
+    GetDataDigest,
+    compose_get_data_digest,
+    summarised,
+)
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import facet_issues_from
@@ -372,14 +376,14 @@ async def _persist_definition(
 async def _fetch_statistics_for_digest(
     manifest: Manifest, *, deadline: CallDeadline
 ) -> tuple[list[SeriesStatisticsModel] | None, bool]:
-    """The `(series_stats, statistics_fetch_failed)` pair `render_get_data_digest` renders from.
+    """The `(series_stats, statistics_fetch_failed)` pair `compose_get_data_digest` renders from.
 
     Only fetches when `statistics_needs_fetch(manifest.series_count)` -- a
     count of `0`, past the digest's own cap, or `None` (an old record)
     renders from `manifest.series_count` alone and never touches the
     network. An artifact fetch or Parquet-decode failure degrades to
     `(None, True)`, logged here rather than raised: the mint itself already
-    succeeded, and the frame reference `render_get_data_digest` renders
+    succeeded, and the frame reference `compose_get_data_digest` renders
     stays real and usable either way.
 
     The fetch runs only while `_STATISTICS_FLOOR_S` of `deadline` remains, and
@@ -646,7 +650,7 @@ async def _finish_mint_response(
     `options.groupby` has a `content_version` of its own, and the manifest keeps
     apis' pair, which its artifacts are read under. A failed fetch or an unconfirmed
     store write degrades this call's own digest rather than refusing it (see
-    `render_get_data_digest`'s `degraded_frame`), and `materialise_and_register` writes
+    `compose_get_data_digest`'s `degraded_frame`), and `materialise_and_register` writes
     its mint record at the end of the call. A call asking for the kinds whose frame's
     columns were never read refuses `service_unavailable` with a wait; an unusable
     artifact or manifest refuses.
@@ -682,7 +686,8 @@ async def _finish_mint_response(
         A successful `ToolResult`, or a refusal `ToolResult` when the response cannot
         be turned into one. The successful result's text is the digest, and its `_meta`
         names the frame's pair under `FRAME_REF_META_KEY`, from which the combined server
-        writes the digest's frame line, and the frame's moves when the frame registered
+        writes the digest's frame line, the digest's series lines under
+        `DIGEST_LIST_LINES_META_KEY`, and the frame's moves when the frame registered
         (`_moves_meta`), which it renders as the digest's `Next:` line. Its structured content is the
         stripped manifest with the frame's reference as `frame_ref`, the frame's
         `role_keys` and `stat_var_count` whenever `materialise_and_register` read or
@@ -752,7 +757,7 @@ async def _finish_mint_response(
     if withheld := withheld_codes(manifest.warnings):
         logger.info("get_data: warnings withheld from the model: %s", ", ".join(withheld))
     render = functools.partial(
-        render_get_data_digest,
+        compose_get_data_digest,
         manifest=manifest,
         # This call's own resolution names an entity as the caller asked for it.
         entity_labels={**labels, **entity_labels},
@@ -772,7 +777,7 @@ async def _finish_mint_response(
     # moves during the read (`common.moves.rules.MovesTaker`). A digest that cannot render
     # hands over no moves; the render below refuses the call.
     meta: dict[str, Any] | None = None
-    label_free: str | None = None
+    label_free: GetDataDigest | None = None
     if outcome.status == "registered":
         taker = moves_taker()
         if taker is not None:
@@ -781,7 +786,7 @@ async def _finish_mint_response(
         meta = _moves_meta(
             manifest,
             frame_ref,
-            digest=label_free,
+            digest=None if label_free is None else label_free.text,
             summarised=summarised(manifest, series_stats, fetch_failed=statistics_fetch_failed),
         )
         if taker is not None and meta is not None and label_free is not None:
@@ -789,10 +794,10 @@ async def _finish_mint_response(
     cell_labels = await _fetch_cell_labels(series_stats, known=labels, deadline=deadline)
     if label_free is not None and not cell_labels.labels:
         # No cell was labelled, so the label-free render is the digest.
-        content = label_free
+        digest = label_free
     else:
         try:
-            content = render(cell_labels=cell_labels)
+            digest = render(cell_labels=cell_labels)
         except ValueError as exc:
             return to_tool_result(
                 ToolRefusal.upstream_response_unusable(
@@ -826,12 +831,17 @@ async def _finish_mint_response(
         # The digest is the one block: the public parent ends it with the frame line. The
         # artifacts reach a caller through `export_data`, and in-process readers through
         # each artifact's `resource_uri` in structured content.
-        content=[TextContent(type="text", text=content)],
+        content=[TextContent(type="text", text=digest.text)],
         structured_content=structured_content,
         is_error=False,
         # The pair the public parent writes the digest's frame line from
-        # (`harness.public_mcp.server.middleware.shape_result`).
-        meta={**(meta or {}), FRAME_REF_META_KEY: frame_ref.model_dump(mode="json")},
+        # (`harness.public_mcp.server.middleware.shape_result`), and the series lines a
+        # reader cutting the digest drops first.
+        meta={
+            **(meta or {}),
+            FRAME_REF_META_KEY: frame_ref.model_dump(mode="json"),
+            DIGEST_LIST_LINES_META_KEY: [list(span) for span in digest.list_lines],
+        },
     )
 
 

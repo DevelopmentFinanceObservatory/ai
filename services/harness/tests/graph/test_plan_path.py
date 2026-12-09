@@ -24,7 +24,9 @@ from analysis_mcp.digest.shared import DigestLists, listing
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.summary.checks import result_facts
 from analysis_mcp.summary.models import EntityRank, RankFacts
-from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
+from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, DIGEST_LISTS_META_KEY
+from data_mcp.get_data.manifest import SeriesStatisticsModel, strip_manifest
+from data_mcp.get_data.statistics_digest import compose_get_data_digest
 from harness.agents.host import surface as surface_module
 from harness.agents.host.events import StepProgress
 from harness.agents.host.surface import digest_lists_meta
@@ -44,6 +46,7 @@ from harness.graph.nodes.plan_done import (
     _stopped_asks,
 )
 from harness.pipeline.execution import classify as classify_module
+from harness.pipeline.execution.artifacts import declared_list_lines
 from harness.pipeline.execution.ledger import (
     Attempt,
     InMemoryRunLedger,
@@ -897,15 +900,34 @@ def test_a_studio_rank_digest_lists_its_rows_only_for_a_limited_ranking_a_card_d
     assert digest.splitlines()[0].endswith(":" if whole else ".")
 
 
-def _handed_back(digest: str, tool: str | None, ranked_before_limit: int | None = None) -> str:
-    """The text the orchestrator reads of one `tool` step's `digest` in the hand-back."""
-    summary = StepSummary(digest, tool, None, ranked_before_limit)
+# What one step summary may carry in a hand-back, and what a get_data summary may
+# carry once its series lines are dropped.
+_CAP = plan_done_module._HAND_BACK_CAP
+_CEILING = plan_done_module._LISTED_HAND_BACK_CEILING
+
+
+def _handed_back(
+    digest: str,
+    tool: str | None,
+    ranked_before_limit: int | None = None,
+    list_lines: tuple[tuple[int, int], ...] | None = None,
+) -> str:
+    """The text the orchestrator reads of one `tool` step's `digest` in the hand-back,
+    its summary stored as JSON between the nodes, as `execute` hands it over."""
+    stored = json.loads(
+        json.dumps(StepSummary(digest, tool, None, ranked_before_limit, list_lines)._asdict())
+    )
+    summary = StepSummary.of(stored)
     return HandBack(refuses_to_describe, summaries=[summary]).listing({}, None)["step_summaries"][0]
 
 
 @pytest.mark.parametrize(
     ("tool", "ranked_before_limit", "kept"),
-    [("rank", 70, plan_done_module._WHOLE_RANKING_CHARS), ("rank", None, 800), ("growth", 70, 800)],
+    [
+        ("rank", 70, plan_done_module._WHOLE_RANKING_CHARS),
+        ("rank", None, _CAP),
+        ("growth", 70, _CAP),
+    ],
     ids=["limited-ranking", "unlimited-ranking", "other-step"],
 )
 def test_a_step_summary_is_handed_back_within_its_bound(
@@ -927,7 +949,7 @@ def test_a_digest_past_its_bound_keeps_whole_lines_and_counts_the_rest(blank: bo
 
     handed = _handed_back(digest, "growth")
 
-    assert len(handed) <= 800
+    assert len(handed) <= _CAP
     *kept, last = handed.splitlines()
     shown = [line for line in kept if line]
     assert shown == lines[: len(shown)]
@@ -939,11 +961,239 @@ def test_a_first_line_past_the_bound_is_cut_at_a_word_and_counts_the_rest() -> N
 
     handed = _handed_back(f"{first}\nsecond line\nthird line", "growth")
 
-    assert len(handed) <= 800
+    assert len(handed) <= _CAP
     head, last = handed.splitlines()
     assert head.endswith("…")
     assert first.startswith(head.removesuffix("…"))
     assert last == "2 more lines are left out."
+
+
+# A get_data digest of 1,565 characters as `data_mcp.get_data.statistics_digest`
+# renders one: lead, coverage, a run of series lines, then source, caveat and
+# warnings. Its series lines are lines 4 to 13 (`_SERIES`).
+_GET_DATA_LINES = [
+    "The data on flows to country/KEN from 10 donors, 2015 to 2024, in US dollars, current prices.",
+    "",
+    "Coverage: 10 of 12 donors named report flows to Kenya in every year from 2015 to 2024.",
+    "",
+    *(
+        f"Health grants, from donor {name}: first US${i + 10}.40 million (2015), last "
+        f"US${i + 8}.80 million (2024), change -US${i}.60 million (-{i + 11}.0%)"
+        for i, name in enumerate("ABCDEFGHIJ")
+    ),
+    "",
+    "Source: OECD DAC2a (OECD DAC2a).",
+    "",
+    "Figures for 2024 are preliminary and may be revised.",
+    "",
+    "2 of 12 donors named report no flows to Kenya: Iceland and Malta.",
+]
+_SERIES = (4, 14)
+
+
+@pytest.mark.parametrize(
+    ("list_lines", "shown"),
+    [
+        ((_SERIES,), [*_GET_DATA_LINES[:4], "10 more lines are left out."]),
+        (((4, 7), (7, 14)), [*_GET_DATA_LINES[:7], "7 more lines are left out."]),
+        (((4, 8), (8, 14)), [*_GET_DATA_LINES[:4], "10 more lines are left out."]),
+        (
+            tuple((line, line + 1) for line in range(*_SERIES)),
+            [*_GET_DATA_LINES[:7], "7 more lines are left out."],
+        ),
+    ],
+    ids=["one-run", "last-run-dropped", "both-runs-dropped", "one-run-per-series"],
+)
+def test_a_get_data_digest_past_its_bound_drops_whole_series_runs_and_keeps_every_caveat(
+    list_lines: tuple[tuple[int, int], ...], shown: list[str]
+) -> None:
+    """A get_data digest lists its series before its source, caveats and warnings, so
+    keeping leading lines would drop them. The runs of series lines it declares go
+    whole, the last run first, so no run is shown in part, the leading runs that fit
+    stay, touching dropped runs share one count, and every other line is kept."""
+    digest = "\n".join(_GET_DATA_LINES)
+    assert len(digest) > _CAP
+
+    handed = _handed_back(digest, "get_data", list_lines=list_lines)
+
+    assert len(handed) <= _CAP
+    assert handed.splitlines() == [*shown, *_GET_DATA_LINES[_SERIES[1] :]]
+
+
+def test_a_composed_get_data_digest_hands_back_its_source_and_warnings_and_counts_its_series() -> (
+    None
+):
+    """The list lines `compose_get_data_digest` declares, sent as get_data's `_meta`
+    and read back by the harness, are one run per series line: a digest just past the
+    bound keeps its leading series, counts the rest, and keeps the lead, Source and
+    every warning."""
+    payload = {
+        "schema_version": 1,
+        "content_version": "cv_1",
+        "coverage": {
+            "rows": 30,
+            "dimensions": [{"count": 3, "label": "recipient"}],
+            "window": {"start_year": 2015, "end_year": 2024},
+        },
+        "citation": {
+            "text": "OECD DAC2a",
+            "sources": [{"ref": "OECD_DAC2A", "label": "OECD DAC2a"}],
+        },
+        "trace": {},
+        "warnings": [
+            {
+                "code": "date_coverage_partial",
+                "severity": "warn",
+                "message": f"Warning {i}: {'w' * 60}",
+            }
+            for i in range(4)
+        ],
+        "artifacts": [],
+        "series_count": 3,
+        "definition": {
+            "schema_version": 1,
+            "spec_id": "spec_" + "2" * 32,
+            "identity": {
+                "identity_version": "spec1",
+                "shape": {"id": "MalariaGrantDisbursements", "kind": "stat_var"},
+                "entities": {"recipient": ["country/KEN"]},
+                "facets": {},
+                "requested_window": {"kind": "all"},
+                "slots": [],
+            },
+        },
+    }
+    stats = [
+        SeriesStatisticsModel.model_validate(
+            {
+                "stat_var": f"dcid:Var{i}",
+                "entities": [{"role": "recipient", "ref": f"country/C{i}"}],
+                "facet": {"unit": "dcid:USDollar"},
+                "observations": 10,
+                "first": {"value": 12.4e6, "period": "2015"},
+                "latest": {"value": 9.8e6, "period": "2024"},
+                "minimum": {"value": 7.1e6, "period": "2020"},
+                "maximum": {"value": 14.2e6, "period": "2017"},
+            }
+        )
+        for i in range(3)
+    ]
+    digest = compose_get_data_digest(
+        manifest=strip_manifest(payload), entity_labels={}, dropped_roles=[], series_stats=stats
+    )
+    meta = json.loads(
+        json.dumps({DIGEST_LIST_LINES_META_KEY: [list(span) for span in digest.list_lines]})
+    )
+    lines = digest.text.splitlines()
+    assert len(digest.text) > _CAP
+
+    handed = _handed_back(
+        digest.text,
+        "get_data",
+        list_lines=declared_list_lines(meta, digest.text, step_id="aid", tool="get_data"),
+    ).splitlines()
+
+    runs = digest.list_lines
+    assert len(runs) == 3
+    assert [line for line in handed if line.startswith("Var")] == [
+        lines[start] for start, _ in runs[:2]
+    ]
+    assert "1 more line is left out." in handed
+    dropped = {line for start, end in runs[2:] for line in lines[start:end]}
+    assert not dropped & set(handed)
+    assert handed[0] == lines[0]
+    kept = [line for line in lines if line.startswith(("Source:", "Warning "))]
+    assert len(kept) == 5
+    assert [line for line in handed if line.startswith(("Source:", "Warning "))] == kept
+
+
+def test_a_get_data_digest_declaring_no_list_lines_keeps_its_leading_lines() -> None:
+    """A digest stored without list lines keeps its leading lines that fit, then a count
+    of the rest."""
+    digest = "\n".join(_GET_DATA_LINES)
+
+    handed = _handed_back(digest, "get_data", list_lines=None)
+
+    assert len(handed) <= _CAP
+    *kept, last = handed.splitlines()
+    assert kept == _GET_DATA_LINES[: len(kept)]
+    assert last.endswith("more lines are left out.")
+    assert "Source: OECD DAC2a (OECD DAC2a)." not in kept
+
+
+@pytest.mark.parametrize(
+    ("list_lines", "counted", "warnings"),
+    [((), None, 2), (((4, 9), (9, 14)), ["10 more lines are left out."], 12)],
+    ids=["no-list-lines", "every-list-line-dropped"],
+)
+def test_a_digest_keeps_every_line_outside_its_list_lines_past_its_bound(
+    list_lines: tuple[tuple[int, int], ...], counted: list[str] | None, warnings: int
+) -> None:
+    """Lines outside the declared list lines are kept even when the text then passes
+    the bound, up to the ceiling: a digest that declares none whole, and one whose list
+    lines are all dropped with one count in their place."""
+    lines = [*_GET_DATA_LINES[:14], *(f"Warning {i}: " + "w" * 60 for i in range(warnings))]
+
+    handed = _handed_back("\n".join(lines), "get_data", list_lines=list_lines)
+
+    assert len(handed) > _CAP
+    assert handed.splitlines() == (
+        lines if counted is None else [*lines[:4], *counted, *lines[14:]]
+    )
+
+
+@pytest.mark.parametrize(
+    ("series", "kept"),
+    [(1, 1), (10, 4)],
+    ids=["one-series-kept-whole", "leading-series-within-the-ceiling"],
+)
+def test_a_digest_whose_other_lines_pass_the_bound_drops_series_only_for_the_ceiling(
+    series: int, kept: int
+) -> None:
+    """When the lines outside the list lines pass the bound alone, dropping a series
+    brings the text no nearer it, so series drop, the last first, only as the ceiling
+    needs."""
+    listed = _GET_DATA_LINES[4 : 4 + series]
+    other = [
+        "",
+        "Source: OECD DAC2a (OECD DAC2a).",
+        *(f"Warning {i}: " + "w" * 79 for i in range(9)),
+    ]
+    lines = [*_GET_DATA_LINES[:4], *listed, *other]
+    runs = tuple((line, line + 1) for line in range(4, 4 + series))
+
+    handed = _handed_back("\n".join(lines), "get_data", list_lines=runs)
+
+    assert len("\n".join([*_GET_DATA_LINES[:4], *other])) > _CAP
+    assert len(handed) <= _CEILING
+    left = [f"{series - kept} more lines are left out."] if kept < series else []
+    assert handed.splitlines() == [*_GET_DATA_LINES[:4], *listed[:kept], *left, *other]
+
+
+@pytest.mark.parametrize(
+    ("list_lines", "head"),
+    [
+        ((_SERIES,), [*_GET_DATA_LINES[:4], "10 more lines are left out."]),
+        ((), _GET_DATA_LINES[:14]),
+    ],
+    ids=["every-list-line-dropped", "no-list-lines"],
+)
+def test_a_digest_whose_other_lines_pass_the_ceiling_keeps_its_leading_lines(
+    list_lines: tuple[tuple[int, int], ...], head: list[str]
+) -> None:
+    """Lines outside the list lines are kept only up to the ceiling. Past it, the
+    leading lines that fit stay and a last line counts the rest."""
+    warnings = [f"Warning {i}: " + "w" * 60 for i in range(30)]
+    lines = [*_GET_DATA_LINES[:14], *warnings]
+
+    handed = _handed_back("\n".join(lines), "get_data", list_lines=list_lines)
+
+    assert len(handed) <= _CEILING
+    *kept, last = handed.splitlines()
+    assert kept[: len(head)] == head
+    shown = kept[len(head) :]
+    assert shown == warnings[: len(shown)]
+    assert last == f"{len(warnings) - len(shown)} more lines are left out."
 
 
 @pytest.mark.parametrize(

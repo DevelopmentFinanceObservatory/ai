@@ -371,7 +371,7 @@ def _kept_asks(
     """`kept` with each ask `outcome`'s run computed (`_computed_asks`) set to
     that run's answer frames for it: the revision of `plan`, the plan the run
     executed (`plan_revision`), whose steps the step ids name, per answering
-    step its id, tool, frame ref, store ref and digest, the notes on how
+    step its id, tool, frame ref, store ref, digest and list lines, the notes on how
     those frames were computed (`answer_notes`: family totals and keys left
     out), and for an ask `plan` answers in part, the part not computed with
     its reason, as `_ask_status` reports it. A plan call's asks are fixed
@@ -395,6 +395,7 @@ def _kept_asks(
                     "digest": records[step].digest,
                     "rows": records[step].row_count,
                     "ranked_before_limit": records[step].ranked_before_limit,
+                    "list_lines": records[step].list_lines,
                 }
                 for step in steps
             ],

@@ -16,7 +16,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
-from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from common.apis.held_back import (
@@ -26,10 +25,7 @@ from common.apis.held_back import (
     reached_held_back,
     reaches_left_out,
 )
-from common.reading.figures import printed, unit_reading
 from common.reading.periods import period_year
-
-_FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 
 _UNNAMED_SOURCE = "the source"
 
@@ -97,11 +93,7 @@ def held_sentence(run: HeldBack) -> str:
         )
     else:
         share = run.reported_share
-        held = (
-            f": {printed(share.share, unit=_FRACTION).text} of {share.against}'s {share.basis} so far"
-            if share
-            else ""
-        )
+        held = f": {_share_words(share)}" if share is not None else ""
         lead = f"{years} {verb} partly reported{held}, and {verb} left out."
     return (
         f"{lead} To include it, set scope.window to a range ending {run.end_year}"

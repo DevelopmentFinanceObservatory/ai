@@ -12,11 +12,17 @@ import logging
 from collections.abc import Iterable, Mapping
 
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from data_mcp.get_data.manifest import Manifest
 from dfo_frame_grammar.grammar import FrameError, normalize_role_keys
 from pydantic import ValidationError
 
-from harness.pipeline.execution.outcomes import AnalysisWarning, SummedRead, unique_warnings
+from harness.pipeline.execution.outcomes import (
+    AnalysisWarning,
+    ListLines,
+    SummedRead,
+    unique_warnings,
+)
 from harness.pipeline.surface.capabilities import Extract
 from harness.pipeline.surface.frame_columns import FrameColumns, frame_columns
 
@@ -164,6 +170,42 @@ def declared_ranked_before_limit(structured_content: Mapping[str, object] | None
     if isinstance(count, bool) or not isinstance(count, int):
         return None
     return count
+
+
+def declared_list_lines(
+    meta: Mapping[str, object] | None, text: str, *, step_id: str, tool: str
+) -> tuple[ListLines, ...] | None:
+    """The runs of list lines `text` holds, as `meta` declares them under
+    `DIGEST_LIST_LINES_META_KEY`: `[start, end)` indexes into `text.splitlines()`, in
+    order, each run non-empty and none overlapping the next. `()` means the digest
+    holds no list lines. `None` means the result declares none, as an analysis digest
+    does, or declares something other than such pairs, which logs a warning naming step
+    `step_id` and its `tool`. A hand-back then keeps the digest's leading lines
+    (`harness.graph.nodes.plan_done._hand_back_text`)."""
+    declared = (meta or {}).get(DIGEST_LIST_LINES_META_KEY)
+    if declared is None:
+        return None
+    count = len(text.splitlines())
+    runs: list[ListLines] = []
+    for run in declared if isinstance(declared, list) else [None]:
+        start, end = run if isinstance(run, list | tuple) and len(run) == 2 else (None, None)
+        if (
+            not isinstance(start, int)
+            or not isinstance(end, int)
+            or isinstance(start, bool)
+            or isinstance(end, bool)
+            or not (runs[-1][1] if runs else 0) <= start < end <= count
+        ):
+            logger.warning(
+                "step %s (%s): the result's list lines %r are not ordered runs within its %d lines",
+                step_id,
+                tool,
+                declared,
+                count,
+            )
+            return None
+        runs.append((start, end))
+    return tuple(runs)
 
 
 def declared_stat_vars_summed(

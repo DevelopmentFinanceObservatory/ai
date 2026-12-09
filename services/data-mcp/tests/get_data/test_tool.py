@@ -28,7 +28,12 @@ from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, Min
 from common.materialisation.rendering import record_bare_read
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
-from common.mcp.meta_keys import FRAME_REF_META_KEY, MINT_ADMISSION_META_KEY, MOVES_META_KEY
+from common.mcp.meta_keys import (
+    DIGEST_LIST_LINES_META_KEY,
+    FRAME_REF_META_KEY,
+    MINT_ADMISSION_META_KEY,
+    MOVES_META_KEY,
+)
 from common.service.call_limit import CallDeadline
 from common.service.caller import conversation_caller, supplied_caller
 from common.service.supplied_call import supplying_call
@@ -3589,6 +3594,8 @@ async def test_statistics_are_fetched_and_rendered_in_the_digest(
         "The data on flows to Kenya, 2015, in US dollars.",
         "US$1,000 (2015)",
     ]
+    # The series line, after the lead and the blank line, is the list a reader may drop.
+    assert (result.meta or {})[DIGEST_LIST_LINES_META_KEY] == [[2, 3]]
 
 
 @pytest.mark.parametrize("statistics_spent_their_share", [False, True])
@@ -3719,6 +3726,7 @@ async def test_a_statistics_fetch_failure_says_the_figures_could_not_be_fetched(
 
     assert result.is_error is False
     assert STATISTICS_UNFETCHED in text_of(result).split("\n\n")
+    assert (result.meta or {})[DIGEST_LIST_LINES_META_KEY] == []
 
 
 async def test_statistics_past_the_cap_never_fetches(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -27,7 +27,7 @@ from harness.graph.delivery import Delivery, deliver, frame_read
 from harness.graph.nodes.orchestrate import AgentHandBack
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.ledger import RunLedger
-from harness.pipeline.execution.outcomes import Remedy, StepRecord, remedy
+from harness.pipeline.execution.outcomes import ListLines, Remedy, StepRecord, remedy
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.text import authored_text
 from harness.plan.state.plan_slots import (
@@ -64,11 +64,15 @@ from harness.turn.slots.units import record_user_priced
 logger = logging.getLogger(__name__)
 
 # Characters of planner text one hand-back to the orchestrator may carry per
-# field, and characters the plan record may take. The two recorded plans in
+# field and per step summary, and characters the plan record may take. A step summary
+# that declares its list lines may pass it up to `_LISTED_HAND_BACK_CEILING`
+# (`_hand_back_text`). The two recorded plans in
 # `tests/fixtures/cards/turn_records_recorded.json` render whole in 1,347 and 1,638
 # characters. A larger plan folds steps first and loses decisions last
 # (`PlanRecord.render`).
 _HAND_BACK_CAP = 800
+# Twice the cap: the non-series lines of 115 recorded get_data digests reach 1,160.
+_LISTED_HAND_BACK_CEILING = 2 * _HAND_BACK_CAP
 # Characters of a step summary that hands back a limited ranking: its heading, the rank
 # lines Studio's digest keeps (`harness.agents.host.surface.WHOLE_RANKING_LINE_CHARS`),
 # its totals and what it leaves out.
@@ -90,25 +94,36 @@ def _named_plan_step(revision: object, step_id: object, *, frame_ref: object) ->
 
 class StepSummary(NamedTuple):
     """A step's digest, the tool that produced it, the row count of the
-    frame it produced and, for a `rank` with a `limit`, how many entries it
-    ranked before the limit cut them. `tool`, `rows` and `ranked_before_limit`
-    are None for a summary stored without them. Its digest is handed back
-    whole."""
+    frame it produced, for a `rank` with a `limit` how many entries it
+    ranked before the limit cut them, and the runs of list lines its producer
+    declared (`StepRecord.list_lines`). `tool`, `rows` and `ranked_before_limit`
+    are None for a summary stored without them. `list_lines` is `()` when the digest
+    declares no list lines, and the hand-back then keeps it whole up to
+    `_LISTED_HAND_BACK_CEILING`. It is None when the producer declared nothing or the
+    summary was stored without it, and the hand-back then keeps leading lines
+    (`_hand_back_text`)."""
 
     digest: str
     tool: str | None = None
     rows: int | None = None
     ranked_before_limit: int | None = None
+    list_lines: tuple[ListLines, ...] | None = None
 
     @classmethod
     def of_record(cls, record: StepRecord) -> StepSummary:
         """The summary of a step that ran. `_asdict` is the shape `of` reads."""
-        return cls(record.digest, record.tool.name, record.row_count, record.ranked_before_limit)
+        return cls(
+            record.digest,
+            record.tool.name,
+            record.row_count,
+            record.ranked_before_limit,
+            record.list_lines,
+        )
 
     @classmethod
     def of(cls, stored: str | Mapping[str, Any]) -> StepSummary:
-        """The summary `execute` hands over as `{"tool", "digest", "rows", "ranked_before_limit"}`,
-        or a plain digest string."""
+        """The summary `execute` hands over as `{"tool", "digest", "rows",
+        "ranked_before_limit", "list_lines"}`, or a plain digest string."""
         if isinstance(stored, str):
             return cls(stored)
         return cls(
@@ -116,43 +131,120 @@ class StepSummary(NamedTuple):
             stored.get("tool"),
             stored.get("rows"),
             stored.get("ranked_before_limit"),
+            None
+            if (runs := stored.get("list_lines")) is None
+            else tuple((start, end) for start, end in runs),
         )
 
 
 def _hand_back_text(summary: StepSummary) -> str:
-    """`summary` as the orchestrator reads it, within `_HAND_BACK_CAP` characters, or
+    """`summary` as the orchestrator reads it, cut to `_HAND_BACK_CAP` characters, or
     `_WHOLE_RANKING_CHARS` for a ranking that ran with a limit. Studio's verb calls ask
     each digest for its lists as counts (`harness.agents.host.surface.digest_lists_meta`),
-    so a digest arrives with its headings and totals, and a limited ranking keeps its
-    rank lines within that bound.
+    so an analysis digest arrives with its headings and totals, and a limited ranking
+    keeps its rank lines within that bound. A `get_data` digest arrives with its series
+    lines whole and declares where they sit (`StepSummary.list_lines`).
 
-    A digest past its bound, such as one stored with its lists whole before Studio asked
-    for counts, keeps its whole lines that fit and says how many lines with words it left
-    out, so no list reads as whole. A first line too long for the bound with that count
-    is cut at a word and closed with "…"."""
+    A digest past its bound that declares its list lines drops whole runs of them, the
+    last run first, until the text fits, and says in place of each stretch of dropped
+    runs how many lines with words it left out. A list reads whole or as a count, its
+    leading series stay when they fit, and a series keeps its estimates sentence. Every
+    other line (lead, coverage, unit, source, caveats, warnings) is kept, past the bound
+    up to `_LISTED_HAND_BACK_CEILING` (`_without_list_lines`). When those other lines
+    alone pass the bound, runs drop only until the text fits the ceiling.
+
+    Any other digest past its bound, such as an analysis digest, a step stored before
+    digests declared their list lines, or a listed digest still past the ceiling once
+    its list lines are dropped, keeps its whole leading lines that fit and says how many
+    lines with words it left out, so no list reads as whole (`_leading_lines`). A first
+    line too long for the bound with that count is cut at a word and closed with
+    "…"."""
     ranking = summary.tool == "rank" and summary.ranked_before_limit is not None
     bound = _WHOLE_RANKING_CHARS if ranking else _HAND_BACK_CAP
     digest = summary.digest
     if len(digest) <= bound:
         return digest
-    lines = digest.splitlines()
+    lines = [(line, 1 if line.strip() else 0) for line in digest.splitlines()]
+    runs = summary.list_lines
+    if runs is None or (runs and runs[-1][1] > len(lines)):
+        return _leading_lines(lines, bound)
+    ceiling = max(bound, _LISTED_HAND_BACK_CEILING)
+    shown = _without_list_lines(lines, runs, bound)
+    if _length(shown) > bound:
+        # The other lines alone pass the bound, so dropping a run makes room for
+        # nothing: drop runs only as the ceiling needs.
+        shown = _without_list_lines(lines, runs, ceiling)
+    if _length(shown) <= ceiling:
+        return "\n".join(line for line, _ in shown)
+    return _leading_lines(shown, ceiling)
+
+
+# A hand-back line and how many of the digest's lines with words it stands for: one for
+# a digest line, none for a blank one, and the lines a count line counts.
+type _Shown = tuple[str, int]
+
+
+def _without_list_lines(
+    lines: Sequence[_Shown], runs: Sequence[ListLines], bound: int
+) -> list[_Shown]:
+    """`lines` with whole runs of `runs` dropped, the last run first, until the text is
+    within `bound` or every run is dropped. Each stretch of dropped runs with no kept
+    line between them is replaced by one count line (`_left_out`)."""
+    shown = list(lines)
+    if _length(shown) <= bound:
+        return shown
+    for kept in range(len(runs) - 1, -1, -1):
+        shown = list(lines[: runs[kept][0]])
+        at = runs[kept][0]
+        # Lines with words in the dropped runs since the last kept line.
+        left = 0
+        for start, end in runs[kept:]:
+            if start > at:
+                shown.extend(_counted(left))
+                shown.extend(lines[at:start])
+                left = 0
+            left += sum(words for _, words in lines[start:end])
+            at = end
+        shown.extend(_counted(left))
+        shown.extend(lines[at:])
+        if _length(shown) <= bound:
+            break
+    return shown
+
+
+def _counted(left: int) -> list[_Shown]:
+    """The count line standing for `left` lines with words; none for none."""
+    return [(_left_out(left), left)] if left else []
+
+
+def _length(lines: Sequence[_Shown]) -> int:
+    """The characters of `lines` joined by newlines."""
+    return sum(len(line) + 1 for line, _ in lines) - 1 if lines else 0
+
+
+def _leading_lines(lines: Sequence[_Shown], bound: int) -> str:
+    """The whole leading `lines` that fit `bound` with a line counting the digest lines
+    with words the rest stand for, or the first line cut at a word and closed with "…"
+    when even it does not fit with that count."""
     for kept in range(len(lines) - 1, 0, -1):
-        text = "\n".join([*lines[:kept], *_left_out(lines[kept:])])
+        text = "\n".join([*(line for line, _ in lines[:kept]), *_count_line(lines[kept:])])
         if len(text) <= bound:
             return text
-    marker = _left_out(lines[1:])
+    marker = _count_line(lines[1:])
     room = bound - sum(len(line) + 1 for line in marker) - len("…")
-    first = lines[0][:room].rsplit(" ", 1)[0].rstrip(":.,; ")
+    first = lines[0][0][:room].rsplit(" ", 1)[0].rstrip(":.,; ")
     return "\n".join([f"{first}…", *marker])
 
 
-def _left_out(lines: Sequence[str]) -> list[str]:
-    """The line counting `lines` a hand-back leaves out, blank lines not counted; none
-    when every one is blank."""
-    left = sum(1 for line in lines if line.strip())
-    if left == 0:
-        return []
-    return [f"{left} more {'line is' if left == 1 else 'lines are'} left out."]
+def _count_line(lines: Sequence[_Shown]) -> list[str]:
+    """The line counting the digest lines with words `lines` stand for; none when they
+    stand for none."""
+    return [line for line, _ in _counted(sum(words for _, words in lines))]
+
+
+def _left_out(count: int) -> str:
+    """The line saying a hand-back leaves out `count` lines with words."""
+    return f"{count} more {'line is' if count == 1 else 'lines are'} left out."
 
 
 def _give_plan_back(ctx: NodeCtx[GraphEvent]) -> bool:

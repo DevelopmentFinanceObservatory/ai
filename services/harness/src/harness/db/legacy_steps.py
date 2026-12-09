@@ -96,7 +96,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         ),
         "Submission": _fields("revision", workflow="Workflow", requirements="[DatasetRequirement]"),
         "RunRecord": _fields(
-            "run_id idempotency_key submission_digest status admitted_at outcome resumes delivered undelivered",
+            "run_id idempotency_key submission_digest status admitted_at outcome resumes delivered undelivered list_lines",
             authorisation="PlanApproval|RequestAuthorisation",
             attempts="[StepAttempt]",
             manifest="InputManifest",
@@ -227,7 +227,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             gaps="[EvidenceIssue]",
         ),
         "StepRecord": _fields(
-            "step_id attempts digest row_count role_keys stat_var_count dropped_key_count right_dropped_key_count ranked_before_limit",
+            "step_id attempts digest row_count role_keys stat_var_count dropped_key_count right_dropped_key_count ranked_before_limit list_lines",
             tool="ToolId",
             frame_ref="FrameRef",
             manifest_ref="FrameRef",
