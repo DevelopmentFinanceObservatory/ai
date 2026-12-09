@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from evals.planner_entry.recordings import recording_path
+from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision
@@ -47,11 +48,12 @@ POPULATION = Decision(
 
 
 def _block(task: str) -> dict[str, Any]:
-    """The spec block of the one search part the task's recording holds."""
+    """The spec block, with its bound refs, of the one search part the task's recording holds."""
     recording = json.loads(recording_path(task).read_text())
     (search,) = recording["searches"]
-    (part,) = search["envelope"]["parts"]
-    return part["spec"]
+    block = resolver_digest(search["envelope"])["spec_block"]
+    assert block is not None
+    return block
 
 
 def _dataset(

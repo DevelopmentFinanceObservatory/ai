@@ -141,6 +141,19 @@ _LABELS = {
             "A step takes the id in brackets where two values share a label.",
             id="one dimension: a label shared with a value the view does not list keeps its id",
         ),
+        pytest.param(
+            {
+                "dimensions": [
+                    _dimension("financingProvider", ["country/COD"]),
+                    _dimension("financingRecipient", ["country/COG"]),
+                ],
+                "period_grain": "year",
+                "coverage": ["2015", "2022"],
+                "labels": {"country/COD": "Congo", "country/COG": "Congo"},
+            },
+            "Yearly data, 2015 to 2022.\nfinancingProvider: Congo\nfinancingRecipient: Congo",
+            id="structural: one label in two columns is not shared, a step resolves per column",
+        ),
     ],
 )
 def test_frame_words_print_labels_first(view: dict[str, Any], expected: str) -> None:

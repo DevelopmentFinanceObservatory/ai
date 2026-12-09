@@ -435,6 +435,7 @@
             "input_id": "agg_total",
             "entity": null
           },
+          "over": [],
           "axis": null,
           "denominator_scope": null
         },
@@ -450,6 +451,7 @@
             "input_id": "agg_total",
             "entity": null
           },
+          "over": [],
           "axis": null,
           "denominator_scope": null
         }
@@ -556,6 +558,7 @@
           "denominator": {
             "input_id": "agg_total"
           },
+          "over": [],
           "kind": "share_of",
           "numerator": {
             "input_id": "agg_edu"

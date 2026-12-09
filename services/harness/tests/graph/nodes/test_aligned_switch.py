@@ -497,6 +497,7 @@ async def _bilateral_share(ctx: _FakeToolContext, decision: DecisionFactory) -> 
                 decision_ids=["measure"],
                 numerator=RequirementSide(input_id="health"),
                 denominator=RequirementSide(input_id="total"),
+                over=(),
             ),
         ],
         tool_context=ctx,
@@ -598,6 +599,7 @@ async def _pinning_the_compile(
                     decision_ids=["measure"],
                     numerator=RequirementSide(input_id="health"),
                     denominator=RequirementSide(input_id=rid),
+                    over=(),
                 ),
             )
         ],
@@ -883,6 +885,7 @@ def _share_of(denominator: str) -> ShareOfRequirement:
         decision_ids=["measure"],
         numerator=RequirementSide(input_id="health"),
         denominator=RequirementSide(input_id=denominator),
+        over=(),
     )
 
 
@@ -1028,6 +1031,7 @@ async def _pinning_the_basis_compile(
                     decision_ids=["measure"],
                     numerator=RequirementSide(input_id="health"),
                     denominator=RequirementSide(input_id="direct"),
+                    over=(),
                 ),
             ],
             amends_version=plan.version,

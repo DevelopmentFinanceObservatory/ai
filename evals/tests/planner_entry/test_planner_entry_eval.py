@@ -249,6 +249,7 @@ async def test_a_plan_propose_plan_accepts_but_the_translation_refuses_is_report
         "id": "table",
         "numerator": {"input_id": "gdp"},
         "denominator": {"input_id": "population"},
+        "over": [],
     }
     broken = recordings_.Task.model_validate({**task.model_dump(), "reference_payload": payload})
 
@@ -929,6 +930,7 @@ def _share_of_differing_units(task: Any) -> dict[str, Any]:
         "id": "table",
         "numerator": {"input_id": "gdp"},
         "denominator": {"input_id": "population"},
+        "over": [],
     }
     return payload
 

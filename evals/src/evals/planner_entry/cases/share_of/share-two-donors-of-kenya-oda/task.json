@@ -125,7 +125,10 @@
         },
         "denominator": {
           "input_id": "oda_total_period"
-        }
+        },
+        "over": [
+          "donor"
+        ]
       }
     ],
     "answered": [
@@ -248,7 +251,10 @@
             },
             "denominator": {
               "input_id": "oda_total_period"
-            }
+            },
+            "over": [
+              "donor"
+            ]
           }
         ],
         "answered": [

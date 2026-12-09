@@ -89,7 +89,8 @@
         },
         "denominator": {
           "input_id": "gdp"
-        }
+        },
+        "over": []
       }
     ],
     "answered": [
@@ -153,7 +154,8 @@
             },
             "denominator": {
               "input_id": "gdp"
-            }
+            },
+            "over": []
           }
         ],
         "answered": [

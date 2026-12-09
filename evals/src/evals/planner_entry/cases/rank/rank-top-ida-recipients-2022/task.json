@@ -17,13 +17,6 @@
           "time": "2022",
           "open_roles": [
             "recipient"
-          ],
-          "operations": [
-            {
-              "verb": "rank",
-              "phrase": "top ten recipients",
-              "over": "destination"
-            }
           ]
         }
       ]

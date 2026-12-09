@@ -619,7 +619,6 @@ async def reread_in_unit(
         digest,
         asked=[reading.asked_roles] if reading is not None else (),
         held_open=[reading.open_roles] if reading is not None else (),
-        share_sides=[reading.share_over] if reading is not None else (),
     )
     return result
 

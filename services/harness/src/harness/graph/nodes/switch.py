@@ -593,7 +593,6 @@ async def _switched_plan(
             digest,
             asked=[item.reading.asked_roles],
             held_open=[item.reading.open_roles],
-            share_sides=[item.reading.share_over],
         )
     logger.info(
         "plan switched: choice_id=%s option_id=%s sources=%d version=%d",
@@ -1584,7 +1583,6 @@ async def apply_stored_choice(
         _reading_digest(switched, axis=choice.axis),
         asked=[reading.asked_roles],
         held_open=[reading.open_roles],
-        share_sides=[reading.share_over],
     )
     try:
         fetched = await _fetched(ctx, fetch, spec_id=switched.spec_id, reading=reading, label=label)

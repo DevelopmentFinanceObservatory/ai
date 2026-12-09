@@ -8,12 +8,6 @@
       "parts": [
         {
           "time": "latest 10 years",
-          "operations": [
-            {
-              "verb": "share_of",
-              "phrase": "share of Nigeria's aid went to education versus health"
-            }
-          ],
           "entities": [
             {
               "text": "Nigeria",
@@ -25,12 +19,6 @@
         {
           "time": "latest 10 years",
           "variable": "aid to health",
-          "operations": [
-            {
-              "phrase": "share of Nigeria's aid went to education versus health",
-              "verb": "share_of"
-            }
-          ],
           "entities": [
             {
               "text": "Nigeria",

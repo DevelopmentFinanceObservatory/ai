@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from common.mcp.echoed_text import truncate_value
-from common.reading.figures import unit_reading
+from common.reading.figures import SeriesPoint, UnitReading, unit_reading
 from dfo_analysis_engine.artifact import Exclusion, Time
 
 from analysis_mcp.digest.shared import (
     counted,
+    counts_only,
     coverage_line,
     cut_list_sentence,
     dropped_keys_lines,
@@ -24,9 +25,10 @@ from analysis_mcp.digest.shared import (
     result_warnings_block,
     shown_warnings,
     sources_clause,
+    stated_series_text,
     two_sided_pooled_lines,
 )
-from analysis_mcp.summary.models import QuotientOfFacts
+from analysis_mcp.summary.models import PeriodQuotient, QuotientOfFacts
 
 _QUOTIENTS = ("quotient", "quotients")
 
@@ -47,6 +49,34 @@ def _left_out_lines(result: QuotientOfFacts) -> list[str]:
     return lines
 
 
+def _point(entry: PeriodQuotient) -> SeriesPoint:
+    return SeriesPoint(entry.time_period, entry.quotient)
+
+
+def _series_lines(result: QuotientOfFacts, *, head: str, unit: UnitReading) -> list[str]:
+    """The quotients of a cut list, from their stated series points: one line for an
+    un-keyed series, else one per key; none when the list is whole or the result states
+    no points, or the caller asked for counts alone and the series are keyed."""
+    points = result.series_points
+    if result.period_quotients.complete:
+        return []
+    match points:
+        case ():
+            return []
+        case (point,) if not point.key:
+            return [f"{head}: {stated_series_text(point, point=_point, unit=unit)}."]
+        case _ if counts_only():
+            return []
+        case _:
+            return [
+                f"{head}:",
+                *(
+                    f"  {stated_series_text(point, point=_point, unit=unit, label=key_text(point.key))}"
+                    for point in points
+                ),
+            ]
+
+
 def render_quotient_of_digest(
     *,
     result: QuotientOfFacts,
@@ -56,8 +86,9 @@ def render_quotient_of_digest(
 ) -> str:
     """Render `result` (the `QuotientOfFacts` the analysis runner's reply states) into
     the digest text a successful `quotient_of` tool call returns: the composed unit the
-    quotients are in, then one line per quotient when the list is whole, else their
-    count, then what the result leaves out."""
+    quotients are in, then one line per quotient when the list is whole, else the
+    series its stated points give (one line, or one per key) and their count, then what
+    the result leaves out."""
     quotients = result.period_quotients
     unit = unit_reading(result.unit)
     clause = sources_clause(result, head="Quotients")
@@ -73,7 +104,7 @@ def render_quotient_of_digest(
             for entry in quotients.shown
         )
     else:
-        sections.append(f"{head}.")
+        sections.extend(_series_lines(result, head=head, unit=unit) or [f"{head}."])
         columns = list(dict.fromkeys(c for entry in quotients.shown for c, _ in entry.key))
         sections.append(
             cut_list_sentence(quotients.count, _QUOTIENTS, columns=columns, by_period=True)

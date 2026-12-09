@@ -8,12 +8,6 @@
       "parts": [
         {
           "time": "1970 to 2024",
-          "operations": [
-            {
-              "verb": "share_of",
-              "phrase": "share of G7 aid to all developing countries"
-            }
-          ],
           "variable": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",
           "entities": [
             {
@@ -357,7 +351,10 @@
         },
         "denominator": {
           "input_id": "g7_developing_aid"
-        }
+        },
+        "over": [
+          "recipient"
+        ]
       }
     ],
     "answered": [

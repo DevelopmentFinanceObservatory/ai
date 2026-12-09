@@ -359,40 +359,61 @@ def test_change_widens_when_the_difference_loses_figures() -> None:
 
 
 @pytest.mark.parametrize(
-    ("first", "latest", "expected"),
+    ("first", "latest", "widening", "expected"),
     [
         pytest.param(
             13_810_980,
             13_697_530,
+            0,
             ("US$13.811 million", "US$13.698 million", "-US$113,000"),
             id="three-figure-gap",
         ),
         pytest.param(
             5_003_410,
             5_000_000,
+            0,
             ("US$5.00341 million", "US$5.00000 million", "-US$3,410"),
             id="near-equal-sides",
         ),
         pytest.param(
             412_000_000,
             300_000_000,
+            0,
             ("US$412.0 million", "US$300.0 million", "-US$112.0 million"),
             id="whole-gap",
         ),
         pytest.param(
             1_000_000_000,
             1_000_000_015,
+            0,
             ("US$1.00 billion", "US$1.00 billion", "US$0"),
             id="sides-alike-past-the-widening-cap-differ-by-zero",
+        ),
+        pytest.param(
+            1_000_000_000,
+            1_000_000_015,
+            6,
+            ("US$1.00000000 billion", "US$1.00000002 billion", "+US$20"),
+            id="sides-widened-by-the-caller",
+        ),
+        pytest.param(
+            5_000_000_000,
+            5_000_000_400,
+            6,
+            ("US$5.0000000 billion", "US$5.0000004 billion", "+US$400"),
+            id="caller-widening-stops-where-the-sides-print-exactly",
         ),
     ],
 )
 def test_a_change_widens_its_sides_for_its_third_figure(
-    first: float, latest: float, expected: tuple[str, str, str]
+    first: float, latest: float, widening: int, expected: tuple[str, str, str]
 ) -> None:
     """The sides widen until the change shows three figures, by at most six digits,
-    and the change reads at its own scale word."""
-    start, end = printed_operands([first, latest], unit=USD, toward="difference").operands
+    or by the `widening` the caller asks for, and the change reads at its own scale
+    word."""
+    start, end = printed_operands(
+        [first, latest], unit=USD, toward="difference", widening=widening
+    ).operands
 
     assert (start.text, end.text, difference(start, end).signed) == expected
 
