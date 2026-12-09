@@ -172,12 +172,12 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             rolling="RollingWindow",
         ),
         "ShareOfRequirement": _fields(
-            "kind id decision_ids axis denominator_scope",
+            "kind id decision_ids axis denominator_scope over",
             numerator="RequirementSide",
             denominator="RequirementSide",
         ),
         "QuotientRequirement": _fields(
-            "kind id decision_ids axis denominator_axis",
+            "kind id decision_ids axis denominator_axis over",
             numerator="RequirementSide",
             denominator="RequirementSide",
         ),
@@ -401,6 +401,8 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("GrowthRequirement", "rolling"): None,
         ("RankRequirement", "limit"): None,
         ("RankRequirement", "rolling"): None,
+        ("ShareOfRequirement", "over"): None,
+        ("QuotientRequirement", "over"): None,
         ("Decline", "ask_ref"): None,
         ("AskBreakdown", "over"): [],
         ("ScopeWords", "total"): False,

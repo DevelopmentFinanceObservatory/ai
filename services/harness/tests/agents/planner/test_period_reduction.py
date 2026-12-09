@@ -2876,7 +2876,7 @@ def _totals_paired(
     )
     sides = (_side("bilateral_total"), _side("imputed_total"))
     pair = (
-        QuotientRequirement(id="pair", numerator=sides[0], denominator=sides[1])
+        QuotientRequirement(id="pair", numerator=sides[0], denominator=sides[1], over=())
         if verb is QuotientRequirement
         else SumOfRequirement(id="pair", decision_ids=("measure",), left=sides[0], right=sides[1])
     )
@@ -2917,7 +2917,7 @@ def _each_donors_part(
             denominator_scope=DenominatorScope.POOLED,
         )
         if verb is ShareOfRequirement
-        else QuotientRequirement(id="part", numerator=sides[0], denominator=sides[1])
+        else QuotientRequirement(id="part", numerator=sides[0], denominator=sides[1], over=())
     )
     donors = _two_donors().model_copy(
         update={
@@ -3112,7 +3112,7 @@ def test_a_mean_over_a_pair_with_a_trailing_side_reduces_years_in_either_side_or
         ),
     ]
     order = (_side("right"), _side("left")) if trailing_first else (_side("left"), _side("right"))
-    pair = QuotientRequirement(id="pair", numerator=order[0], denominator=order[1])
+    pair = QuotientRequirement(id="pair", numerator=order[0], denominator=order[1], over=())
     pins = {**_SHOWN_OPEN, **_SHOWN_IMPUTED, SPEC: PinSource(provenance_ref="oecd/dac2a")}
 
     result = _propose(
@@ -3129,10 +3129,14 @@ def _paired(kind: str, first: str, second: str) -> EvidenceRequirement:
     """`kind`'s requirement pairing `first` with `second`, in that order."""
     sides = (_side(first), _side(second))
     if kind == "quotient_of":
-        return QuotientRequirement(id="pair", numerator=sides[0], denominator=sides[1])
+        return QuotientRequirement(id="pair", numerator=sides[0], denominator=sides[1], over=())
     if kind == "share_of":
         return ShareOfRequirement(
-            id="pair", decision_ids=("pooled",), numerator=sides[0], denominator=sides[1]
+            id="pair",
+            decision_ids=("pooled",),
+            numerator=sides[0],
+            denominator=sides[1],
+            over=(),
         )
     if kind == "compare":
         return ComparisonRequirement(

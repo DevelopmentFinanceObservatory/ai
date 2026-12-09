@@ -14,6 +14,7 @@ from harness.agents.planner.draft.lower_ops import requirement_inputs
 from harness.agents.planner.draft.lower_reads import is_place_level, party
 from harness.agents.planner.draft.model import (
     DEFAULT_TOP_N,
+    NO_PARTY,
     PICKED_FIXES,
     PLACE_COLUMN,
     PLACE_WORD,
@@ -702,6 +703,7 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 of=ref(_side(requirement, "numerator")),
                 per=ref(_side(requirement, "denominator")),
                 how="ratio",
+                over=_step_over(requirement),
             )
     raise InexpressibleError(f"{step_id}: no op for kind {kind!r}")
 
@@ -800,7 +802,25 @@ def _share_step(
     # A keyed share is the share step: lowering keys it by the sides its inputs hold
     # member by member, or by sector (`_lower_share_of`), and `_same_plan` judges
     # whether that is the key the plan states, as for a keyed quotient.
-    return Step(id=step_id, op=Op.SHARE_OF, of=ref(numerator), per=ref(denominator), how="share")
+    return Step(
+        id=step_id,
+        op=Op.SHARE_OF,
+        of=ref(numerator),
+        per=ref(denominator),
+        how="share",
+        over=_step_over(requirement),
+    )
+
+
+def _step_over(requirement: Mapping[str, Any]) -> str | None:
+    """The share_of step's `over` for a share or quotient's `over` (`share_over`):
+    none where it states none, `NO_PARTY` for an empty one, else its one party."""
+    over = requirement.get("over")
+    if over is None:
+        return None
+    if len(over) > 1:
+        raise InexpressibleError(f"{requirement['id']}: totals across {len(over)} parties")
+    return over[0] if over else NO_PARTY
 
 
 def _role_word(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str:

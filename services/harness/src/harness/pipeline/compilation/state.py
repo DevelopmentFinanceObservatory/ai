@@ -29,7 +29,13 @@ from harness.plan.terms.operations import (
     Side,
     Translation,
 )
-from harness.plan.terms.records import EntityIn, EvidenceIssue, EvidenceIssueCode
+from harness.plan.terms.records import (
+    EntityIn,
+    EvidenceIssue,
+    EvidenceIssueCode,
+    GroupBy,
+    Reduction,
+)
 from harness.plan.terms.workflow import SelectedSource, ToolId, WorkflowStep
 
 
@@ -259,6 +265,51 @@ class BuildBase:
         if retrieve_id is None or not isinstance(requirement, DatasetRequirement):
             return side.input, (("", (side.entity,)),) if side.entity is not None else ()
         return retrieve_id, self._kept_names(side, requirement, self.sources.get(retrieve_id))
+
+    def _side_series(self, side: Side) -> tuple[object, ...] | None:
+        """The series `side` reads as its retrieval returns it, `None` where its chain
+        computes anything more or rests on no retrieval with a source.
+
+        A chain returns its retrieval's series where every step on it is a
+        filter, whose names `_kept_names` reads, or a sum grouped by period
+        over a frame of one series (every role holding one value, one
+        measure), each year of which is one row its sum is. Two retrievals
+        read one series where discovery selected one dataset definition for
+        both (`SelectedSource.spec_id`), read its StatVars one way and their
+        requirements ask for one unit and one breakdown, however differently
+        those requirements word their measures: "ODA gross disbursements" and
+        "total ODA gross disbursements" that Search resolves to one definition
+        are one series.
+        """
+        operation = self.operations.get(side.input)
+        seen: set[str] = set()
+        while not isinstance(operation, RetrieveOperation):
+            if operation is None or operation.id in seen:
+                return None
+            seen.add(operation.id)
+            if isinstance(operation, AggregateOperation):
+                read = self.shapes.get(operation.input)
+                if not (
+                    operation.reduction is Reduction.SUM
+                    and GroupBy.PERIOD in operation.group_by
+                    and read is not None
+                    and read.shape.measures == 1
+                    and all(role.single for role in read.shape.roles)
+                ):
+                    return None
+            elif not isinstance(operation, FilterOperation):
+                return None
+            operation = self.operations.get(operation.input)
+        source = self.sources.get(operation.id)
+        requirement = self.requirements.get(operation.requirement_id)
+        if source is None or not isinstance(requirement, DatasetRequirement):
+            return None
+        return (
+            source.spec_id,
+            source.stat_var_reading,
+            None if requirement.unit is None else requirement.unit.model_dump_json(),
+            None if requirement.breakdown is None else requirement.breakdown.model_dump_json(),
+        )
 
     def _kept_names(
         self, side: Side, requirement: DatasetRequirement, source: SelectedSource | None

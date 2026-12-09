@@ -13035,6 +13035,9 @@
               "entity": "United Kingdom",
               "input_id": "uk_total_oda"
             },
+            "over": [
+              "recipient"
+            ],
             "numerator": {
               "entity": "United Kingdom",
               "input_id": "uk_oda_africa"
@@ -13183,6 +13186,9 @@
               "input_id": "uk_total_oda",
               "entity": "United Kingdom"
             },
+            "over": [
+              "recipient"
+            ],
             "numerator": {
               "entity": "United Kingdom",
               "input_id": "uk_oda_africa"

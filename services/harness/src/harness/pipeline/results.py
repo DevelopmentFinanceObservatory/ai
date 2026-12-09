@@ -102,6 +102,7 @@ class ProblemCode(StrEnum):
     ASKS_UNACCOUNTED = "asks_unaccounted"
     ASK_ROLE_DROPPED = "ask_role_dropped"
     WHOLE_IS_ITS_MEMBER = "whole_is_its_member"
+    SHARE_WHOLE_UNSTATED = "share_whole_unstated"
     RESULT_SCOPE_UNSTATED = "result_scope_unstated"
     PERIOD_REDUCTION_UNSTATED = "period_reduction_unstated"
     # A plan reading a year a source holds back that the user's words do not

@@ -350,9 +350,12 @@ def stated_series_text[T](
     point: Callable[[T], SeriesPoint],
     unit: UnitReading,
     label: str | None = None,
+    relative: bool = True,
 ) -> str:
     """A series as its stated points read (`series_summary`), whatever the cut of its
-    list keeps: each entry read as a point of the series by `point`."""
+    list keeps: each entry read as a point of the series by `point`, so the four
+    periods are the ones the rule selected on exact values and their figures print as
+    one set at one precision."""
     return series_summary(
         first=point(points.first),
         latest=point(points.latest),
@@ -360,6 +363,7 @@ def stated_series_text[T](
         highest=point(points.highest),
         unit=unit,
         label=label,
+        relative=relative,
     )
 
 

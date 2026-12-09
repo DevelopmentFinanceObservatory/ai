@@ -46,7 +46,7 @@ read(measure, who?, across?, from?, to?, unit?, code?, source?): where no readin
 aggregate(of, by?, how=sum): total or average per period, by at most one side
 top_n(of, by, n=10, how=largest, per_period?, from?, to?): n=0 keeps the whole ranking
 share_of_total(of, over): the read's share of the whole of one side
-share_of(of, per, how): how=share when of is part of per, a percentage; ratio for two different measures
+share_of(of, per, how, over: side|none): how=share when of is part of per, a percentage; ratio for two measures
 change_over(of, from?, to?, change=relative)
 compare(of, with, how=difference): difference or sum of two results
 join(of, with)
@@ -130,7 +130,7 @@ _STEP: dict[str, Any] = {
         "with": _text("Second step it uses."),
         "per": _text("Step it divides by."),
         "by": _text("Side it groups or ranks by."),
-        "over": _text("Side whose whole is the total."),
+        "over": _text("Side the whole spans."),
         "n": {"type": "integer", "description": "How many to keep."},
         "per_period": {"type": "boolean", "description": "True to rank each period apart."},
         "from": _text("First period."),

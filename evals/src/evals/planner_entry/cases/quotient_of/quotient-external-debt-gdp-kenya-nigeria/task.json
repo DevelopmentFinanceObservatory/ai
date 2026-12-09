@@ -157,6 +157,7 @@
         "denominator": {
           "input_id": "gdp"
         },
+        "over": [],
         "axis": "debtor",
         "denominator_axis": "country"
       }
