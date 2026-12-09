@@ -196,12 +196,11 @@ def build_explain_dfo(ctx: ToolContext) -> FunctionType:
 
     async def explain_dfo() -> dict[str, Any]:
         """What the Development Finance Observatory is and what this assistant
-        can do, in general. Whether DFO has data on a topic or a measure is
-        a data question, answered by searching for it; which datasets it
-        holds, `sources` lists. Returns DFO's own
-        description and `counts`, its whole-catalogue totals; quote a count
-        only from `counts`. Or returns an error saying why the description
-        could not be read, which you pass on plainly."""
+        can do, in general. Whether DFO has data on a topic is answered by
+        searching and by `sources`, which lists its datasets. Returns DFO's
+        own description and `counts`, its whole-catalogue totals; quote a
+        count only from `counts`. Or returns an error saying why the
+        description could not be read, which you pass on plainly."""
         faq, counts = await asyncio.gather(read_dfo_faq(dfo_faq_surface), read_counts())
         if isinstance(faq, DfoFaqUnavailable):
             if faq.reply == CANNOT_DESCRIBE_DFO:
