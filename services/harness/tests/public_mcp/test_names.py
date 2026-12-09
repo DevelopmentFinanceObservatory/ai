@@ -15,7 +15,7 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
   `harness.public_mcp.server.middleware.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
 - the recorded mint manifests (data-mcp's `mint_composite_kenya_education.json` and
   `mint_crs_health_every_party.json`, and `mint_manifest_*.json` here), as `get_data`'s
-  digest (`data_mcp.get_data.statistics_digest.render_get_data_digest`);
+  digest (`data_mcp.get_data.statistics_digest.compose_get_data_digest`);
 - dfo-apis' recorded problem documents, parsed as data-mcp's client parses them: the
   datasets service's (data-mcp's `failed_operation_problems.json`) as `get_data` and
   `export_data` refuse them, and Search's (data-mcp's `resubmit_scope_switch.json` and
@@ -42,7 +42,7 @@ from common.mcp.meta_keys import (
 )
 from data_mcp.export.tool import _refusal as export_refusal
 from data_mcp.get_data.manifest import strip_manifest
-from data_mcp.get_data.statistics_digest import render_get_data_digest
+from data_mcp.get_data.statistics_digest import compose_get_data_digest
 from data_mcp.refusals.refusal import from_upstream_error, to_tool_result
 from data_mcp.search.digest import render_digest
 from data_mcp.settings import Settings
@@ -157,11 +157,11 @@ def _corpus() -> Iterator[tuple[str, ToolResult]]:
         digest = render_digest(json.loads(path.read_text()), sources_pointer=PUBLIC_SOURCES_POINTER)
         yield f"{path.name} as search", _text_result(digest)
     for name, manifest in _mint_manifests():
-        digest = render_get_data_digest(
+        digest = compose_get_data_digest(
             manifest=manifest,
             entity_labels={},
             dropped_roles=[],
-        )
+        ).text
         yield f"{name} as get_data", _text_result(digest)
     for name, problem in _problems(
         _DATA_FIXTURES / "definitions" / "failed_operation_problems.json"

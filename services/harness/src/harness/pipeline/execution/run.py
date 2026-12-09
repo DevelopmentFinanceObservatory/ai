@@ -198,6 +198,7 @@ from harness.pipeline.evidence.series import (
 from harness.pipeline.execution.artifacts import (
     ArtifactError,
     declared_dropped_key_counts,
+    declared_list_lines,
     declared_ranked_before_limit,
     declared_shape,
     declared_stat_vars_summed,
@@ -1397,6 +1398,9 @@ class Run:
                         frame_ref=frame,
                         manifest_ref=manifest_ref,
                         digest=result.text,
+                        list_lines=declared_list_lines(
+                            result.meta, result.text, step_id=step.id, tool=step.tool.name
+                        ),
                         row_count=self.row_counts[step.id],
                         role_keys=self.role_keys[step.id],
                         stat_var_count=self.stat_var_counts[step.id],

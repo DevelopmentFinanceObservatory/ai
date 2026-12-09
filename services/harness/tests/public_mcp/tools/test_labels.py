@@ -652,6 +652,40 @@ async def test_the_graph_label_read_keeps_a_few_batches_in_flight(
     assert labels == countries
 
 
+async def test_a_batch_the_deadline_ends_while_queued_leaves_the_column_unread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A batch the deadline cancels while it waits for a place in flight labels
+    nothing, so the column's labels are unread: the read answers `None`, the step
+    refuses `service_unavailable` and the process keeps no labels for the column.
+    With no place in flight every batch waits, so no batch reads whatever order the
+    loop runs its callbacks in."""
+    countries = _countries(NODE_BATCH_DCIDS * 2)
+    values = tuple(countries)
+    read_dcids: list[str] = []
+
+    async def read(dcids: list[str]) -> list[dict[str, str]]:
+        read_dcids.extend(dcids)
+        return [{"ref": dcid, "kind": "country", "label": countries[dcid]} for dcid in dcids]
+
+    monkeypatch.setattr(labels_module, "read_graph_nodes", read)
+    monkeypatch.setattr(labels_module, "BATCHES_IN_FLIGHT", 0)
+    monkeypatch.setattr(labels_module, "_read_deadline_s", lambda _: 0.01)
+
+    labels = await labels_module.graph_labels([("donor", dcid) for dcid in values], "donor")
+    refused = await resolve_labels(
+        "compare",
+        {"frame_ref": _FRAME, "left_entity": {"donor": countries[values[-1]]}},
+        _Described({_FRAME["spec_id"]: values}),
+    )
+
+    assert labels is None
+    assert read_dcids == []
+    assert isinstance(refused, OpResult)
+    assert refused.code == "service_unavailable"
+    assert dict(labels_module._LABELS_CACHE) == {}
+
+
 @pytest.mark.parametrize(("failures", "read"), [(1, True), (2, False)], ids=["once", "twice"])
 async def test_a_batch_that_fails_once_is_read_again(
     monkeypatch: pytest.MonkeyPatch, failures: int, read: bool

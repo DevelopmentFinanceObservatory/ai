@@ -18,7 +18,7 @@ from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.get_data import mint
 from data_mcp.get_data.digest import summed_family
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
-from data_mcp.get_data.statistics_digest import render_get_data_digest
+from data_mcp.get_data.statistics_digest import compose_get_data_digest
 from data_mcp.upstream.version_description import VersionDescription, party_kinds
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
@@ -47,12 +47,12 @@ def _vector(name: str) -> dict[str, Any]:
 
 def _render(description: VersionDescription) -> str:
     manifest = strip_manifest(_manifest_payload())
-    return render_get_data_digest(
+    return compose_get_data_digest(
         manifest=manifest,
         entity_labels={},
         dropped_roles=[],
         description=description,
-    )
+    ).text
 
 
 def _summed(vector: dict[str, Any]) -> dict[str, Any]:
@@ -146,7 +146,7 @@ def test_a_summed_versions_family_is_named_by_its_descriptions_title() -> None:
         )
     ]
     description = VersionDescription.model_validate(_summed(_vector("description-worked-example")))
-    digest = render_get_data_digest(
+    digest = compose_get_data_digest(
         manifest=manifest,
         entity_labels={},
         dropped_roles=[],
@@ -155,7 +155,7 @@ def test_a_summed_versions_family_is_named_by_its_descriptions_title() -> None:
         summed=summed_family(
             manifest, frame_summed=None, series_stats=series_stats, description=description
         ),
-    )
+    ).text
 
     lead = digest.split("\n\n")[0]
     assert lead.startswith("Gross disbursements to Nigeria for health to ")
