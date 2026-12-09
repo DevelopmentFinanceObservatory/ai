@@ -465,6 +465,13 @@ async def test_change_over_single_series_is_the_stated_growth_over_the_named_win
             {"change": "absolute"}, stated_move_facts(), None, "move_unstated", id="unstated-change"
         ),
         pytest.param(
+            {"change": "absolute"},
+            stated_move_facts(changes=("relative", "absolute")),
+            [PROVIDER],
+            None,
+            id="explicit-change-matches-the-second-stated-growth",
+        ),
+        pytest.param(
             {"window_start": "2019", "window_end": "2019"},
             stated_move_facts(),
             None,
@@ -497,6 +504,8 @@ async def test_change_over_runs_only_the_stated_growth(
     )
     if code is not None:
         assert (result.refusal or {})["fix"]["verb"] == "growth"
+    elif "change" in args:
+        assert [growth["change"] for growth in executor.sent("growth")] == [args["change"]]
 
 
 async def test_change_over_of_several_stat_vars_sends_one_growth_and_no_sum() -> None:

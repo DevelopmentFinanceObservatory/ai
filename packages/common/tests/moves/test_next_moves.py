@@ -520,6 +520,37 @@ def test_only_stated_calls_that_run_are_copied(
     assert all(m.complete for m in moves if m.verb == "rank")
 
 
+@pytest.mark.parametrize(
+    ("calls", "offered"),
+    [
+        pytest.param(
+            [growth_call(DONORS), growth_call(DONORS, change="absolute")],
+            "relative",
+            id="two-run-the-first-is-offered",
+        ),
+        pytest.param(
+            [growth_call(DONORS, change="absolute"), growth_call(DONORS)],
+            "absolute",
+            id="the-stated-order-decides",
+        ),
+        pytest.param(
+            [
+                growth_call(DONORS, code="insufficient_overlap"),
+                growth_call(DONORS, change="absolute"),
+            ],
+            "absolute",
+            id="the-first-is-refused-the-second-is-offered",
+        ),
+    ],
+)
+def test_one_growth_is_offered_the_first_that_runs(
+    calls: list[dict[str, Any]], offered: str
+) -> None:
+    growths = [m for m in valid_moves(flow(calls=calls)) if m.verb == "growth" and m.complete]
+
+    assert [m.arguments["change"] for m in growths if m.arguments] == [offered]
+
+
 def test_a_stated_rank_reads_json_scalar_arguments_and_prints_them_as_json() -> None:
     stated = rank_call(DONORS)
     stated["arguments"] = stated["arguments"] | {"per_period": True, "limit": 5, "note": "x"}

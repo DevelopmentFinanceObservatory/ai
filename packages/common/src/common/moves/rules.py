@@ -209,12 +209,18 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
             complete.append(Move("rank", {"frame_ref": ref, **rank, "limit": limit}))
     elif ranks:
         named["rank"] = Move("rank")
-    complete.extend(
-        Move("growth", {"frame_ref": ref, **call.arguments})
-        for call in runs
-        if call.verb == "growth"
-        and not (facts.summarised and _over_every_period(call.arguments, stated))
+    # The facts state one growth a change, the preferred first; one growth is offered.
+    growth = next(
+        (
+            call
+            for call in runs
+            if call.verb == "growth"
+            and not (facts.summarised and _over_every_period(call.arguments, stated))
+        ),
+        None,
     )
+    if growth is not None:
+        complete.append(Move("growth", {"frame_ref": ref, **growth.arguments}))
 
     # Unchecked facts give no sum's verdict, so the sums are named from the facts alone.
     checked = stated.checked is True
