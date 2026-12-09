@@ -167,11 +167,12 @@ class StepRecord(StrictModel):
     (`harness.pipeline.execution.artifacts.declared_warnings`), each code once, which a stored
     outcome leaves out for the same reason and the ledger keeps beside it
     (`step_warnings`, `harness.pipeline.execution.ledger.RunRecord.warnings`).
-    `list_lines` are the runs of list lines (series rows, ranked rows, members) the
-    digest's producer declared
-    (`harness.pipeline.execution.artifacts.declared_list_lines`), which a hand-back
-    drops before any other line (`harness.graph.nodes.plan_done._hand_back_text`),
-    and `None` when it declared none.
+    `list_lines` are the runs of list lines a `get_data` digest declares, one per series
+    line with its estimates sentence
+    (`harness.pipeline.execution.artifacts.declared_list_lines`); no other tool declares
+    them. A hand-back drops them before any other line
+    (`harness.graph.nodes.plan_done._hand_back_text`), and they are `None` when the
+    result declared none.
     A stored outcome leaves them out for the same reason, and the ledger keeps them
     beside it (`step_list_lines`, `harness.pipeline.execution.ledger.RunRecord.list_lines`).
 

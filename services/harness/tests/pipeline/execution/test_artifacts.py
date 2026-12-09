@@ -176,6 +176,6 @@ def test_declared_list_lines_reads_ordered_runs_within_the_digest(
 
     assert read == runs
     malformed = declared is not None and runs is None
-    assert [
-        record.getMessage().startswith("step aid (get_data):") for record in caplog.records
-    ] == ([True] if malformed else [])
+    assert [(record.levelno, record.args[:2]) for record in caplog.records] == (
+        [(logging.WARNING, ("aid", "get_data"))] if malformed else []
+    )

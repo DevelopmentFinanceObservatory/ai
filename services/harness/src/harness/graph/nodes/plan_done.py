@@ -97,8 +97,11 @@ class StepSummary(NamedTuple):
     frame it produced, for a `rank` with a `limit` how many entries it
     ranked before the limit cut them, and the runs of list lines its producer
     declared (`StepRecord.list_lines`). `tool`, `rows` and `ranked_before_limit`
-    are None for a summary stored without them, and `list_lines` None for one
-    stored without them or whose producer declared none."""
+    are None for a summary stored without them. `list_lines` is `()` when the digest
+    declares no list lines, and the hand-back then keeps it whole up to
+    `_LISTED_HAND_BACK_CEILING`. It is None when the producer declared nothing or the
+    summary was stored without it, and the hand-back then keeps leading lines
+    (`_hand_back_text`)."""
 
     digest: str
     tool: str | None = None
@@ -147,7 +150,8 @@ def _hand_back_text(summary: StepSummary) -> str:
     runs how many lines with words it left out. A list reads whole or as a count, its
     leading series stay when they fit, and a series keeps its estimates sentence. Every
     other line (lead, coverage, unit, source, caveats, warnings) is kept, past the bound
-    up to `_LISTED_HAND_BACK_CEILING` (`_without_list_lines`).
+    up to `_LISTED_HAND_BACK_CEILING` (`_without_list_lines`). When those other lines
+    alone pass the bound, runs drop only until the text fits the ceiling.
 
     Any other digest past its bound, such as an analysis digest, a step stored before
     digests declared their list lines, or a listed digest still past the ceiling once
@@ -166,6 +170,10 @@ def _hand_back_text(summary: StepSummary) -> str:
         return _leading_lines(lines, bound)
     ceiling = max(bound, _LISTED_HAND_BACK_CEILING)
     shown = _without_list_lines(lines, runs, bound)
+    if _length(shown) > bound:
+        # The other lines alone pass the bound, so dropping a run makes room for
+        # nothing: drop runs only as the ceiling needs.
+        shown = _without_list_lines(lines, runs, ceiling)
     if _length(shown) <= ceiling:
         return "\n".join(line for line, _ in shown)
     return _leading_lines(shown, ceiling)
@@ -183,6 +191,8 @@ def _without_list_lines(
     within `bound` or every run is dropped. Each stretch of dropped runs with no kept
     line between them is replaced by one count line (`_left_out`)."""
     shown = list(lines)
+    if _length(shown) <= bound:
+        return shown
     for kept in range(len(runs) - 1, -1, -1):
         shown = list(lines[: runs[kept][0]])
         at = runs[kept][0]

@@ -1143,6 +1143,34 @@ def test_a_digest_keeps_every_line_outside_its_list_lines_past_its_bound(
 
 
 @pytest.mark.parametrize(
+    ("series", "kept"),
+    [(1, 1), (10, 4)],
+    ids=["one-series-kept-whole", "leading-series-within-the-ceiling"],
+)
+def test_a_digest_whose_other_lines_pass_the_bound_drops_series_only_for_the_ceiling(
+    series: int, kept: int
+) -> None:
+    """When the lines outside the list lines pass the bound alone, dropping a series
+    brings the text no nearer it, so series drop, the last first, only as the ceiling
+    needs."""
+    listed = _GET_DATA_LINES[4 : 4 + series]
+    other = [
+        "",
+        "Source: OECD DAC2a (OECD DAC2a).",
+        *(f"Warning {i}: " + "w" * 79 for i in range(9)),
+    ]
+    lines = [*_GET_DATA_LINES[:4], *listed, *other]
+    runs = tuple((line, line + 1) for line in range(4, 4 + series))
+
+    handed = _handed_back("\n".join(lines), "get_data", list_lines=runs)
+
+    assert len("\n".join([*_GET_DATA_LINES[:4], *other])) > _CAP
+    assert len(handed) <= _CEILING
+    left = [f"{series - kept} more lines are left out."] if kept < series else []
+    assert handed.splitlines() == [*_GET_DATA_LINES[:4], *listed[:kept], *left, *other]
+
+
+@pytest.mark.parametrize(
     ("list_lines", "head"),
     [
         ((_SERIES,), [*_GET_DATA_LINES[:4], "10 more lines are left out."]),
