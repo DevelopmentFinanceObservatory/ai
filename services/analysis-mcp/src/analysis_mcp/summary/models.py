@@ -72,6 +72,7 @@ from pydantic import (
     Field,
     PlainValidator,
     Strict,
+    StrictBool,
     ValidationError,
     ValidationInfo,
     field_validator,
@@ -357,7 +358,7 @@ class GrowthFacts(_BoundedFacts):
     cannot tell or predates the fact."""
 
     resolved_unit: Unit = None
-    measure_is_count: bool | None = None
+    measure_is_count: StrictBool | None = None
     warnings: tuple[str, ...] = ()
     entity_growths: Bounded[EntityGrowth]
     change: Literal["relative", "absolute"]

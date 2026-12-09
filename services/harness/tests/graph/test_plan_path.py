@@ -19,11 +19,12 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from analysis_mcp.digest.growth import render_growth_digest
 from analysis_mcp.digest.rank import render_rank_digest
 from analysis_mcp.digest.shared import DigestLists, listing
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.summary.checks import result_facts
-from analysis_mcp.summary.models import EntityRank, RankFacts
+from analysis_mcp.summary.models import EntityGrowth, EntityRank, GrowthFacts, RankFacts
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
 from harness.agents.host import surface as surface_module
 from harness.agents.host.events import StepProgress
@@ -895,6 +896,41 @@ def test_a_studio_rank_digest_lists_its_rows_only_for_a_limited_ranking_a_card_d
 
     assert len(_rows_of(digest)) == (limit if whole else 0)
     assert digest.splitlines()[0].endswith(":" if whole else ".")
+
+
+def test_a_studio_growth_digest_states_the_yearly_rate_of_one_named_country() -> None:
+    """Studio asks each digest for its lists as counts, and the compiler names the
+    country column for "Nigeria population growth". The one country still prints its
+    line, with the rate a year."""
+    growth = EntityGrowth(
+        entity_key=(("observationAbout", "country/NGA"),),
+        value_start=88.0e6,
+        value_end=232.0e6,
+        growth_rate=232.0 / 88.0 - 1,
+        realised_coverage_fraction=1.0,
+    )
+    result = result_facts(
+        {
+            "verb": "growth",
+            "parameters": {"window_start": "1991", "window_end": "2025"},
+            "result": {
+                "resolved_unit": None,
+                "measure_is_count": True,
+                "warnings": [],
+                "change": "relative",
+                "entity_growths": [growth.model_dump(mode="json")],
+            },
+        }
+    )
+    assert isinstance(result, GrowthFacts)
+
+    with listing(DigestLists.of(digest_lists_meta()[DIGEST_LISTS_META_KEY])):
+        digest = render_growth_digest(
+            window_start="1991", window_end="2025", entity_by=("observationAbout",), result=result
+        )
+
+    assert digest.splitlines()[0] == "Relative change from 1991 to 2025, by place:"
+    assert "a year compounded" in digest.splitlines()[1]
 
 
 def _handed_back(digest: str, tool: str | None, ranked_before_limit: int | None = None) -> str:

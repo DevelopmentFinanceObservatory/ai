@@ -202,8 +202,9 @@ def render_growth_digest(
     unitless amount only when `result.measure_is_count` is true. An
     absolute change prints in the input's unit, in percentage points for a per-cent
     kind. An input of rank positions (`DerivedMarker.ordinal`) reads in places. One
-    entity reads as one sentence; more read as a line each when the list is whole, and
-    as their count otherwise.
+    entity with no `entity_by` reads as one sentence; a list reads as a line each when
+    `list_prints` says so, and a whole list of one entity also under `lines: "counts"`,
+    so Studio keeps that entity's rate; a longer list reads as its count otherwise.
     """
     ordinal = bool(derived and derived.get("ordinal"))
     # A relative growth marks its own result `dimensionless`, so that flag says nothing
@@ -232,7 +233,8 @@ def render_growth_digest(
         printed_growths = shown
     else:
         nouns = column_nouns(entity_by[0]) if len(entity_by) == 1 else ("entity", "entities")
-        if list_prints(growths):
+        # One entity's line stays whatever the lines mode: a list of one has no lines to cut.
+        if list_prints(growths) or (growths.complete and growths.count == 1):
             by = f", by {nouns[0]}" if entity_by else ""
             sections.append(f"{kind} from {span}{by}:")
             years = _years_between(window)
