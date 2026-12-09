@@ -57,7 +57,8 @@ def render_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
     `label` (its `variable_text`), its `status`, the `specs` a model can pass
     to `get_data` (a definite part's spec, the candidates shown, or the
     nearest real specs a `no_data` part suggests, capped exactly as the digest
-    caps them), and the part's own `warnings` when it has any. The envelope's
+    caps them), the `code` and `text` of each departure Search states on the
+    part (`part_departures`), and the part's own `warnings` when it has any. The envelope's
     `status`, its `kind` when it states one, the ids of the skills the digest
     lists, and its diagnostics warnings sit beside `parts`. A spec is its
     `spec_id`, its rendered sentence as `label`, and the facts the digest's
@@ -93,6 +94,10 @@ def _answer_part(part: Mapping[str, Any]) -> dict[str, Any]:
             for spec in _answer_specs(part)
         ],
     }
+    if departures := part_departures(part):
+        entry["departures"] = [
+            {"code": departure["code"], "text": departure["text"]} for departure in departures
+        ]
     warnings = part_warnings(part)
     if warnings:
         entry["warnings"] = [_answer_warning(warning) for warning in warnings]
@@ -466,6 +471,24 @@ def model_diagnostics_warnings(envelope: Mapping[str, Any]) -> list[Mapping[str,
     """The envelope's diagnostics warnings a model reads
     (`common.mcp.warning_audience.for_model`)."""
     return for_model(diagnostics_warnings(envelope))
+
+
+def part_departures(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The departures Search states on `part` with a code and text, in wire order.
+
+    A departure is Search's own sentence about where the answer departs from
+    the ask, passed on verbatim. It is kept on the rule
+    `harness.pipeline.contracts` applies: a mapping with a `code` and a `text`.
+    A refused part (`_is_refusal`) keeps none, since its departures, like its
+    non-refusal warnings, belong to steps the refusal never reached.
+    """
+    if _is_refusal(part):
+        return []
+    return [
+        d
+        for d in part.get("departures") or ()
+        if isinstance(d, Mapping) and d.get("code") and d.get("text")
+    ]
 
 
 def part_warnings(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
