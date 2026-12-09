@@ -209,20 +209,42 @@ def test_a_part_with_no_warnings_has_no_warnings_key() -> None:
     assert "warnings" not in part
 
 
-@pytest.mark.parametrize("status", ["definite", "no_data"])
-def test_a_part_states_its_departure_text_verbatim(status: str) -> None:
-    departures = [
-        {"code": "official_donors_read", "text": "Read as the official donors only."},
-        {"code": "closest_match", "text": "You asked for X; this is the closest match."},
-    ]
-    payload: dict[str, Any] = (
-        {"spec": _spec()} if status == "definite" else {"no_data": {"reason": "no_series"}}
-    )
-    part = _part(status, departures=departures, **payload)
+_DEPARTURES = [
+    {"code": "official_donors_read", "text": "Read as the official donors only."},
+    {"code": "closest_match", "text": "You asked for X; this is the closest match."},
+]
+
+
+@pytest.mark.parametrize(
+    ("status", "payload", "kept"),
+    [
+        pytest.param("definite", {"spec": _spec()}, _DEPARTURES, id="definite"),
+        pytest.param("no_data", {"no_data": {"reason": "no_series"}}, _DEPARTURES, id="no-data"),
+        pytest.param(
+            "no_data",
+            {"no_data": {"reason": "no_series", "category": "unresolved"}},
+            None,
+            id="refused-no-data",
+        ),
+        pytest.param(
+            "unsupported",
+            {"unsupported": {"code": "facet_binding_unsupported", "detail": "no binding"}},
+            None,
+            id="refused-unsupported",
+        ),
+    ],
+)
+def test_a_part_states_its_departure_text_verbatim(
+    status: str, payload: dict[str, Any], kept: list[dict[str, str]] | None
+) -> None:
+    """A part states each departure with a code and text verbatim; a refused part states
+    none, and an entry with no code, or no mapping, is dropped."""
+    sent = [*_DEPARTURES, {"text": "A departure with no code."}, "not a mapping"]
+    part = _part(status, departures=sent, **payload)
 
     answer = render_answer(_envelope(status, parts=[part]))["parts"][0]
 
-    assert answer["departures"] == departures
+    assert answer.get("departures") == kept
 
 
 def test_diagnostics_warnings_sit_beside_the_parts() -> None:

@@ -133,7 +133,12 @@ def build_search(ctx: ToolContext) -> FunctionType:
         measures (DAC2a, CRS flows 10 and 60), "all donors" and a donor side
         left unnamed read the official donors only, which search states as
         `official_donors_read`, and "official donors" is the whole donor side.
-        A private donor named on ODA gets no data. For a named population,
+        A private donor named on ODA gets no data. On other measures "all
+        donors" covers official and private donors, and where they list
+        private donors search refuses "official donors"
+        (`entity_role_not_admitted`): open the donor side and keep the parties
+        whose `financingProvider_party_kind` is `party` and
+        `financingProvider_party_class` is `official`. For a named population,
         search binds the source's published total. Where the source publishes
         none, search departs `whole_total_unpublished` and returns the
         members, whose sum is the total. A party whose members several

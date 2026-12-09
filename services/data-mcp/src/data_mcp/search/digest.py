@@ -111,9 +111,9 @@ def render_digest(
     envelope with none has no leading line. A part whose ask named
     sources ends its block with one line saying which it asked for and
     which it excluded (`_sources_line`). Each departure Search states on a
-    part renders inside its block as Search's own sentence, verbatim and
-    whatever the part's status, unless a warning the block prints carries
-    the same code (`direction_discarded` arrives as both). Each
+    part that did not refuse (`part_departures`) renders inside its block as
+    Search's own sentence, verbatim, unless a warning the block prints
+    discloses it (`_DISCLOSED_BY`). Each
     part's own warnings render after the departures, each only when a model reads
     it (`common.mcp.warning_audience`) and without the spec_id of the block it
     sits in, and a refused part (`_is_refusal`)
@@ -153,6 +153,20 @@ def _answered_line(envelope: Mapping[str, Any]) -> str | None:
     return text.strip() or None
 
 
+# The warning codes that disclose each departure code Search raises beside a
+# warning, mirroring the `FactsByWarning` tables dfo-apis keeps for
+# `search.engine.departures.surviving_facts`: a departure prints only when no
+# warning the block prints discloses it, so it reads once.
+_DISCLOSED_BY: Mapping[str, frozenset[str]] = {
+    "measure_not_applied": frozenset({"query_qualifier_dropped"}),
+    "breakdown_not_applied": frozenset({"query_qualifier_dropped"}),
+    "direction_discarded": frozenset({"direction_discarded"}),
+    "closest_match": frozenset({"elected_shape_no_data", "family_total_absent"}),
+    "entity_unavailable": frozenset({"un_system_unavailable", "withheld_by_registry"}),
+    "year_unavailable": frozenset({"date_coverage_partial", "deflator_missing_omitted"}),
+}
+
+
 def _render_part(index: int, part: Mapping[str, Any], *, multi: bool, sources_pointer: str) -> str:
     status = part.get("status")
     if status == "no_data":
@@ -168,8 +182,12 @@ def _render_part(index: int, part: Mapping[str, Any], *, multi: bool, sources_po
     own = (part.get("spec") or {}).get("spec_id") if status == "definite" else None
     model_warnings = model_part_warnings(part)
     warnings = _warning_lines(model_warnings, own=own, departures=part.get("departures") or ())
-    warned = {warning.get("code") for warning in model_warnings}
-    departures = [d["text"] for d in part_departures(part) if d.get("code") not in warned]
+    warned = {code for warning in model_warnings if (code := warning.get("code"))}
+    departures = [
+        d["text"]
+        for d in part_departures(part)
+        if not _DISCLOSED_BY.get(d["code"], frozenset()) & warned
+    ]
     notes = [*departures, *warnings]
     return "\n\n".join([body, *notes]) if notes else body
 

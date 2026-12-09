@@ -1576,23 +1576,60 @@ def test_unsupported_part_renders_only_caller_input_warnings() -> None:
     assert "an unrelated disambiguation note from an earlier step" not in digest
 
 
-@pytest.mark.parametrize("status", ["definite", "no_data"])
-def test_a_part_renders_its_departure_text_verbatim_before_its_warnings(status: str) -> None:
-    text = "Read as the official donors only."
+_DEPARTED = "Search's own sentence about the departure."
+_REFUSED_PAYLOADS: dict[str, dict[str, Any]] = {
+    "unsupported": {
+        "unsupported": {
+            "code": "facet_binding_unsupported",
+            "pointer": "/identity/facets/provenance",
+            "detail": "no free-text binding exists for the provenance axis",
+        }
+    },
+    "no_data": {"no_data": {"reason": "no_series", "category": "unresolved"}},
+}
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "warned", "printed"),
+    [
+        pytest.param("definite", "official_donors_read", "x", True, id="definite-undisclosed"),
+        pytest.param("no_data", "official_donors_read", "x", True, id="no-data-undisclosed"),
+        pytest.param(
+            "definite", "closest_match", "elected_shape_no_data", False, id="disclosed-by-warning"
+        ),
+    ],
+)
+def test_a_part_renders_its_departure_text_verbatim_before_its_warnings(
+    status: str, code: str, warned: str, printed: bool
+) -> None:
+    """A departure prints as Search's sentence ahead of the part's warnings, unless a
+    warning the block prints discloses it."""
     payload: dict[str, Any] = (
         {"spec": _spec()} if status == "definite" else {"no_data": {"reason": "no_series"}}
     )
     part = _part(
         status,
         **payload,
-        departures=[{"code": "official_donors_read", "text": text}],
-        warnings=[{"code": "x", "severity": "info", "message": "A trailing note."}],
+        departures=[{"code": code, "text": _DEPARTED}],
+        warnings=[{"code": warned, "severity": "info", "message": "A trailing note."}],
     )
 
     digest = render_digest(_envelope(status, parts=[part]))
 
-    assert text in digest
-    assert digest.index(text) < digest.index("A trailing note.")
+    assert (_DEPARTED in digest) is printed
+    if printed:
+        assert digest.index(_DEPARTED) < digest.index("A trailing note.")
+
+
+@pytest.mark.parametrize("status", ["unsupported", "no_data"])
+def test_a_refused_part_renders_no_departures(status: str) -> None:
+    part = _part(
+        status,
+        **_REFUSED_PAYLOADS[status],
+        departures=[{"code": "direction_discarded", "asked": "Kenya", "text": _DEPARTED}],
+    )
+
+    assert _DEPARTED not in render_digest(_envelope(status, parts=[part]))
 
 
 def test_no_data_part_keeps_every_warning_regardless_of_code() -> None:

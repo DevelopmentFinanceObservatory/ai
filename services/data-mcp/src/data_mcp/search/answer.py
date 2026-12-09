@@ -96,7 +96,7 @@ def _answer_part(part: Mapping[str, Any]) -> dict[str, Any]:
     }
     if departures := part_departures(part):
         entry["departures"] = [
-            {"code": departure.get("code"), "text": departure["text"]} for departure in departures
+            {"code": departure["code"], "text": departure["text"]} for departure in departures
         ]
     warnings = part_warnings(part)
     if warnings:
@@ -474,13 +474,21 @@ def model_diagnostics_warnings(envelope: Mapping[str, Any]) -> list[Mapping[str,
 
 
 def part_departures(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The departures Search states on `part` that carry text, in wire order.
+    """The departures Search states on `part` with a code and text, in wire order.
 
     A departure is Search's own sentence about where the answer departs from
-    the ask; it is passed on verbatim, whatever its code and whatever the
-    part's status.
+    the ask, passed on verbatim. It is kept on the rule
+    `harness.pipeline.contracts` applies: a mapping with a `code` and a `text`.
+    A refused part (`_is_refusal`) keeps none, since its departures, like its
+    non-refusal warnings, belong to steps the refusal never reached.
     """
-    return [d for d in part.get("departures") or [] if d.get("text")]
+    if _is_refusal(part):
+        return []
+    return [
+        d
+        for d in part.get("departures") or ()
+        if isinstance(d, Mapping) and d.get("code") and d.get("text")
+    ]
 
 
 def part_warnings(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
