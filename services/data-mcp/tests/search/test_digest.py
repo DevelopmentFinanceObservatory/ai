@@ -1576,6 +1576,25 @@ def test_unsupported_part_renders_only_caller_input_warnings() -> None:
     assert "an unrelated disambiguation note from an earlier step" not in digest
 
 
+@pytest.mark.parametrize("status", ["definite", "no_data"])
+def test_a_part_renders_its_departure_text_verbatim_before_its_warnings(status: str) -> None:
+    text = "Read as the official donors only."
+    payload: dict[str, Any] = (
+        {"spec": _spec()} if status == "definite" else {"no_data": {"reason": "no_series"}}
+    )
+    part = _part(
+        status,
+        **payload,
+        departures=[{"code": "official_donors_read", "text": text}],
+        warnings=[{"code": "x", "severity": "info", "message": "A trailing note."}],
+    )
+
+    digest = render_digest(_envelope(status, parts=[part]))
+
+    assert text in digest
+    assert digest.index(text) < digest.index("A trailing note.")
+
+
 def test_no_data_part_keeps_every_warning_regardless_of_code() -> None:
     part = _part(
         "no_data",
@@ -2011,6 +2030,7 @@ def test_direction_discarded_warnings_read_as_one_line_naming_the_places(
 
     digest = render_digest(_envelope("definite", parts=[part]))
 
+    assert "You named P0." not in digest
     if said is None:
         assert all(_discarded(place)["message"] in digest for place in places)
     else:

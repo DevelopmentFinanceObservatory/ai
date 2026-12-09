@@ -2,7 +2,8 @@
 
 The envelope carries one part per variable asked, in query order. Each part
 is shaped by its own status (`definite`/`candidates`/`no_data`/`unsupported`),
-rendered as its own block. A part's own warnings render inside its block, a
+rendered as its own block. A part's departures, Search's own sentences, and
+its own warnings render inside its block, a
 refused part (`unsupported`, or `no_data` that never resolved the ask) limited
 to warnings about the caller's own input. Beneath
 every block come the skills the envelope attaches to its specs, then the
@@ -40,6 +41,7 @@ from data_mcp.search.answer import (
     measure_choice,
     model_diagnostics_warnings,
     model_part_warnings,
+    part_departures,
     scope_choices,
     shown_skill_ids,
 )
@@ -108,8 +110,11 @@ def render_digest(
     its `sentence_plan` tokens of segment `coverage` (`_answered_line`); an
     envelope with none has no leading line. A part whose ask named
     sources ends its block with one line saying which it asked for and
-    which it excluded (`_sources_line`). Each
-    part's own warnings render inside its block, each only when a model reads
+    which it excluded (`_sources_line`). Each departure Search states on a
+    part renders inside its block as Search's own sentence, verbatim and
+    whatever the part's status, unless a warning the block prints carries
+    the same code (`direction_discarded` arrives as both). Each
+    part's own warnings render after the departures, each only when a model reads
     it (`common.mcp.warning_audience`) and without the spec_id of the block it
     sits in, and a refused part (`_is_refusal`)
     limits its warnings to those about the caller's own input or the
@@ -161,10 +166,12 @@ def _render_part(index: int, part: Mapping[str, Any], *, multi: bool, sources_po
     if multi:
         body = f"{_part_label(index, part)}\n{body}"
     own = (part.get("spec") or {}).get("spec_id") if status == "definite" else None
-    warnings = _warning_lines(
-        model_part_warnings(part), own=own, departures=part.get("departures") or ()
-    )
-    return "\n\n".join([body, *warnings]) if warnings else body
+    model_warnings = model_part_warnings(part)
+    warnings = _warning_lines(model_warnings, own=own, departures=part.get("departures") or ())
+    warned = {warning.get("code") for warning in model_warnings}
+    departures = [d["text"] for d in part_departures(part) if d.get("code") not in warned]
+    notes = [*departures, *warnings]
+    return "\n\n".join([body, *notes]) if notes else body
 
 
 def _sources_line(part: Mapping[str, Any]) -> str | None:
