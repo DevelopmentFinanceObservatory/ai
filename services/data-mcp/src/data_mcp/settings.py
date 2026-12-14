@@ -155,6 +155,13 @@ class Settings(FrameServiceSettings):
     `search_sends_conversation_context` gates the parsed input's `user_message`
     and `carried_entries`, and is on by default.
 
+    `get_data_reads_v2_versions` (`GET_DATA_READS_V2_VERSIONS`), off by default,
+    sends a `get_data` call that asks for the stored dataset as it stands (no
+    `scope`, `stat_vars`, `breakdown`, `place_types` or `without_party_totals`, and
+    not a background mint) to dfo-apis' `/v2` version routes
+    (`data_mcp.get_data.version_path`) in place of the `/api/datasets` mint. Off,
+    every call mints through `/api/datasets` as before.
+
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis shares
     with the website. Every dfo-apis call carries it beside an `ip:<digest>` or
     `user:<digest>` caller the website named, or a harness `conversation:` caller
@@ -194,6 +201,17 @@ class Settings(FrameServiceSettings):
             "`carried_entries`, so a later search keeps the scope choices the "
             "conversation settled. Off, the context is read and dropped, and each "
             "search reads its parts alone."
+        ),
+    )
+
+    get_data_reads_v2_versions: bool = Field(
+        default=False,
+        description=(
+            "Whether a `get_data` call for the stored dataset as it stands reads the "
+            "latest version through dfo-apis' /v2 version routes (the version request, "
+            "then its Parquet file) in place of the /api/datasets mint. Calls with "
+            "scope, sum, breakdown, place types, party-total cuts or a background "
+            "admission mint through /api/datasets either way."
         ),
     )
 

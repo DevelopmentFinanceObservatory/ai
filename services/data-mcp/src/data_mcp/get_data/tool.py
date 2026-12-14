@@ -26,12 +26,14 @@ from typing import Annotated, Any
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.moves.rules import GOAL_DESCRIPTION
 from common.service.call_limit import CallDeadline, Clock
+from common.service.caller import current_writer
 from common.service.supplied_call import supplied_progress
 from fastmcp import Context
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
 from pydantic import Field
 
+from data_mcp.get_data import version_path
 from data_mcp.get_data.admission import BACKGROUND_MINT_SPAN_ATTRIBUTE, requested_admission
 from data_mcp.get_data.mint import (
     StatVarsReading,
@@ -494,6 +496,21 @@ async def get_data(
     budget_deadline_s = current_call_budget().deadline_s
     deadline_s = config.get_data_deadline_s if budget_deadline_s is None else budget_deadline_s
     deadline = CallDeadline.after(deadline_s, clock=_deadline_clock)
+    if config.get_data_reads_v2_versions and version_path.serves(
+        scope=scope,
+        stat_vars=stat_vars,
+        breakdown=breakdown,
+        place_types=place_types,
+        without_party_totals=without_party_totals,
+        background=admission is not None,
+    ):
+        return await version_path.read_stored_version(
+            client=get_client(),
+            dataset_id=spec_id,
+            settings=config,
+            writer=current_writer(),
+            deadline=deadline,
+        )
     if breakdown is not None and stat_vars == "sum":
         return to_tool_result(
             ToolRefusal.request_invalid(

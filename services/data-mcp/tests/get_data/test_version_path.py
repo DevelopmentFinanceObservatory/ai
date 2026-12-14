@@ -1,0 +1,344 @@
+"""`get_data` through dfo-apis' `/v2` version routes (`data_mcp.get_data.version_path`),
+with `GET_DATA_READS_V2_VERSIONS` on. The v1 mint path these tests leave is
+`test_tool.py`'s."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import httpx2
+import pytest
+from common.materialisation.frame_codec import (
+    frame_from_verified_parquet_bytes,
+    frame_to_parquet_bytes,
+)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import set_store as set_frame_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from data_mcp.get_data import tool as get_data_tool
+from data_mcp.get_data import version_path
+from dfo_frame_grammar import Frame, frame_sha256
+from testkit.clock import FakeClock
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+
+from ..support.get_data_tool import _call_get_data, _StubStore
+from ..support.upstream_client import text_of
+
+_DATASET = "spec_" + "a" * 32
+_OLD_ID = "spec_" + "b" * 32
+_CV = "cv_" + "c" * 32
+_JOB = "job_01JQ3Z5Y8K9M2N4P6R8T0V2X4Z"
+_VERSIONS = f"/v2/datasets/{_DATASET}/versions"
+_ROWS = f"{_VERSIONS}/{_CV}/data"
+_SIGNED_URL = "https://storage.test/working/canonical.parquet?ttl=300"
+
+_PARQUET = frame_to_parquet_bytes(
+    Frame.build(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:Test",
+                "observationAbout": place,
+                "time_period": "2023",
+                "value": value,
+            }
+            for place, value in (("country/KEN", 1.5), ("country/UGA", 2.5))
+        ],
+    )
+)
+
+
+def _facts(**overrides: Any) -> dict[str, Any]:
+    """The facts route 8 serves for the stored version of `_DATASET`."""
+    return {
+        "id": _CV,
+        "dataset": _DATASET,
+        "built_at": "2026-12-14T10:00:00Z",
+        "sentence": "Aid to Kenya and Uganda in 2023.",
+        "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_PARQUET)),
+        "coverage": {"places": 2, "from": 2023, "to": 2023, "series": 2, "rows": 2},
+        "series": [],
+        "series_total": 2,
+        "citation": [{"source": "OECD DAC2a"}],
+        "files": {
+            "parquet": {
+                "href": f"{_ROWS}?format=parquet",
+                "sha256": hashlib.sha256(_PARQUET).hexdigest(),
+                "state": "stored",
+            }
+        },
+        **overrides,
+    }
+
+
+def _problem(status: int, code: str, action: str, **extra: Any) -> httpx2.Response:
+    return httpx2.Response(
+        status,
+        json={"code": code, "action": action, "status": status, "detail": "because", **extra},
+        headers={"Content-Type": "application/problem+json"},
+    )
+
+
+@pytest.fixture(autouse=True)
+def _reads_v2_versions(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("GET_DATA_READS_V2_VERSIONS", "true")
+    monkeypatch.setattr(
+        version_path,
+        "storage_transport",
+        httpx2.MockTransport(
+            lambda request: (
+                httpx2.Response(200, content=_PARQUET)
+                if str(request.url) == _SIGNED_URL
+                else httpx2.Response(404)
+            )
+        ),
+    )
+    yield
+
+
+@pytest.fixture
+def frame_store() -> InMemoryMaterialisationStore:
+    store = InMemoryMaterialisationStore()
+    set_frame_store(store)
+    return store
+
+
+class _Apis:
+    """A counting fake of dfo-apis' `/v2` routes: every request it answers is an API
+    call. `answers` maps `(method, path)` to the responses it gives in turn."""
+
+    def __init__(
+        self, answers: dict[tuple[str, str], list[httpx2.Response]], on_call: Callable[[], None]
+    ) -> None:
+        self.answers = answers
+        self.calls: list[httpx2.Request] = []
+        self.on_call = on_call
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.calls.append(request)
+        self.on_call()
+        queue = self.answers.get((request.method, request.url.path))
+        if not queue:
+            raise AssertionError(f"unexpected call {request.method} {request.url}")
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    def routes(self) -> list[str]:
+        return [f"{request.method} {request.url.path}" for request in self.calls]
+
+
+def _apis(
+    answers: dict[tuple[str, str], list[httpx2.Response]],
+    on_call: Callable[[], None] = lambda: None,
+) -> _Apis:
+    return _Apis(answers, on_call)
+
+
+_STORED_FILE = {("GET", _ROWS): [httpx2.Response(302, headers={"Location": _SIGNED_URL})]}
+
+
+@pytest.mark.parametrize(
+    ("asked", "routes"),
+    [
+        (_DATASET, [f"POST {_VERSIONS}", f"GET {_ROWS}"]),
+        # An identity version 1 id dfo-apis maps answers 308 to its version 2 dataset.
+        (_OLD_ID, [f"POST /v2/datasets/{_OLD_ID}/versions", f"POST {_VERSIONS}", f"GET {_ROWS}"]),
+    ],
+)
+async def test_a_stored_version_is_one_tool_call_and_two_api_calls(
+    frame_store: InMemoryMaterialisationStore, asked: str, routes: list[str]
+) -> None:
+    apis = _apis(
+        {
+            ("POST", f"/v2/datasets/{_OLD_ID}/versions"): [
+                httpx2.Response(308, headers={"Location": _VERSIONS})
+            ],
+            ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
+            **_STORED_FILE,
+        }
+    )
+    definitions = _StubStore(None)
+
+    result = await _call_get_data(apis, definitions, {"spec_id": asked})
+
+    assert result.is_error is False, result.structured_content
+    assert apis.routes() == routes
+    version_request = apis.calls[-2]
+    assert json.loads(version_request.content) == {}
+    assert version_request.headers["Prefer"].startswith("wait=")
+    assert "format" not in version_request.url.params
+    assert apis.calls[-1].url.params["format"] == "parquet"
+    assert definitions.get_calls == []
+    pair = {"spec_id": _DATASET, "content_version": _CV}
+    assert result.structured_content is not None
+    assert result.structured_content["frame_ref"] == pair
+    assert result.structured_content["role_keys"] == ["observationAbout"]
+    assert "Aid to Kenya and Uganda in 2023." in text_of(result)
+    held = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
+    assert held is not None
+
+
+async def test_a_version_built_by_a_job_is_followed_to_its_file(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    applied = {"Preference-Applied": "wait=20"}
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [
+                httpx2.Response(
+                    202,
+                    json={"id": _JOB, "status": "queued"},
+                    headers={"Location": f"/v2/jobs/{_JOB}"},
+                )
+            ],
+            ("GET", f"/v2/jobs/{_JOB}"): [
+                httpx2.Response(200, json={"id": _JOB, "status": "running"}, headers=applied),
+                httpx2.Response(
+                    200,
+                    json={
+                        "id": _JOB,
+                        "status": "succeeded",
+                        "dataset": _DATASET,
+                        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
+                    },
+                    headers=applied,
+                ),
+            ],
+            ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=_facts())],
+            **_STORED_FILE,
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is False, result.structured_content
+    assert apis.routes() == [
+        f"POST {_VERSIONS}",
+        f"GET /v2/jobs/{_JOB}",
+        f"GET /v2/jobs/{_JOB}",
+        f"GET {_VERSIONS}/{_CV}",
+        f"GET {_ROWS}",
+    ]
+    assert result.structured_content is not None
+    assert result.structured_content["frame_ref"] == {"spec_id": _DATASET, "content_version": _CV}
+
+
+async def test_a_job_outlasting_the_deadline_refuses_still_processing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = FakeClock()
+    monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
+
+    def spend_the_deadline() -> None:
+        # Each answer leaves only the post-mint reserve of the 165 s deadline.
+        clock.now = 165.0 - 30.0
+
+    apis = _apis(
+        {("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "running"})]},
+        on_call=spend_the_deadline,
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "operation_still_processing"
+    assert result.structured_content["retry_mode"] == "retry_after_delay"
+    assert result.structured_content["fix"]["operation_id"] == _JOB
+    assert apis.routes() == [f"POST {_VERSIONS}"]
+
+
+_FAILED_JOB = {
+    ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+    ("GET", f"/v2/jobs/{_JOB}"): [
+        httpx2.Response(
+            200,
+            json={
+                "id": _JOB,
+                "status": "failed",
+                "problem": {"code": "build_failed", "action": "stop", "status": 500},
+            },
+            headers={"Preference-Applied": "wait=1"},
+        )
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("answers", "code", "retry_mode", "fix"),
+    [
+        pytest.param(
+            {("POST", _VERSIONS): [_problem(503, "capacity_exhausted", "retry", retry_after=7)]},
+            "service_unavailable",
+            "retry_after_delay",
+            {"service": "dfo-apis"},
+            id="retry",
+        ),
+        pytest.param(
+            {("POST", _VERSIONS): [_problem(404, "dataset_unknown", "fix")]},
+            "definition_not_held",
+            "correct_and_retry",
+            {"definition_id": _DATASET},
+            id="dataset_unknown",
+        ),
+        pytest.param(
+            {("POST", _VERSIONS): [_problem(422, "too_many_rows", "fix")]},
+            "upstream_error",
+            "do_not_retry",
+            {"detail": "because"},
+            id="fix",
+        ),
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
+                ("GET", _ROWS): [_problem(410, "version_expired", "stop")],
+            },
+            "upstream_error",
+            "do_not_retry",
+            {"detail": "because"},
+            id="stop_on_the_rows_route",
+        ),
+        pytest.param(
+            _FAILED_JOB,
+            "upstream_error",
+            "do_not_retry",
+            {"kind": "service_failure"},
+            id="failed_job",
+        ),
+    ],
+)
+async def test_a_problem_maps_by_its_action_onto_a_get_data_refusal(
+    answers: dict[tuple[str, str], list[httpx2.Response]],
+    code: str,
+    retry_mode: str,
+    fix: dict[str, Any],
+) -> None:
+    result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is True
+    refusal = result.structured_content
+    assert refusal is not None
+    assert (refusal["code"], refusal["retry_mode"]) == (code, retry_mode)
+    assert fix.items() <= refusal["fix"].items()
+    if code == "service_unavailable":
+        assert refusal["retry_after_s"] == 7
+
+
+async def test_a_file_whose_rows_differ_from_the_version_is_refused(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [httpx2.Response(200, json=_facts(rows_sha256="0" * 64))],
+            **_STORED_FILE,
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "upstream_error"
+    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
