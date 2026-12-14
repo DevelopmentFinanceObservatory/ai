@@ -88,12 +88,23 @@ def engine_pin(pyproject: Path) -> str:
 
 
 def apis_pins(pyproject: Path) -> set[str]:
-    """All apis revisions pinned by this package."""
-    return {
-        source["rev"]
-        for source in _sources(pyproject).values()
-        if isinstance(source, dict) and source.get("git", "").endswith("/apis.git")
-    }
+    """Check each engine and contract dependency's origin before comparing revisions."""
+    project = tomllib.loads(pyproject.read_text())
+    sources = project["tool"]["uv"]["sources"]
+    names = set(sources) | set(project["project"]["dependencies"])
+    pins = set()
+    for name in sorted(names):
+        if name != "dfo-analysis-engine" and not name.startswith("dfo-spec-kit"):
+            continue
+        source = sources.get(name)
+        if not isinstance(source, dict) or source.get("git") != (
+            "https://github.com/DevelopmentFinanceObservatory/apis.git"
+        ):
+            raise ValueError(
+                f"{pyproject}: {name} must come from DevelopmentFinanceObservatory/apis"
+            )
+        pins.add(source["rev"])
+    return pins
 
 
 def _roots(body: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:

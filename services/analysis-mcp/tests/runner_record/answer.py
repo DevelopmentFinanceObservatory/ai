@@ -148,9 +148,13 @@ class _RenderedRoots(FakeRootSource):
             )
             rendering = root.rendering.model_copy(update={"columns": columns})
             root = root.model_copy(update={"rendering": rendering})
-        # The recorded frame already reflects the caller's breakdown selection.
+        # The fixture key cannot distinguish two sums over different contributors.
+        # Without the live version's contributing StatVars, inferring either sum
+        # from a column key alone would silently answer a different request.
+        if codes:
+            raise ValueError(f"Cannot record a selected-code sum for {root.spec_id}: {codes}")
         resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
-        columns = tuple(root.rendering.columns or ())
+        columns = tuple(sorted(set(root.rendering.columns or ())))
         groupby = (
             root.rendering.groupby.model_dump(mode="json", exclude_none=True)
             if root.rendering.groupby is not None
@@ -158,10 +162,11 @@ class _RenderedRoots(FakeRootSource):
         )
         dataset = resolved.dataset
         pair = (dataset.spec_id, dataset.content_version)
+        read = self._recorded_frame(*pair, columns)
         options = resolved.record["options"]
         cut = options.get("without_party_totals") is True
         if not columns and groupby is None and not cut:
-            return replace(resolved, carried=_complete(self.frames[pair]))
+            return replace(resolved, carried=_complete(read))
         frame = frame_ref_for(
             spec_id=dataset.spec_id,
             content_version=dataset.content_version,
@@ -171,14 +176,13 @@ class _RenderedRoots(FakeRootSource):
             enrichment_stamp=None,
         )
         record = {**resolved.record, "frame": frame.model_dump()}
-        read = self.rendered.get((dataset.spec_id, dataset.content_version, columns))
         return replace(
             resolved,
             frame=frame,
             record=record,
             rendering=root_rendering(options),
             source=columns,
-            carried=_complete(read if read is not None else self.frames[pair]),
+            carried=_complete(read),
         )
 
     def _roles(self, root: SpecRoot | DatasetRoot, *, latest: Latest) -> tuple[str, ...]:
@@ -189,12 +193,20 @@ class _RenderedRoots(FakeRootSource):
         frame = self.frames.get((root.spec_id, version)) if version is not None else None
         return () if frame is None else tuple(frame.table.column_names)
 
+    def _recorded_frame(self, spec_id: str, version: str, columns: tuple[str, ...]) -> Frame:
+        key = (spec_id, version, columns)
+        if key not in self.rendered:
+            raise ValueError(
+                f"Missing recorded rendering for {spec_id} {version} columns={columns}"
+            )
+        return self.rendered[key]
+
     def read(self, root: LocatedRoot) -> Frame:
         if isinstance(root.source, tuple):
-            key = (root.dataset.spec_id, root.dataset.content_version, root.source)
-            if key in self.rendered:
-                self.reads += 1
-                return self.rendered[key]
+            self.reads += 1
+            return self._recorded_frame(
+                root.dataset.spec_id, root.dataset.content_version, root.source
+            )
         return super().read(root)
 
 
@@ -208,7 +220,7 @@ def _complete(frame: Frame) -> CarriedFacts:
 def _rendered_key(recorded: str) -> _Rendered:
     """A recorded frame's key, `<spec_id> <content_version> <columns JSON>`."""
     spec_id, content_version, *columns = recorded.split(" ", 2)
-    return spec_id, content_version, tuple(json.loads(columns[0]) if columns else ())
+    return spec_id, content_version, tuple(sorted(set(json.loads(columns[0])))) if columns else ()
 
 
 def _door_answer(outcome: Any) -> dict[str, Any]:

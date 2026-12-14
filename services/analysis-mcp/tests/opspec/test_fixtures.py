@@ -84,3 +84,16 @@ def test_runner_replies_are_recorded_at_the_engine_pin(
         "services/analysis-mcp/tests/runner_record/record.py "
         f"<dfo-apis checkout> <scratch dir>{suite_args}"
     )
+
+
+@pytest.mark.parametrize("repository", ["DevelopmentFinanceObservatory/spec-kit", "fork/apis"])
+def test_runner_pin_rejects_another_repository(tmp_path: Path, repository: str) -> None:
+    project = tmp_path / "pyproject.toml"
+    project.write_text(
+        '[project]\ndependencies = ["dfo-analysis-engine", "dfo-spec-kit"]\n'
+        "[tool.uv.sources]\n"
+        'dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "same" }\n'
+        f'dfo-spec-kit = {{ git = "https://github.com/{repository}.git", rev = "same" }}\n'
+    )
+    with pytest.raises(ValueError, match="dfo-spec-kit must come from"):
+        apis_pins(project)
