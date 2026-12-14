@@ -10,12 +10,14 @@ route and returns a small typed result or raises `LiveApisError`.
 Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 
 - `datasets_principal` (`DATASETS_FIRST_PARTY_PRINCIPAL`, the publish door's own)
-  on the recipe routes: `read_recipe`, `find_replay`.
+  on the recipe routes: `read_recipe`, `find_replay`, and on
+  `read_stated_scopes` when it is called `first_party`.
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
   `render` and `stream_render_data`.
 
 `read_component`, `read_version_definition`, `list_versions`, `read_rendering_name`,
-`analysis_execution_identity`, `read_stated_scopes` and `read_search_doors` need neither.
+`analysis_execution_identity`, `read_stated_scopes` (unless `first_party`) and
+`read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
 `repr`.
@@ -109,6 +111,7 @@ _RENDER_PATH = "/api/presentation/components/{component_id}/revisions/{revision}
 _RENDER_DATA_PATH = f"{_RENDER_PATH}/data"
 _CAPABILITIES_PATH = "/api/datasets/capabilities"
 _STATED_SCOPE_PATH = "/api/search/stated-scope"
+_STATED_SCOPE_FIRST_PARTY_PATH = "/api/search/stated-scope-read"
 _SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
 _SEARCH_OPTIONS_PATH = "/api/search/options"
 
@@ -468,19 +471,35 @@ class LiveApisClient:
             raise invalid(response, "search capabilities document")
         return frozenset(door["name"] for door in doors if door.get("live") is True)
 
-    async def read_stated_scopes(self, *, texts: Sequence[str]) -> tuple[StatedScopeReading, ...]:
+    async def read_stated_scopes(
+        self, *, texts: Sequence[str], first_party: bool = False
+    ) -> tuple[StatedScopeReading, ...]:
         """The scope each of `texts` states, in order, as Search's reader reads it.
 
         One call for every text. apis takes at most 64 texts, each at most its
         `max_query_chars` (apis' capabilities document), and refuses more with
         `request_invalid`, which the caller keeps its texts under.
 
+        With `first_party`, the call goes to `POST /api/search/stated-scope-read`
+        with the datasets principal, which apis admits only from the publish
+        principal (any other caller gets 403 `forbidden`) and serves only when it
+        runs its v2 search mount (otherwise 404). The body and answer are the same.
+
         Raises:
+            LiveApisNotConfigured: `first_party` and the datasets principal is unset.
             LiveApisError: apis refused the call, or answered a reading count other
                 than one per text or a reading outside the contract
                 (`response_invalid`).
         """
-        response = await self._send("POST", _STATED_SCOPE_PATH, json={"texts": list(texts)})
+        if first_party:
+            response = await self._send(
+                "POST",
+                _STATED_SCOPE_FIRST_PARTY_PATH,
+                headers=self._datasets_headers(),
+                json={"texts": list(texts)},
+            )
+        else:
+            response = await self._send("POST", _STATED_SCOPE_PATH, json={"texts": list(texts)})
         readings = json_object(response, "stated scope answer").get("readings")
         if not isinstance(readings, list) or len(readings) != len(texts):
             raise invalid(response, "stated scope answer")

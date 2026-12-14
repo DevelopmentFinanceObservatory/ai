@@ -728,6 +728,51 @@ async def test_read_stated_scopes_reads_named_years_and_projection() -> None:
     assert (without.named_years, without.projection) == ((), False)
 
 
+async def test_read_stated_scopes_first_party_posts_the_read_route_with_the_principal() -> None:
+    """The same body and the same parsed readings as the v1 route, on the first-party
+    path and with the datasets principal."""
+    answer = ok({"readings": [NET_BILATERAL, TOTAL_ODA]})
+    v1, first_party = Calls(answer), Calls(answer)
+
+    async with make_client(v1) as client:
+        expected = await client.read_stated_scopes(texts=["net bilateral ODA", "total ODA"])
+    async with make_client(first_party) as client:
+        readings = await client.read_stated_scopes(
+            texts=["net bilateral ODA", "total ODA"], first_party=True
+        )
+
+    (request,) = first_party.requests
+    assert (request.method, request.url.path) == ("POST", "/api/search/stated-scope-read")
+    assert request.headers[PRINCIPAL_HEADER] == DATASETS_PRINCIPAL
+    assert body_of(request) == body_of(v1.requests[0])
+    assert readings == expected
+
+
+async def test_read_stated_scopes_first_party_needs_the_datasets_principal() -> None:
+    calls = Calls(ok({"readings": [TOTAL_ODA]}))
+
+    async with make_client(calls, datasets_principal=None) as client:
+        with pytest.raises(LiveApisNotConfigured):
+            await client.read_stated_scopes(texts=["total ODA"], first_party=True)
+
+    assert calls.requests == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [(problem(403, "forbidden"), "forbidden"), (problem(404, "not_found"), "not_found")],
+    ids=["not-the-publish-principal", "v2-search-mount-off"],
+)
+async def test_read_stated_scopes_first_party_refusals_raise_the_apis_error(
+    answer: httpx2.Response, code: str
+) -> None:
+    async with make_client(Calls(answer)) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_stated_scopes(texts=["total ODA"], first_party=True)
+
+    assert (raised.value.status, raised.value.code) == (answer.status_code, code)
+
+
 @pytest.mark.parametrize(
     "answer",
     [
