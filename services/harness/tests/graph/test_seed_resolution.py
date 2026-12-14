@@ -27,7 +27,7 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
-from dfo_analysis_engine.hashed_fields import revision_content
+from dfo_analysis_engine.spec.hashed_fields import revision_content
 from fastmcp import Client
 from harness.agents.host.events import SeedWritten
 from harness.graph.nodes import seed

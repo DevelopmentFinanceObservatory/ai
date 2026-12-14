@@ -38,7 +38,7 @@ import pytest
 import rfc8785
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET, revision_content
 from harness.db import legacy_steps
 from harness.db.legacy_steps import (
     UnreadableCode,

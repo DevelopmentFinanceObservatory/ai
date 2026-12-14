@@ -30,7 +30,7 @@ from analysis_mcp.opspec.types import (
     Verb,
 )
 from common.materialisation.frame_ref import FrameRef
-from dfo_analysis_engine.rolling import canonical_populations
+from dfo_analysis_engine.spec.rolling import canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 from pydantic import ValidationError
@@ -650,7 +650,7 @@ def test_populations_have_one_spelling() -> None:
     ]
     assert op_spec_hash_for(growth_over(listed)) == op_spec_hash_for(growth_over(respelled))
     assert op_spec_hash_for(growth_over(listed)) != op_spec_hash_for(growth_over([usa]))
-    # A pairing is spelled as `dfo_analysis_engine.rolling` spells it, after every flat entry.
+    # A pairing is spelled as `dfo_analysis_engine.spec.rolling` spells it, after every flat entry.
     paired = [_pairing(left=listed, keys={"recipient": "observationAbout"}), *listed]
     assert build_op_spec_preimage(growth_over(paired))["parameters"]["rolling"]["population"] == (
         canonical_populations(paired)

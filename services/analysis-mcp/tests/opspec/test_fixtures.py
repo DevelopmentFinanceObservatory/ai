@@ -1,6 +1,6 @@
 """The worked fixtures: a fully expanded op-spec and the trace it produces,
 cross-checked against the identity functions rather than trusted verbatim, and
-the recorded runner replies, held to the dfo-apis and spec-kit commits the
+the recorded runner replies, held to the single dfo-apis commit the
 package pins.
 """
 
@@ -19,7 +19,7 @@ from analysis_mcp.opspec.identity import (
 )
 
 from ..support.op_spec_adapter import OpSpecAdapter
-from ..support.runner_replay import engine_pin, recorded_with, spec_kit_pins
+from ..support.runner_replay import apis_pins, engine_pin, recorded_with
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _SERVICES = Path(__file__).resolve().parents[3]
@@ -75,15 +75,11 @@ def test_runner_replies_are_recorded_at_the_engine_pin(
 ) -> None:
     replies = _SERVICES / suite / "tests" / "fixtures" / "runner_replies.json"
     pyproject = _SERVICES / suite / "pyproject.toml"
-    engine, spec_kit = engine_pin(pyproject), spec_kit_pins(pyproject)
+    engine, pins = engine_pin(pyproject), apis_pins(pyproject)
     recorded = recorded_with(replies)
-    # Every spec-kit source in the pyproject names one commit, the one the replies name.
-    assert (recorded.get("dfo_apis"), {recorded.get("dfo_spec_kit")}) == (engine, spec_kit), (
-        f"services/{suite}/tests/fixtures/runner_replies.json holds replies from {recorded}, "
-        f"and services/{suite}/pyproject.toml pins dfo-analysis-engine at {engine} and "
-        f"spec-kit at {sorted(spec_kit)}. Pin spec-kit at the commit that dfo-apis commit "
-        f"locks, and re-record the replies from a clean dfo-apis checkout at {engine}, "
-        "synced as services/analysis-mcp/tests/runner_record/record.py "
+    assert recorded.get("dfo_apis") == engine and pins == {engine}, (
+        f"{suite} recorded {recorded}, expected {engine} for all apis packages. Got {pins}. "
+        "Sync as services/analysis-mcp/tests/runner_record/record.py "
         f"says: uv run --package {package} python "
         "services/analysis-mcp/tests/runner_record/record.py "
         f"<dfo-apis checkout> <scratch dir>{suite_args}"

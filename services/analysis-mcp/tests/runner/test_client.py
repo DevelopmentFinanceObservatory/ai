@@ -44,7 +44,8 @@ from common.moves.jev import jev_settings, start_next_line
 from common.moves.rules import NEXT_LINE_PREFIX, frame_moves
 from common.reading.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.call_limit import CallDeadline, use_call_deadline
-from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
+from dfo_analysis_engine.run.calls import CarriedFacts, admit, build_op_spec
+from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, LIST_CAP, bound_summary
 from dfo_frame_grammar import Frame
 from fastmcp.server.http import set_http_request

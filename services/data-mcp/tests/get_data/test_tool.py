@@ -79,7 +79,7 @@ from data_mcp.upstream.deadline import (
 )
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.operations import QueuedOperation, ResolvedOperation
-from dfo_analysis_engine.place_type import PARTY_KINDS
+from dfo_analysis_engine.vocabulary.place_type import PARTY_KINDS
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult

@@ -9,7 +9,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.canonical import canonical_digest
-from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, field_validator, model_validator
 
 from harness.plan.checks.references import (

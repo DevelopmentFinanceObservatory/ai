@@ -17,7 +17,7 @@ recorded from dfo-apis afresh. Each round runs the analysis-mcp tests with
 frames its roots name (`runner_replay`). The round's new requests join the accumulated ones in the
 scratch dir, `answer.py` answers every one of them in the dfo-apis checkout, and
 the answers replace `fixtures/runner_replies.json`, under `recorded_with`: the
-checkout's commit and the spec-kit commit its lock pins. A request that needs the
+checkout's commit. A request that needs the
 answer to an earlier one, such as a call on the frame a call returned, is first
 sent in a later round, so rounds run until one sends no new request.
 
@@ -35,7 +35,6 @@ import argparse
 import json
 import os
 import subprocess
-import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,9 +60,7 @@ class _Suite:
 
 
 def _revisions(apis: Path) -> dict[str, str]:
-    """The dfo-apis commit `apis` is checked out at, and the spec-kit commit its
-    lock pins. A tree with uncommitted changes is refused: its answers would be
-    recorded under a commit that does not give them."""
+    """Return the clean dfo-apis revision that supplies both engine and contract."""
     if subprocess.run(
         ["git", "status", "--porcelain", "--untracked-files=no"],
         cwd=apis,
@@ -75,9 +72,7 @@ def _revisions(apis: Path) -> dict[str, str]:
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=apis, check=True, capture_output=True, text=True
     ).stdout.strip()
-    lock = tomllib.loads((apis / "uv.lock").read_text())
-    spec_kit = next(p for p in lock["package"] if p["name"] == "dfo-spec-kit")
-    return {"dfo_apis": commit, "dfo_spec_kit": spec_kit["source"]["git"].rpartition("#")[2]}
+    return {"dfo_apis": commit}
 
 
 def _write(fixture: Path, revisions: Mapping[str, str], answers: Mapping[str, Any]) -> None:

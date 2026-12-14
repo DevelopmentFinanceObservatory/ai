@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, Any
 
-from dfo_analysis_engine.place_type import type_column
+from dfo_analysis_engine.vocabulary.place_type import type_column
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN
 from pydantic import JsonValue
 

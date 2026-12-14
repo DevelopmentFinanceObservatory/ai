@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import NamedTuple, cast
 
-from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES, PartyClass
+from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES, PartyClass
 from pydantic import JsonValue, TypeAdapter
 
 from harness.plan.terms.parties import Party, flow_side, role_party
@@ -57,7 +57,7 @@ def groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     `holds_multilaterals` is whether a donor set read as a total or a whole
     population holds a multilateral organisation, absent where Search states
     nothing. A class outside
-    `dfo_analysis_engine.place_type.PartyClass` fails the block.
+    `dfo_analysis_engine.vocabulary.place_type.PartyClass` fails the block.
     """
     found = []
     for role, raw in groups.items():
@@ -205,7 +205,7 @@ WHOLE_COLUMNS: Mapping[str, str] = {"donor": "origin", "recipient": "destination
 _DECLARED_ROLE_AXIS = "role:"
 
 # A total holding a whole population can leave out this class of party and still
-# hold every party a part names. A residual names no party (`dfo_analysis_engine.place_type`).
+# hold every party a part names. A residual names no party (`dfo_analysis_engine.vocabulary.place_type`).
 _NOT_A_PARTY_CLASS = "residual"
 
 
@@ -225,7 +225,7 @@ class WholeSide(NamedTuple):
 
 def identity_side(key: str) -> str:
     """The axis a role column or a key of an identity's `entities` names
-    (`dfo_analysis_engine.place_type.IDENTITY_KEY_AXES`), so `origin`, `financingProvider` and
+    (`dfo_analysis_engine.vocabulary.place_type.IDENTITY_KEY_AXES`), so `origin`, `financingProvider` and
     `creditor` are one axis. A key outside that table, such as a role dfo-apis
     declares as `reporter`, is an axis of its own, `role:reporter`, compared only
     with parties resolved under that same role. dfo-apis spells a role in letters,

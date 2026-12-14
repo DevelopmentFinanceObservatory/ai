@@ -370,7 +370,7 @@ _TAGS: Final[Mapping[str, Mapping[str, tuple[JsonValue, ...]]]] = MappingProxyTy
     }
 )
 
-# The fields hashed only once set (`dfo_analysis_engine.hashed_fields.HASHED_WHEN_SET`),
+# The fields hashed only once set (`dfo_analysis_engine.spec.hashed_fields.HASHED_WHEN_SET`),
 # by model and field, with the default at which their writer left them out.
 _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
     {
@@ -862,7 +862,7 @@ def walked(
 
     With `drop_unset`, each model field hashed only once set that holds its
     `_WHEN_SET` default or a default in `_HISTORICAL_DEFAULTS` is left out, as
-    `dfo_analysis_engine.hashed_fields.revision_content` leaves it out. Everything
+    `dfo_analysis_engine.spec.hashed_fields.revision_content` leaves it out. Everything
     else is kept as stored, a key no model declares included. With `canonical`, a
     non-finite number, an integer beyond 2**53 - 1, and a string or key that is not
     valid UTF-8 are refused.

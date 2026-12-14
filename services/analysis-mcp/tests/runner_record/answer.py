@@ -52,25 +52,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl
 
-from code_index.shared import get_index
-from datasets_api.analysis import (
-    AnalysisPending,
-    AnalysisRecipeInvalid,
-    AnalysisRequest,
-    AnalysisStoreDiverges,
-    AnchorRequest,
-    DatasetRoot,
-    ResolvedRoot,
-    SpecRoot,
-    derived_facts_stamp,
-    overlapping_reporters,
-    run_analysis,
-    run_anchor,
-)
-from datasets_api.analysis_roots import frame_ref_for
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.default_enrichment import with_default_enrichment
-from datasets_api.derived import (
+from dfo_analysis_engine.run.calls import CarriedFacts
+from dfo_analysis_engine.run.move_facts import period_facts
+from dfo_apis.datasets.analysis.derived import (
     DerivedReads,
     locate_derived_frame,
     manifest_body,
@@ -78,27 +62,42 @@ from datasets_api.derived import (
     render_derived_file,
     root_rendering,
 )
-from datasets_api.doors.analysis import (
+from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
+from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
+from dfo_apis.datasets.analysis.runner.answers import run_analysis
+from dfo_apis.datasets.analysis.runner.computing import derived_facts_stamp
+from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisPending,
+    AnalysisRecipeInvalid,
+    AnalysisRequest,
+    AnalysisStoreDiverges,
+    ResolvedRoot,
+    SpecRoot,
+)
+from dfo_apis.datasets.analysis.runner.verification import AnchorRequest, run_anchor
+from dfo_apis.datasets.doors.computed.analysis import (
     _REFUSED,
     AnalysisReady,
     AnchorAnswer,
     LeftOutSeriesBody,
-    _pending,
-    _refused,
+    pending_response,
+    refused_response,
 )
-from datasets_api.doors.derived import DerivedManifest
-from datasets_api.doors.files import selector_options
-from datasets_api.doors.recipe import _read_recipe, _read_replay
-from datasets_api.refusals import classify_datasets_refusal
-from dfo_analysis_engine.calls import CarriedFacts
-from dfo_analysis_engine.engine.move_facts import period_facts
+from dfo_apis.datasets.doors.computed.derived import DerivedManifest
+from dfo_apis.datasets.doors.computed.recipe import _read_recipe, _read_replay
+from dfo_apis.datasets.doors.stored.files import selector_options
+from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.materialise.output.formats import read_canonical_frame
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.release.serving.service import get_release_service
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame
-from dfo_platform.config import PublicSiteSettings
-from graph_release.context import URI_ENV_VAR, bound_served_release
-from graph_release.service import get_release_service
-from materialise.formats import read_canonical_frame
-from tests.datasets_api._analysis_doubles import FakeRootSource, Stores
-from tests.graph_release.support import build_session_release
+from tests.apis.datasets._analysis_doubles import FakeRootSource, Stores
+from tests.data_tools.release.support import build_session_release
 
 # The derived door's content version is a bare path segment, so it answers any
 # version, `ocv_` or not (`doors.derived.MANIFEST_PATH`).
@@ -116,6 +115,15 @@ class _RenderedRoots(FakeRootSource):
 
     def __init__(self, *, rendered: Mapping[_Rendered, Frame], stores: Stores) -> None:
         frames = {(spec_id, version): frame for (spec_id, version, _), frame in rendered.items()}
+        # A typed sibling can arrive last when the recording runs in parallel.
+        # Plain reads must still use the frame without enrichment columns.
+        frames.update(
+            {
+                (sid, version): frame
+                for (sid, version, columns), frame in rendered.items()
+                if not columns
+            }
+        )
         # A Spec root reads the version its frame is recorded under: each key is a pair.
         newest = dict(frames.keys())
         super().__init__(frames=frames, newest=newest, recipes=stores.recipe_store)
@@ -289,9 +297,9 @@ def _answer(entry: dict[str, Any], *, source: FakeRootSource, stores: Stores) ->
             result = run_analysis(request, source=source, stores=stores.analysis())
             answer = AnalysisReady.model_validate(result.body()).model_dump(mode="json")
     except AnalysisPending as pending:
-        return _door_answer(_pending(pending))
+        return _door_answer(pending_response(pending))
     except _REFUSED as refused:
-        return _door_answer(_refused(refused))
+        return _door_answer(refused_response(refused))
     except (AnalysisRecipeInvalid, AnalysisStoreDiverges) as faulted:
         # The door answers 500 `internal_error` when the store refuses what the run built.
         return _problem(faulted)

@@ -20,13 +20,13 @@ One refresh (`LiveRefresh._refresh`):
    (`_listed_stamp`), which is the stamp of the replay's kind file and of the mint
    record the replay keeps. The route is read once per dataset in a refresh
    (`LiveRefresh._listed_stamps`). The card is `current` when every root's dataset
-   pair stands and each root's identity (`dfo_analysis_engine.recipe.root_identity`: the pair,
+   pair stands and each root's identity (`dfo_analysis_engine.spec.recipe.root_identity`: the pair,
    and the stamp a kind root is named under) is the one its mint record holds. A
    replay mints each root with its recorded options, so a root recorded without
    kinds mints none.
 4. Computes the replay key of the recipe on the roots' current identities and the
    execution identity apis' capabilities document names for its analysis runner
-   (`dfo_analysis_engine.recipe.replay_key`,
+   (`dfo_analysis_engine.spec.recipe.replay_key`,
    `harness.cards.rolling.recipe_replay.runner_execution_identity`) and asks apis for the frame
    stored under it. An apis that names no identity gets no lookup, and the card is replayed. A hit
    is rendered without replaying, so a card replays once for each change of a root's pair or stamp:
@@ -92,7 +92,7 @@ from common.telemetry.tracing import (
     work_span,
 )
 from data_mcp.get_data.mint import RootMint
-from dfo_analysis_engine.recipe import replay_key, root_identity
+from dfo_analysis_engine.spec.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
@@ -455,7 +455,7 @@ class _RootCheck:
 
     def identity(self) -> dict[str, str]:
         """The root's identity on the dataset pair the refresh answered
-        (`dfo_analysis_engine.recipe.root_identity`). Not for a `Pending` answer."""
+        (`dfo_analysis_engine.spec.recipe.root_identity`). Not for a `Pending` answer."""
         assert not isinstance(self.result, models.Pending)
         return root_identity(self.result.frame.as_json(), enrichment_stamp=self.stamp)
 

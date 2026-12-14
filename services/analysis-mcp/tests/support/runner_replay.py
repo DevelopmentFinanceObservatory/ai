@@ -18,8 +18,8 @@ columns it is read with, and answers 409 `unrecorded`. `runner_record/record.py`
 drives those runs and computes the answers in a dfo-apis checkout.
 
 A replies file holds only what dfo-apis answered, under `recorded_with`: the
-dfo-apis commit the answers came from and the spec-kit commit that commit pins.
-`test_fixtures` refuses a file whose commits are not the engine and spec-kit pins
+dfo-apis commit the answers came from.
+`test_fixtures` refuses a file whose revision differs from the engine and contract pins
 in its package's pyproject, so a pin move re-records every reply and no reply is
 edited by hand.
 """
@@ -74,8 +74,7 @@ def recorded_replies(path: Path = REPLIES_PATH) -> dict[str, Any]:
 
 
 def recorded_with(path: Path) -> dict[str, str]:
-    """The revisions the replies at `path` were recorded at: `dfo_apis` and
-    `dfo_spec_kit` commits, or nothing for a file `record.py` did not write."""
+    """The recording revision, or nothing for a file `record.py` did not write."""
     return json.loads(path.read_text()).get(RECORDED_WITH, {})
 
 
@@ -88,12 +87,12 @@ def engine_pin(pyproject: Path) -> str:
     return _sources(pyproject)["dfo-analysis-engine"]["rev"]
 
 
-def spec_kit_pins(pyproject: Path) -> set[str]:
-    """The spec-kit commits the package at `pyproject` pins its spec-kit packages at."""
+def apis_pins(pyproject: Path) -> set[str]:
+    """All apis revisions pinned by this package."""
     return {
         source["rev"]
         for source in _sources(pyproject).values()
-        if isinstance(source, dict) and source.get("git", "").endswith("/spec-kit.git")
+        if isinstance(source, dict) and source.get("git", "").endswith("/apis.git")
     }
 
 
