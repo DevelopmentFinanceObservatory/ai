@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from data_mcp.definitions.identity import (
     IdentityMismatch,
+    MalformedSpecId,
     canonicalize,
     spec_id_for,
     verify_read,
@@ -28,6 +29,22 @@ _IDENTITY: dict[str, object] = {
     "entities": {},
     "requested_window": {"kind": "all"},
 }
+
+# The "unbound" vector of dfo-apis `contract/identity-v2/vectors.json`: a
+# version 2 identity as posted and the spec_id apis issues for it, which
+# hashes its own projection of the identity, so the local hash differs.
+_V2_IDENTITY: dict[str, object] = {
+    "identity_version": 2,
+    "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue",
+        "slots": {"sector": None},
+    },
+    "family": "test-flow",
+    "window": {"kind": "all"},
+}
+_V2_SPEC_ID = "spec_07e139aef8531190261f70b3aa652f73"
 
 
 def test_canonicalize_is_stable_under_key_reordering() -> None:
@@ -98,3 +115,32 @@ def test_a_real_captured_envelope_round_trips_byte_exactly() -> None:
 
     assert canonical_bytes == canonicalize(captured["identity"])
     verify_read(canonical_bytes, captured["spec_id"])  # does not raise
+
+
+def test_a_version_2_identity_is_stored_under_the_spec_id_apis_issued() -> None:
+    assert spec_id_for(canonicalize(_V2_IDENTITY)) != _V2_SPEC_ID
+    canonical_bytes = verify_write(_V2_IDENTITY, _V2_SPEC_ID)
+    assert canonical_bytes == canonicalize(_V2_IDENTITY)
+    verify_read(canonical_bytes, _V2_SPEC_ID)  # does not raise
+
+
+@pytest.mark.parametrize(
+    "spec_id", ["spec_07E139AEF8531190261F70B3AA652F73", "spec_07e139", "cv_" + "0" * 32]
+)
+def test_a_version_2_identity_under_a_malformed_spec_id_is_refused(spec_id: str) -> None:
+    with pytest.raises(MalformedSpecId):
+        verify_write(_V2_IDENTITY, spec_id)
+    with pytest.raises(MalformedSpecId):
+        verify_read(canonicalize(_V2_IDENTITY), spec_id)
+
+
+@pytest.mark.parametrize("version", ["spec1", None, "2", 2.5, True])
+def test_any_other_identity_version_is_still_hashed_and_verified(version: object) -> None:
+    identity = {**_IDENTITY, "identity_version": version}
+    if version is None:
+        del identity["identity_version"]
+    canonical_bytes = verify_write(identity, spec_id_for(canonicalize(identity)))
+    with pytest.raises(IdentityMismatch):
+        verify_write(identity, _V2_SPEC_ID)
+    with pytest.raises(IdentityMismatch):
+        verify_read(canonical_bytes, _V2_SPEC_ID)

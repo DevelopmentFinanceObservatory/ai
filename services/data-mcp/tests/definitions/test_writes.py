@@ -15,6 +15,7 @@ from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.definitions.writes import (
     MAX_IDENTITY_BYTES,
+    EditNeedsServer,
     IdentityUnusable,
     caller_definition,
     put_definitions,
@@ -263,3 +264,29 @@ def test_a_current_price_unit_replaces_a_bound_unit_whole() -> None:
         "unit": {"state": "value", "request": {"currency": "USD", "prices": "current"}},
         "other": 1,
     }
+
+
+_V2_IDENTITY: dict[str, Any] = {
+    "identity_version": 2,
+    "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue",
+    },
+    "window": {"kind": "all"},
+}
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda: windowed_identity(
+            _V2_IDENTITY, {"kind": "range", "start_year": 2020, "end_year": 2022}
+        ),
+        lambda: unit_identity(_V2_IDENTITY, {"currency": "EUR", "prices": "current"}),
+    ],
+    ids=["window", "unit"],
+)
+def test_an_edit_of_a_version_2_identity_needs_the_server(edit: Any) -> None:
+    with pytest.raises(EditNeedsServer):
+        edit()

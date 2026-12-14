@@ -7,7 +7,8 @@ a write can only ever add the definition its spec_id names.
 `caller_definition` checks a definition this service did not read from
 Search itself, as the apis service's registry takes it, and `windowed_identity`
 computes an identity over other years and `unit_identity` one in another unit, each with
-the spec_id it hashes to.
+the spec_id it hashes to (`edited_spec_id`). An edit of a version 2 identity raises
+`EditNeedsServer`: apis hashes those under rules this service does not hold.
 """
 
 from __future__ import annotations
@@ -20,7 +21,12 @@ import rfc8785
 from fastmcp.tools import ToolResult
 
 from data_mcp.definitions.holder import get_store
-from data_mcp.definitions.identity import canonicalize, spec_id_for, verify_write
+from data_mcp.definitions.identity import (
+    canonicalize,
+    identity_version,
+    spec_id_for,
+    verify_write,
+)
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 
@@ -90,6 +96,31 @@ class IdentityUnusable(ValueError):  # noqa: N818 -- named for what it says of t
     be computed for it."""
 
 
+class EditNeedsServer(IdentityUnusable):
+    """An edit of a version 2 identity, whose spec_id only apis can compute.
+
+    A caller refuses it as it refuses any `IdentityUnusable`. The edit is
+    apis's to make, under the identity rules it holds.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("an edit of a version 2 identity needs Search to issue its spec_id")
+
+
+def edited_spec_id(edited: Mapping[str, Any]) -> str:
+    """The spec_id an edited identity hashes to, for a version 1 identity.
+
+    Every local edit of an identity (`windowed_identity`, `unit_identity`, and
+    the edits `harness.cards.units` makes) takes its spec_id here.
+
+    Raises:
+        EditNeedsServer: If `edited` is a version 2 identity.
+    """
+    if identity_version(edited) == 2:
+        raise EditNeedsServer
+    return spec_id_for(canonicalize(dict(edited)))
+
+
 def caller_definition(definition: Mapping[str, Any]) -> StoredDefinition:
     """A `{schema_version, spec_id, identity}` sidecar a caller handed in, checked as the apis service's registry takes it.
 
@@ -129,9 +160,12 @@ def windowed_identity(
     answers. A served identity is already in the identity core's normal form,
     and a range window of two whole years is too, so hashing it as it stands
     is hashing what apis hashes.
+
+    Raises:
+        EditNeedsServer: If `identity` is a version 2 identity.
     """
     windowed = {**identity, "requested_window": dict(window)}
-    return spec_id_for(canonicalize(windowed)), windowed
+    return edited_spec_id(windowed), windowed
 
 
 def unit_identity(
@@ -149,6 +183,7 @@ def unit_identity(
 
     Raises:
         ValueError: If `unit` is not in that form.
+        EditNeedsServer: If `identity` is a version 2 identity.
     """
     currency, prices, base_year = unit.get("currency"), unit.get("prices"), unit.get("base_year")
     if not isinstance(currency, str) or currency != currency.upper() or not currency:
@@ -168,4 +203,4 @@ def unit_identity(
         "unit": {"state": "value", "request": request},
     }
     edited = {**identity, "facets": facets}
-    return spec_id_for(canonicalize(edited)), edited
+    return edited_spec_id(edited), edited

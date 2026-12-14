@@ -12,7 +12,8 @@ scope's entries, when the reading holds scope choices: a resubmit of the
 compiled identity alone would answer a part with no scope choices. Otherwise
 it is the identity of the block the part was read from.
 
-A Search refusal comes back as a `UnitRefused` value.
+A Search refusal comes back as a `UnitRefused` value, as does a version 2
+identity, whose edit only Search can make (`data_mcp.definitions.writes.EditNeedsServer`).
 
 `scope_years` reads, the same way, the years a spec holds over other places
 than its Search block names, with the facets and window the card reads,
@@ -26,8 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import unit_identity
+from data_mcp.definitions.writes import EditNeedsServer, edited_spec_id, unit_identity
 
 from harness.cards.records.text import SearchReading
 from harness.cards.units.changes import years_held
@@ -120,9 +120,12 @@ async def resubmit_unit(
     try:
         spec_id, identity = unit_identity(base, unit)
     except ValueError as exc:
-        return UnitRefused(
-            code=None, reason=f"That unit is not one Search states: {exc}.", retryable=False
+        reason = (
+            f"Search cannot restate {label} in another unit."
+            if isinstance(exc, EditNeedsServer)
+            else f"That unit is not one Search states: {exc}."
         )
+        return UnitRefused(code=None, reason=reason, retryable=False)
     try:
         if not block:
             logger.info("unit read has no origin block, so it carries no search rows: %s", label)
@@ -172,13 +175,17 @@ async def scope_years(
     (`harness.cards.units.changes.years_identity`), and the years between with none,
     as Search states them (`resolve_definition`, read as
     `harness.cards.units.changes.years_held` reads a block): one Search read. `None`
-    when Search refuses, or states no years."""
+    when Search refuses, or states no years, or `identity` is a version 2
+    identity (`data_mcp.definitions.writes.EditNeedsServer`)."""
     scoped = dict(identity)
     try:
+        spec_id = edited_spec_id(scoped)
+    except EditNeedsServer:
+        logger.info("years over the card's places not read: a version 2 identity")
+        return None
+    try:
         # Read for its years alone; its block is never held.
-        part = await resolve_definition(
-            surface, spec_id=spec_id_for(canonicalize(scoped)), identity=scoped, named_by=None
-        )
+        part = await resolve_definition(surface, spec_id=spec_id, identity=scoped, named_by=None)
     except DefinitionNotResolvedError as exc:
         logger.info("years over the card's places not read: code=%s: %s", exc.code, exc)
         return None

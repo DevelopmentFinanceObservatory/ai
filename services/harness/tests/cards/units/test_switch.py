@@ -8,12 +8,14 @@ from typing import Any
 
 import pytest
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import unit_identity
+from data_mcp.definitions.writes import EditNeedsServer, unit_identity
 from data_mcp.search.scope import ScopeEntry
 from harness.cards.records.text import SearchReading
-from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit
+from harness.cards.units.series import Refused, resolve_series, series_identity
+from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.scope_choices import PartScope, ScopeDefinition
+from harness.wire.units import UnitChoice
 
 _RECORDED = json.loads(
     (
@@ -155,4 +157,70 @@ async def test_a_unit_outside_the_normal_form_is_refused_before_search_is_asked(
     )
 
     assert isinstance(result, UnitRefused)
+    assert search.posted == []
+
+
+# A version 2 identity (dfo-apis `contract/identity-v2/vectors.json`, "no-family"),
+# whose edits only Search can hash.
+_V2_IDENTITY: dict[str, Any] = {
+    "identity_version": 2,
+    "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue",
+    },
+    "window": {"kind": "all"},
+}
+_V2_BLOCK: dict[str, Any] = {
+    "spec_id": "spec_f4373f718b995841abf8dad2fb50ce97",
+    "definition": {"identity": _V2_IDENTITY},
+}
+
+
+async def test_a_version_2_part_is_refused_a_unit_before_search_is_asked() -> None:
+    search = _Search()
+
+    result = await resubmit_unit(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        reading=None,
+        block=_V2_BLOCK,
+        unit=_UNIT,
+        label="aid",
+    )
+
+    assert isinstance(result, UnitRefused)
+    assert result.retryable is False
+    assert search.posted == []
+
+
+async def test_a_version_2_series_is_refused_before_search_is_asked() -> None:
+    search = _Search()
+
+    result = await resolve_series(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        part=_V2_BLOCK["spec_id"],
+        part_block=_V2_BLOCK,
+        unit=UnitChoice.model_validate(_UNIT),
+        scope=None,
+    )
+
+    assert isinstance(result, Refused)
+    assert result.retryable is False
+    assert search.posted == []
+
+
+def test_a_version_2_series_bound_to_a_unit_facet_needs_the_server() -> None:
+    with pytest.raises(EditNeedsServer):
+        series_identity(_V2_IDENTITY, facets=None, unit={"state": "value", "ref": "USD"})
+
+
+async def test_the_years_of_a_version_2_identity_are_not_read_under_a_local_id() -> None:
+    search = _Search()
+
+    years = await scope_years(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        identity=_V2_IDENTITY,
+    )
+
+    assert years is None
     assert search.posted == []
