@@ -46,7 +46,7 @@ import os
 import re
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -71,7 +71,10 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRecipeInvalid,
     AnalysisRequest,
     AnalysisStoreDiverges,
+    Latest,
+    LocatedRoot,
     ResolvedRoot,
+    RootSource,
     SpecRoot,
 )
 from dfo_apis.datasets.analysis.runner.verification import AnchorRequest, run_anchor
@@ -87,6 +90,7 @@ from dfo_apis.datasets.doors.computed.derived import DerivedManifest
 from dfo_apis.datasets.doors.computed.recipe import _read_recipe, _read_replay
 from dfo_apis.datasets.doors.stored.files import selector_options
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
@@ -133,9 +137,10 @@ class _RenderedRoots(FakeRootSource):
         self,
         root: SpecRoot | DatasetRoot,
         *,
-        latest: bool,
+        latest: Latest,
         trace_id: str | None,
-        **planned: Any,
+        path_words: frozenset[str] | None = None,
+        codes: Mapping[str, Sequence[str]] | None = None,
     ) -> ResolvedRoot:
         if root.rendering.columns is None:
             columns = tuple(
@@ -143,9 +148,8 @@ class _RenderedRoots(FakeRootSource):
             )
             rendering = root.rendering.model_copy(update={"columns": columns})
             root = root.model_copy(update={"rendering": rendering})
-        # What the planner passes beside the root, such as `path_words` and `codes`, which
-        # each dfo-apis release may extend.
-        resolved = super().resolve(root, latest=latest, trace_id=trace_id, **planned)
+        # The recorded frame already reflects the caller's breakdown selection.
+        resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
         columns = tuple(root.rendering.columns or ())
         groupby = (
             root.rendering.groupby.model_dump(mode="json", exclude_none=True)
@@ -177,7 +181,7 @@ class _RenderedRoots(FakeRootSource):
             carried=_complete(read if read is not None else self.frames[pair]),
         )
 
-    def _roles(self, root: SpecRoot | DatasetRoot, *, latest: bool) -> tuple[str, ...]:
+    def _roles(self, root: SpecRoot | DatasetRoot, *, latest: Latest) -> tuple[str, ...]:
         """The columns of the frame `root` reads, as `FakeRootSource.resolve` picks its
         version, among which `with_default_enrichment` finds the frame's roles."""
         given = root.content_version if isinstance(root, DatasetRoot) else None
@@ -185,7 +189,7 @@ class _RenderedRoots(FakeRootSource):
         frame = self.frames.get((root.spec_id, version)) if version is not None else None
         return () if frame is None else tuple(frame.table.column_names)
 
-    def read(self, root: ResolvedRoot) -> Frame:
+    def read(self, root: LocatedRoot) -> Frame:
         if isinstance(root.source, tuple):
             key = (root.dataset.spec_id, root.dataset.content_version, root.source)
             if key in self.rendered:
@@ -223,7 +227,7 @@ def _read(entry: dict[str, Any], *, stores: Stores) -> dict[str, Any]:
         version_writer=stores.version_writer,
         artifact_store=stores.artifact_store,
         recipe_reader=stores.recipe_store,
-        facts_stamp=derived_facts_stamp(get_index()),
+        facts_stamp=derived_facts_stamp(serving_facts_stamp(get_index())),
         now=lambda: stores.now,
         frame1_max_bytes=DatasetsBuildSettings().frame1_decode_max_bytes,
     )
@@ -276,7 +280,7 @@ def _problem(exc: Exception) -> dict[str, Any]:
     return {"status": spec.status, "body": problem, "retry_after": None}
 
 
-def _answer(entry: dict[str, Any], *, source: FakeRootSource, stores: Stores) -> dict[str, Any]:
+def _answer(entry: dict[str, Any], *, source: RootSource, stores: Stores) -> dict[str, Any]:
     if entry.get("method") == "GET":
         return _read(entry, stores=stores)
     body = entry["body"]
