@@ -24,15 +24,15 @@ Everything past `upstream_trace` is what only the toolkit knows:
   is optional, since each verb's policy decides what it fills in (see
   `AppliedPolicy`).
 - `exclusions`: every row this result's verb narrowed away, and why
-  (`dfo_analysis_engine.artifact.Exclusion`). `()` when nothing was dropped.
+  (`dfo_analysis_engine.run.artifact.Exclusion`). `()` when nothing was dropped.
 - `steps`: the step record of this result's own operation
-  (`dfo_analysis_engine.steps.Step`), its inputs naming the frames it read.
+  (`dfo_analysis_engine.spec.steps.Step`), its inputs naming the frames it read.
   dfo-apis' analysis runner builds the step where its engine result meets
   its trace. No identity field reads it.
 - `time`: whether this result's `time_period` names a genuine single
-  observation (`dfo_analysis_engine.artifact.Observation`, the default) or stands
+  observation (`dfo_analysis_engine.run.artifact.Observation`, the default) or stands
   for a collapsed span of more than one real period
-  (`dfo_analysis_engine.artifact.Interval`).
+  (`dfo_analysis_engine.run.artifact.Interval`).
 - The identity fields: `op_spec_hash` (above), `content_version` (the
   toolkit's `ocv_` family, distinct from frame-grammar's `cv_`),
   `input_content_versions` (the `cv_` content versions `content_version` was
@@ -45,9 +45,9 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from common.materialisation.trace_codec import register_trace_codec
-from dfo_analysis_engine.artifact import Exclusion, Observation, Time
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
-from dfo_analysis_engine.steps import Step
+from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.run.artifact import Exclusion, Observation, Time
+from dfo_analysis_engine.spec.steps import Step
 from pydantic import BaseModel, ConfigDict, Field
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PATTERN, TOOLKIT_CONTENT_VERSION_PATTERN
@@ -90,7 +90,7 @@ class AppliedPolicy(BaseModel):
     populates, the policy extends to real null cells without a shape change.
 
     `resolved_unit` and `resolved_facets` carry what
-    `dfo_analysis_engine.engine.common.resolve_unit_and_facets` decided before
+    `dfo_analysis_engine.kernel.common.resolve_unit_and_facets` decided before
     computing. `resolved_unit` is the single unit the result was computed over
     (`None` when the input frame carried no `unit`; a converted unit as its
     request object, `units.unit_json`). `resolved_facets` is `axis -> ref` for

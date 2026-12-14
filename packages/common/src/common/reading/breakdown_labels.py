@@ -6,7 +6,7 @@ as its label with the dcid after it, so a reader still holds the value a selecti
 filter binds, and a label cell as it is. A caller may also name the frame's place and
 party role columns (`entity_columns`, picked out by `entity_role_columns`: the roles a
 spec identity places on the place or a flow axis,
-`dfo_analysis_engine.place_type.IDENTITY_KEY_AXES`); text shows such a cell as the
+`dfo_analysis_engine.vocabulary.place_type.IDENTITY_KEY_AXES`); text shows such a cell as the
 node's name with the dcid after it (`Ukraine (country/UKR)`).
 
 `label_cells` reads the dcid cells through `POST /api/graph/nodes`, in batches of
@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx2
-from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
+from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 
 from common.apis.auth import ApisAuthError
 from common.apis.dcid import bare_dcid, has_dot_segment, is_dcid

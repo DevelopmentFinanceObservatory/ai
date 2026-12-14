@@ -50,9 +50,9 @@ from common.reading.figures import (
 from common.reading.figures import printed as printed_figure
 from common.reading.lists import joined
 from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
-from dfo_analysis_engine.artifact import Exclusion, Interval, Time
-from dfo_analysis_engine.place_type import party_roles_on
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
+from dfo_analysis_engine.run.artifact import Exclusion, Interval, Time
+from dfo_analysis_engine.vocabulary.place_type import party_roles_on
+from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from dfo_client_contract.analysis_summary import LIST_CAP, NAMED_CAP
 from dfo_frame_grammar.grammar import UnitCell
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -208,7 +208,7 @@ def cell_name(column: str, value: str) -> str:
 
 
 # Follows a rank key pair whose party the frame's `{role}_party_class` column marks
-# `private`, a member or a whole total alike (`dfo_analysis_engine.engine.common.private_parties`).
+# `private`, a member or a whole total alike (`dfo_analysis_engine.kernel.common.private_parties`).
 PRIVATE_TAG = " (private)"
 
 
@@ -582,7 +582,7 @@ def _exclusion_sentence(
 ) -> str:
     """One reason's sentence: how many distinct `entities` it names, in their role's
     nouns, else how many `rows`, and why. `truncated` entities are the first
-    `dfo_analysis_engine.artifact.ENTITY_CAP` of a role's, so their count reads as a floor
+    `dfo_analysis_engine.run.artifact.ENTITY_CAP` of a role's, so their count reads as a floor
     ("At least 20 residuals")."""
     roles = {role for role, _ in entities}
     role = next(iter(roles)) if len(roles) == 1 else None

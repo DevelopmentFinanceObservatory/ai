@@ -23,7 +23,7 @@ from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 
 from ..support.party_frames import OFFICIAL, provider_frame
-from ..support.runner_replay import ReplayedRunner, frame_digest
+from ..support.runner_replay import ReplayedRunner, _held_root, frame_digest
 
 _GDP = "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _PLACE_TYPE = "observationAbout_type"
@@ -104,6 +104,24 @@ async def _fetch(store: InMemoryMaterialisationStore, *, recorded: bool = True) 
         await store.put(held, frame=frame, trace=_trace(held), writer="test")
         await store.put_mint_record(MintRecord(frame=held, dataset=dataset, options=_FETCHED))
     return held.model_dump()
+
+
+async def test_recording_resolves_default_columns_before_selecting_a_mint(
+    store: _RecordingStore,
+) -> None:
+    dataset = FrameRef(spec_id="spec_" + "1" * 32, content_version="cv_" + "2" * 32)
+    sibling = FrameRef(spec_id=dataset.spec_id, content_version="cv_" + "3" * 32)
+    typed = _gdp()
+    table = typed.table.drop([_PLACE_TYPE])
+    plain = Frame.from_table(columns=tuple(table.column_names), table=table)
+    await store.put(dataset, frame=plain, trace=_trace(dataset), writer="test")
+    await store.put_mint_record(MintRecord(frame=dataset, dataset=dataset, options={}))
+    with pytest.raises(ValueError, match="Missing recorded rendering"):
+        await _held_root(dataset, {})
+    await store.put(sibling, frame=typed, trace=_trace(sibling), writer="test")
+    await store.put_mint_record(MintRecord(frame=sibling, dataset=dataset, options=_FETCHED))
+    assert await _held_root(dataset, {}) is typed
+    assert await _held_root(dataset, {"columns": []}) is plain
 
 
 def _ids(result: ToolResult) -> tuple[str, str]:
@@ -189,7 +207,9 @@ async def test_a_call_over_a_frame_and_a_frame_computed_from_it_reads_one_root(
     own root names them alike, so dfo-apis reads one root and stores the share under
     the replay key the call names."""
     frame = provider_frame(
-        {"France": (OFFICIAL, 100.0), "Germany": (OFFICIAL, 300.0)}, years=("2021", "2022")
+        {"France": (OFFICIAL, 100.0), "Germany": (OFFICIAL, 300.0)},
+        years=("2021", "2022"),
+        recipient_cells=True,
     )
     digest = frame_digest(frame)
     dataset = FrameRef(spec_id=f"spec_{digest}", content_version=f"cv_{digest}")

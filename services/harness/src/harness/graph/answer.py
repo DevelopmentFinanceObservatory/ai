@@ -28,13 +28,13 @@ from common.reading.held_note import held_lines
 from common.reading.lists import joined
 from common.reading.period_note import period_note
 from common.reading.periods import period_year
-from dfo_analysis_engine.place_type import (
+from dfo_analysis_engine.spec.rolling import flat_populations
+from dfo_analysis_engine.vocabulary.place_type import (
     FLOW_ROLE_COLUMNS,
     IDENTITY_KEY_AXES,
     PARTY_ROLES,
     enrichment_role,
 )
-from dfo_analysis_engine.rolling import flat_populations
 
 from harness.agents.host.events import StepSettled
 from harness.cards.frames.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
@@ -804,7 +804,7 @@ def _members_answer(
 def _group_column(group: ResolvedGroup, role_keys: Sequence[str] | None) -> str | None:
     """The column of a retrieval frame carrying `role_keys` that `group` sits on.
 
-    On a flow side (`dfo_analysis_engine.place_type.FLOW_ROLE_COLUMNS`), the frame's one
+    On a flow side (`dfo_analysis_engine.vocabulary.place_type.FLOW_ROLE_COLUMNS`), the frame's one
     party role column on that axis (`PARTY_ROLES`): `financingProvider` on
     the CRS's origin side, `financingExtender` on IATI's. On any other role,
     the frame's one role column besides its type and kind columns. `None`

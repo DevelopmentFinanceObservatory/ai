@@ -14,7 +14,7 @@ import pytest
 from analysis_mcp.summary.result import VerbResult
 from common.reading.period_note import period_note
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
-from dfo_analysis_engine.artifact import Observation
+from dfo_analysis_engine.run.artifact import Observation
 from evals.studio import checks
 from google.genai import types
 from harness.agents.host.events import AgentStatus, PlannerStarted, StepProgress, StepSettled

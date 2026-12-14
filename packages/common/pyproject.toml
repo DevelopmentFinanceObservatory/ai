@@ -9,8 +9,7 @@ dependencies = [
     "dfo-spec-kit-frame-grammar",
     # dfo-apis' analysis engine: `common` imports its `rolling` and
     # `place_type`.
-    # Its spec-kit sources pin the services' spec-kit rev, or `uv lock` refuses
-    # the two URLs.
+    # The engine and the services pin the same apis revision for all contract packages.
     "dfo-analysis-engine",
     "fastmcp>=4.2.6,<5",
     "pydantic-settings>=2.0",
@@ -73,5 +72,5 @@ dev = [
 
 [tool.uv.sources]
 testkit = { workspace = true }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "d8ffbc5b5a15afa349a2b832b81fe7ff09fe51a8", subdirectory = "python/frame-grammar" }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "1d232cea2b3a28582bbbe9dae5f9cc6bac9e7b20", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "d5e4678d695f47e3d59117e957c25ca27cabc1a3", subdirectory = "packages/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "d5e4678d695f47e3d59117e957c25ca27cabc1a3", subdirectory = "packages/dfo-analysis-engine" }

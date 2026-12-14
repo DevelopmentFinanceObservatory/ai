@@ -6,7 +6,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import StrEnum
 
 from common.canonical import canonical_digest
-from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS
+from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 
 from harness.plan.search.groups import (
     identity,

@@ -50,8 +50,9 @@ from common.moves.rules import (
 )
 from common.service.call_limit import CallDeadline
 from common.service.logging import JSON_FIELDS
-from dfo_analysis_engine import calls as engine_calls
-from dfo_analysis_engine.place_type import TYPED_ROLES
+from dfo_analysis_engine.run import calls as engine_calls
+from dfo_analysis_engine.run import checked_calls
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES
 from dfo_frame_grammar import Frame
 
 SPEC = FrameRef(
@@ -556,7 +557,7 @@ def test_a_series_from_zero_is_stated_an_absolute_growth_the_engine_runs() -> No
         for year, value in zip(("2021", "2022", "2023", "2024"), values, strict=True)
     ]
     frame = Frame.build(role_keys=["financingRecipient"], rows=rows)
-    stated = engine_calls.move_facts(
+    stated = checked_calls.move_facts(
         frame, partial_periods=["2024"], dimensionless=False, additive_across_entities=True
     )
     facts = FrameFacts(
@@ -580,7 +581,7 @@ def test_a_series_from_zero_is_stated_an_absolute_growth_the_engine_runs() -> No
     }
     op_spec = engine_calls.build_op_spec({"verb": "growth", **arguments})
     admitted = engine_calls.admit(frame, content_version=SPEC.content_version)
-    result = engine_calls.call_verb(op_spec, {"frame_ref": admitted})
+    result = checked_calls.call_verb(op_spec, {"frame_ref": admitted})
     kenya = [
         row for row in result.frame.table.to_pylist() if row["financingRecipient"] == "dcid:KEN"
     ]

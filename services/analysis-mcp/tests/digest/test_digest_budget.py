@@ -179,9 +179,6 @@ def _listed_warnings(case) -> tuple[str, ...]:
     return _stated_warnings(case)
 
 
-_WARNED = [case for case in _ALL_CASES if _stated_warnings(case)]
-
-
 def _listed_under_warnings(digest: str) -> tuple[str, ...]:
     """The lines a digest lists under its `warnings:` heading, read off the page."""
     lines = digest.splitlines()
@@ -191,7 +188,7 @@ def _listed_under_warnings(digest: str) -> tuple[str, ...]:
     return tuple(line.removeprefix("  - ") for line in listed if line.startswith("  - "))
 
 
-@pytest.mark.parametrize("case", _WARNED, ids=[case.id for case in _WARNED])
+@pytest.mark.parametrize("case", _ALL_CASES, ids=[case.id for case in _ALL_CASES])
 def test_the_stated_caveats_are_the_lines_a_digest_lists_under_warnings(case) -> None:
     """A run_steps step line carries the caveats its digest lists, which the analysis
     runner sends in `_meta` from `stating_caveats`."""

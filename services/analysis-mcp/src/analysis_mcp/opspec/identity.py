@@ -34,8 +34,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from itertools import pairwise
 from typing import Any
 
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
-from dfo_analysis_engine.hashed_fields import revision_content
+from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.spec.hashed_fields import revision_content
 from dfo_spec_kit.identity import canonicalize
 
 from analysis_mcp.opspec.models import (

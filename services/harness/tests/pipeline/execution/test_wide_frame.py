@@ -2099,15 +2099,20 @@ _WITHOUT_TOTALS_CONTENT_VERSION = "cv_" + "7" * 32
 def _donors_frame(*, without_totals: bool) -> Frame:
     """Every donor's yearly aid to Kenya since 2000, each with its kind, less the donors
     that total others when `without_totals`."""
-    provider_kind = f"{PROVIDER}_party_kind"
+    fields = [f"{role}_{field}" for role in (PROVIDER, RECIPIENT) for field in KIND_COLUMNS]
     return Frame.build(
-        role_keys=[PROVIDER, RECIPIENT, provider_kind],
+        role_keys=[PROVIDER, RECIPIENT, *fields],
         rows=[
             {
                 "stat_var": "dcid:Oda",
                 PROVIDER: donor,
                 RECIPIENT: KENYA.ref,
-                provider_kind: kind,
+                f"{PROVIDER}_party_kind": kind,
+                f"{PROVIDER}_party_class": "residual" if kind == "residual" else "official",
+                f"{PROVIDER}_party_whole": "false",
+                f"{RECIPIENT}_party_kind": "party",
+                f"{RECIPIENT}_party_class": "official",
+                f"{RECIPIENT}_party_whole": "false",
                 "time_period": str(year),
                 "value": value,
                 "unit": "usd",

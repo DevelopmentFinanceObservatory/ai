@@ -44,7 +44,7 @@ from data_mcp.search.tool import SearchContext
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.upstream.errors import UpstreamError
-from dfo_analysis_engine.place_type import (
+from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     class_column,
     kind_column,

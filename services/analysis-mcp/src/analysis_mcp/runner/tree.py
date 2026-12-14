@@ -64,7 +64,7 @@ later call naming the frame pair reads the same root as the call that named it.
 `place_level` puts a `filter` step keeping the places at that level under the
 verb, on each input, so the call computes the tree an explicit `filter` call and
 the verb over its result would, and gets its ids. The step's predicate reads the
-`{role}_type` column of the first typed role (`dfo_analysis_engine.place_type.TYPED_ROLES`)
+`{role}_type` column of the first typed role (`dfo_analysis_engine.vocabulary.place_type.TYPED_ROLES`)
 the side keys by (`_place_role`), a rank's `partition_by` after its `rank_by`
 (`_side_keys`), else of `observationAbout`, the one place role
 whose mixed levels refuse `place_levels_mixed`. A frame without that column
@@ -100,7 +100,12 @@ from common.materialisation.records.mint_record import MintRecord, read_mint_rec
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.materialisation.rendering import root_rendering, write_mint_record
 from common.materialisation.stores.holder import get_store
-from dfo_analysis_engine.place_type import PLACE_ROLE, TYPED_ROLES, PlaceLevel, type_column
+from dfo_analysis_engine.vocabulary.place_type import (
+    PLACE_ROLE,
+    TYPED_ROLES,
+    PlaceLevel,
+    type_column,
+)
 from pydantic import ValidationError
 
 from analysis_mcp.errors.refusal import ToolRefusal

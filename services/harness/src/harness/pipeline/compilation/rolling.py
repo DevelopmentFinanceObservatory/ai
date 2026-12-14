@@ -29,7 +29,7 @@ literals rewritten from the period, and the key. `rolling_bounds` lists those
 literals.
 
 `group_populations` builds each group's population from the arguments the
-compiler wrote (`dfo_analysis_engine.rolling.anchor_populations`): one entry for each chain
+compiler wrote (`dfo_analysis_engine.spec.rolling.anchor_populations`): one entry for each chain
 from a terminal step down to a retrieval that passes through a rolling step,
 narrowed by the filters and entity bindings on the way and by the entities the
 retrieval's requirement names. Every rolling step of one group carries the same
@@ -47,7 +47,7 @@ from typing import Any
 
 from analysis_mcp.opspec.models import PairingInvalidError
 from analysis_mcp.runner.verbs import ArgumentsUnboundError, op_spec_of
-from dfo_analysis_engine.rolling import anchor_populations, canonical_populations
+from dfo_analysis_engine.spec.rolling import anchor_populations, canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from pydantic import JsonValue, ValidationError
 
@@ -302,9 +302,9 @@ def group_populations(
         refused: The steps whose arguments an issue already refuses.
 
     Raises:
-        dfo_analysis_engine.rolling.PopulationEmptyError: The bindings on one chain keep no
+        dfo_analysis_engine.spec.rolling.PopulationEmptyError: The bindings on one chain keep no
             series of a retrieval.
-        dfo_analysis_engine.rolling.PopulationLevelColumnMissingError: A place-level filter
+        dfo_analysis_engine.spec.rolling.PopulationLevelColumnMissingError: A place-level filter
             reads a retrieval that carries no place types.
         OpSpecUnbuiltError: The arguments of a step outside `refused` on a chain form
             no op-spec, its `on` included, naming that step.

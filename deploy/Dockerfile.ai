@@ -53,7 +53,7 @@ COPY services/presentation-mcp/pyproject.toml services/presentation-mcp/pyprojec
 # this keeps the slow dependency layer cacheable across source-only
 # changes.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-workspace --package harness
+    uv sync --locked --no-dev --no-install-workspace --package harness
 
 COPY packages/common/src packages/common/src
 COPY services/harness/src services/harness/src
@@ -68,7 +68,7 @@ COPY services/presentation-mcp/src services/presentation-mcp/src
 # source) would leave `import harness` (and the in-process MCP packages)
 # broken at runtime.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable --package harness
+    uv sync --locked --no-dev --no-editable --package harness
 
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
 
