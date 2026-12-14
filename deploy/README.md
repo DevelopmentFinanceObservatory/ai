@@ -101,10 +101,9 @@ sized for one instance and are described in `services/harness/README.md`.
 nothing outside the process holds. Studio calls data-mcp, analysis-mcp and
 presentation-mcp in process and needs no token.
 
-The workspace's git dependencies are the `dfo-spec-kit` packages from the public
-`DevelopmentFinanceObservatory/spec-kit` repo and `dfo-analysis-engine`
-(`packages/dfo-analysis-engine`) from the public
-`DevelopmentFinanceObservatory/apis` repo, so `ci.yml`, `build-deploy.yml`, and
+The workspace pins the `dfo-spec-kit` packages and `dfo-analysis-engine` to
+one revision of the public `DevelopmentFinanceObservatory/apis` repository.
+`ci.yml`, `build-deploy.yml`, and
 `deploy/Dockerfile.ai` need no token to install them. `apis` must stay public
 for those builds to stay tokenless.
 

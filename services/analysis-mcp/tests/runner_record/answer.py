@@ -8,7 +8,7 @@ the answers: each request runs through `datasets_api.analysis.run_analysis` or
 over one set of stores, so a derived root finds the recipe of the call that
 returned it. A refusal or a pending root is the analysis door's own body.
 
-A root's frame is recorded under its pair and the columns it is read with, and a
+A root's frame is recorded under its pair and full rendering, and a
 root read with columns, a groupby or the party-totals cut is the read
 `analysis_roots` makes: the recorded frame, and a mint record naming the frame
 pair those columns, that groupby and that cut give (`analysis_roots.frame_ref_for`,
@@ -62,11 +62,12 @@ from dfo_apis.datasets.analysis.derived import (
     render_derived_file,
     root_rendering,
 )
-from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot
+from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot, RootRendering, mint_options
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
 from dfo_apis.datasets.analysis.runner.answers import run_analysis
 from dfo_apis.datasets.analysis.runner.computing import derived_facts_stamp
 from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisBounds,
     AnalysisPending,
     AnalysisRecipeInvalid,
     AnalysisRequest,
@@ -111,23 +112,21 @@ _REPLAY = re.compile(r"/api/datasets/recipes/replays/(rpk_\w+)")
 _SITE = PublicSiteSettings(public_site_url="https://dfo.test")
 
 
-type _Rendered = tuple[str, str, tuple[str, ...]]
+# Fixtures exercise the deployed default. Selected-code sums need contributor data.
+_BOUNDS = AnalysisBounds(sum_selected_codes=False)
+type _Rendered = tuple[str, str, str]
 
 
 class _RenderedRoots(FakeRootSource):
-    """`FakeRootSource` over frames by pair and by the columns each is read with."""
+    """`FakeRootSource` over frames by pair and canonical mint options."""
 
     def __init__(self, *, rendered: Mapping[_Rendered, Frame], stores: Stores) -> None:
         frames = {(spec_id, version): frame for (spec_id, version, _), frame in rendered.items()}
-        # A typed sibling can arrive last when the recording runs in parallel.
-        # Plain reads must still use the frame without enrichment columns.
-        frames.update(
-            {
-                (sid, version): frame
-                for (sid, version, columns), frame in rendered.items()
-                if not columns
-            }
-        )
+        # Infer default enrichment from the ungrouped frame, regardless of record order.
+        plain = mint_options(RootRendering(columns=()))
+        for (sid, version, options), frame in rendered.items():
+            if json.loads(options) == plain:
+                frames[sid, version] = frame
         # A Spec root reads the version its frame is recorded under: each key is a pair.
         newest = dict(frames.keys())
         super().__init__(frames=frames, newest=newest, recipes=stores.recipe_store)
@@ -162,11 +161,14 @@ class _RenderedRoots(FakeRootSource):
         )
         dataset = resolved.dataset
         pair = (dataset.spec_id, dataset.content_version)
-        read = self._recorded_frame(*pair, columns)
         options = resolved.record["options"]
+        key = (*pair, json.dumps(options, sort_keys=True))
+        if key not in self.rendered:
+            raise ValueError(f"Missing recorded rendering for {dataset} {options}")
+        read = self.rendered[key]
         cut = options.get("without_party_totals") is True
         if not columns and groupby is None and not cut:
-            return replace(resolved, carried=_complete(read))
+            return replace(resolved, source=read, rows=read.num_rows, carried=_complete(read))
         frame = frame_ref_for(
             spec_id=dataset.spec_id,
             content_version=dataset.content_version,
@@ -181,7 +183,8 @@ class _RenderedRoots(FakeRootSource):
             frame=frame,
             record=record,
             rendering=root_rendering(options),
-            source=columns,
+            source=read,
+            rows=read.num_rows,
             carried=_complete(read),
         )
 
@@ -193,34 +196,32 @@ class _RenderedRoots(FakeRootSource):
         frame = self.frames.get((root.spec_id, version)) if version is not None else None
         return () if frame is None else tuple(frame.table.column_names)
 
-    def _recorded_frame(self, spec_id: str, version: str, columns: tuple[str, ...]) -> Frame:
-        key = (spec_id, version, columns)
-        if key not in self.rendered:
-            raise ValueError(
-                f"Missing recorded rendering for {spec_id} {version} columns={columns}"
-            )
-        return self.rendered[key]
-
     def read(self, root: LocatedRoot) -> Frame:
-        if isinstance(root.source, tuple):
-            self.reads += 1
-            return self._recorded_frame(
-                root.dataset.spec_id, root.dataset.content_version, root.source
-            )
-        return super().read(root)
+        if not isinstance(root.source, Frame):
+            raise ValueError(f"Missing recorded rendering for {root.dataset}")
+        self.reads += 1
+        return root.source
 
 
 def _complete(frame: Frame) -> CarriedFacts:
     """The facts a root reading `frame` carries: complete through its last period, as a
     version serving no partly reported or projected year states it."""
-    periods = frame.table.column(TIME_PERIOD_COLUMN).unique().to_pylist()
+    periods: list[str] = []
+    for period in frame.table.column(TIME_PERIOD_COLUMN).unique().to_pylist():
+        if not isinstance(period, str):
+            raise ValueError(f"Invalid recorded time period {period!r}")
+        periods.append(period)
     return CarriedFacts(complete_through=period_facts(periods, ()).complete_through)
 
 
-def _rendered_key(recorded: str) -> _Rendered:
-    """A recorded frame's key, `<spec_id> <content_version> <columns JSON>`."""
-    spec_id, content_version, *columns = recorded.split(" ", 2)
-    return spec_id, content_version, tuple(sorted(set(json.loads(columns[0])))) if columns else ()
+def _rendered_key(recorded: str, frame: Frame) -> _Rendered:
+    """Normalise the recorded rendering with the same rules as the pinned API."""
+    spec_id, version, raw = recorded.split(" ", 2)
+    rendering = RootRendering.model_validate_json(raw)
+    if rendering.columns is None:
+        columns = tuple(with_default_enrichment(None, roles=frame.table.column_names) or ())
+        rendering = rendering.model_copy(update={"columns": columns})
+    return spec_id, version, json.dumps(mint_options(rendering), sort_keys=True)
 
 
 def _door_answer(outcome: Any) -> dict[str, Any]:
@@ -298,7 +299,9 @@ def _answer(entry: dict[str, Any], *, source: RootSource, stores: Stores) -> dic
     body = entry["body"]
     try:
         if entry["path"].endswith("/anchor"):
-            anchor, roots = run_anchor(AnchorRequest.model_validate(body), source=source)
+            anchor, roots = run_anchor(
+                AnchorRequest.model_validate(body), source=source, bounds=_BOUNDS
+            )
             answer = AnchorAnswer(
                 period=anchor.period,
                 rule=anchor.rule,
@@ -310,7 +313,7 @@ def _answer(entry: dict[str, Any], *, source: RootSource, stores: Stores) -> dic
             ).model_dump(mode="json")
         else:
             request = AnalysisRequest.model_validate(body)
-            result = run_analysis(request, source=source, stores=stores.analysis())
+            result = run_analysis(request, source=source, stores=stores.analysis(), bounds=_BOUNDS)
             answer = AnalysisReady.model_validate(result.body()).model_dump(mode="json")
     except AnalysisPending as pending:
         return _door_answer(pending_response(pending))
@@ -335,11 +338,14 @@ def main() -> None:
 
 def _answer_all() -> None:
     requests = json.loads(Path(sys.argv[1]).read_text())
-    rendered = {
-        _rendered_key(recorded): read_canonical_frame(base64.b64decode(data))
-        for entry in requests.values()
-        for recorded, data in entry["frames"].items()
-    }
+    rendered: dict[_Rendered, Frame] = {}
+    for entry in requests.values():
+        for recorded, data in entry["frames"].items():
+            frame = read_canonical_frame(base64.b64decode(data))
+            key = _rendered_key(recorded, frame)
+            if key in rendered and not rendered[key].table.equals(frame.table):
+                raise ValueError(f"Conflicting recorded frames for {key}")
+            rendered[key] = frame
     stores = Stores()
     source = _RenderedRoots(rendered=rendered, stores=stores)
     # A GET reads what the calls stored, so it is answered after every call.

@@ -1278,10 +1278,10 @@ def _paired_call() -> Awaitable[Any]:
 
 
 @pytest.mark.parametrize(
-    ("summary", "facts", "call", "opening", "line"),
+    ("get_summary", "facts", "call", "opening", "line"),
     [
         (
-            _FULL_RANK,
+            lambda: _FULL_RANK,
             _rank_per_period_facts,
             _rank_call,
             "Ranked in each of 3 periods, 2019 to 2021. The latest, 2021:",
@@ -1291,7 +1291,7 @@ def _paired_call() -> Awaitable[Any]:
             ),
         ),
         (
-            bound_summary(_FULL_RANK),
+            lambda: bound_summary(_FULL_RANK),
             _rank_per_period_facts,
             _rank_call,
             "Ranked in each of 3 periods, 2019 to 2021. The latest, 2021:",
@@ -1301,7 +1301,7 @@ def _paired_call() -> Awaitable[Any]:
             ),
         ),
         (
-            recorded_summary("compare", members=2),
+            lambda: recorded_summary("compare", members=2),
             _donor_compare_facts,
             _paired_call,
             "recipient by recipient, 2021 to 2022: 2 recipients paired.",
@@ -1311,7 +1311,7 @@ def _paired_call() -> Awaitable[Any]:
             ),
         ),
         (
-            recorded_summary("compare", members=40),
+            lambda: recorded_summary("compare", members=40),
             _wide_compare_facts,
             _paired_call,
             "recipient by recipient, 2011 to 2022: 40 recipients paired.",
@@ -1325,7 +1325,7 @@ def _paired_call() -> Awaitable[Any]:
 )
 async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
     store: InMemoryMaterialisationStore,
-    summary: dict[str, Any],
+    get_summary: Callable[[], dict[str, Any]],
     facts: Callable[[], dict[str, Any]],
     call: Callable[[], Awaitable[Any]],
     opening: str,
@@ -1337,6 +1337,7 @@ async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
     Its values are rank positions, so the engine refuses the rank and states an absolute
     growth. A paired result of 4 cells counts its 2 members; one of 480 shows `LIST_CAP`
     cells and counts none."""
+    summary = get_summary()
     _install(
         httpx2.Response(
             200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts()}}

@@ -9,8 +9,7 @@ dependencies = [
     "dfo-spec-kit-frame-grammar",
     # dfo-apis' analysis engine: `common` imports its `rolling` and
     # `place_type`.
-    # Its spec-kit sources pin the services' spec-kit rev, or `uv lock` refuses
-    # the two URLs.
+    # The engine and the services pin the same apis revision for all contract packages.
     "dfo-analysis-engine",
     "fastmcp>=4.2.6,<5",
     "pydantic-settings>=2.0",

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
@@ -23,6 +24,7 @@ from common.materialisation.frame_codec import frame_to_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import DATASETS_PREFIX, GATED_PREFIXES, UpstreamClient
+from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 
 PRINCIPAL = "datasets-principal-7f3a"
@@ -110,6 +112,9 @@ def _recorded_identities(node: object) -> Iterator[tuple[str, ...]]:
 def _runner_execution_identity() -> dict[str, str]:
     """The execution identity of the runner `fixtures/runner_replies.json` was
     recorded from. Every reply must name the same one."""
+    if os.getenv("RUNNER_RECORD_PACKAGE") == "harness":
+        # Before the first answer there is no recorded identity to read.
+        return vars(current_execution_identity()).copy()
     identities = set(_recorded_identities(json.loads(_RUNNER_REPLIES.read_text())))
     assert len(identities) == 1, f"{_RUNNER_REPLIES.name} names {sorted(identities)}"
     (identity,) = identities
