@@ -52,6 +52,7 @@ from itertools import chain
 from typing import Annotated, Any, NamedTuple, cast
 
 from common.reading.lists import joined
+from data_mcp.definitions.writes import IdentityUnusable
 from data_mcp.settings import settings as data_mcp_settings
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
@@ -2019,7 +2020,6 @@ def _window_pins(
                 pin,
             )
             continue
-        pinning[requirement.id] = pin
         include = licensed_include(
             requirement, plan, include_block(pin, blocks=shown, copies=copies)
         )
@@ -2028,9 +2028,21 @@ def _window_pins(
         else:
             window = period_window(requirement.period, include=include)
         if recorded.identity.get("requested_window") == window:
+            pinning[requirement.id] = pin
             retrieved[requirement.id] = pin
             continue
-        copy = windowed_pin(pin, recorded, window)
+        try:
+            copy = windowed_pin(pin, recorded, window)
+        except IdentityUnusable as exc:
+            # A version 2 identity is windowed by Search, so it has no copy
+            # here: it is refused as a pin with no identity on record.
+            if requirement.period_end_open:
+                raise _no_source_on_record(requirement.id, pin, cause=str(exc)) from exc
+            logger.debug(
+                "pin not windowed, identity unusable: requirement=%s pin=%s", requirement.id, pin
+            )
+            continue
+        pinning[requirement.id] = pin
         retrieved[requirement.id] = copy.spec_id
         # A copy that is a dataset on record is that dataset, not a copy.
         if copy.spec_id not in shown:

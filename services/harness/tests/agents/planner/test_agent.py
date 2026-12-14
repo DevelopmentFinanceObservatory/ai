@@ -3259,6 +3259,73 @@ def _propose_pinned(
     )
 
 
+_AID_V2_IDENTITY: dict[str, Any] = {"identity_version": 2, "window": {"kind": "all"}}
+_AID_V2_SPEC = "spec_" + "ab" * 16
+
+
+@pytest.fixture
+def aid_v2_on_record() -> Iterator[None]:
+    """A version 2 identity on record, which only Search can window."""
+    recorded = {_AID_V2_SPEC: RecordedIdentity(identity=_AID_V2_IDENTITY)}
+    token = current_recorded_identity.set(recorded.get)
+    yield
+    current_recorded_identity.reset(token)
+
+
+@pytest.mark.usefixtures("aid_v2_on_record")
+def test_a_version_2_pin_keeps_its_own_window_where_the_plan_period_asks_for_a_copy(
+    pinning_decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+) -> None:
+    """A version 2 pin has no local copy over the plan's period: the proposal is
+    taken with the pin as stated, as for a pin with no identity on record."""
+    tools = planner_tools()
+    ctx = _FakeToolContext()
+
+    result = _propose_pinned(
+        tools,
+        ctx,
+        pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT),
+        [requirement(source_spec_id=_AID_V2_SPEC, period=Period(start=2024, end=2024))],
+    )
+
+    assert result["outcome"] == Outcome.OK.value, result
+    assert _source_pin(load_plan(ctx.state)) == _AID_V2_SPEC
+    assert WINDOWED_PINS_SLOT.read(ctx.state) == {}
+
+
+@pytest.mark.usefixtures("aid_v2_on_record")
+def test_a_version_2_pin_of_a_period_with_no_end_year_is_refused_as_having_no_identity(
+    pinning_decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+) -> None:
+    tools = planner_tools()
+    ctx = _FakeToolContext()
+    dataset = requirement(source_spec_id=_AID_V2_SPEC, period_end_open=True)
+
+    result = _propose_pinned(
+        tools,
+        ctx,
+        pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT),
+        [
+            dataset.model_dump(mode="json"),
+            _growth_as_written(dataset, start=2015, rolling=_ROLLS_AT_ITS_END),
+        ],
+    )
+
+    assert _rolling_issue(result) == (
+        "rolling_needs_open_period",
+        "no_source_on_record",
+        [dataset.id],
+    )
+
+
+async def test_a_first_year_read_of_a_version_2_identity_is_not_served() -> None:
+    """Search issues a version 2 identity's unwindowed copy, so the read makes no call."""
+    async with asyncio.timeout(1.0):
+        assert await read_full_history(_SilentSurface(), _AID_V2_IDENTITY) is None
+
+
 @pytest.mark.usefixtures("aid_on_record")
 def test_a_recorded_pin_over_two_periods_is_copied_over_each(
     pinning_decision: Callable[..., Decision],

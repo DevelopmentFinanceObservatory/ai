@@ -1700,6 +1700,51 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     assert source_from_spec_block(block).resolved_sources == searched.sources[0].resolved_sources
 
 
+async def test_a_version_2_source_is_not_resolved_again_over_licensed_years(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+) -> None:
+    """Search windows a version 2 identity, so a source of one stays as Search
+    answered it, with no second resolve."""
+    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
+    years = {"kind": "range", "start_year": 2015, "end_year": 2025}
+    part = {
+        "status": "definite",
+        "spec": _over({**years, "include": ["partial"]}, {**crs, "served": True}),
+        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
+        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
+    }
+    searched = outcome_from_envelope({"parts": [part]})
+    (source,) = searched.sources
+    assert source.identity is not None
+    searched = searched.model_copy(
+        update={
+            "sources": (
+                source.model_copy(update={"identity": {**source.identity, "identity_version": 2}}),
+            )
+        }
+    )
+    plan = draft(
+        evidence_requirements=[
+            requirement(period=Period(start=2015, end=2025)),
+            derived_requirement(),
+        ],
+        named_years=(2015,),
+    )
+    pinless = plan.evidence_requirements[0]
+    assert isinstance(pinless, DatasetRequirement)
+    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[_over(years, crs)])
+
+    outcome = await _licensed_outcome(
+        resolving, searched, plan=plan, requirement=pinless, entities=()
+    )
+
+    assert outcome.sources == searched.sources
+    assert outcome.blocks == searched.blocks
+    assert resolving.calls == []
+
+
 def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

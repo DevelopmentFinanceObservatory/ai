@@ -355,10 +355,14 @@ def copied_sources(
         if not isinstance(window, dict):
             continue
         for spec_id, recorded in candidates.items():
-            if (
-                spec_id != source.spec_id
-                and windowed_identity(recorded.identity, window)[0] == source.spec_id
-            ):
+            if spec_id == source.spec_id:
+                continue
+            try:
+                windowed_id = windowed_identity(recorded.identity, window)[0]
+            except IdentityUnusable:
+                # A version 2 candidate has no local copy, so it never matched.
+                continue
+            if windowed_id == source.spec_id:
                 copied.add(spec_id)
                 break
     return copied

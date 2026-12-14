@@ -102,7 +102,7 @@ from typing import Any, cast
 from weakref import WeakValueDictionary
 
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.writes import IdentityUnusable, windowed_identity
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.check import sets_on_role
@@ -675,7 +675,13 @@ async def _licensed_outcome(
             sources.append(source)
             blocks.append(block)
             continue
-        spec_id, windowed = windowed_identity(identity, licensed)
+        try:
+            spec_id, windowed = windowed_identity(identity, licensed)
+        except IdentityUnusable:
+            # A version 2 identity is windowed by Search: the answer stands as it is.
+            sources.append(source)
+            blocks.append(block)
+            continue
         # The source's rows and entity refs are carried after the resolve
         # (`named_by_part`), which `with_origin_showing_keys` does not carry.
         part = await resolve_definition(

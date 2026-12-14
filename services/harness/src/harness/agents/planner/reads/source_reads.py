@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any, NamedTuple, cast
 
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.writes import IdentityUnusable, windowed_identity
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.bases import (
@@ -148,15 +148,19 @@ async def read_full_history(
     read the translator makes for a pin's copy
     (`harness.pipeline.translation.discovery.resolution.resolve_definition`): data-mcp posts the
     identity to Search once and stores the definition it answers. `None` when Search
-    does not answer with that one dataset, or its answer states no first
-    year (`harness.plan.state.plan_slots.full_history`). The window is read for its first
+    does not answer with that one dataset, `identity` is a version 2 identity
+    (`IdentityUnusable`: its unwindowed copy is Search's to issue), or its
+    answer states no first year (`harness.plan.state.plan_slots.full_history`). The window is read for its first
     year only and is never retrieved.
 
     Raises:
         DefinitionNotResolvedError: If the call did not complete, or did not
             answer within `deadline_s`, and can succeed later (`retryable`).
     """
-    spec_id, unwindowed = windowed_identity(identity, {"kind": "all"})
+    try:
+        spec_id, unwindowed = windowed_identity(identity, {"kind": "all"})
+    except IdentityUnusable:
+        return None
     try:
         async with asyncio.timeout(deadline_s):
             # Read for its first year alone; its block is never held.
