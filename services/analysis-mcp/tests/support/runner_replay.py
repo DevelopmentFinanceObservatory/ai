@@ -41,10 +41,17 @@ from analysis_mcp.runner import derived
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_codec import frame_to_parquet_bytes
+from common.materialisation.frame_name import KIND_COLUMNS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.rendering import root_rendering
 from common.materialisation.stores.holder import get_store
 from common.reading.breakdown_labels import NODES_PATH
+from dfo_analysis_engine.vocabulary.place_type import (
+    IDENTITY_KEY_AXES,
+    PARTY_ROLES,
+    TYPED_ROLES,
+    type_column,
+)
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
 REPLIES_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "runner_replies.json"
@@ -97,27 +104,55 @@ def _roots(body: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
             yield node
 
 
+def _default_columns(frame: Frame) -> list[str]:
+    """Mirror the pinned API's default enrichment of a version's roles."""
+    roles = set(frame.table.column_names)
+    columns = {type_column(role) for role in roles.intersection(TYPED_ROLES)}
+    if roles.intersection(PARTY_ROLES):
+        columns.update(KIND_COLUMNS)
+    return sorted(columns)
+
+
+def _checked_frame(frame: Frame, columns: list[str]) -> Frame:
+    """A mint must actually carry its type columns and each party's fields."""
+    names = set(frame.table.column_names)
+    expected = set(columns) - set(KIND_COLUMNS)
+    parties = {role for role in names if IDENTITY_KEY_AXES.get(role) in {"origin", "destination"}}
+    for field in set(columns).intersection(KIND_COLUMNS):
+        expected.update(f"{role}_{field}" for role in parties)
+    if missing := expected - names:
+        raise ValueError(f"Missing recorded rendering columns {sorted(missing)}")
+    return frame
+
+
 async def _held_root(ref: FrameRef, rendering: Mapping[str, Any]) -> Frame | None:
-    """Find the exact mint, including the sum and party-total cut."""
+    """Resolve omitted columns against the dataset before choosing its mint."""
     store = get_store()
-    expected = {"without_party_totals": False, "columns": [], **rendering}
+    dataset = await store.get(ref)
+    expected: dict[str, Any] = {"without_party_totals": False, **rendering}
+    if expected.get("columns") is not None:
+        expected["columns"] = sorted(set(expected["columns"]))
+    elif dataset is not None:
+        expected["columns"] = _default_columns(dataset[0])
     for listing in await store.list_frames():
         record = await store.get_mint_record(listing.ref)
-        if (
-            record is not None
-            and record.dataset == ref
-            and root_rendering(record) == expected
-            and (held := await store.get(listing.ref)) is not None
-        ):
-            return held[0]
-    if expected["without_party_totals"] or expected.get("groupby"):
+        if record is None or record.dataset != ref:
+            continue
+        held = await store.get(listing.ref)
+        if held is None:
+            continue
+        # A store can hold only the mint. In that case the version's
+        # roles are the ones in that mint's frame.
+        requested = expected
+        if expected.get("columns") is None:
+            requested = {**expected, "columns": _default_columns(held[0])}
+        if root_rendering(record) == requested:
+            return _checked_frame(held[0], requested["columns"])
+    if expected["without_party_totals"] or expected.get("groupby") or dataset is None:
         return None
     # A bare Spec can leave a mint record after its materialised frame was
-    # flushed. Only use the original dataset if it has all requested columns.
-    held = await store.get(ref)
-    if held is None or not set(expected["columns"]).issubset(held[0].table.column_names):
-        return None
-    return held[0]
+    # flushed. The pinned runner checks all physical columns before indexing.
+    return _checked_frame(dataset[0], expected["columns"])
 
 
 async def _newest(spec_id: str) -> FrameRef | None:

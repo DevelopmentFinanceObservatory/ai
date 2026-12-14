@@ -30,11 +30,14 @@ def provider_frame(
     years: tuple[str, ...] = ("2021",),
     classes: bool = True,
     role: str = PROVIDER,
+    recipient_cells: bool = False,
 ) -> Frame:
     """ODA to Ethiopia from `donors`, each a `(cells, value)` pair, in every year of `years`.
     `classes=False` leaves out the class column, as a frame minted before it. `role` is the
     origin party role column: IATI's `financingExtender` in place of `financingProvider`."""
-    return provider_frame_by_year(dict.fromkeys(years, donors), classes=classes, role=role)
+    return provider_frame_by_year(
+        dict.fromkeys(years, donors), classes=classes, role=role, recipient_cells=recipient_cells
+    )
 
 
 def provider_frame_by_year(
@@ -42,17 +45,28 @@ def provider_frame_by_year(
     *,
     classes: bool = True,
     role: str = PROVIDER,
+    recipient_cells: bool = False,
 ) -> Frame:
     """ODA to Ethiopia from each year's `donors`, each a `(cells, value)` pair."""
     kinds, party_classes, whole_cells = kind_column(role), class_column(role), whole_column(role)
     enrichment = [kinds, *([party_classes] if classes else []), whole_cells]
+    recipient = (
+        {
+            "financingRecipient_party_kind": "party",
+            "financingRecipient_party_class": "official",
+            "financingRecipient_party_whole": "false",
+        }
+        if recipient_cells
+        else {}
+    )
     return Frame.build(
-        role_keys=[role, "financingRecipient", *enrichment],
+        role_keys=[role, "financingRecipient", *enrichment, *recipient],
         rows=[
             {
                 "stat_var": ODA,
                 role: donor,
                 "financingRecipient": "country/ETH",
+                **recipient,
                 kinds: kind,
                 **({party_classes: party_class} if classes else {}),
                 whole_cells: whole,

@@ -2797,6 +2797,8 @@ def _whole_totals_parquet_bytes(donors: Sequence[str], *, kinds: bool) -> bytes:
         "unit": pa.array(["USD"] * count, type=pa.string()),
     }
     if kinds:
+        columns["financingProvider_type"] = pa.array(["untyped"] * count)
+        columns["financingRecipient_type"] = pa.array(["Country"] * count)
         columns["financingProvider_party_kind"] = pa.array(["total"] * count)
         columns["financingProvider_party_class"] = pa.array(
             [_WHOLE_TOTAL_CLASSES[donor] for donor in donors]

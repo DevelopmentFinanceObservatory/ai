@@ -49,7 +49,13 @@ def main() -> None:
             root(columns=[]), latest=False, trace_id=None, codes={"sector": ["education"]}
         )
 
-    assert key(plain, columns=["b", "a", "b"]) == key(plain, columns=["a", "b"])
+    with pytest.raises(ValueError, match=r"Missing recorded columns.*financingRecipient_type"):
+        key(plain)
+    with pytest.raises(ValueError, match="origin_party_kind"):
+        key(plain, columns=["party_kind"])
+    with pytest.raises(ValueError, match=column):
+        key(plain, columns=[column])
+    assert key(typed, columns=[column, column]) == key(typed, columns=[column])
     assert key(typed) == key(typed, columns=[column])
     source = _RenderedRoots(rendered={key(typed): typed}, stores=Stores())
     bare = source.resolve(SpecRoot.model_validate({"spec_id": spec}), latest=False, trace_id=None)

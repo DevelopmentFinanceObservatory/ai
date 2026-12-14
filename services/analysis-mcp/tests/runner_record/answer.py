@@ -98,6 +98,8 @@ from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_rel
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
+from dfo_data_tools.materialise.output.reshape import TABLE_WIDE_ENRICHMENTS
+from dfo_data_tools.materialise.reads.enrichment import is_party_role
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.release.serving.service import get_release_service
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame
@@ -221,6 +223,20 @@ def _rendered_key(recorded: str, frame: Frame) -> _Rendered:
     if rendering.columns is None:
         columns = tuple(with_default_enrichment(None, roles=frame.table.column_names) or ())
         rendering = rendering.model_copy(update={"columns": columns})
+    # A party field in mint options expands to one physical column per party role.
+    names = set(frame.table.column_names)
+    party_roles = {name for name in names if is_party_role(name)}
+    required = {
+        physical
+        for column in rendering.columns or ()
+        for physical in (
+            [f"{role}_{column}" for role in party_roles]
+            if column in TABLE_WIDE_ENRICHMENTS
+            else [column]
+        )
+    }
+    if missing := required - names:
+        raise ValueError(f"Missing recorded columns for {spec_id} {version}: {sorted(missing)}")
     return spec_id, version, json.dumps(mint_options(rendering), sort_keys=True)
 
 
