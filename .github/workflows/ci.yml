@@ -3,14 +3,16 @@ name: CI
 # Runs on every ready pull request, with no path filter, and deploy-dev.yml
 # and deploy-prod.yml call it on every push to dev and main and deploy only
 # when it passes. main moves through a pull request from dev whose own run
-# tested the merge, so this workflow has no push trigger of its own.
+# tested the merge. Pushes to v2 run CI directly without deploying.
 #
 # The jobs run in parallel, each on its own checkout and install. The `test`
 # job waits for all of them and is the check the dev ruleset requires, beside
 # `lint` and `docker`.
 on:
+  push:
+    branches: [v2]
   pull_request:
-    branches: [dev, main, "toolkit/**"]
+    branches: [dev, v2, main, "toolkit/**"]
     # `edited` catches a stacked PR's base retargeting, which emits only that
     # event. Without it, required checks would hang on "Expected".
     # `ready_for_review` starts the run when a draft is marked ready; the jobs
