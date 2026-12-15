@@ -147,6 +147,9 @@
         "href": "/v2/datasets/spec_8a11aefd4947af59104959f2fab852bf",
         "id": "spec_8a11aefd4947af59104959f2fab852bf"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -157,6 +160,53 @@
         "digest": "08f9a23be08b0fa02003c22bc0707f2c9b263a5cfdeeaf09f6342c15a77cf62f",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "49 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health",
+          "node": "CRSPurposeCode120",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -230,13 +280,13 @@
         }
       ],
       "question": "official development assistance for health",
-      "sentence": "Gross ODA disbursements to Kenya from 49 providers for health, 2015 to 2022. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to Kenya from 49 providers for health, 2015 to 2022. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -324,6 +374,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every provider."
         }
       ],
       "warnings": [
@@ -376,6 +431,9 @@
           }
         }
       ],
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 1,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -386,14 +444,62 @@
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "official donors (DAC)",
+          "node": "DACOfficialDonors",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        }
+      ],
       "question": "official development assistance",
-      "sentence": "Gross disbursements to Kenya from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a.",
+      "sentence": "Gross disbursements to Kenya from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross disbursements"
         },
@@ -482,6 +588,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
         }
       ],
       "warnings": [

@@ -146,6 +146,9 @@
         "href": "/v2/datasets/spec_ea8ff6f802a6a3df5863520f2f05db07",
         "id": "spec_ea8ff6f802a6a3df5863520f2f05db07"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -156,6 +159,53 @@
         "digest": "08f9a23be08b0fa02003c22bc0707f2c9b263a5cfdeeaf09f6342c15a77cf62f",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "49 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health",
+          "node": "CRSPurposeCode120",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1990 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsTypeOfFinance",
@@ -229,13 +279,13 @@
         }
       ],
       "question": "ODA for malaria",
-      "sentence": "Gross ODA disbursements to Kenya from 49 providers for health, 1990 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to Kenya from 49 providers for health, 1990 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -323,6 +373,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every provider."
         }
       ],
       "warnings": [
@@ -369,6 +424,45 @@
         "digest": "0688845181b5a2167b359c975201119ec7be5b3ff7976f3425687187d532a50c",
         "exact": true
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "domestic expenditure on malaria",
+          "node": "value",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "US dollars",
+          "node": "undata/UNIT_MEASURE-CR_USD_K",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Health Organization (WHO)",
+          "node": "undata/p/WHO",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        }
+      ],
       "question": "domestic spending on malaria",
       "sentence": "Kenya's domestic expenditure on malaria, 2015 to 2024. US dollars · World Health Organization (WHO).",
       "status": "definite",
@@ -438,12 +532,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/KEN",
-          "origin": "asked",
-          "text": "Kenya"
         }
       ],
       "warnings": [

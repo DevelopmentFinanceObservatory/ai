@@ -136,6 +136,53 @@
         "digest": "9df8db713ab89e5d3a4d57957acba8feb4ddcc60f03b375620bfbe5d50ca2b21",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "55 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "education",
+          "node": "CRSPurposeCode110",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1990 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -223,7 +270,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Net ODA disbursements"
         },

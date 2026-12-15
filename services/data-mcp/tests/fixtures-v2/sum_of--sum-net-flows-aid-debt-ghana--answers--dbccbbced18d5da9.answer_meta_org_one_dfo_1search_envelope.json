@@ -32,8 +32,53 @@
         "digest": "c6d8b5f430059bd83e32f83ccde0f96a6a9deb3c759521452f4f143bb6b43131",
         "exact": true
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Ghana",
+          "node": "country/GHA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "net flows on external debt",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "all creditors",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1970 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.NFL.DECT.CD"
+        }
+      ],
       "question": "spec_36abfe179e25edcd2adb80fdd2fd8b35",
-      "sentence": "Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "sentence": "Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
       "status": "definite",
       "tokens": [
         {
@@ -116,8 +161,9 @@
           "text": "."
         },
         {
-          "kind": "code",
-          "text": "DT.NFL.DECT.CD"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every creditor."
         }
       ]
     }

@@ -10,13 +10,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "carried"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_83b533b617eac833c2baa877335d11d3",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
           "relation": "scope"
         },
@@ -24,6 +33,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_83b533b617eac833c2baa877335d11d3",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
           "relation": "scope"
         },
@@ -31,6 +47,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_83b533b617eac833c2baa877335d11d3",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
           "relation": "scope"
         },
@@ -38,6 +61,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_83b533b617eac833c2baa877335d11d3",
+            "options": [
+              "measure_basis:oecd_headline"
+            ]
+          },
+          "id": "measure_basis:oecd_headline",
           "label": "OECD headline (net flows to 2017, grant equivalents from 2018)",
           "relation": "scope"
         },
@@ -45,13 +75,22 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:contributions",
           "label": "bilateral plus core contributions to multilaterals",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_83b533b617eac833c2baa877335d11d3",
+            "options": [
+              "provider:bilateral"
+            ]
+          },
+          "id": "provider:bilateral",
           "label": "bilateral flows only",
           "relation": "scope"
         },
@@ -59,7 +98,11 @@
           "active": false,
           "available": false,
           "axis": "provider",
+          "id": "provider:inclusive",
           "label": "bilateral plus imputed multilateral",
+          "params": {
+            "dataset": "provenance/OECDDAC1"
+          },
           "reason": "contributions_counted",
           "relation": "scope"
         },
@@ -67,6 +110,13 @@
           "active": false,
           "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_83b533b617eac833c2baa877335d11d3",
+            "options": [
+              "provider:multilateral"
+            ]
+          },
+          "id": "provider:multilateral",
           "label": "core contributions to multilaterals",
           "relation": "scope"
         },
@@ -134,16 +184,31 @@
       "departures": [
         {
           "about": "provider:",
-          "asked": "bilateral plus imputed multilateral",
+          "asked": {
+            "id": "provider:inclusive",
+            "label": "bilateral plus imputed multilateral"
+          },
           "code": "stated_choice_not_applied",
-          "served": "bilateral plus core contributions to multilaterals"
+          "served": {
+            "id": "provider:contributions",
+            "label": "bilateral plus core contributions to multilaterals"
+          }
         },
         {
           "about": "provider:",
-          "asked": "bilateral plus imputed multilateral",
+          "asked": {
+            "id": "provider:inclusive",
+            "label": "bilateral plus imputed multilateral"
+          },
           "code": "carried_choice_not_applied",
-          "served": "bilateral plus core contributions to multilaterals"
+          "served": {
+            "id": "provider:contributions",
+            "label": "bilateral plus core contributions to multilaterals"
+          }
         }
+      ],
+      "guides": [
+        "oda-dac1"
       ],
       "index": 0,
       "licence": {
@@ -155,6 +220,54 @@
         "digest": "d536c3f6265b1284e5a849244295c0e9f725c37c3da66ce8a8164cba71d9c61b",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Group of Seven",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1970 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "source",
+          "label": "DAC1",
+          "node": "provenance/OECDDAC1",
+          "role": "asked"
+        }
+      ],
       "question": "official development assistance",
       "sentence": "Net disbursements from Group of Seven for official development assistance, 1970 to 2024. Current US dollars · OECD DAC1.",
       "status": "definite",
@@ -249,6 +362,10 @@
         },
         {
           "code": "stated_choice_not_applied",
+          "dataset": {
+            "href": "/v2/datasets/spec_83b533b617eac833c2baa877335d11d3",
+            "id": "spec_83b533b617eac833c2baa877335d11d3"
+          },
           "detail": "The question asks for bilateral plus imputed multilateral on the provider axis, but this answer counts bilateral plus core contributions to multilaterals: the dataset already counts core contributions to multilaterals, which that scope would count twice.",
           "params": {
             "axis": "provider",

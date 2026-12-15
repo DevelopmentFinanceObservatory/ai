@@ -173,6 +173,53 @@
         "digest": "769b7fe44c1a9ab15a477d24c1c844335549f39826dc86428fa6274a50798849",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Germany",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "134 recipients",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health and population policy, programme, and reproductive health",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2018 to 2023",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -254,7 +301,7 @@
         }
       ],
       "question": "spec_b1c621f1c99339fe9301f668844bc7ad",
-      "sentence": "Germany's gross ODA disbursements to 134 recipients for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Germany's gross ODA disbursements to 134 recipients for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every recipient.",
       "status": "definite",
       "tokens": [
         {
@@ -273,7 +320,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "gross ODA disbursements"
         },
@@ -348,6 +395,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every recipient."
         }
       ],
       "warnings": [

@@ -11,20 +11,31 @@
           "active": true,
           "available": true,
           "axis": "sector",
+          "id": "sector:110",
           "label": "education (CRS 110)",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "asked"
         },
         {
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_41366b4b5bcbd927500b92eabe59e911",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
           "relation": "scope"
         },
@@ -32,6 +43,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_41366b4b5bcbd927500b92eabe59e911",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
           "relation": "scope"
         },
@@ -39,6 +57,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_41366b4b5bcbd927500b92eabe59e911",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
           "relation": "scope"
         },
@@ -46,14 +71,20 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:bilateral",
           "label": "bilateral flows only",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": false,
           "axis": "provider",
+          "id": "provider:inclusive",
           "label": "bilateral plus imputed multilateral",
+          "params": {
+            "why": "all_providers"
+          },
           "reason": "provider_not_offered",
           "relation": "scope"
         },
@@ -214,6 +245,15 @@
         "held_back": [
           "2025 (partial, served)"
         ],
+        "held_back_runs": [
+          {
+            "end_year": 2025,
+            "partial": true,
+            "served": true,
+            "source": "provenance/OECDCreditorReportingSystem",
+            "start_year": 2025
+          }
+        ],
         "kind": "exact",
         "places": 1,
         "rows": 784,
@@ -225,6 +265,9 @@
         "href": "/v2/datasets/spec_41366b4b5bcbd927500b92eabe59e911",
         "id": "spec_41366b4b5bcbd927500b92eabe59e911"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -235,6 +278,53 @@
         "digest": "a0ca4074c375020a45dd0a572174b89f53f2282f3e9dfa93d88eb7a793cd3cd3",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Togo",
+          "node": "country/TGO",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "34 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "education",
+          "node": "CRSPurposeCode110",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2016 to 2025",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -296,7 +386,7 @@
         }
       ],
       "question": "education aid",
-      "sentence": "Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2025. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2025. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: official development assistance; every provider.",
       "status": "definite",
       "tokens": [
         {
@@ -390,6 +480,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: official development assistance; every provider."
         }
       ],
       "warnings": [
@@ -421,13 +516,22 @@
           "active": true,
           "available": true,
           "axis": "sector",
+          "id": "sector:120+130",
           "label": "health incl. population and reproductive health (CRS 120 + 130)",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_a8d4c5c99db30ac1a8e2aa9d0fbae87a",
+            "options": [
+              "sector:120"
+            ]
+          },
+          "id": "sector:120",
           "label": "health, CRS 120 alone",
           "relation": "scope"
         },
@@ -435,6 +539,13 @@
           "active": false,
           "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_a8d4c5c99db30ac1a8e2aa9d0fbae87a",
+            "options": [
+              "sector:130"
+            ]
+          },
+          "id": "sector:130",
           "label": "population policy, programme, and reproductive health, CRS 130 alone",
           "relation": "scope"
         },
@@ -442,13 +553,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_a8d4c5c99db30ac1a8e2aa9d0fbae87a",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
           "relation": "scope"
         },
@@ -456,6 +576,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_a8d4c5c99db30ac1a8e2aa9d0fbae87a",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
           "relation": "scope"
         },
@@ -463,6 +590,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_a8d4c5c99db30ac1a8e2aa9d0fbae87a",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
           "relation": "scope"
         },
@@ -470,14 +604,20 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:bilateral",
           "label": "bilateral flows only",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": false,
           "axis": "provider",
+          "id": "provider:inclusive",
           "label": "bilateral plus imputed multilateral",
+          "params": {
+            "why": "all_providers"
+          },
           "reason": "provider_not_offered",
           "relation": "scope"
         },
@@ -695,6 +835,9 @@
           "served": "2016 to 2024"
         }
       ],
+      "guides": [
+        "oda-crs"
+      ],
       "index": 1,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -705,6 +848,52 @@
         "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Togo",
+          "node": "country/TGO",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "34 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health and population policy, programme, and reproductive health",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2016 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsTypeOfFinance",
@@ -766,7 +955,7 @@
         }
       ],
       "question": "health aid",
-      "sentence": "Gross ODA disbursements to Togo from 34 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to Togo from 34 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. Assumed: official development assistance; every provider.",
       "status": "definite",
       "tokens": [
         {
@@ -859,6 +1048,16 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: official development assistance; every provider."
         }
       ],
       "warnings": [
@@ -885,13 +1084,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_8fc6620e369cab584767603536cfa7ae",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
           "relation": "scope"
         },
@@ -899,7 +1107,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -907,7 +1119,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -1020,6 +1236,9 @@
           "served": "OECD DAC2a"
         }
       ],
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 2,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -1030,8 +1249,56 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Togo",
+          "node": "country/TGO",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "official donors (DAC)",
+          "node": "DACOfficialDonors",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2016 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        }
+      ],
       "question": "total aid",
-      "sentence": "Net disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Current US dollars · OECD DAC2a.",
+      "sentence": "Net disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Current US dollars · OECD DAC2a. You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance. Assumed: official development assistance.",
       "status": "definite",
       "tokens": [
         {
@@ -1126,6 +1393,16 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: official development assistance."
         }
       ],
       "warnings": [

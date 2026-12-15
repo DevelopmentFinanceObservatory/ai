@@ -3,6 +3,13 @@
   "parts": [
     {
       "index": 0,
+      "names": [
+        {
+          "kind": "recipient",
+          "label": "Congo",
+          "role": "asked"
+        }
+      ],
       "question": "ODA",
       "refusal": {
         "action": "fix",

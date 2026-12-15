@@ -34,8 +34,41 @@
         "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
         "exact": false
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "across 214 places",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        }
+      ],
       "question": "GDP",
-      "sentence": "GDP across 214 places, 2015 to 2022. Current US dollars · World Development Indicators.",
+      "sentence": "GDP across 214 places, 2015 to 2022. Current US dollars · World Development Indicators. Assumed: every place.",
       "status": "definite",
       "tokens": [
         {
@@ -103,6 +136,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every place."
         }
       ],
       "warnings": [

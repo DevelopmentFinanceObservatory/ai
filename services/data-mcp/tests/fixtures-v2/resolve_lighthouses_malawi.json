@@ -3,6 +3,7 @@
   "parts": [
     {
       "index": 0,
+      "names": [],
       "question": "number of lighthouses",
       "refusal": {
         "action": "stop",

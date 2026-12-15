@@ -47,8 +47,8 @@ SEARCH_ANSWER_META_KEY = "org.one.dfo/search_answer"
 # again from the two.
 SEARCH_SKILL_DESCRIPTIONS_META_KEY = "org.one.dfo/search_skill_descriptions"
 
-# Per part of `search`'s `/v2` request, whether it gave a `time`, beside
-# `SEARCH_ANSWER_META_KEY`: the digest names the served years of a part that asked none
+# Per part of `search`'s `/v2` request, whether its `time` named a closed range of years,
+# beside `SEARCH_ANSWER_META_KEY`: the digest names the served years of a part that did not
 # (`data_mcp.search.answer_route.years_asked`). The public parent renders the digest
 # again with it.
 SEARCH_YEARS_ASKED_META_KEY = "org.one.dfo/search_years_asked"

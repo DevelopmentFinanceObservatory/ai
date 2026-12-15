@@ -46,6 +46,9 @@
           }
         }
       ],
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -56,14 +59,68 @@
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya and Uganda",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "official donors (DAC)",
+          "node": "DACOfficialDonors",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "recipient",
+          "label": "Uganda",
+          "node": "country/UGA",
+          "role": "asked"
+        }
+      ],
       "question": "official development assistance",
-      "sentence": "Gross disbursements to Kenya and Uganda from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a.",
+      "sentence": "Gross disbursements to Kenya and Uganda from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross disbursements"
         },
@@ -154,10 +211,9 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "country/UGA",
-          "origin": "asked",
-          "text": "Uganda"
+          "kind": "text",
+          "segment": "departure",
+          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
         }
       ],
       "warnings": [

@@ -32,8 +32,59 @@
         "digest": "828d307245f321b0ee7633320ace59c51864d5d68d721cdbe8336751f05377c8",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Outstanding external debt",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya and Nigeria",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "all creditors",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1970 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "kind": "recipient",
+          "label": "Nigeria",
+          "node": "country/NGA",
+          "role": "asked"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.DOD.DECT.CD"
+        }
+      ],
       "question": "spec_048f5011c2347c1da6524c8fd30b06fb",
-      "sentence": "Outstanding external debt of Kenya and Nigeria owed to all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "sentence": "Outstanding external debt of Kenya and Nigeria owed to all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
       "status": "definite",
       "tokens": [
         {
@@ -116,14 +167,9 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "country/NGA",
-          "origin": "asked",
-          "text": "Nigeria"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DOD.DECT.CD"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every creditor."
         }
       ]
     }

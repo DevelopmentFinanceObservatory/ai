@@ -10,13 +10,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_ed766cdb6db1765a2b402019cbaf55f7",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
           "relation": "scope"
         },
@@ -24,7 +33,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -32,7 +45,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -110,6 +127,9 @@
           }
         }
       ],
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -120,8 +140,55 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "142 recipients and 25 unallocated amounts",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "official donors (DAC)",
+          "node": "DACOfficialDonors",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2021",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        }
+      ],
       "question": "official development assistance",
-      "sentence": "Net disbursements (bilateral flows) to 142 recipients and 25 unallocated amounts from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a.",
+      "sentence": "Net disbursements (bilateral flows) to 142 recipients and 25 unallocated amounts from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
       "status": "definite",
       "tokens": [
         {
@@ -215,6 +282,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
         }
       ],
       "warnings": [
@@ -251,14 +323,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "provenance/OECDDAC1"
-              }
-            }
-          },
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
           "relation": "scope"
@@ -267,14 +331,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "dc/base/OECDRegionalDemography_Population"
-              }
-            }
-          },
           "label": "OECD Regional Demography Statistics Population",
           "node": "dc/base/OECDRegionalDemography_Population",
           "relation": "scope"
@@ -283,14 +339,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "dc/base/EurostatData_Demographic_Balance_Crude_Rates"
-              }
-            }
-          },
           "label": "Regional Statistics by NUTS Classification",
           "node": "dc/base/EurostatData_Demographic_Balance_Crude_Rates",
           "relation": "scope"
@@ -299,14 +347,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "dc/base/Denmark_Demographics"
-              }
-            }
-          },
           "label": "Denmark Demographics",
           "node": "dc/base/Denmark_Demographics",
           "relation": "scope"
@@ -315,14 +355,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "dc/base/Rwanda_Census"
-              }
-            }
-          },
           "label": "Rwanda Census",
           "node": "dc/base/Rwanda_Census",
           "relation": "scope"
@@ -357,8 +389,34 @@
         "count": 52,
         "exact": false
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "across 216 countries",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2021",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        }
+      ],
       "question": "population",
-      "sentence": "Total population across 216 countries in 2021. World Development Indicators.",
+      "sentence": "Total population across 216 countries in 2021. World Development Indicators. Assumed: every place.",
       "status": "definite",
       "tokens": [
         {
@@ -413,6 +471,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every place."
         }
       ],
       "warnings": [

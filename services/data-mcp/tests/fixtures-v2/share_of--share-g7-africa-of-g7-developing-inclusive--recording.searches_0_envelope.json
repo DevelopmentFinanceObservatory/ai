@@ -17,12 +17,98 @@
           "detail": "This check covered only ODA and gross."
         }
       ],
+      "guides": [
+        "oda-crs",
+        "oda-imputed-multilateral-sectors"
+      ],
       "index": 0,
       "members": {
         "count": 2600,
         "digest": "3674ffc136f2f5c2da202ee6a02bcea05f924da2046346ae4a4c5a7961e2d898",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "all recipients",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "the 7 Group of Seven members",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2011 to 2024",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS) and ONE Imputed Multilateral Sectors",
+          "node": "provenance/ONEBilateralAndImputedMultilateral",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "provider",
+          "label": "Canada",
+          "member_of": "GroupOfSeven",
+          "node": "country/CAN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Germany",
+          "member_of": "GroupOfSeven",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "France",
+          "member_of": "GroupOfSeven",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "United Kingdom",
+          "member_of": "GroupOfSeven",
+          "node": "country/GBR",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Italy",
+          "member_of": "GroupOfSeven",
+          "node": "country/ITA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Japan",
+          "member_of": "GroupOfSeven",
+          "node": "country/JPN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "United States",
+          "member_of": "GroupOfSeven",
+          "node": "country/USA",
+          "role": "asked"
+        }
+      ],
       "question": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",
       "refusal": {
         "action": "stop",
@@ -97,48 +183,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "provider",
-          "node": "country/CAN",
-          "origin": "asked",
-          "text": "Canada"
-        },
-        {
-          "kind": "provider",
-          "node": "country/DEU",
-          "origin": "asked",
-          "text": "Germany"
-        },
-        {
-          "kind": "provider",
-          "node": "country/FRA",
-          "origin": "asked",
-          "text": "France"
-        },
-        {
-          "kind": "provider",
-          "node": "country/GBR",
-          "origin": "asked",
-          "text": "United Kingdom"
-        },
-        {
-          "kind": "provider",
-          "node": "country/ITA",
-          "origin": "asked",
-          "text": "Italy"
-        },
-        {
-          "kind": "provider",
-          "node": "country/JPN",
-          "origin": "asked",
-          "text": "Japan"
-        },
-        {
-          "kind": "provider",
-          "node": "country/USA",
-          "origin": "asked",
-          "text": "United States"
         }
       ],
       "warnings": [

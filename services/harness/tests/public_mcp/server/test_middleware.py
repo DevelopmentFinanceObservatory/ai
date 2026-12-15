@@ -81,7 +81,9 @@ def test_the_moves_pass_to_the_next_line() -> None:
 # ends with the sources pointer, and which names a guide.
 _NO_DATA_ANSWER = {
     "status": "no_data",
-    "parts": [{"status": "no_data", "question": "number of lighthouses"}],
+    "parts": [
+        {"status": "no_data", "question": "number of lighthouses", "guides": ["oda-concepts"]}
+    ],
     "guides": ["oda-concepts"],
 }
 

@@ -10,13 +10,22 @@
           "active": true,
           "available": true,
           "axis": "sector",
+          "id": "sector:120+130",
           "label": "health incl. population and reproductive health (CRS 120 + 130)",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_0b8b28a8bcc9ca345b88e644acc48c28",
+            "options": [
+              "sector:120"
+            ]
+          },
+          "id": "sector:120",
           "label": "health, CRS 120 alone",
           "relation": "scope"
         },
@@ -24,6 +33,13 @@
           "active": false,
           "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_0b8b28a8bcc9ca345b88e644acc48c28",
+            "options": [
+              "sector:130"
+            ]
+          },
+          "id": "sector:130",
           "label": "population policy, programme, and reproductive health, CRS 130 alone",
           "relation": "scope"
         },
@@ -31,13 +47,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_0b8b28a8bcc9ca345b88e644acc48c28",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
           "relation": "scope"
         },
@@ -45,6 +70,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_0b8b28a8bcc9ca345b88e644acc48c28",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
           "relation": "scope"
         },
@@ -52,6 +84,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_0b8b28a8bcc9ca345b88e644acc48c28",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
           "relation": "scope"
         },
@@ -59,14 +98,20 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:bilateral",
           "label": "bilateral flows only",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": false,
           "axis": "provider",
+          "id": "provider:inclusive",
           "label": "bilateral plus imputed multilateral",
+          "params": {
+            "why": "all_providers"
+          },
           "reason": "provider_not_offered",
           "relation": "scope"
         },
@@ -248,6 +293,15 @@
         "held_back": [
           "2025 (partial)"
         ],
+        "held_back_runs": [
+          {
+            "end_year": 2025,
+            "partial": true,
+            "served": false,
+            "source": "provenance/OECDCreditorReportingSystem",
+            "start_year": 2025
+          }
+        ],
         "kind": "exact",
         "places": 30,
         "rows": 1445,
@@ -262,10 +316,18 @@
       "departures": [
         {
           "about": "sector:",
-          "asked": "sector:110",
+          "asked": {
+            "id": "sector:110"
+          },
           "code": "carried_choice_not_applied",
-          "served": "health incl. population and reproductive health (CRS 120 + 130)"
+          "served": {
+            "id": "sector:120+130",
+            "label": "health incl. population and reproductive health (CRS 120 + 130)"
+          }
         }
+      ],
+      "guides": [
+        "oda-crs"
       ],
       "index": 0,
       "licence": {
@@ -277,6 +339,52 @@
         "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Nigeria",
+          "node": "country/NGA",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "45 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health and population policy, programme, and reproductive health",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2016 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",

@@ -27,6 +27,11 @@
         "href": "/v2/datasets/spec_b5581dc262c8ff67c186b3e52b746f3a",
         "id": "spec_b5581dc262c8ff67c186b3e52b746f3a"
       },
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -37,8 +42,53 @@
         "digest": "b66541c53125ee32113e51b4f52a3a428043b5506e15f96277f37b89547fc1c4",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Ghana",
+          "node": "country/GHA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "external debt service",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "all creditors",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2012 to 2021",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.TDS.DECT.CD"
+        }
+      ],
       "question": "external debt service",
-      "sentence": "Ghana's external debt service owed to all creditors, 2012 to 2021. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "sentence": "Ghana's external debt service owed to all creditors, 2012 to 2021. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
       "status": "definite",
       "tokens": [
         {
@@ -121,8 +171,9 @@
           "text": "."
         },
         {
-          "kind": "code",
-          "text": "DT.TDS.DECT.CD"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every creditor."
         }
       ]
     }

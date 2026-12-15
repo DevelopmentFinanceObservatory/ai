@@ -28,6 +28,11 @@
         "href": "/v2/datasets/spec_1332fbf36384b463fa5816ea07aabcd7",
         "id": "spec_1332fbf36384b463fa5816ea07aabcd7"
       },
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -38,8 +43,53 @@
         "digest": "b66541c53125ee32113e51b4f52a3a428043b5506e15f96277f37b89547fc1c4",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "external debt service",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "all creditors",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2016 to 2021",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.TDS.DECT.CD"
+        }
+      ],
       "question": "external debt service",
-      "sentence": "Kenya's external debt service owed to all creditors, 2016 to 2021. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "sentence": "Kenya's external debt service owed to all creditors, 2016 to 2021. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
       "status": "definite",
       "tokens": [
         {
@@ -122,8 +172,9 @@
           "text": "."
         },
         {
-          "kind": "code",
-          "text": "DT.TDS.DECT.CD"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every creditor."
         }
       ]
     },
@@ -269,6 +320,9 @@
         "href": "/v2/datasets/spec_5faa4d8f7b28e3a4e52c919ecb285cd5",
         "id": "spec_5faa4d8f7b28e3a4e52c919ecb285cd5"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 1,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -279,6 +333,53 @@
         "digest": "08f9a23be08b0fa02003c22bc0707f2c9b263a5cfdeeaf09f6342c15a77cf62f",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "49 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health",
+          "node": "CRSPurposeCode120",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2016 to 2021",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -352,13 +453,13 @@
         }
       ],
       "question": "ODA for health",
-      "sentence": "Gross ODA disbursements to Kenya from 49 providers for health, 2016 to 2021. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to Kenya from 49 providers for health, 2016 to 2021. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -446,6 +547,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every provider."
         }
       ],
       "warnings": [

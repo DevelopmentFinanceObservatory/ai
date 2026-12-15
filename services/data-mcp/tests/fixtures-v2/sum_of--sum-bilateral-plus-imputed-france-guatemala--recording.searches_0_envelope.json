@@ -17,12 +17,64 @@
           "code": "measure_not_applied"
         }
       ],
+      "guides": [
+        "oda-dataset-selection",
+        "oda-channels",
+        "oda-dac2a"
+      ],
       "index": 0,
       "members": {
         "count": 1,
         "digest": "842cf54e9b2262ec6c455fc1f1d269ae518e052e52b84f91206dcace3376b719",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "France",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "imputed multilateral ODA",
+          "node": "attributedAmount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Guatemala",
+          "node": "country/GTM",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2010 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "method",
+          "label": "modelled",
+          "node": "Modelled",
+          "role": "assumed"
+        }
+      ],
       "question": "total bilateral and imputed multilateral aid",
       "refusal": {
         "action": "stop",
@@ -114,12 +166,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "method",
-          "node": "Modelled",
-          "origin": "assumed",
-          "text": "modelled"
         }
       ],
       "warnings": [

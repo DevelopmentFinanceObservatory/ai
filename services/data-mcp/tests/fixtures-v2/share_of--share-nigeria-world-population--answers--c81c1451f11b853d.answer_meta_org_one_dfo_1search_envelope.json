@@ -44,6 +44,38 @@
         "count": 2,
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "World",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2000 to 2023",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "World",
+          "node": "Earth",
+          "role": "asked"
+        }
+      ],
       "question": "population",
       "sentence": "World's total population, 2000 to 2023. World Development Indicators.",
       "status": "definite",
@@ -100,12 +132,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "Earth",
-          "origin": "asked",
-          "text": "World"
         }
       ]
     }

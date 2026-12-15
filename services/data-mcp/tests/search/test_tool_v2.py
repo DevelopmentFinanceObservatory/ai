@@ -153,7 +153,10 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
     assert not any(r.url.path == "/api/search/resolve" for r in seen)
     assert result.is_error is False
     descriptions = {str(g): _DESCRIPTION for g in answer.get("guides") or []}
-    assert text_of(result) == render(collect_v2(answer, skill_descriptions=descriptions))
+    # "since 2010" is an open range, so the digest names the served years.
+    assert text_of(result) == render(
+        collect_v2(answer, skill_descriptions=descriptions, years_asked=[False])
+    )
     assert result.meta is not None
     assert result.meta[SEARCH_ANSWER_META_KEY] == answer
     assert SEARCH_ENVELOPE_META_KEY not in result.meta
@@ -163,7 +166,8 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
     ]
     assert result.meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY) == (descriptions or None)
     if answer.get("guides"):
-        assert f"- {answer['guides'][0]}: {_DESCRIPTION}" in text_of(result)
+        shown = [g for p in answer["parts"] for g in p.get("guides") or []]
+        assert not shown or f"- {shown[0]}: {_DESCRIPTION}" in text_of(result)
     else:
         assert not any(r.url.path == "/api/skills" for r in seen)
 
@@ -171,6 +175,7 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
 async def test_the_digest_lists_guides_without_descriptions_when_the_skills_list_fails() -> None:
     answer = json.loads((_FIXTURES / _valid_answer_names()[0]).read_text())
     answer["guides"] = ["oda-concepts"]
+    answer["parts"][0]["guides"] = ["oda-concepts"]
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/v2/search/resolve":
@@ -250,8 +255,9 @@ def test_every_role_word_states_a_contract_role(word: str) -> None:
 @pytest.mark.parametrize(
     ("words", "roles"),
     [
-        (["origin", "Creditor"], ["provider", "provider"]),
-        (["destination", "borrower"], ["recipient", "recipient"]),
+        (["origin", "Creditor"], ["provider"]),
+        (["destination", "borrower"], ["recipient"]),
+        (["borrower", "donor"], ["recipient", "provider"]),
     ],
 )
 def test_open_role_words_map_to_flow_sides(words: list[str], roles: list[str]) -> None:
@@ -310,8 +316,11 @@ async def test_a_role_word_with_no_v2_role_goes_without_a_role_and_warns_as_v1_d
     assert [w["code"] for w in answered] == ["role_text_not_recognised"]
 
 
-@pytest.mark.parametrize(("time", "names_years"), [(None, True), ("2000 to 2023", False)])
-async def test_the_digest_names_the_served_years_when_the_call_sent_no_time(
+@pytest.mark.parametrize(
+    ("time", "names_years"),
+    [(None, True), ("2000 to 2023", False), ("since 2000", True), ("latest", True)],
+)
+async def test_the_digest_names_the_served_years_unless_the_call_sent_a_closed_range(
     time: str | None, names_years: bool
 ) -> None:
     _, handler = _answering(_DEFINITE)
@@ -323,7 +332,7 @@ async def test_the_digest_names_the_served_years_when_the_call_sent_no_time(
 
     assert ("data for 2000 to 2023" in text_of(result)) is names_years
     assert result.meta is not None
-    assert result.meta[SEARCH_YEARS_ASKED_META_KEY] == [time is not None]
+    assert result.meta[SEARCH_YEARS_ASKED_META_KEY] == [not names_years]
 
 
 def test_the_listed_description_words_the_v2_answer_with_the_setting_on() -> None:

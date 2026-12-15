@@ -47,8 +47,47 @@
         "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Guatemala",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2025",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Guatemala",
+          "node": "country/GTM",
+          "role": "asked"
+        }
+      ],
       "question": "gross domestic product",
-      "sentence": "Guatemala's GDP, 1960 to 2025. Current US dollars · World Development Indicators.",
+      "sentence": "Guatemala's GDP, 1960 to 2025. Current US dollars · World Development Indicators. You asked for \"gross\". This shows the measure without it.",
       "status": "definite",
       "tokens": [
         {
@@ -118,10 +157,9 @@
           "text": "."
         },
         {
-          "kind": "place",
-          "node": "country/GTM",
-          "origin": "asked",
-          "text": "Guatemala"
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for \"gross\". This shows the measure without it."
         }
       ],
       "warnings": [
@@ -180,6 +218,38 @@
         "count": 2,
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Guatemala",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2025",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Guatemala",
+          "node": "country/GTM",
+          "role": "asked"
+        }
+      ],
       "question": "population",
       "sentence": "Guatemala's total population, 1960 to 2025. World Development Indicators.",
       "status": "definite",
@@ -236,12 +306,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/GTM",
-          "origin": "asked",
-          "text": "Guatemala"
         }
       ],
       "warnings": [
@@ -304,8 +368,53 @@
         "digest": "6c0b653809d17dbd8c8a11608bb1e6d30368cb0602de6aa4cc64d4accec58f07",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Guatemala",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "kind": "unit",
+          "label": "per capita",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2025",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Guatemala",
+          "node": "country/GTM",
+          "role": "asked"
+        }
+      ],
       "question": "gross domestic product per capita",
-      "sentence": "Guatemala's GDP per capita, 1960 to 2025. Current US dollars · World Development Indicators.",
+      "sentence": "Guatemala's GDP per capita, 1960 to 2025. Current US dollars · World Development Indicators. You asked for \"gross\". This shows the measure without it.",
       "status": "definite",
       "tokens": [
         {
@@ -387,10 +496,9 @@
           "text": "."
         },
         {
-          "kind": "place",
-          "node": "country/GTM",
-          "origin": "asked",
-          "text": "Guatemala"
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for \"gross\". This shows the measure without it."
         }
       ],
       "warnings": [

@@ -66,6 +66,47 @@
         "digest": "3674ffc136f2f5c2da202ee6a02bcea05f924da2046346ae4a4c5a7961e2d898",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "France",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "128 recipients and 19 unallocated amounts",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -190,7 +231,7 @@
         }
       ],
       "question": "spec_a06dbf555021acf542e4b26da9ed6d80",
-      "sentence": "France's gross ODA disbursements to 128 recipients and 19 unallocated amounts in 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "France's gross ODA disbursements to 128 recipients and 19 unallocated amounts in 2024. Current US dollars · OECD Creditor Reporting System (CRS). This shows gross ODA disbursements, the closest measure the data holds. Assumed: every recipient.",
       "status": "definite",
       "tokens": [
         {
@@ -209,7 +250,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "gross ODA disbursements"
         },
@@ -272,6 +313,16 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " This shows gross ODA disbursements, the closest measure the data holds."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every recipient."
         }
       ],
       "warnings": [

@@ -92,6 +92,9 @@
           "served": "OECD Creditor Reporting System (CRS)"
         }
       ],
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -102,6 +105,52 @@
         "digest": "4fefb82bf2bc909c22b8fc143a0654811fbc7d6292694a8ee883e79685ee34d3",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "167 recipients",
+          "role": "assumed"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "67 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "population policy, programme, and reproductive health",
+          "node": "CRSPurposeCode130",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -175,13 +224,13 @@
         }
       ],
       "question": "gross ODA disbursements for health including population policy and reproductive health",
-      "sentence": "Gross ODA disbursements to 167 recipients from 67 providers for population policy, programme, and reproductive health, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to 167 recipients from 67 providers for population policy, programme, and reproductive health, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). You asked for all donors. OECD Creditor Reporting System (CRS) publishes no total of every donor, so this covers every donor it holds with data, private donors among them. Assumed: every recipient; every provider.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -268,6 +317,16 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for all donors. OECD Creditor Reporting System (CRS) publishes no total of every donor, so this covers every donor it holds with data, private donors among them."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every recipient; every provider."
         }
       ],
       "warnings": [

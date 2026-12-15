@@ -10,13 +10,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:net",
           "label": "net disbursements, constant 2023 USD, donor prices",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_1588fe158f071f1756dcd29a2936f1ec",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
           "label": "gross disbursements, constant 2023 USD, donor prices",
           "relation": "scope"
         },
@@ -24,7 +33,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, constant 2023 USD, donor prices",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -32,7 +45,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:commitments",
           "label": "commitments, constant 2023 USD, donor prices",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -40,14 +57,20 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:bilateral",
           "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "asked"
         },
         {
           "active": false,
           "available": false,
           "axis": "provider",
+          "id": "provider:inclusive",
           "label": "bilateral plus imputed multilateral",
+          "params": {
+            "why": "constant_prices"
+          },
           "reason": "provider_not_offered",
           "relation": "scope"
         },
@@ -55,7 +78,11 @@
           "active": false,
           "available": false,
           "axis": "provider",
+          "id": "provider:contributions",
           "label": "total ODA, including core contributions to multilateral agencies",
+          "params": {
+            "why": "destination_bilateral"
+          },
           "reason": "provider_not_offered",
           "relation": "scope"
         },
@@ -120,6 +147,9 @@
         "href": "/v2/datasets/spec_1588fe158f071f1756dcd29a2936f1ec",
         "id": "spec_1588fe158f071f1756dcd29a2936f1ec"
       },
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -130,6 +160,61 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "United States",
+          "node": "country/USA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2023",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Constant 2023 US dollars, donor prices",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "asked"
+        }
+      ],
       "question": "bilateral ODA",
       "sentence": "United States' net disbursements (bilateral flows) to Kenya for official development assistance, 2015 to 2023. Constant 2023 US dollars, donor prices · OECD DAC2a.",
       "status": "definite",

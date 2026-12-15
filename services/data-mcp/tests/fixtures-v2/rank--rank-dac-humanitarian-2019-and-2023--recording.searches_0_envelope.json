@@ -10,13 +10,22 @@
           "active": true,
           "available": true,
           "axis": "sector",
+          "id": "sector:720+730+740",
           "label": "humanitarian aid (CRS 720 + 730 + 740)",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_449f4bc485d3613d7314397e8e546330",
+            "options": [
+              "sector:720"
+            ]
+          },
+          "id": "sector:720",
           "label": "emergency response, CRS 720 alone",
           "relation": "scope"
         },
@@ -24,6 +33,13 @@
           "active": false,
           "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_449f4bc485d3613d7314397e8e546330",
+            "options": [
+              "sector:730"
+            ]
+          },
+          "id": "sector:730",
           "label": "reconstruction and rehabilitation, CRS 730 alone",
           "relation": "scope"
         },
@@ -31,6 +47,13 @@
           "active": false,
           "available": true,
           "axis": "sector",
+          "edit": {
+            "base": "spec_449f4bc485d3613d7314397e8e546330",
+            "options": [
+              "sector:740"
+            ]
+          },
+          "id": "sector:740",
           "label": "disaster preparedness, CRS 740 alone",
           "relation": "scope"
         },
@@ -38,13 +61,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_449f4bc485d3613d7314397e8e546330",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
           "relation": "scope"
         },
@@ -52,6 +84,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_449f4bc485d3613d7314397e8e546330",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents (OECD headline), current USD",
           "relation": "scope"
         },
@@ -59,6 +98,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_449f4bc485d3613d7314397e8e546330",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
           "relation": "scope"
         },
@@ -66,13 +112,22 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:bilateral",
           "label": "bilateral flows only",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_449f4bc485d3613d7314397e8e546330",
+            "options": [
+              "provider:inclusive"
+            ]
+          },
+          "id": "provider:inclusive",
           "label": "bilateral plus imputed multilateral",
           "relation": "scope"
         }
@@ -150,6 +205,9 @@
           "detail": "You named DAC donors without a direction. Only the data with DAC donors as the provider holds values, so this reads it as the provider."
         }
       ],
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -160,6 +218,243 @@
         "digest": "0c4ee84db9d27efb2a5658e5e34582d802201e85354e7a5b6e717da26ea38a1d",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "163 recipients",
+          "role": "assumed"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "the 32 Development Assistance Committee members",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "emergency response, reconstruction and rehabilitation, and disaster preparedness",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2019 to 2023",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "provider",
+          "label": "Australia",
+          "node": "country/AUS",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Austria",
+          "node": "country/AUT",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Belgium",
+          "node": "country/BEL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Canada",
+          "node": "country/CAN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Switzerland",
+          "node": "country/CHE",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Czech Republic",
+          "node": "country/CZE",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Germany",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Denmark",
+          "node": "country/DNK",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Spain",
+          "node": "country/ESP",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Estonia",
+          "node": "country/EST",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Finland",
+          "node": "country/FIN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "France",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "United Kingdom",
+          "node": "country/GBR",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Greece",
+          "node": "country/GRC",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Hungary",
+          "node": "country/HUN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Ireland",
+          "node": "country/IRL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Iceland",
+          "node": "country/ISL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Italy",
+          "node": "country/ITA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Japan",
+          "node": "country/JPN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "South Korea",
+          "node": "country/KOR",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Lithuania",
+          "node": "country/LTU",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Luxembourg",
+          "node": "country/LUX",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Latvia",
+          "node": "country/LVA",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Netherlands",
+          "node": "country/NLD",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Norway",
+          "node": "country/NOR",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "New Zealand",
+          "node": "country/NZL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Poland",
+          "node": "country/POL",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Portugal",
+          "node": "country/PRT",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Slovakia",
+          "node": "country/SVK",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Slovenia",
+          "node": "country/SVN",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Sweden",
+          "node": "country/SWE",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "United States",
+          "node": "country/USA",
+          "role": "asked"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -229,7 +524,7 @@
         }
       ],
       "question": "humanitarian aid",
-      "sentence": "Gross ODA disbursements to 163 recipients from the 32 Development Assistance Committee members for emergency response, reconstruction and rehabilitation, and disaster preparedness, 2019 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to 163 recipients from the 32 Development Assistance Committee members for emergency response, reconstruction and rehabilitation, and disaster preparedness, 2019 to 2023. Current US dollars · OECD Creditor Reporting System (CRS). You asked for DAC donors. This shows its members, each on its own. You named DAC donors without a direction. Only the data with DAC donors as the provider holds values, so this reads it as the provider. Assumed: official development assistance; every recipient.",
       "status": "definite",
       "tokens": [
         {
@@ -323,196 +618,14 @@
           "text": "."
         },
         {
-          "kind": "provider",
-          "node": "country/AUS",
-          "origin": "asked",
-          "text": "Australia"
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for DAC donors. This shows its members, each on its own. You named DAC donors without a direction. Only the data with DAC donors as the provider holds values, so this reads it as the provider."
         },
         {
-          "kind": "provider",
-          "node": "country/AUT",
-          "origin": "asked",
-          "text": "Austria"
-        },
-        {
-          "kind": "provider",
-          "node": "country/BEL",
-          "origin": "asked",
-          "text": "Belgium"
-        },
-        {
-          "kind": "provider",
-          "node": "country/CAN",
-          "origin": "asked",
-          "text": "Canada"
-        },
-        {
-          "kind": "provider",
-          "node": "country/CHE",
-          "origin": "asked",
-          "text": "Switzerland"
-        },
-        {
-          "kind": "provider",
-          "node": "country/CZE",
-          "origin": "asked",
-          "text": "Czech Republic"
-        },
-        {
-          "kind": "provider",
-          "node": "country/DEU",
-          "origin": "asked",
-          "text": "Germany"
-        },
-        {
-          "kind": "provider",
-          "node": "country/DNK",
-          "origin": "asked",
-          "text": "Denmark"
-        },
-        {
-          "kind": "provider",
-          "node": "country/ESP",
-          "origin": "asked",
-          "text": "Spain"
-        },
-        {
-          "kind": "provider",
-          "node": "country/EST",
-          "origin": "asked",
-          "text": "Estonia"
-        },
-        {
-          "kind": "provider",
-          "node": "country/FIN",
-          "origin": "asked",
-          "text": "Finland"
-        },
-        {
-          "kind": "provider",
-          "node": "country/FRA",
-          "origin": "asked",
-          "text": "France"
-        },
-        {
-          "kind": "provider",
-          "node": "country/GBR",
-          "origin": "asked",
-          "text": "United Kingdom"
-        },
-        {
-          "kind": "provider",
-          "node": "country/GRC",
-          "origin": "asked",
-          "text": "Greece"
-        },
-        {
-          "kind": "provider",
-          "node": "country/HUN",
-          "origin": "asked",
-          "text": "Hungary"
-        },
-        {
-          "kind": "provider",
-          "node": "country/IRL",
-          "origin": "asked",
-          "text": "Ireland"
-        },
-        {
-          "kind": "provider",
-          "node": "country/ISL",
-          "origin": "asked",
-          "text": "Iceland"
-        },
-        {
-          "kind": "provider",
-          "node": "country/ITA",
-          "origin": "asked",
-          "text": "Italy"
-        },
-        {
-          "kind": "provider",
-          "node": "country/JPN",
-          "origin": "asked",
-          "text": "Japan"
-        },
-        {
-          "kind": "provider",
-          "node": "country/KOR",
-          "origin": "asked",
-          "text": "South Korea"
-        },
-        {
-          "kind": "provider",
-          "node": "country/LTU",
-          "origin": "asked",
-          "text": "Lithuania"
-        },
-        {
-          "kind": "provider",
-          "node": "country/LUX",
-          "origin": "asked",
-          "text": "Luxembourg"
-        },
-        {
-          "kind": "provider",
-          "node": "country/LVA",
-          "origin": "asked",
-          "text": "Latvia"
-        },
-        {
-          "kind": "provider",
-          "node": "country/NLD",
-          "origin": "asked",
-          "text": "Netherlands"
-        },
-        {
-          "kind": "provider",
-          "node": "country/NOR",
-          "origin": "asked",
-          "text": "Norway"
-        },
-        {
-          "kind": "provider",
-          "node": "country/NZL",
-          "origin": "asked",
-          "text": "New Zealand"
-        },
-        {
-          "kind": "provider",
-          "node": "country/POL",
-          "origin": "asked",
-          "text": "Poland"
-        },
-        {
-          "kind": "provider",
-          "node": "country/PRT",
-          "origin": "asked",
-          "text": "Portugal"
-        },
-        {
-          "kind": "provider",
-          "node": "country/SVK",
-          "origin": "asked",
-          "text": "Slovakia"
-        },
-        {
-          "kind": "provider",
-          "node": "country/SVN",
-          "origin": "asked",
-          "text": "Slovenia"
-        },
-        {
-          "kind": "provider",
-          "node": "country/SWE",
-          "origin": "asked",
-          "text": "Sweden"
-        },
-        {
-          "kind": "provider",
-          "node": "country/USA",
-          "origin": "asked",
-          "text": "United States"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: official development assistance; every recipient."
         }
       ],
       "warnings": [

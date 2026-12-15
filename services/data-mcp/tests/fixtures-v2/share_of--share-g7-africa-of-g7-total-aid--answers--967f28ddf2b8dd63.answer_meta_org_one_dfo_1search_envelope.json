@@ -93,8 +93,62 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Africa (DAC)",
+          "node": "DACAfrica",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Group of Seven",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "recipient",
+          "label": "Africa (DAC)",
+          "node": "africa",
+          "role": "asked"
+        }
+      ],
       "question": "spec_c7b5636b0b05e865a5b884eacf9cdf13",
-      "sentence": "Net disbursements (bilateral flows) to Africa (DAC) from Group of Seven for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+      "sentence": "Net disbursements (bilateral flows) to Africa (DAC) from Group of Seven for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds.",
       "status": "definite",
       "tokens": [
         {
@@ -191,10 +245,9 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "africa",
-          "origin": "asked",
-          "text": "Africa (DAC)"
+          "kind": "text",
+          "segment": "departure",
+          "text": " This shows net disbursements (bilateral flows), the closest measure the data holds."
         }
       ],
       "warnings": [

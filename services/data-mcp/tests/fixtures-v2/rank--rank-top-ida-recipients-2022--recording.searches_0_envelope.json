@@ -10,13 +10,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "asked"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_b84704bb0e9a0d4cd673dde2299a0709",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
           "relation": "scope"
         },
@@ -24,7 +33,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -32,7 +45,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -105,6 +122,9 @@
         "href": "/v2/datasets/spec_b84704bb0e9a0d4cd673dde2299a0709",
         "id": "spec_b84704bb0e9a0d4cd673dde2299a0709"
       },
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -115,8 +135,55 @@
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "International Development Association",
+          "node": "InternationalDevelopmentAssociation",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "81 recipients and 10 unallocated amounts",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        }
+      ],
       "question": "gross disbursements",
-      "sentence": "International Development Association's gross disbursements (bilateral flows) to 81 recipients and 10 unallocated amounts for official development assistance in 2022. Current US dollars · OECD DAC2a.",
+      "sentence": "International Development Association's gross disbursements (bilateral flows) to 81 recipients and 10 unallocated amounts for official development assistance in 2022. Current US dollars · OECD DAC2a. Assumed: official development assistance.",
       "status": "definite",
       "tokens": [
         {
@@ -210,6 +277,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: official development assistance."
         }
       ],
       "warnings": [
@@ -233,6 +305,10 @@
         },
         {
           "code": "whole_total_available",
+          "dataset": {
+            "href": "/v2/datasets/spec_b84704bb0e9a0d4cd673dde2299a0709",
+            "id": "spec_b84704bb0e9a0d4cd673dde2299a0709"
+          },
           "detail": "The source also publishes a total for developing countries, \"developing countries (DAC)\".",
           "params": {
             "total": "DACDevelopingCountries",

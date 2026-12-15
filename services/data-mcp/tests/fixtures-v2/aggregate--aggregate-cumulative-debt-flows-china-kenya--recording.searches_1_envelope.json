@@ -3,6 +3,7 @@
   "parts": [
     {
       "index": 0,
+      "names": [],
       "question": "net financial flows on external debt",
       "refusal": {
         "action": "stop",

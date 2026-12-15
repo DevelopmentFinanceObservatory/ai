@@ -44,6 +44,38 @@
         "count": 2,
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Malawi",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2021",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Malawi",
+          "node": "country/MWI",
+          "role": "asked"
+        }
+      ],
       "question": "population",
       "sentence": "Malawi's total population, 2015 to 2021. World Development Indicators.",
       "status": "definite",
@@ -100,12 +132,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/MWI",
-          "origin": "asked",
-          "text": "Malawi"
         }
       ]
     }

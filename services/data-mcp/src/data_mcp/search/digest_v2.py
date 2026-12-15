@@ -8,14 +8,17 @@ register gives each v1 member the digest reads:
 - A part's variable is its `question`; its body follows its `status`.
 - A definite part's spec is its `dataset.id` and `sentence`. Its served years are
   `coverage.from` to `coverage.to` where `coverage.kind` is `exact`. They equal the years
-  asked when the request gave a `time` (`years_asked`) and the part states no
-  `year_unavailable` departure about `when:`; an open bound is asked, so a range open at
-  one end reads as asked. A request with no `time` asked no years, so its digest names the
-  served years, as v1's does. Its confidence reads
+  asked when the request named a closed range of years (`years_asked`) and the part states
+  no `year_unavailable` departure about `when:`. Any other ask (an open range, `latest`,
+  or no time) leaves the served years to name, as v1's digest names them. Its confidence reads
   from a `loose_match` warning: `LOOSE` with one, `CLOSE` without, since v2 turns the v1
   grade into that flag.
-- A spec's measure is the text of the sentence's `measure` token; its publisher codes are
-  the `code` tokens. The measure choice is that text and the `measure` alternatives.
+- A part's references are its `names`; its `tokens` are the sentence's words and are
+  not read. A spec's measure is the label of its `measure` name; its publisher codes are
+  its `code` names. The measure choice is that label and the `measure` alternatives.
+- Held-back runs are `coverage.held_back_runs`, kept as v1 keeps its coverage's runs; a
+  run's source name is its source node's label among the part's names, and the answer
+  states no reported share.
 - Scope choices are the `scope` alternatives of each axis with an `active` option, but
   `source`, whose alternatives are the part's sources. An option offered for some years
   only carries them.
@@ -23,12 +26,16 @@ register gives each v1 member the digest reads:
 - A no-data part's message is `refusal.detail`, its reason `refusal.code`, its checked
   count `refusal.params.elected_count`, its unbound qualifiers the `measure_not_applied`
   and `measure_not_recognised` departures, its nearby readings the `nearest` alternatives,
-  and its flagged match the part's `sentence`, `dataset` and entity tokens.
+  and its flagged match the part's `sentence`, `dataset` and entity names, the places and
+  recipients before the providers, as v1 lists a reading's entities. A group the part reads
+  as its members (the `member_of` of its member names) is listed as those members only.
 - An unsupported part reads `refusal.code`, `detail` and `pointer`.
 - Ambiguous entities are the `node`s the refusal's `edit` alternatives set on an entity,
   grouped by the entity's position in the ask, each with the alternative's label. Only a
   position whose node differs across the alternatives is ambiguous: the alternatives echo
   an entity the caller pinned with the same node each time.
+- The sources the question named are its `source` names whose role is `asked` or
+  `excluded`, each with its words; the answer gives no other label for them.
 - Departures print their `detail`; warnings their `detail`, filtered for a model as v1's
   are. A warning concerns the part it sits on. The answer's own `warnings` are the trailer.
 - Skills are the answer's `guides`. Their descriptions come from the skills routes,
@@ -37,8 +44,7 @@ register gives each v1 member the digest reads:
 Entries whose v1 member another route serves stay empty: the facet value lines (route 7
 `GET /v2/datasets/{id}/options`), and the varying axes, which read the bound slots
 (`ResolvedSpec.slots`, route 6 `GET /v2/datasets/{id}`). Entries the answer states as
-provisional prose or not at all stay empty too: held-back runs (`coverage.held_back` is a
-list of phrases), dropped scope entries (their departures name an option id with no
+provisional prose or not at all stay empty too: dropped scope entries (their departures name an option id with no
 label), ambiguous source wordings, and the no-data gate.
 """
 
@@ -47,6 +53,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from common.apis.held_back import HeldBack, reaches_left_out
 from common.mcp.warning_audience import for_model
 
 from data_mcp.search.answer import CANDIDATE_CAP, CHOICE_AXIS_LEADS, NEAREST_REAL_CAP
@@ -56,6 +63,7 @@ from data_mcp.search.digest import (
     AmbiguousEntity,
     CandidatesEntry,
     DefiniteEntry,
+    DepartureEntry,
     DigestEntries,
     EntityCandidate,
     FlaggedMatch,
@@ -113,7 +121,7 @@ _UNRESOLVED = frozenset(
     }
 )
 _SOURCE_AXIS = "source"
-# The token kinds that name an entity, and the flow side of the two that sit on one.
+# The name kinds that name an entity, and the flow side of the two that sit on one.
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place"})
 _SIDES = {"provider": "origin", "recipient": "destination"}
 # The role word an ambiguous entity prints under: the preposition the ask puts before the end.
@@ -133,8 +141,8 @@ def collect_v2(
 ) -> DigestEntries:
     """Read a `/v2` answer into the entries the digest shows. `skill_descriptions` maps a
     guide id to its description, as the skills routes serve it. `years_asked` says, per part
-    in order, whether the request gave a `time`; a part it does not cover, or every part
-    when it is `None`, counts as asked."""
+    in order, whether the request named a closed range of years; a part it does not cover,
+    or every part when it is `None`, counts as asked."""
     parts = answer.get("parts") or []
     descriptions = skill_descriptions or {}
     asked = list(years_asked or ())
@@ -145,11 +153,22 @@ def collect_v2(
         ),
         answered=_answered_line(parts) if answer.get("status") == "mixed" else None,
         skills=tuple(
-            SkillEntry(str(guide), descriptions.get(str(guide), ""))
-            for guide in answer.get("guides") or []
+            SkillEntry(guide, descriptions.get(guide, "")) for guide in _shown_guides(answer)
         ),
         warnings=_warnings(for_model(answer.get("warnings") or [])),
     )
+
+
+def _shown_guides(answer: Mapping[str, Any]) -> list[str]:
+    """The answer's guides that a part names in its `guides`, in part order, each part's
+    most specific first, as v1 lists the skills the shown specs name."""
+    held = {str(guide) for guide in answer.get("guides") or []}
+    named: dict[str, None] = {}
+    for part in answer.get("parts") or []:
+        for guide in part.get("guides") or []:
+            if str(guide) in held:
+                named.setdefault(str(guide), None)
+    return list(named)
 
 
 def _answered_line(parts: Sequence[Mapping[str, Any]]) -> str:
@@ -176,12 +195,17 @@ def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
         variable_text=str(question) if question else None,
         body=_body(part, years_asked=years_asked),
         sources=tuple(
-            SourceAsked(text=str(t.get("text")), excluded=True, ref=t.get("node"), label=None)
-            for t in _tokens(part, "source")
-            if t.get("origin") == "excluded"
+            SourceAsked(
+                text=str(n.get("label")),
+                excluded=n.get("role") == "excluded",
+                ref=n.get("node"),
+                label=None,
+            )
+            for n in _names(part, "source")
+            if n.get("role") in ("asked", "excluded")
         ),
         departures=tuple(
-            str(d["detail"])
+            DepartureEntry(str(d["code"]), str(d["detail"]))
             for d in departures
             if d.get("code")
             and d.get("detail")
@@ -225,16 +249,22 @@ def _confidence(warnings: Sequence[Mapping[str, Any]]) -> str:
     return LOOSE if any(w.get("code") == _LOOSE_MATCH for w in warnings) else CLOSE
 
 
-def _tokens(part: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
-    return [t for t in part.get("tokens") or [] if t.get("kind") == kind]
+def _names(part: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
+    """The part's names of `kind`, in order."""
+    return [n for n in part.get("names") or [] if n.get("kind") == kind]
+
+
+def _measured_property(part: Mapping[str, Any]) -> str | None:
+    """The node of the part's `measure` name: the measured property of its shape."""
+    return next((str(n["node"]) for n in _names(part, "measure") if n.get("node")), None)
 
 
 def _measure(part: Mapping[str, Any]) -> MeasureEntry:
-    label = next((str(t["text"]) for t in _tokens(part, "measure") if t.get("text")), None)
+    label = next((str(n["label"]) for n in _names(part, "measure") if n.get("label")), None)
     return MeasureEntry(
         label=label,
         source_codes=tuple(
-            SourceCode(str(t["text"])) for t in _tokens(part, "code") if t.get("text")
+            SourceCode(str(n["text"])) for n in _names(part, "code") if n.get("text")
         ),
     )
 
@@ -277,12 +307,58 @@ def _definite(part: Mapping[str, Any], *, years_asked: bool) -> DefiniteEntry:
     per_series = any(w.get("code") == "unit_per_series" for w in part.get("warnings") or [])
     return DefiniteEntry(
         spec=spec,
-        measure_choice=MeasureChoiceEntry(measure.label, siblings)
+        measure_choice=MeasureChoiceEntry(measure.label, siblings, _measured_property(part))
         if measure.label and siblings
         else None,
         scope_choices=_scope_choices(alternatives),
         per_series_axes=("unit",) if per_series else (),
+        held_back=_held_back(part, years_asked=years_asked),
     )
+
+
+def _held_back(part: Mapping[str, Any], *, years_asked: bool) -> tuple[HeldBack, ...]:
+    """The runs of `coverage.held_back_runs` the digest states, as v1 states its coverage's
+    `held_back`: every served run, ending where the served years end inside it, and each
+    left-out run the served years reach (`reaches_left_out`). Beside a closed range of years
+    the part served as asked, only the runs within that range. A run's source name is the
+    label of the part's `source` name for its node; the answer states no reported share."""
+    coverage = part.get("coverage") or {}
+    first, last = coverage.get("from"), coverage.get("to")
+    last = last if isinstance(last, int) else None
+    # The closed range the part served as asked. Where the years asked differ from those
+    # served, the answer states them in words only, so every run the served years reach stays.
+    asked = (
+        (first, last)
+        if years_asked and isinstance(first, int) and last is not None and _served_is_asked(part)
+        else None
+    )
+    labels = {
+        str(n["node"]): str(n["label"])
+        for n in _names(part, "source")
+        if n.get("node") and n.get("label")
+    }
+    runs = []
+    for run in coverage.get("held_back_runs") or []:
+        served = run.get("served") is True
+        start, end = int(run["start_year"]), int(run["end_year"])
+        if not served and not reaches_left_out(start, last_year=last):
+            continue
+        if asked is not None and not (start <= asked[1] and end >= asked[0]):
+            continue
+        if served and last is not None and start <= last < end:
+            end = last
+        source = str(run["source"])
+        runs.append(
+            HeldBack(
+                kind="partial" if run.get("partial") else "projected",
+                served=served,
+                source=source,
+                source_name=labels.get(source),
+                start_year=start,
+                end_year=end,
+            )
+        )
+    return tuple(runs)
 
 
 def _scope_choices(alternatives: Sequence[Mapping[str, Any]]) -> tuple[ScopeChoiceEntry, ...]:
@@ -338,6 +414,8 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     nearest = [a for a in part.get("alternatives") or [] if a.get("relation") == "nearest"]
     sentence = part.get("sentence")
     dataset = (part.get("dataset") or {}).get("id")
+    # A group the part reads as its members is listed as those members, as v1 lists them.
+    expanded = {n["member_of"] for n in part.get("names") or [] if n.get("member_of")}
     return NoDataEntry(
         message=str(refusal.get("detail") or "") or None,
         ambiguous_entities=_ambiguous_entities(refusal),
@@ -360,9 +438,12 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
             str(dataset),
             str(sentence),
             tuple(
-                NamedEntity(str(t["text"]), _SIDES.get(str(t.get("kind"))))
-                for t in part.get("tokens") or []
-                if t.get("kind") in _ENTITY_KINDS and t.get("node") and t.get("text")
+                NamedEntity(str(n["label"]), _SIDES.get(str(n.get("kind"))))
+                for n in sorted(part.get("names") or [], key=lambda n: n.get("kind") == "provider")
+                if n.get("kind") in _ENTITY_KINDS
+                and n.get("node")
+                and n.get("label")
+                and n["node"] not in expanded
             ),
         )
         if sentence and dataset
