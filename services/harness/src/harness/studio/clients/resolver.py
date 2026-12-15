@@ -18,12 +18,11 @@ from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.server import mcp as presentation_mcp
 
-from harness.agents.host.surface import studio_deadlines
+from harness.agents.host.surface import child_executor, studio_deadlines
 from harness.pipeline.contracts import HarnessCode, ResolverError, resolver_digest
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ChildCaller, ChildCallError, call_child
 from harness.pipeline.surface.tool_surface import ProgressCallback
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.settings import Settings
 
 # Whether the `get_data` attempt `_retried` is running under its deadline has
@@ -151,7 +150,7 @@ class InProcessCalls:
     refusal is the child's whole result."""
 
     def __init__(self, name: _ChildName, *, deadlines: CallDeadlines) -> None:
-        self._executor: ChildCaller = vouched_executor(_child_server(name))
+        self._executor: ChildCaller = child_executor(_child_server(name))
         self._deadlines = deadlines
 
     async def call(

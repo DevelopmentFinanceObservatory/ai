@@ -24,13 +24,13 @@ from typing import Any, cast
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.cards.plan_card.display import choice_id, shown_decisions
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.mechanical import build_translation
@@ -100,7 +100,7 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
     recorded = load_log(ctx.state).sources
     discovered = {rid: recorded[rid][pin] for rid, pin in pins.items()}
     tools = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,

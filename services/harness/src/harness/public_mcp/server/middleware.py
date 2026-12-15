@@ -27,8 +27,8 @@ from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
 from data_mcp.definitions.registration import register_held_definition
 from data_mcp.definitions.writes import SPEC_ID_PATTERN
-from data_mcp.search.digest import render, render_digest
-from data_mcp.search.digest_v2 import collect_v2
+from data_mcp.search.digest import render_digest
+from data_mcp.search.tool import render_answer_digest
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from fastmcp import FastMCP
 from fastmcp.exceptions import FastMCPError, NotFoundError, ResourceError, ValidationError
@@ -140,12 +140,12 @@ def _public_search_digest(meta: Mapping[str, Any]) -> str | None:
         return None
     descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
     asked = meta.get(SEARCH_YEARS_ASKED_META_KEY)
-    entries = collect_v2(
+    return render_answer_digest(
         answer,
         skill_descriptions=descriptions if isinstance(descriptions, Mapping) else None,
         years_asked=[a is True for a in asked] if isinstance(asked, list) else None,
+        sources_pointer=PUBLIC_SOURCES_POINTER,
     )
-    return render(entries, sources_pointer=PUBLIC_SOURCES_POINTER)
 
 
 def frame_reference_line(pair: Mapping[str, Any]) -> str:

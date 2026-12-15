@@ -19,6 +19,7 @@ from data_mcp.definitions.resolve_tool import RESUBMIT_CALL_BUDGET_S, RESUBMIT_R
 from data_mcp.search.tool import SEARCH_CALL_BUDGET_S
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.capabilities import (
     CAPABILITIES,
     EXCLUDED_TOOLS,
@@ -31,7 +32,6 @@ from harness.pipeline.surface.capabilities import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_hash
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.terms.operations import OperationKind
 from harness.plan.terms.records import Reduction
 from harness.plan.terms.workflow import ToolId
@@ -40,7 +40,7 @@ from pydantic import ValidationError
 
 
 async def _live_schemas() -> dict[str, ToolSchema]:
-    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
     return {schema.name: schema for schema in await surface.list_tools()}
 
 
@@ -76,7 +76,7 @@ async def test_the_vouched_surface_lists_the_schemas_the_rows_pin() -> None:
     # the child lists, and the analysis verbs, `get_data`, `resolve_anchor` and
     # `resolve_definition` hash to their rows.
     vouched = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     by_name = {schema.name: schema for schema in vouched}
     rows = {c.tool.name: c for c in CAPABILITIES}

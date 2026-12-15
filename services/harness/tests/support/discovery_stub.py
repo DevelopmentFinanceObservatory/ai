@@ -50,9 +50,9 @@ from data_mcp.upstream.graph_wire import (
 )
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
+from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 
 DEBT_SPEC = "spec_" + "d" * 32
 POPULATION_SPEC = "spec_" + "9" * 32
@@ -386,8 +386,8 @@ class EvalSurface:
     """
 
     def __init__(self) -> None:
-        self._schemas = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
-        self._discovery = ParentSurface(servers=(make_discovery(),), executor=vouched_executor)
+        self._schemas = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
+        self._discovery = ParentSurface(servers=(make_discovery(),), executor=child_executor)
 
     async def list_tools(self) -> list[ToolSchema]:
         return await self._schemas.list_tools()

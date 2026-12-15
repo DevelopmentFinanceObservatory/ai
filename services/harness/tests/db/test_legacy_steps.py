@@ -39,6 +39,7 @@ import rfc8785
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET, revision_content
+from harness.agents.host.surface import child_executor
 from harness.db import legacy_steps
 from harness.db.legacy_steps import (
     UnreadableCode,
@@ -64,7 +65,6 @@ from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_matches_pin
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.plan import Plan
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
@@ -80,7 +80,7 @@ _LONE_SURROGATE = "\ud800"
 
 @cache
 def _live_schemas() -> dict[str, ToolSchema]:
-    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
     return {schema.name: schema for schema in asyncio.run(surface.list_tools())}
 
 

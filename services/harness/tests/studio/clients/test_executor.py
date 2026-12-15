@@ -73,7 +73,7 @@ from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
-from harness.agents.host.surface import studio_deadlines
+from harness.agents.host.surface import child_executor, studio_deadlines
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -95,7 +95,6 @@ from harness.pipeline.surface.tool_surface import (
     current_spec_uses,
     transient,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
@@ -270,7 +269,7 @@ async def _in_process_search(caller: str) -> Mapping[str, Any] | None:
             "data-mcp", deadlines=studio_deadlines(settings=Settings())
         )
         return (await calls.call("search", arguments)).meta
-    surface = ParentSurface(servers=(data_mcp,), executor=vouched_executor)
+    surface = ParentSurface(servers=(data_mcp,), executor=child_executor)
     return (await surface.call_tool(op="search", arguments=arguments)).meta
 
 

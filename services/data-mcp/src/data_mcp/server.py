@@ -164,7 +164,7 @@ _add_declared(export_data, title="Export data as a file")
 mcp.tool(resolve_definition, version="1")
 
 # The server the harness's own in-process `search` runs on
-# (`harness.pipeline.surface.vouched.vouched_executor`): `search_tool.search_v1` under the
+# (`harness.agents.host.surface.child_executor`): `search_tool.search_v1` under the
 # name `search`, behind `mcp`'s own middleware list, so a middleware added to `mcp` runs
 # on it too. The harness's readers read the search envelope, which `search` leaves out
 # with `Settings.search_reads_v2_answer` on. No client lists it, and it needs no lifespan

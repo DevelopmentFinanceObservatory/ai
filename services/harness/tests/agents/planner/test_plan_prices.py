@@ -25,6 +25,7 @@ from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.translate import core
 from harness.agents.planner.translate.repairs import unit_not_served
@@ -42,7 +43,6 @@ from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.pipeline.translation.discovery.pins import PartFault
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
@@ -386,7 +386,7 @@ async def _conversation(
             },
         )
     schemas = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     translation = _Translation(schemas, found)
     translate = build_translate(surface=translation)

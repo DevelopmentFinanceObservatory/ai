@@ -7,11 +7,11 @@ from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
@@ -56,7 +56,7 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
         if spec_id is not None
     }
     tools = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,

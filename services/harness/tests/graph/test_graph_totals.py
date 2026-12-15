@@ -28,6 +28,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
 from common.reading.period_note import period_note
 from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.graph.answer import (
     _carried_parts,
@@ -50,7 +51,6 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, ToolSurface
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import (
     Decision,
@@ -143,7 +143,7 @@ _WHAT = Decision(
 async def schemas() -> dict[str, ToolSchema]:
     """The real servers' tool schemas, which the capability table is pinned to."""
     tools = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     return {tool.name: tool for tool in tools}
 

@@ -29,10 +29,10 @@ from data_mcp.search.answer import render_answer
 from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.call import Step
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement
@@ -210,14 +210,14 @@ def data_server(search_calls: list[dict[str, Any]]) -> FastMCP:
 @pytest.fixture
 def surface(data_server: FastMCP) -> ParentSurface:
     """The canned data server, reached over the MCP protocol in-process."""
-    return ParentSurface(servers=(data_server,), executor=vouched_executor)
+    return ParentSurface(servers=(data_server,), executor=child_executor)
 
 
 @pytest.fixture
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas, which the capability table is pinned to."""
     return await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 

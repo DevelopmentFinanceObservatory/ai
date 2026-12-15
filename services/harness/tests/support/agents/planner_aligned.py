@@ -11,10 +11,10 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.server import mcp as data_mcp
+from harness.agents.host.surface import child_executor
 from harness.pipeline.results import Outcome
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entity
@@ -104,7 +104,7 @@ class _Compiles:
         if not self._translates:
             return []
         return await ParentSurface(
-            servers=(data_mcp, analysis_mcp), executor=vouched_executor
+            servers=(data_mcp, analysis_mcp), executor=child_executor
         ).list_tools()
 
     async def call_tool(

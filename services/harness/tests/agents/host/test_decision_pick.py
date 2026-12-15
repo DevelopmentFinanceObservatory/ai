@@ -26,11 +26,11 @@ import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.decision_pick import decision_pick
+from harness.agents.host.surface import child_executor
 from harness.cards.plan_card.display import decision_option_id, switchable_decision
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
@@ -1413,7 +1413,7 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
     assert requirements["aid"].source_spec_id == copy.spec_id  # type: ignore[union-attr]
     source = source_from_spec_block(cast(Any, {**_FRANCE_KENYA, "spec_id": copy.spec_id}))
     tools = await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,

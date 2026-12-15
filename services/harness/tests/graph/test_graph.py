@@ -27,6 +27,7 @@ from common.service.lifecycle import LIFECYCLE
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import Frame
 from harness.agents.host.events import PlannerStarted, StepProgress, StepSettled
+from harness.agents.host.surface import child_executor
 from harness.cards.charts.binding import (
     FrameColumns,
     SeriesCount,
@@ -85,7 +86,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurface,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.pins import PartFault, PartNotResolvedError
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
 from harness.plan.model.plan import (
@@ -195,7 +195,7 @@ async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas. A `WorkflowStep` hashed against one of
     these passes `execute_approved_plan`'s own surface check."""
     return await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 

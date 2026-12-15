@@ -29,6 +29,7 @@ from common.materialisation.trace import MaterialisationTrace
 from data_mcp.frames.parse import observed_shape
 from dfo_frame_grammar import Frame
 from fastmcp import Client
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.translate.repairs import restated_to_the_data
 from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
@@ -45,7 +46,6 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.execution.records import AnchorRead
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
@@ -296,7 +296,7 @@ async def surface_for(
     """Return a factory for a `FrameSurface` answering `get_data` (and any other
     tool named) from `responses`."""
     del frame_store
-    engines = ParentSurface(servers=(server.mcp,), executor=vouched_executor)
+    engines = ParentSurface(servers=(server.mcp,), executor=child_executor)
 
     def _surface(**responses: Sequence[ToolCallResult | Exception]) -> FrameSurface:
         return FrameSurface(schemas=real_schemas, responses=responses, engines=engines)
@@ -2219,7 +2219,7 @@ async def test_a_yearly_total_over_every_donor_sums_the_frame_served_without_don
         "frame_ref": without_totals_ref.model_dump(),
         "role_keys": list(observed_shape(without_totals_frame)[0]),
     }
-    engines = ParentSurface(servers=(server.mcp,), executor=vouched_executor)
+    engines = ParentSurface(servers=(server.mcp,), executor=child_executor)
     surface = _WithoutTotalsOnRequest(
         answers={False: plain, True: without_totals},
         schemas=real_schemas,

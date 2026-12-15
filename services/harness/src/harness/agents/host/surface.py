@@ -14,13 +14,23 @@ from typing import Any
 
 from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
+from data_mcp.server import harness_search
 from data_mcp.server import mcp as data_mcp
+from fastmcp import FastMCP
 
 from harness.cards.charts.limits import held_limits
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ParentSurface
-from harness.pipeline.surface.vouched import vouched_executor
+from harness.pipeline.surface.vouched import VouchedExecutor, vouched_executor
 from harness.settings import Settings
+
+
+def child_executor(server: FastMCP) -> VouchedExecutor:
+    """The harness's in-process executor over `server`. Over data-mcp, `search` runs
+    `data_mcp.server.harness_search`, the resolve route whatever data-mcp's
+    `search_reads_v2_answer` says, since the harness's readers read the search envelope."""
+    entries = {"search": harness_search} if server is data_mcp else None
+    return vouched_executor(server, entries=entries)
 
 
 def studio_deadlines(*, settings: Settings) -> CallDeadlines:
@@ -69,7 +79,7 @@ def build_studio_surface(*, settings: Settings) -> ParentSurface:
     deadlines = studio_deadlines(settings=settings)
     return ParentSurface(
         servers=(data_mcp, analysis_mcp),
-        executor=vouched_executor,
+        executor=child_executor,
         call_timeouts=deadlines.call_timeouts,
         default_call_timeout_s=deadlines.default_call_timeout_s,
         list_timeout_s=deadlines.list_timeout_s,

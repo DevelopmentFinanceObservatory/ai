@@ -45,7 +45,8 @@ from data_mcp.definitions.writes import put_definitions, stored_definition
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.search import answer_route
 from data_mcp.search.answer import render_answer, withheld_warning_codes
-from data_mcp.search.digest import render_digest
+from data_mcp.search.digest import render, render_digest
+from data_mcp.search.digest_v2 import collect_v2
 from data_mcp.search.scope import MAX_USER_MESSAGE_CHARS, ScopeEntry
 from data_mcp.settings import settings
 from data_mcp.upstream.errors import UpstreamError
@@ -704,6 +705,20 @@ def search_description() -> str | None:
     doc = inspect.cleandoc(search.__doc__)
     doc = _swap(doc, _V1_AMBIGUOUS_ENTITY, _V2_AMBIGUOUS_ENTITY)
     return _swap(doc, _V1_STRUCTURED_CONTENT, _V2_STRUCTURED_CONTENT)
+
+
+def render_answer_digest(
+    answer: Mapping[str, Any],
+    *,
+    skill_descriptions: Mapping[str, str] | None,
+    years_asked: Sequence[bool] | None,
+    sources_pointer: str,
+) -> str:
+    """The digest of a `/v2` answer, as `search` writes it: `answer` read into entries
+    (`data_mcp.search.digest_v2.collect_v2`) and rendered with `sources_pointer`. A
+    parent that serves the digest again from the answer in `_meta` calls this."""
+    entries = collect_v2(answer, skill_descriptions=skill_descriptions, years_asked=years_asked)
+    return render(entries, sources_pointer=sources_pointer)
 
 
 async def search_v1(

@@ -31,10 +31,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from fastmcp import FastMCP
 from harness import server as server_module
+from harness.agents.host.surface import child_executor
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
-from harness.pipeline.surface.vouched import VouchedExecutor, vouched_executor
+from harness.pipeline.surface.vouched import VouchedExecutor
 from harness.server import create_app
 from harness.settings import (
     LIVE_REFRESH_CALLER_TIMEOUT_S,
@@ -1199,7 +1200,7 @@ async def test_a_routing_listing_that_cannot_be_read_is_answered_with_a_refresh_
         await call_tool(name="aggregate", arguments={})
         raise AssertionError("the call above raises")
 
-    surface = ParentSurface(servers=(analysis,), executor=vouched_executor)
+    surface = ParentSurface(servers=(analysis,), executor=child_executor)
     service = service_over(apis, Replayer(apis), call_tool=_analysis_tools(surface), replay=replay)
     async with client_of(service) as client:
         response = await refresh(client)

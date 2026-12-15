@@ -20,6 +20,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.reads import reading_pins
 from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.cards.records.chips import basis_line
@@ -35,7 +36,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan, plan_revision
@@ -93,7 +93,7 @@ _FRANCE = _french_dac1(_US_MULTILATERAL)
 _MULTILATERAL = _US_MULTILATERAL["spec_id"]
 _TOTAL = _US_TOTAL["spec_id"]
 _US = "United States of America"
-_MCP = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+_MCP = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
 
 
 def _searched(block: dict[str, Any], words: str) -> dict[str, Any]:

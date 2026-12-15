@@ -41,6 +41,7 @@ from evals.planner_entry import entry, recordings, validate
 from fastmcp import Client
 from google.genai import types
 from harness.agents.host.answers import store_searched_pin_readings
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.call import PLAN_READ_STATE_KEY, PlannerCall
 from harness.agents.planner.session import session_steps
 from harness.agents.planner.submit.alignment.pins import (
@@ -71,7 +72,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSchema,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.deadline import RESOLVED_STATE_PREFIX
 from harness.pipeline.translation.discovery.discover_source import _PinRecords, _resolve_pin_block
 from harness.plan.checks.references import AnswerMode
@@ -174,7 +174,7 @@ _BRIEF = "kenya debt"
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas, which `_planner_plan`'s steps are hashed against."""
     return await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 

@@ -38,6 +38,7 @@ from data_mcp.get_data.manifest import SeriesStatisticsModel
 from data_mcp.get_data.mint import RootMint
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
+from harness.agents.host.surface import child_executor
 from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import ProvenanceStore, data_artifact
 from harness.cards.rolling.cards import RollingCards
@@ -55,7 +56,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSchema,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
 from harness.plan.model.plan import Plan
@@ -351,7 +351,7 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _approved_plan(decision, requirement, derived_requirement, schemas)
 
@@ -638,7 +638,7 @@ async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_serv
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _share_approved_plan(decision, schemas)
 
@@ -892,7 +892,7 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _rank_approved_plan(decision, schemas)
 
@@ -1091,7 +1091,7 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _top_donors_approved_plan(decision, schemas)
         assert approved.workflow is not None
@@ -1523,7 +1523,7 @@ def run_rolling_plan(
         )
         async with running_lifespan(app):
             surface = _CountingSurface(
-                ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+                ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
             )
             schemas = {schema.name: schema for schema in await surface.list_tools()}
             _, outcome = await execute_approved_plan(
@@ -1812,7 +1812,7 @@ async def _studio_session(
     pending: list[bool] = []
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
 
         async def analysis(*, name: str, arguments: Mapping[str, object]) -> ToolCallResult:
             replay_calls.append(name)
@@ -2255,7 +2255,7 @@ async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         schemas = {schema.name: schema for schema in await surface.list_tools()}
         approved = _top_countries_by_gdp_plan(decision, schemas)
 
@@ -2414,7 +2414,7 @@ async def test_a_reads_freshness_date_is_its_own_renderings_beside_a_sibling(
 
 
 def _gdp_surface() -> ParentSurface:
-    return ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+    return ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
 
 
 # --- a flow retrieval that ends a plan, served by apis without its group totals ---
@@ -2676,7 +2676,7 @@ async def test_a_retrieval_that_ends_a_plan_is_described_and_drawn_on_dfo_apis_c
     serve_children(monkeypatch, lambda: platform)
 
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         provenance = ProvenanceStore()
         recording = RecordingSurface(surface, provenance=provenance)
         schemas = {schema.name: schema for schema in await surface.list_tools()}

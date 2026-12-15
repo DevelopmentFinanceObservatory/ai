@@ -26,12 +26,12 @@ from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as real_data_mcp
 from data_mcp.upstream import resolution
 from fastmcp import FastMCP
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.translate.core import build_translator_core
 from harness.agents.planner.translate.tool import build_translate
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation import mechanical
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
@@ -133,7 +133,7 @@ async def combined_surface(data_server: FastMCP) -> ParentSurface:
     data_server.local_provider.remove_tool("get_data")
     data_server.add_tool(await real_data_mcp.get_tool("get_data"))
     data_server.add_tool(await real_data_mcp.get_tool("resolve_definition"))
-    return ParentSurface(servers=(data_server, analysis_mcp), executor=vouched_executor)
+    return ParentSurface(servers=(data_server, analysis_mcp), executor=child_executor)
 
 
 @pytest.fixture

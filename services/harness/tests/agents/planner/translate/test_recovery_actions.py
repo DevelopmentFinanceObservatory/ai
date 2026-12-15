@@ -28,13 +28,13 @@ from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.submit.pins import _choice_not_offered
 from harness.agents.planner.translate.core import build_translator_core
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
     DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
@@ -430,7 +430,7 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
         )
         log = load_log(context.state).with_record(found, (source_from_spec_block(africa),))
         save_log(context.state, log)
-    core = _core(ParentSurface(servers=(_every_recipient_server(),), executor=vouched_executor))
+    core = _core(ParentSurface(servers=(_every_recipient_server(),), executor=child_executor))
 
     result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
     referred = await _replay_action(core, result["action"], context)
@@ -634,7 +634,7 @@ async def test_a_pin_leaving_open_a_named_side_keeps_its_closed_sides_on_the_sea
     PIN_SOURCES_SLOT.write(context.state, {pin["spec_id"]: PinSource(block=pin, settled=True)})
     searched: list[Any] = []
     core = _core(
-        ParentSurface(servers=(_answering_server(answer, searched),), executor=vouched_executor)
+        ParentSurface(servers=(_answering_server(answer, searched),), executor=child_executor)
     )
 
     result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
@@ -711,7 +711,7 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
     PIN_SOURCES_SLOT.write(context.state, {spec_id: PinSource(block=us_everywhere, settled=True)})
     searched: list[Any] = []
     core = _core(
-        ParentSurface(servers=(_answering_server(donor_open, searched),), executor=vouched_executor)
+        ParentSurface(servers=(_answering_server(donor_open, searched),), executor=child_executor)
     )
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
@@ -848,7 +848,7 @@ async def test_a_pin_closing_the_side_a_reader_reads_per_member_gives_way_to_the
         )
     )
     PIN_SOURCES_SLOT.write(context.state, {dac_total: PinSource(block=pin, settled=True)})
-    core = _core(ParentSurface(servers=(_donor_open_server(),), executor=vouched_executor))
+    core = _core(ParentSurface(servers=(_donor_open_server(),), executor=child_executor))
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
     referred = await _replay_action(core, result["action"], context)
@@ -1004,7 +1004,7 @@ async def test_a_pin_on_the_whole_gives_way_only_where_it_holds_the_numerators_m
 
     context = context_holding(plan(spec_id))
     PIN_SOURCES_SLOT.write(context.state, {spec_id: PinSource(block=pin, settled=True)})
-    core = _core(ParentSurface(servers=(_donor_open_server(),), executor=vouched_executor))
+    core = _core(ParentSurface(servers=(_donor_open_server(),), executor=child_executor))
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
     referred = await _replay_action(core, result["action"], context)

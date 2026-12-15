@@ -30,10 +30,10 @@ from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames import register
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
+from harness.agents.host.surface import child_executor
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from testkit.env import clean_env
@@ -127,7 +127,7 @@ async def services(
     client_holder.set_client(data_mcp_client(upstream.handler))
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
     async with running_lifespan(app):
-        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
         yield Services(surface, upstream, runner)
 
 

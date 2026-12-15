@@ -24,9 +24,9 @@ from typing import Any
 import pytest
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
+from harness.agents.host.surface import child_executor
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.definitions import DESCRIBE, fetch_definitions
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
@@ -210,7 +210,7 @@ async def test_concurrent_discovery_keeps_the_budget(context_holding: ContextHol
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     context = context_holding(_plan(_FOUR_REQUIREMENTS))
@@ -236,7 +236,7 @@ async def test_concurrent_discovery_keeps_every_record(context_holding: ContextH
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     plan = _plan(_FOUR_REQUIREMENTS)
@@ -263,7 +263,7 @@ async def test_concurrent_discovery_across_distinct_requirements_all_land(
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     requirement_ids = [f"requirement_{i}" for i in range(5)]  # within DISCOVERY_CALL_BUDGET
@@ -294,7 +294,7 @@ async def test_concurrent_searches_overlap_within_the_budget(
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     context = context_holding(_plan(_FOUR_REQUIREMENTS))
@@ -326,7 +326,7 @@ async def test_a_concurrent_search_and_fetch_definitions_both_land_in_the_log(
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     plan = _plan(["annual_debt_service", "already_found"])
@@ -490,7 +490,7 @@ async def test_a_timed_out_search_is_counted_against_the_budget(
     # the total-budget half of this behaviour.
     surface = ParentSurface(
         servers=(_never_answers_server(),),
-        executor=vouched_executor,
+        executor=child_executor,
         call_timeouts={SEARCH: 0.02, DESCRIBE: 0.02},
     )
     discover_source = _discover_source(surface)
@@ -530,7 +530,7 @@ async def test_fetch_definitions_records_a_timed_out_describe_without_raising(
     # alone.
     surface = ParentSurface(
         servers=(_fast_search_hangs_describe_server(),),
-        executor=vouched_executor,
+        executor=child_executor,
         call_timeouts={DESCRIBE: 0.02},
     )
     discover_source = _discover_source(surface)
@@ -588,7 +588,7 @@ async def test_a_sibling_check_between_release_and_commit_cannot_overspend_the_b
     calls: list[dict[str, Any]] = []
     concurrency: list[int] = []
     surface = ParentSurface(
-        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=vouched_executor
+        servers=(_slow_server(calls=calls, concurrency=concurrency),), executor=child_executor
     )
     discover_source = _discover_source(surface)
     context = context_holding(_plan(_FOUR_REQUIREMENTS))

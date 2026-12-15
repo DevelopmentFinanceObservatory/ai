@@ -27,6 +27,7 @@ from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.spec.rolling import PairingKeysUnstatedError, anchor_populations
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.submit.chain import _open_window
 from harness.pipeline.compilation import compile as compiler_compile
 from harness.pipeline.compilation import rolling as compiler_rolling
@@ -55,7 +56,6 @@ from harness.pipeline.surface.frame_columns import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, split_of
@@ -144,7 +144,7 @@ Compile = Callable[..., CompileResult]
 
 @pytest.fixture
 async def live() -> dict[str, ToolSchema]:
-    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
     return {schema.name: schema for schema in await surface.list_tools()}
 
 

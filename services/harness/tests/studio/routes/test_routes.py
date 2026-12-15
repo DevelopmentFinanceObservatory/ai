@@ -73,6 +73,7 @@ from dfo_frame_grammar import Frame
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
+from harness.agents.host.surface import child_executor
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
 from harness.cards.charts import rows as frame_rows
@@ -110,7 +111,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     note_spec_use,
 )
-from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.stated_drop import SERVED_READING
 from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
@@ -294,7 +294,7 @@ async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas. A `WorkflowStep` hashed against one of
     these passes `execute_approved_plan`'s own surface check."""
     return await ParentSurface(
-        servers=(data_mcp, analysis_mcp), executor=vouched_executor
+        servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
 
 
