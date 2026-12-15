@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,9 +32,10 @@ from typing import Any, NamedTuple, cast, override
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
+from common.apis.client import LiveApisClient
+from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import windowed_identity
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
@@ -126,6 +129,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.clock import until
 from testkit.harness.data_mcp_definitions import (
+    ANSWER_PATH,
     DataMcpDefinitions,
     SearchStub,
     StubDataset,
@@ -142,6 +146,7 @@ from testkit.harness.turn_driver import SegmentRun, TurnDriver, numbered_call_id
 from ...support.agents.planner_entry import base_program
 from ...support.agents.planner_host import node_ctx, served_planner
 from ...support.agents.planner_host import plan_call as minimal_plan
+from ...support.agents.route5_wholes import Route5Wholes, described
 from ...support.agents.session_events import one_answer, turn_pause, user_answer
 from ...support.graph.graph_turns import given, opening_graph
 from ...support.graph.orchestrate_ask import (
@@ -155,7 +160,6 @@ from ...support.graph.orchestrate_ask import (
     other_window,
 )
 from ...support.graph.plan_cards import (
-    _PLAN_WINDOW,
     SPEC_A,
     ScriptedExecutor,
     _fixture_surface,
@@ -1032,21 +1036,50 @@ _DAC_ROW = {
     "refs": ["DACCountriesTotal", "country/DEU", "country/FRA"],
 }
 _DAC_COUNTRIES = Entity(name="DAC countries", role="donor", members=True)
+# The group node a `/v2` part reading "DAC countries" as its members names.
+_DAC_GROUP = "DACCountries"
+
+
+def _dac_member_names(part: dict[str, Any]) -> None:
+    """Put the DAC's members in place of `part`'s providers, as a `/v2` part names
+    a group it reads as its members: the words on the group's node, and each member
+    stating the group it stands for (`member_of`)."""
+    part["names"] = [
+        {
+            "kind": "provider",
+            "label": "DAC countries",
+            "node": _DAC_GROUP,
+            "role": "asked",
+            "about": "origin:",
+        },
+        *(
+            {
+                "kind": "provider",
+                "label": label,
+                "node": node,
+                "role": "asked",
+                "member_of": _DAC_GROUP,
+            }
+            for label, node in (("Germany", "country/DEU"), ("France", "country/FRA"))
+        ),
+        *(name for name in part.get("names") or () if name.get("kind") != "provider"),
+    ]
 
 
 async def test_a_switch_on_a_group_card_keeps_the_rows_its_search_bound(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> None:
     """The card's part was read from "DAC countries", which Search bound to the
-    set's published total and its members and labels "OECD Development Assistance
-    Committee". The switch posts the identity again with no words, and Search
-    answers the same parties. The switched block the pin source and the stored
+    set's published total and its members. The switch posts the option's edit,
+    and route 4 describes the stored dataset reading the same members, each naming
+    the group it stands for. The switched block the pin source and the stored
     reading hold keeps the row, so a requirement naming "DAC countries" on the
     switched pin names the set."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
-    envelope["parts"][0]["spec"]["resolved"].update(copy.deepcopy(_DAC_DONORS))
-    search = SearchStub(switch_datasets(scope))
+    base, switched_dataset = switch_datasets(scope)
+    _dac_member_names(switched_dataset.part)
+    search = SearchStub((base, switched_dataset))
     revised = _scoped_plan(
         new_pin,
         envelope["parts"][0]["spec"]["resolved"]["scope_choices"],
@@ -1070,7 +1103,7 @@ async def test_a_switch_on_a_group_card_keeps_the_rows_its_search_bound(
         assert block is not None
         group = resolve_group(_DAC_COUNTRIES, source_from_spec_block(block))
         assert group is not None
-        assert group.group_id == "groups/OECD.DAC"
+        assert group.ref == _DAC_GROUP
 
 
 @pytest.mark.parametrize(
@@ -1558,28 +1591,61 @@ class _SwitchedOff(NamedTuple):
     copy_pin: str
 
 
+def _windowed_copies(
+    held: Mapping[str, StubDataset],
+) -> Callable[[Mapping[str, Any]], StubDataset | None]:
+    """Route 5's answer to an edit setting the window (`{kind, from, to}`) of a dataset
+    `held` names, by id: the dataset's part over that window, stored under an id hashing
+    the body."""
+
+    def edit(body: Mapping[str, Any]) -> StubDataset | None:
+        window = (body.get("set") or {}).get("window")
+        base = held.get(str(body.get("base")))
+        if set(body.get("set") or {}) != {"window"} or base is None:
+            return None
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+        stored = f"spec_{digest[:32]}"
+        part = copy.deepcopy(dict(base.part))
+        part["dataset"] = {"id": stored, "href": f"/v2/datasets/{stored}"}
+        part["coverage"] |= {"from": window["from"], "to": window.get("to", part["coverage"]["to"])}
+        definition = {**base.definition, "window": dict(window)}
+        return StubDataset(part=part, definition=definition, made_by=(dict(body),))
+
+    return edit
+
+
 async def _switch_off_a_stated_source(
     engine: AsyncEngine, real_schemas: list[ToolSchema]
 ) -> _SwitchedOff:
     """The deployed failure: the planner stated the CRS as the health
     numerator's source, and the user switched it to bilateral plus imputed
     multilateral, a dataset Search names otherwise and holds from 1995. The
-    switch posts the identity over every year its search answered, which the
-    plan pins. Admission copies the pin over the years the plan reads, and the
-    translation resolves the copy, which Search answers over those years."""
+    switch posts the option's edit on route 5, which stores the dataset over every
+    year it holds, and the plan pins it. Admission has route 5 copy the pin over the
+    years the plan reads (`_windowed_copies`), and the translation reads the copy
+    from its block."""
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
-    new_pin, envelope = _switched_answer(scope)
-    block = envelope["parts"][0]["spec"]
-    block["resolved"] |= {
-        "coverage": {
-            "kind": "exact",
-            "has_data": True,
-            "window": {"start_year": 1995, "end_year": 2024},
+    new_pin, _ = _switched_answer(scope)
+    base, switched = switch_datasets(scope)
+    part = copy.deepcopy(dict(switched.part))
+    part["coverage"] |= {"from": 1995, "to": 2024, "rows": 30}
+    part["names"] = [
+        {
+            "kind": "recipient",
+            "label": "Kenya",
+            "node": "country/KEN",
+            "role": "asked",
+            "about": "destination:",
         },
-        "facets": {"provenance": _INCLUSIVE_PROVENANCE},
-        "entities": [{"role": "country", "ref": "country/KEN", "label": "Kenya"}],
-    }
+        {
+            "kind": "source",
+            "label": _INCLUSIVE_PROVENANCE["label"],
+            "node": _INCLUSIVE_PROVENANCE["ref"],
+            "role": "served",
+        },
+    ]
+    switched = replace(switched, part=part)
     scoped = _scoped_plan(pin, scope, schemas=real_schemas)
     plan = PlannerPlan.model_validate(
         {
@@ -1595,26 +1661,13 @@ async def _switch_off_a_stated_source(
             ],
         }
     )
-    identity = block["definition"]["identity"]
-    copy_pin, copied = windowed_identity(identity, _PLAN_WINDOW)
-    over_window = copy.deepcopy(envelope)
-    copied_block = over_window["parts"][0]["spec"]
-    copied_block["spec_id"] = copied_block["definition"]["spec_id"] = copy_pin
-    copied_block["definition"]["identity"] = copied
-    copied_block["resolved"]["coverage"]["window"]["start_year"] = 2015
     planner = _TranslatingPlanner(
-        [{"plan": plan.model_dump(mode="json"), "summary": {}}],
-        schemas=real_schemas,
-        responses={
-            "resolve_definition": ToolCallResult(
-                is_error=False, meta={SEARCH_ENVELOPE_META_KEY: over_window}
-            )
-        },
+        [{"plan": plan.model_dump(mode="json"), "summary": {}}], schemas=real_schemas
     )
     reading = SearchReading.from_part(
         {"variable": "health aid", "status": "definite", "spec_id": pin, "scope": scope}
     )
-    search = SearchStub(switch_datasets(scope))
+    search = SearchStub((base, switched), edits=_windowed_copies({new_pin: switched}))
     driver = _driver(
         engine,
         planner,
@@ -1627,6 +1680,10 @@ async def _switch_off_a_stated_source(
             _answer_switch({"choice_id": _row_id(plan, "sector"), "option_id": "sector:120+130"}),
             to=card,
         )
+    windowed = WINDOWED_PINS_SLOT.read(cast(SessionState, run.cursor.state))
+    copy_pin = next(
+        (spec_id for spec_id, held in windowed.items() if held.windowed_from == new_pin), ""
+    )
     return _SwitchedOff(run, planner, new_pin, copy_pin)
 
 
@@ -1636,13 +1693,12 @@ async def test_a_switch_moves_a_requirement_off_the_source_it_stated_and_the_pla
     """A switch off a stated source (`_switch_off_a_stated_source`) drops the
     stated source with the pin it left, so the translation takes the new pin
     with no search, the plan compiles, and its run accepts what the new
-    dataset returns. The translation resolves the copy admission made over the
-    plan's years, and searches nothing."""
+    dataset returns. The translation reads the copy route 5 made over the plan's
+    years from its block, and calls no tool."""
     run, planner, _, copy_pin = await _switch_off_a_stated_source(pg_engine, real_schemas)
 
-    assert [(tool, arguments.get("spec_id")) for tool, arguments in planner.surface.calls] == [
-        ("resolve_definition", copy_pin)
-    ]
+    assert copy_pin
+    assert planner.surface.calls == []
     offered = _output_of(run, "switch")
     assert "switch_failed" not in offered, offered.get("switch_failed")
     revised = PlannerPlan.model_validate_json(run.cursor.state["plan"])
@@ -1990,52 +2046,91 @@ _HEALTH_SPEC = "spec_b0aaab8a459bac00041b9681016cdbdc"
 
 
 class _SectorSwitchedSearch(SearchStub):
-    """Search answering each resubmit with the block of `block`, its sector choice on
-    `option`, held as the user's explicit choice, and its compiled identity the posted
-    one with the CRS purpose bound to that option's one code: the least a switch's
-    post reads of the answer."""
+    """dfo-apis' `/v2` routes for a switch of the sector of the dataset `block` reads, or
+    of a copy route 5 made of it over a window (`copies`, a `Route5Wholes`).
+
+    Route 4 describes either with the options of each scope choice its block states,
+    each available one not active with its ready route 5 edit (`described`). Route 5
+    stores the edit picking `option` on either as a dataset of its own: the block with
+    its sector on `option`, held as the user's explicit choice, and the CRS purpose bound
+    to that option's one code (`code`)."""
 
     def __init__(self, block: Mapping[str, Any], option: str, code: str) -> None:
-        super().__init__()
-        self._block = block
+        super().__init__(edits=self._sector_edit)
+        self._blocks: dict[str, Mapping[str, Any]] = {block["spec_id"]: block}
         self._option = option
         self._code = code
+        self.copies: Route5Wholes | None = None
+        self.hold(self._dataset(block))
 
+    @override
     async def __call__(self, request: httpx2.Request) -> httpx2.Response:
-        body = json.loads(request.content)
-        self.posted.append(body)
-        (posted,) = body["input"]["entries"]
-        identity = copy.deepcopy(posted["identity"])
-        for slot in identity["slots"]:
+        base = json.loads(request.content).get("base") if request.content else None
+        copies = self.copies.wholes if self.copies is not None else {}
+        if (
+            request.url.path == ANSWER_PATH
+            and isinstance(base, str)
+            and base not in self.datasets
+            and base in copies
+        ):
+            self._blocks[base] = copies[base]
+            self.hold(self._dataset(copies[base]))
+        return await super().__call__(request)
+
+    @staticmethod
+    def _dataset(
+        block: Mapping[str, Any], *, made_by: tuple[dict[str, Any], ...] = ()
+    ) -> StubDataset:
+        """`block` as route 4 describes it, each available option of a scope choice it
+        does not hold active with the route 5 edit picking it."""
+        part = described(block)
+        for alternative in part["alternatives"]:
+            if alternative["available"] and not alternative["active"]:
+                alternative["edit"] = {"base": block["spec_id"], "options": [alternative["id"]]}
+        return StubDataset(part=part, definition={"identity_version": 2}, made_by=made_by)
+
+    def _sector_edit(self, body: Mapping[str, Any]) -> StubDataset | None:
+        base = self._blocks.get(str(body.get("base")))
+        if base is None or body.get("options") != [self._option]:
+            return None
+        block = copy.deepcopy(dict(base))
+        identity = block["definition"]["identity"]
+        for slot in identity.get("slots") or ():
             if slot["property"] == "crsPurpose":
                 slot["binding"] = {"ref": self._code, "state": "value"}
         spec_id = spec_id_for(canonicalize(identity))
-        block = copy.deepcopy(self._block)
         block["spec_id"] = spec_id
-        block["definition"] = {"schema_version": 1, "spec_id": spec_id, "identity": identity}
+        block["definition"]["spec_id"] = spec_id
         scope = block["resolved"]["scope_choices"]
-        scope["compiled"] = {"spec_id": spec_id, "identity": identity, "components": []}
         (sector,) = [c for c in scope["choices"] if c["axis"] == "sector"]
         sector["active"] = self._option
         sector["provenance"] = "explicit"
-        scope["entries"] = [
-            *(e for e in scope.get("entries", []) if e["axis"] != "sector"),
-            {
-                "axis": "sector",
-                "option_id": self._option,
-                "provenance": "explicit",
-                "concept": "health",
-                "origin": {"kind": "choice", "choice_id": sector["id"]},
-            },
-        ]
-        return httpx2.Response(
-            200,
-            json={
-                "schema_version": 1,
-                "status": "definite",
-                "parts": [{"status": "definite", "spec": block}],
-            },
+        self._blocks[spec_id] = block
+        return self._dataset(block, made_by=(dict(body),))
+
+
+@asynccontextmanager
+async def _serving_copies(search: _SectorSwitchedSearch) -> AsyncIterator[None]:
+    """dfo-apis as the process's client while the block runs: route 5's window copies
+    and their describes (`search.copies`), and `search` for every other call."""
+    assert search.copies is not None
+    copies = search.copies
+
+    async def apis(request: httpx2.Request) -> httpx2.Response:
+        answered = await copies.handle(request)
+        if answered.status_code == 404:
+            return await search(request)
+        return answered
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
         )
+    )
+    try:
+        yield
+    finally:
+        await reset_record_lookup()
 
 
 async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) -> None:
@@ -2101,24 +2196,37 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
     )
     adapter = served_planner(scripted, surface=surface.tools, translate=translate)
     search = _SectorSwitchedSearch(block, "sector:120", "CRSPurposeCode120")
+    # Route 5 copies a pinned dataset over the plan's window from the blocks the turn
+    # shows, and the search double answers the switch of the copy's sector.
+    shown = cast(SessionState, {})
+    PIN_SOURCES_SLOT.write(
+        shown,
+        {
+            spec_id: PinSource(block=held, settled=True)
+            for spec_id, held in state[ORCHESTRATOR_SPECS_KEY].items()
+        },
+    )
+    search.copies = Route5Wholes(surface.tools, shown)
     handover = call_part(
         "plan",
         {"brief": task.brief, "asks": [ask_.model_dump(mode="json") for ask_ in task.asks]},
     )
     driver = _driver(pg_engine, adapter, search=search, state=state, handover=handover)
-    with numbered_call_ids():
-        asked = await driver.turn(_BRIEF)
-        assert asked.pause.kind == _PLANNER_ASK, "the planner's ask pauses the turn"
-        carded = await driver.answer(one_answer({"spec_id": _HEALTH_SPEC}), to=asked.pause)
-        assert _pauses_on_the_card(carded)
-        plan = PlannerPlan.model_validate_json(carded.cursor.state["plan"])
-        (row,) = [d for d in plan.decisions if d.slot.startswith("scope_sector_")]
-        switch = {"choice_id": choice_id(plan, row), "option_id": "sector:120"}
-        switched = await driver.answer(_answer_switch(switch), to=carded.pause)
+    async with _serving_copies(search):
+        with numbered_call_ids():
+            asked = await driver.turn(_BRIEF)
+            assert asked.pause.kind == _PLANNER_ASK, "the planner's ask pauses the turn"
+            carded = await driver.answer(one_answer({"spec_id": _HEALTH_SPEC}), to=asked.pause)
+            assert _pauses_on_the_card(carded)
+            plan = PlannerPlan.model_validate_json(carded.cursor.state["plan"])
+            (row,) = [d for d in plan.decisions if d.slot.startswith("scope_sector_")]
+            switch = {"choice_id": choice_id(plan, row), "option_id": "sector:120"}
+            switched = await driver.answer(_answer_switch(switch), to=carded.pause)
 
     offered = _output_of(switched, "switch")
     assert "switch_failed" not in offered, offered.get("switch_failed")
-    assert len(search.posted) == 1, "the switch is the one post to Search"
+    picked = [body for body in search.edited() if "options" in body]
+    assert picked == [{"base": _HEALTH_SPEC, "options": ["sector:120"]}], "the switch's one edit"
     revised = PlannerPlan.model_validate_json(switched.cursor.state["plan"])
     assert revised.version > plan.version
     (sector,) = [d for d in revised.decisions if d.slot.startswith("scope_sector_")]
@@ -2683,15 +2791,15 @@ def _dac_donors(block: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class _DacUnitSearch(UnitSearch):
-    """`_UnitSearch` answering each part with the DAC's members as its donors."""
+    """`UnitSearch` storing each unit edit as a dataset that reads the DAC's members as
+    its donors (`_dac_member_names`)."""
 
-    async def call_tool(
-        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
-    ) -> ToolCallResult:
-        result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
-        (part,) = result.meta[SEARCH_ENVELOPE_META_KEY]["parts"]
-        part["spec"] = _dac_donors(part["spec"])
-        return result
+    @override
+    def _edit(self, body: Mapping[str, Any]) -> StubDataset | dict[str, Any] | None:
+        stored = super()._edit(body)
+        if isinstance(stored, StubDataset):
+            _dac_member_names(stored.part)
+        return stored
 
 
 async def test_a_unit_row_switch_on_a_group_card_keeps_the_rows_its_search_bound() -> None:
@@ -2721,7 +2829,7 @@ async def test_a_unit_row_switch_on_a_group_card_keeps_the_rows_its_search_bound
             assert block is not None
             group = resolve_group(_DAC_COUNTRIES, source_from_spec_block(block))
             assert group is not None
-            assert group.group_id == "groups/OECD.DAC"
+            assert group.ref == _DAC_GROUP
 
 
 @pytest.mark.parametrize("unit_sent", [True, False], ids=["unit-picked", "option-only"])
@@ -3183,28 +3291,23 @@ def _unit_scoped_state(plan: PlannerPlan, scope: dict[str, Any], pin: str) -> di
     }
 
 
-def _scope_unit_search(
-    scope: dict[str, Any], *, constant_years: tuple[int, int] = (2000, 2023), net: str = ""
-) -> UnitSearch:
-    """`UnitSearch` holding the datasets of `scope` and its sector switch
-    (`switch_datasets`): the switched dataset served in current US dollars, listing
-    constant US dollars at the first and last of `constant_years` on its unit axis,
-    each with its ready route 5 edit, and, with `net`, the net count beside its own as
-    a dataset of its own."""
-    search = UnitSearch()
-    base, switched = switch_datasets(scope)
-    part = copy.deepcopy(dict(switched.part))
-    part["names"] = [
+def _in_usd(part: Mapping[str, Any], constant_years: tuple[int, int]) -> dict[str, Any]:
+    """`part` served in current US dollars, listing constant US dollars at the first
+    and last of `constant_years` on its unit axis, each with its ready route 5 edit."""
+    dataset = part["dataset"]["id"]
+    served = copy.deepcopy(dict(part))
+    served["names"] = [
         {"kind": "unit", "label": "US dollars", "node": "CurrencyUSD", "role": "asked"}
     ]
-    part["alternatives"] = [
-        *part["alternatives"],
+    served["alternatives"] = [
+        *served.get("alternatives", ()),
         {
             "relation": "scope",
             "axis": "unit",
             "label": "Current US dollars",
             "active": True,
             "available": True,
+            "params": {"unit": {"currency": "USD", "prices": "current", "noun": "US dollars"}},
         },
         *(
             {
@@ -3213,14 +3316,25 @@ def _scope_unit_search(
                 "label": f"Constant {year} US dollars",
                 "active": False,
                 "available": True,
-                "edit": {
-                    "base": switched.id,
-                    "set": {"unit": {"currency": "USD", "prices": "constant", "base_year": year}},
-                },
+                "edit": {"base": dataset, "set": {"unit": unit}},
+                "params": {"unit": {**unit, "noun": "US dollars"}},
             }
             for year in constant_years
+            for unit in ({"currency": "USD", "prices": "constant", "base_year": year},)
         ),
     ]
+    return served
+
+
+def _scope_unit_search(
+    scope: dict[str, Any], *, constant_years: tuple[int, int] = (2000, 2023), net: str = ""
+) -> UnitSearch:
+    """`UnitSearch` holding the datasets of `scope` and its sector switch
+    (`switch_datasets`): the switched dataset in US dollars (`_in_usd`), and, with
+    `net`, the net count beside its own as a dataset of its own, also in US dollars."""
+    search = UnitSearch()
+    base, switched = switch_datasets(scope)
+    part = _in_usd(switched.part, constant_years)
     if net:
         part["names"].append(
             {"kind": "measure", "label": "gross disbursements", "node": "Aid", "role": "served"}
@@ -3233,7 +3347,7 @@ def _scope_unit_search(
                 "dataset": {"id": net, "href": f"/v2/datasets/{net}"},
             }
         )
-        held = described_part(net, "US net health aid to Africa")
+        held = _in_usd(described_part(net, "US net health aid to Africa"), constant_years)
         search.search.hold(StubDataset(part=held, definition={"base": net}))
     search.search.hold(base)
     search.search.hold(replace(switched, part=part))

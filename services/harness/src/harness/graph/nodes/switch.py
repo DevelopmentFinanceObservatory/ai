@@ -166,6 +166,7 @@ from harness.plan.search.alternatives import (
     settled_after_edit,
 )
 from harness.plan.search.answer import (
+    ANSWER_ENTRY_KEY,
     answer_exact_codes,
     block_source,
     dataset_id,
@@ -175,6 +176,7 @@ from harness.plan.search.dataset_edit import (
     APIS_UNAVAILABLE,
     UPSTREAM_UNAVAILABLE,
     EditNotAppliedError,
+    described_answer,
     edited_answer,
 )
 from harness.plan.search.scope_choices import (
@@ -856,8 +858,12 @@ async def _switched_count(
     listed with it, a windowed copy read as the pin it copies. The row's
     counts are those every pin offers (`harness.cards.plan_card.display.count_options`),
     and each pin's other count is a dataset Search already named beside it,
-    with a definition on record (`_count_spec_ids`), so nothing is posted to
-    Search: every requirement stating any of the pins
+    with a definition on record (`_count_spec_ids`), so no edit is posted to
+    Search. A count a `/v2` part offers with no block on record of its own
+    (`_undescribed`) is
+    described on route 4 (`_described_count`), and its block stored with the
+    revision (`harness.turn.slots.searches.store_search`), so a later switch of the
+    card's unit row reads that count's unit offer. Every requirement stating any of the pins
     (`harness.agents.planner.submit.pins.statement`) is re-pinned to its pin's other count
     (`harness.plan.model.plan.repinned`) in one revision, and the plan is revised with
     no model call, the user's pick of each count held
@@ -866,8 +872,9 @@ async def _switched_count(
 
     Raises:
         SwitchFailedError: If the row offers no count under `option_id`, no
-            record names that count's spec_id for one of its pins, no
-            requirement states a pin, or the revision is refused.
+            record names that count's spec_id for one of its pins, a count to
+            describe is not described, no requirement states a pin, or the
+            revision is refused.
     """
     state = cast(SessionState, ctx.state)
     to_origin = {
@@ -894,6 +901,13 @@ async def _switched_count(
     stated = statement_of(plan, state)
     blocks = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)
     earlier = earlier_blocks()
+    readings = _readings(ctx)
+    held = _blocks_held(ctx)
+    described = {
+        new: await _described_count(new, reading=_reading_of(readings, pin), label=label)
+        for pin, new in moves.items()
+        if _undescribed(held.get(pin) or earlier(pin), blocks.get(new) or earlier(new))
+    }
     requirements: list[dict[str, Any]] = []
     for requirement in stated.evidence_requirements:
         if not isinstance(requirement, DatasetRequirement):
@@ -901,7 +915,11 @@ async def _switched_count(
         new = moves.get(requirement.source_spec_id or "")
         if new is None:
             continue
-        block = blocks.get(new) or earlier(new)
+        if new in described:
+            (summary,) = described[new]["part_digests"]
+            block = summary["spec_block"]
+        else:
+            block = blocks.get(new) or earlier(new)
         requirements.append(repinned(requirement, new, exact_codes(block)).model_dump(mode="json"))
     if {r["source_spec_id"] for r in requirements} != set(moves.values()):
         raise _choice_gone()
@@ -925,6 +943,8 @@ async def _switched_count(
     ctx.state["plan"] = revised_plan.model_dump_json()
     # The minimal planner's program, re-pinned as the revision re-pinned its reads.
     repinned_program(ctx.state, plan, revised_plan, requirements)
+    for digest in described.values():
+        store_search(ctx.state, digest)
     logger.info(
         "plan count switched: choice_id=%s moves=%s version=%d",
         choice_id,
@@ -932,6 +952,50 @@ async def _switched_count(
         revised_plan.version,
     )
     return plan_card(revised_plan, summary=revised["summary"], moved=[])
+
+
+def _undescribed(pinned: Mapping[str, Any] | None, block: Mapping[str, Any] | None) -> bool:
+    """Whether the count a switch moves a pin to, whose block on record is `block`, is
+    to be described: the pin's own block `pinned` keeps a `/v2` part
+    (`harness.plan.search.answer.ANSWER_ENTRY_KEY`), and `block` is none or keeps an
+    entry stating no `status`, the part's `measure` alternative, which lists no unit
+    offer. A count a resolve-route part names among its `alternative_measures`
+    carries its definition there and reads as it stands."""
+    if answered_part(pinned) is None:
+        return False
+    entry = None if block is None else block.get(ANSWER_ENTRY_KEY)
+    return block is None or (isinstance(entry, Mapping) and entry.get("status") is None)
+
+
+def _reading_of(readings: Sequence[SearchReading], pin: str) -> SearchReading | None:
+    """The newest of `readings` reading `pin`, `None` when none does."""
+    return next((reading for reading in readings if reading.spec_id == pin), None)
+
+
+async def _described_count(
+    dataset: str, *, reading: SearchReading | None, label: str
+) -> dict[str, Any]:
+    """The digest of the route 4 answer describing `dataset`, a count a switch moves a
+    pin to (`harness.plan.search.dataset_edit.described_answer`), keeping the words and
+    choice base of `reading`, the pin's reading, where there is one.
+
+    Raises:
+        SwitchFailedError: If dfo-apis did not describe it.
+    """
+    try:
+        answer = await described_answer(dataset)
+    except EditNotAppliedError as exc:
+        logger.info("count switch not described: dataset=%s code=%s: %s", dataset, exc.code, exc)
+        unanswered = exc.retryable or exc.code in (APIS_UNAVAILABLE, UPSTREAM_UNAVAILABLE)
+        raise _compile_failed(
+            "unanswered" if unanswered else "empty", label=label, code=exc.code
+        ) from exc
+    digest = answer_digest(answer, skill_descriptions={})
+    if reading is not None:
+        (summary,) = digest.get("part_digests") or [{}]
+        summary["variable"] = reading.text
+        summary["choice_base"] = _choice_base(reading)
+    return digest
 
 
 async def _switched_unit(

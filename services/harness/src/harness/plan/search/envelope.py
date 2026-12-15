@@ -27,6 +27,7 @@ from pydantic import TypeAdapter
 
 from harness.plan.search.families import count, elected_measure, open_entity_axes_of, slot_codes
 from harness.plan.search.groups import (
+    answer_groups,
     block_concept_label,
     flag,
     groups,
@@ -55,6 +56,10 @@ from harness.plan.terms.workflow import (
 )
 
 logger = logging.getLogger(__name__)
+
+ANSWER_ENTRY_KEY = "_answer_entry"
+"""The block key `harness.plan.search.answer.spec_block_view` keeps the `/v2` part or
+candidate under, whole."""
 
 # The `coverage.kind` under which `search` reports a real series window.
 EXACT_COVERAGE = "exact"
@@ -411,7 +416,8 @@ def source_from_spec_block(block: Mapping[str, object]) -> SelectedSource:
     by years (`splices_components`), the label,
     size and digest of the binding its `shape` states, the concept it counts
     and the tables it is published in, entities and the named
-    sets it binds, the measure it elected and the others it offers, the entity
+    sets it binds (for a block keeping a `/v2` part under `ANSWER_ENTRY_KEY`, the
+    groups its names read as members, `answer_groups`), the measure it elected and the others it offers, the entity
     axes it leaves open, unit (or that it varies per series), provenance and
     its account, the publisher codes it is exactly (`exact_codes`), the
     axes its family varies along -- and the identity document of its
@@ -456,7 +462,11 @@ def source_from_spec_block(block: Mapping[str, object]) -> SelectedSource:
             shape_member_count=count(shape.get("member_count")),
             shape_member_digest=text(shape.get("member_digest")),
             entities=tuple(_entity(entity) for entity in sequence(resolved.get("entities"))),
-            groups=groups(mapping(resolved.get("entity_groups"))),
+            groups=(
+                answer_groups(answered)
+                if isinstance(answered := block.get(ANSWER_ENTRY_KEY), Mapping)
+                else groups(mapping(resolved.get("entity_groups")))
+            ),
             bound_refs=_BOUND_ENTITIES.validate_python(block.get("_bound_refs", ())),
             open_entity_axes=open_entity_axes_of(resolved),
             provider_counted=_provider_counted(resolved),

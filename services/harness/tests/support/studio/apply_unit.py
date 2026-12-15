@@ -256,6 +256,7 @@ def _part_for(identity: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
             "label": _unit_label(served),
             "active": True,
             "available": True,
+            "params": {"unit": {**served, "noun": "US dollars"}},
         },
         *(
             {
@@ -265,12 +266,31 @@ def _part_for(identity: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
                 "active": False,
                 "available": True,
                 "edit": {"base": dataset_id, "set": {"unit": dict(other)}},
+                "params": {"unit": {**other, "noun": "US dollars"}},
             }
             for other in _UNITS
             if other != served
         ),
     ]
     return part
+
+
+def in_units(part: Mapping[str, Any]) -> dict[str, Any]:
+    """`part`, a route 4 part, served in current US dollars and listing each other unit
+    of `_UNITS` with the ready route 5 edit storing its dataset in it, as `_part_for`
+    lists them."""
+    dataset = str(part["dataset"]["id"])
+    units = _part_for({}, dataset)
+    served = copy.deepcopy(dict(part))
+    served["names"] = [
+        *(name for name in served.get("names") or () if name.get("kind") != "unit"),
+        *(name for name in units["names"] if name["kind"] == "unit"),
+    ]
+    served["alternatives"] = [
+        *(one for one in served.get("alternatives") or () if one.get("axis") != "unit"),
+        *units["alternatives"],
+    ]
+    return served
 
 
 # The identity each retrieval a `Changer` served a fetch under stands for, by its

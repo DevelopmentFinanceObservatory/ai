@@ -40,6 +40,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.plan.search.envelope import with_origin_showing_keys
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.studio.edit.events import CardSwap, EditClosed, EditEvent, SwapLanded
 from harness.studio.translate.fatal import failure_detail
@@ -389,7 +390,9 @@ async def drawn_readings(
     retrieval a changed card drew, served under `spec_id` with `identity`: one
     `resolve_definition` call within `DRAWN_READ_DEADLINE_S` posting `drawn_edit` from
     `origin`, the block of the card's own spec, its part read as `_part_readings` reads
-    one, named `variable` and asked as `reading` gives. `None`, with a warning naming
+    one, named `variable` and asked as `reading` gives. The block keeps the rows of
+    `origin`'s search that still name the parties the drawn part binds
+    (`harness.plan.search.envelope.with_origin_showing_keys`). `None`, with a warning naming
     `spec_id` and the reason, when Search refuses it, cannot answer in time, or answers
     a part that is not `definite` under `spec_id` (`resolved_spec`), or when anything
     else raises: the card has landed, so no fault here fails the turn. A retrieval
@@ -402,7 +405,8 @@ async def drawn_readings(
         async with asyncio.timeout(DRAWN_READ_DEADLINE_S):
             part = await resolve_definition(surface, spec_id=edit["base"], set=edit.get("set"))
         resolved = resolved_spec(part, spec_id=spec_id if "set" in edit else None)
-        return _part_readings(part, reading=reading(), variable=variable), dict(resolved)
+        block = with_origin_showing_keys(resolved, origin=origin)
+        return _part_readings(part, reading=reading(), variable=variable), block
     except TimeoutError:
         logger.warning(
             "the retrieval %s a changed card drew was not read again within %s s; "

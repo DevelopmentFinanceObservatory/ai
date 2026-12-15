@@ -81,6 +81,53 @@ def groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     return tuple(found)
 
 
+# The role column a `/v2` provider or recipient name fills.
+_PARTY_COLUMNS = {"provider": "origin", "recipient": "destination"}
+
+
+def name_column(name: Mapping[str, object], names: Sequence[object]) -> str | None:
+    """The role column `name`, one of a `/v2` part's `names`, fills: the axis its
+    `about` states, else the one another name of its kind states, else the column of
+    a provider or recipient; `None` for any other name stating none.
+
+    A member of a group the part reads in its place states no `about`
+    (`answer_groups`), and fills the column its group's words fill.
+    """
+    if column := (text(name.get("about")) or "").partition(":")[0]:
+        return column
+    kind = name.get("kind")
+    stated = (
+        (text(other.get("about")) or "").partition(":")[0]
+        for other in names
+        if isinstance(other, Mapping) and other.get("kind") == kind
+    )
+    return next(filter(None, stated), None) or (
+        _PARTY_COLUMNS.get(kind) if isinstance(kind, str) else None
+    )
+
+
+def answer_groups(part: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
+    """The named sets a `/v2` part reads as their members, keyed by the column they fill.
+
+    Each group node a name's `member_of` states is one set, on the column its
+    members fill (`name_column`). Its `ref` is that node, and its `label` is the
+    label of the part's name for that node, else the node. The part reads the set's
+    members, so it binds no `total`. A group read as the total its dataset
+    publishes, or one the graph holds no node for, has no member stating it, and is
+    no set here.
+    """
+    names = [name for name in sequence(part.get("names")) if isinstance(name, Mapping)]
+    labels = {node: text(name.get("label")) for name in names if (node := text(name.get("node")))}
+    found: dict[tuple[str, str], ResolvedGroup] = {}
+    for name in names:
+        node = text(name.get("member_of"))
+        column = name_column(name, names)
+        if node is None or column is None or (column, node) in found:
+            continue
+        found[column, node] = ResolvedGroup(role=column, label=labels.get(node) or node, ref=node)
+    return tuple(found.values())
+
+
 def block_concept_label(block: Mapping[str, object] | None) -> str | None:
     """What Search says a spec block's series count (`resolved.concept_label`), `None`
     when it states none (`SelectedSource.concept_label`)."""

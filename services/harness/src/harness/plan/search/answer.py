@@ -26,6 +26,7 @@ from typing import Any, TypeIs
 from pydantic import ValidationError
 
 from harness.plan.search.envelope import (
+    ANSWER_ENTRY_KEY,
     EXACT_COVERAGE,
     DiscoveryOutcome,
     DiscoveryStatus,
@@ -33,7 +34,14 @@ from harness.plan.search.envelope import (
     source_from_spec_block,
     warning_code,
 )
-from harness.plan.search.groups import mapping, sequence, strings, text
+from harness.plan.search.groups import (
+    answer_groups,
+    mapping,
+    name_column,
+    sequence,
+    strings,
+    text,
+)
 from harness.plan.terms.records import Period, ResolvedSourceMention
 from harness.plan.terms.workflow import (
     ElectedMeasure,
@@ -43,9 +51,6 @@ from harness.plan.terms.workflow import (
     ResolvedEntity,
     SelectedSource,
 )
-
-ANSWER_ENTRY_KEY = "_answer_entry"
-"""The block key `spec_block_view` keeps the `/v2` part or candidate under, whole."""
 
 # The `/v2` name kinds that name a party or a place, whose `about` names the column.
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place", "creditor", "debtor"})
@@ -138,13 +143,19 @@ def source_mentions(part: Mapping[str, object]) -> list[dict[str, str]]:
 
 
 def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
-    """The parties and places `part`'s names say it serves, each by the column its
-    `about` names, its node and its label; asked names stand for served ones."""
+    """The parties and places `part`'s names say it serves, each by the column it
+    fills (`name_column`), its node and its label; asked names stand for served ones.
+    A group the part reads as its members (a node a name's `member_of` states) is no
+    party it serves; its members are."""
     entities = []
-    for name in sequence(part.get("names")):
-        column = (text(name.get("about")) or "").partition(":")[0]
+    names = sequence(part.get("names"))
+    expanded = {text(name.get("member_of")) for name in names} - {None}
+    for name in names:
+        column = name_column(name, names)
         node = text(name.get("node"))
         if name.get("kind") not in _ENTITY_KINDS or not column or node is None:
+            continue
+        if node in expanded:
             continue
         if name.get("role") not in ("asked", "served", "assumed"):
             continue
@@ -175,7 +186,8 @@ def source_of_answer(
     The source is the dataset `entry` names, with its sentence. For `part` itself it
     also holds its coverage (`kind`, and the served years as `coverage_window` on an
     `exact` coverage), whether it has rows, its members' count, its parties and places,
-    unit and source from its names, the publisher codes it is exactly
+    the named sets it reads as their members (`answer_groups`), unit and source from
+    its names, the publisher codes it is exactly
     (`answer_exact_codes`), the sources it was asked for or to leave out, and the
     measure it serves with the other measures it offers (`elected_measure`), and the
     label of the provider option its scope alternatives hold active (`provider_counted`). A
@@ -234,6 +246,7 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
             members.get("exact") if isinstance(members.get("exact"), bool) else None
         ),
         "entities": tuple(ResolvedEntity(**entity) for entity in _entities(part)),
+        "groups": answer_groups(part),
         "unit_ref": unit["ref"] if unit else None,
         "unit_label": unit["label"] if unit else None,
         "provenance_ref": provenance["ref"] if provenance else None,

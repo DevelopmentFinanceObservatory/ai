@@ -98,12 +98,15 @@ class Served:
     (`harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY`):
     `{"part", "unit", "sibling", "facets"}`, the part it stands for, the unit, the
     constant reading it was read as on the `sibling` route (`None` on the
-    `unit_request` route) and the scope's facets it was resolved with."""
+    `unit_request` route) and the scope's facets it was resolved with; and `edit`, the
+    route 5 edit this call posted to store the series, `None` for a series fetched by
+    its link or held from an earlier read."""
 
     spec_id: str
     block: Mapping[str, Any] | None
     scope: dict[str, Any] | None
     link: Mapping[str, Any]
+    edit: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -272,7 +275,7 @@ async def resolve_series(
         "sibling": sibling,
         "facets": ref_facets(facets),
     }
-    return Served(str(block["spec_id"]), block, series_scope(scope), link)
+    return Served(str(block["spec_id"]), block, series_scope(scope), link, edit=edit)
 
 
 def series_args(served: Served, args: Mapping[str, Any]) -> dict[str, Any]:

@@ -86,7 +86,12 @@ from harness.wire.units import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.chart_limits import LIMITS, admit
-from testkit.harness.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from testkit.harness.data_mcp_definitions import (
+    DataMcpDefinitions,
+    SearchStub,
+    StubDataset,
+    serving_apis,
+)
 from testkit.harness.scripted_genai import call_part, text_part
 from testkit.harness.scripted_tools import (
     CannedSearch,
@@ -98,7 +103,7 @@ from testkit.harness.scripted_tools import (
 from testkit.harness.studio_routes import AUTH
 from testkit.harness.turn_driver import CONVERSATION
 
-from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer
+from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer, switch_datasets
 from ...support.studio.apply_unit import (
     BASE_IDENTITY,
     CONSTANT_2023,
@@ -121,6 +126,7 @@ from ...support.studio.apply_unit import (
     described_component,
     first_turn,
     first_turn_results,
+    in_units,
     written_component,
 )
 from ...support.studio.failure_text import classed_sentence
@@ -142,7 +148,7 @@ from ...support.studio.studio_app import (
     turn_endpoint,
     view_with,
 )
-from ...support.tools.orchestrator_tools import FRANCE_KENYA_NET, _net_family_envelope
+from ...support.tools.orchestrator_tools import FRANCE_KENYA_NET
 
 
 async def test_a_card_drawn_on_a_converted_spec_offers_its_units(pg_engine: AsyncEngine) -> None:
@@ -6053,17 +6059,6 @@ async def test_a_change_decide_refuses_reads_its_codes_sentence(
     assert frame_of(frames, "message.complete")["text"] == f"The card is unchanged. {sentence}"
 
 
-def _net_converted() -> dict[str, Any]:
-    """Search's answer for the net count of aid from France to Kenya
-    (`_net_family_envelope`), converted into US dollars as the gross count is."""
-    envelope = _net_family_envelope()
-    gross = ENVELOPE["parts"][0]["spec"]["resolved"]
-    envelope["parts"][0]["spec"]["resolved"].update(
-        price_bases=gross["price_bases"], unit_conversion=gross["unit_conversion"]
-    )
-    return envelope
-
-
 def _converted_block(envelope: Mapping[str, Any]) -> dict[str, Any]:
     """`envelope`, a one-part Search answer, its block converted into US
     dollars and served in current US dollars as `_ENVELOPE`'s is."""
@@ -6095,14 +6090,21 @@ async def _count_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
     """A France to Kenya answer whose count chip switches it to net
     disbursements; the frames of the chip's turn and the net spec_id."""
     net_ref = {"spec_id": FRANCE_KENYA_NET, "content_version": "cv_" + "5" * 32}
-    search = SearchStub(answer={FRANCE_KENYA_NET: _net_converted(), SPEC: ENVELOPE})
+    # dfo-apis holds the net count, listing its units on route 4.
+    search = Search()
+    search.search.hold(
+        StubDataset(
+            part=search.part_for(BASE_IDENTITY, FRANCE_KENYA_NET),
+            definition={"identity_version": 2},
+        )
+    )
     app = build_app(
         *first_turn(),
         _chart_on(net_ref),
         text_part("Net, it was less."),
         resolver=CannedSearch(ENVELOPE),
         executor=ScriptedExecutor([*first_turn_results(), *_card_on(net_ref, "cmp_01unit0002")]),
-        definition_surface=DataMcpDefinitions(search=search),
+        definition_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool read
         engine=pg_engine,
     )
     async with app_client(app) as client:
@@ -6121,10 +6123,12 @@ async def _scope_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
     CRS 120 and 130; the frames of the chip's turn and the switched spec_id."""
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
-    switched_id, switched = _switched_answer(scope)
+    switched_id, _ = _switched_answer(scope)
     first_ref = {"spec_id": pin, "content_version": "cv_" + "6" * 32}
     switched_ref = {"spec_id": switched_id, "content_version": "cv_" + "7" * 32}
-    search = SearchStub(answer={scope["id"]: _converted_block(switched)})
+    # dfo-apis holds the dataset route 5 stores for the sector switch, listing its units.
+    base, switched = switch_datasets(scope)
+    search = SearchStub((base, replace(switched, part=in_units(switched.part))))
     app = build_app(
         search_call("health aid"),
         fetch_call(pin, stat_vars="sum"),
@@ -6139,7 +6143,7 @@ async def _scope_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
         definition_surface=DataMcpDefinitions(search=search),
         engine=pg_engine,
     )
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )

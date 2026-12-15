@@ -3,7 +3,8 @@
 A block keeping a `/v2` part (`harness.plan.search.alternatives.answered_part`) states what
 its dataset converts into on the part's unit alternatives
 (`harness.plan.search.alternatives.unit_alternatives`): the unit it is served in, marked
-active, and each other unit with the ready route 5 edit storing the dataset in it. A
+active, and each other unit with the ready route 5 edit storing the dataset in it, each
+stating its unit and the currency's noun on `params.unit`. A
 currency serves the prices those units list, and constant prices over the base years
 they list, first to last. A resolve block states it on `resolved.unit_conversion`:
 each currency with the years it serves in current and in constant prices,
@@ -52,46 +53,44 @@ def offered_unit(edit: Mapping[str, Any]) -> dict[str, Any] | None:
     return unit.model_dump(mode="json", exclude_none=True) if unit is not None else None
 
 
-def _currency_noun(label: str, unit: UnitChoice) -> str | None:
-    """The currency's noun in `label`, the label dfo-apis gives a unit option, which
-    names `unit` as "Current US dollars" or "Constant 2022 US dollars"; `None` for a
-    label in no such form."""
-    lead = (
-        f"Constant {unit.base_year} "
-        if unit.prices is UnitPrices.CONSTANT and unit.base_year is not None
-        else "Current "
-    )
-    noun = label.removeprefix(lead)
-    return noun if noun != label and noun else None
-
-
 def _listed_units(
     block: Mapping[str, Any], part: Mapping[str, Any]
 ) -> list[tuple[UnitChoice, str | None]]:
     """The units `part`, the `/v2` part `block` keeps, lists on its unit axis, each with
-    its currency's noun (`_currency_noun`): the unit `block` is served in for the active
-    option, and the unit each other option's ready edit stores. An option with no edit,
-    or naming no unit the harness reads, is left out."""
+    its currency's noun: the unit each option's `params.unit` states, with its `noun`.
+    An option stating none stands for the unit `block` is served in where it is active,
+    else the unit its ready edit stores (`offered_unit`), and names no noun. An option
+    that is not active and carries no edit, one route 5 cannot store, or naming no unit
+    the harness reads, is left out."""
     listed: list[tuple[UnitChoice, str | None]] = []
     for alternative in unit_alternatives(part):
-        if alternative.active:
+        if not alternative.active and alternative.edit is None:
+            continue
+        stated = alternative.unit or {}
+        noun = stated.get("noun")
+        if stated:
+            wanted: Mapping[str, Any] | None = {k: v for k, v in stated.items() if k != "noun"}
+        elif alternative.edit is not None:
+            wanted = offered_unit(alternative.edit)
+        else:
+            wanted = None
+        if wanted is None and alternative.active:
             unit = served_unit(block)
         else:
-            stated = offered_unit(alternative.edit) if alternative.edit is not None else None
             try:
-                unit = UnitChoice.model_validate(stated) if stated is not None else None
+                unit = UnitChoice.model_validate(wanted) if wanted is not None else None
             except ValidationError:
                 logger.warning("unit alternative %r states no unit", alternative.label)
                 unit = None
         if unit is not None:
-            listed.append((unit, _currency_noun(alternative.label, unit)))
+            listed.append((unit, noun if isinstance(noun, str) and noun else None))
     return listed
 
 
 def _part_currencies(block: Mapping[str, Any], part: Mapping[str, Any]) -> dict[str, UnitCurrency]:
     """The currencies `part`, the `/v2` part `block` keeps, lists units in
-    (`_listed_units`), by code, each named by the noun its options' labels give it, else
-    its code, with the prices listed in it and, with constant prices, the first and last
+    (`_listed_units`), by code, each named by the noun its options state, else its
+    code, with the prices listed in it and, with constant prices, the first and last
     base year listed."""
     listed: dict[str, list[UnitChoice]] = {}
     nouns: dict[str, str] = {}

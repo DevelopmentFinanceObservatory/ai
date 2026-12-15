@@ -10,7 +10,7 @@ from harness.plan.search.answer import spec_block_view
 
 def constant_usd(year: int, *, available: bool = True) -> dict[str, Any]:
     """A `/v2` part's unit option in constant `year` US dollars, as dfo-apis' answer
-    projection lists one: with the ready route 5 edit storing the dataset in it, or,
+    projection lists one: stating its unit on `params.unit`, with the ready route 5 edit storing the dataset in it, or,
     not `available`, the code route 5 refuses it with."""
     option: dict[str, Any] = {
         "relation": "scope",
@@ -20,6 +20,7 @@ def constant_usd(year: int, *, available: bool = True) -> dict[str, Any]:
         "available": available,
     }
     unit = {"currency": "USD", "prices": "constant", "base_year": year}
+    option["params"] = {"unit": {**unit, "noun": "US dollars"}}
     return option | (
         {"edit": {"base": "spec_a", "set": {"unit": unit}}}
         if available
@@ -45,6 +46,7 @@ def v2_block(*options: dict[str, Any]) -> dict[str, Any]:
                 "label": "Current US dollars",
                 "active": True,
                 "available": True,
+                "params": {"unit": {"currency": "USD", "prices": "current", "noun": "US dollars"}},
             },
             *options,
         ],

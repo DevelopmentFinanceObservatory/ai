@@ -159,12 +159,15 @@ def part_alternatives(part: Mapping[str, Any]) -> PartAlternatives:
 
 class UnitAlternative(StrictModel):
     """One option of a part's unit axis as a `/v2` part lists it: its `label`, whether
-    the part is served in it (`active`), and on an option that is not active the route 5
-    `edit` that stores the part's dataset in that unit."""
+    the part is served in it (`active`), on an option that is not active the route 5
+    `edit` that stores the part's dataset in that unit, and the `unit` the option
+    stands for as its `params.unit` states it (`currency`, `prices`, `base_year` at
+    constant prices, and the currency's `noun`), `None` where it states none."""
 
     label: str
     active: bool = False
     edit: dict[str, Any] | None = None
+    unit: dict[str, Any] | None = None
 
 
 def unit_alternatives(part: Mapping[str, Any]) -> tuple[UnitAlternative, ...]:
@@ -175,6 +178,9 @@ def unit_alternatives(part: Mapping[str, Any]) -> tuple[UnitAlternative, ...]:
             label=label,
             active=alternative.get("active") is True,
             edit=dict(edit) if (edit := mapping(alternative.get("edit"))) else None,
+            unit=dict(unit)
+            if (unit := mapping(mapping(alternative.get("params")).get("unit")))
+            else None,
         )
         for alternative in sequence(part.get("alternatives"))
         if alternative.get("relation") == "scope"
