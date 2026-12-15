@@ -5,30 +5,49 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, NamedTuple
 
-from harness.cards.units.offer import constant_unit, served_unit
+from harness.cards.units.offer import constant_unit, converts_both_bases, served_unit
 from harness.pipeline.evidence.units import read_unit_dcid
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
+from harness.plan.search.alternatives import answered_part
 from harness.wire.units import UnitChoice, UnitPrices
 
 type PricesForm = Literal["unit", "options", "closed"]
 
 
-def _lists_both_bases(resolved: Mapping[str, Any]) -> bool:
-    """True when `resolved.price_bases` lists a current and a constant route.
+def _bases_listed(block: Mapping[str, Any]) -> bool:
+    """True when `block` states which price bases its series is served in: a `/v2`
+    part always does, on its unit axis; a resolve block does with a
+    `resolved.price_bases` list."""
+    if answered_part(block) is not None:
+        return True
+    routes = (block.get("resolved") or {}).get("price_bases")
+    return isinstance(routes, Sequence) and not isinstance(routes, str)
+
+
+def _lists_both_bases(block: Mapping[str, Any]) -> bool:
+    """True when `block` serves its series in current and in constant prices: a `/v2`
+    part lists units in both on its unit axis (`converts_both_bases`); a resolve block's
+    `resolved.price_bases` lists a current and a constant route.
 
     An absent list (search does not know the served bases) and an empty one
     (not money) both read as False, so prices are offered only on a listed route.
     """
-    routes = resolved.get("price_bases")
+    if answered_part(block) is not None:
+        return converts_both_bases(block)
+    routes = (block.get("resolved") or {}).get("price_bases")
     if not isinstance(routes, Sequence) or isinstance(routes, str):
         return False
     bases = {route.get("prices") for route in routes if isinstance(route, Mapping)}
     return {"current", "constant"} <= bases
 
 
-def _converts_both_bases(resolved: Mapping[str, Any]) -> bool:
-    """True when some currency of `resolved.unit_conversion` serves current years and
-    constant years with a base-year range."""
+def _converts_both_bases(block: Mapping[str, Any]) -> bool:
+    """True when some currency `block` converts into serves current years and constant
+    years with a base-year range: on a `/v2` part's unit axis (`converts_both_bases`),
+    else on `resolved.unit_conversion`."""
+    if answered_part(block) is not None:
+        return converts_both_bases(block)
+    resolved = block.get("resolved") or {}
     conversion = resolved.get("unit_conversion")
     currencies = conversion.get("currencies") if isinstance(conversion, Mapping) else None
     return any(
@@ -113,8 +132,10 @@ def prices_form(
     is `bound`.
 
     An open part is still closed unless the harness holds a concrete way to
-    serve both bases. `resolved.price_bases` must list a current and a constant
-    route; an absent list is closed. Then:
+    serve both bases. A `/v2` part must list a unit in current and one in constant
+    prices of one currency on its unit axis, and takes the "unit" form. A resolve
+    block's `resolved.price_bases` must list a current and a constant route; an absent
+    list is closed. Then:
 
     - "unit": `resolved.unit_conversion` has a currency serving both bases.
     - "options": otherwise, an `other_prices` offer (`harness.pipeline.contracts.measure_choice`)
@@ -123,10 +144,9 @@ def prices_form(
     """
     if not _prices_open(block, window):
         return "closed"
-    resolved = block.get("resolved") or {}
-    if not _lists_both_bases(resolved):
+    if not _lists_both_bases(block):
         return "closed"
-    if _converts_both_bases(resolved):
+    if _converts_both_bases(block):
         return "unit"
     if any(offer.get("spec_id") for offer in other_prices):
         return "options"
@@ -182,8 +202,7 @@ def price_default(
     for block in blocks:
         if (closed := _prices_closed(block, window)) is not None:
             return NoPriceDefault(closed)
-        routes = (block.get("resolved") or {}).get("price_bases")
-        if not isinstance(routes, Sequence) or isinstance(routes, str):
+        if not _bases_listed(block):
             return NoPriceDefault("bases_not_listed")
     offered = other_prices if len(blocks) == 1 else ()
     forms = [prices_form(block, window=window, other_prices=offered) for block in blocks]

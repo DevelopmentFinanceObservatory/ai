@@ -1,6 +1,12 @@
 """The units a question or a card offers for money DFO converts, read off Search's spec blocks.
 
-Search states what it can convert a part into on `resolved.unit_conversion`:
+A block keeping a `/v2` part (`harness.plan.search.alternatives.answered_part`) states what
+its dataset converts into on the part's unit alternatives
+(`harness.plan.search.alternatives.unit_alternatives`): the unit it is served in, marked
+active, and each other unit with the ready route 5 edit storing the dataset in it, each
+stating its unit and the currency's noun on `params.unit`. A
+currency serves the prices those units list, and constant prices over the base years
+they list, first to last. A resolve block states it on `resolved.unit_conversion`:
 each currency with the years it serves in current and in constant prices,
 the base-year range of its constant prices, the base year an unnamed one
 completes to (`default_base_year`) and the national currency of each role's
@@ -18,6 +24,8 @@ from typing import Any, Literal
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.units import read_unit_dcid
+from harness.plan.search.alternatives import answered_part, unit_alternatives
+from harness.plan.search.groups import mapping
 from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 
 logger = logging.getLogger(__name__)
@@ -32,13 +40,93 @@ def _conversion(block: Mapping[str, Any]) -> Mapping[str, Any]:
     return conversion if isinstance(conversion, Mapping) else {}
 
 
+def offered_unit(edit: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The unit a unit alternative's ready `edit` stores its dataset in, as
+    `harness.cards.units.series.unit_request` states one: the `unit` it sets, else the
+    unit its `facets.unit` ref names (`ref_unit`); `None` when it sets neither."""
+    edit_set = mapping(edit.get("set"))
+    stated = mapping(edit_set.get("unit"))
+    if stated:
+        return dict(stated)
+    ref = mapping(edit_set.get("facets")).get("unit")
+    unit = ref_unit(ref) if isinstance(ref, str) else None
+    return unit.model_dump(mode="json", exclude_none=True) if unit is not None else None
+
+
+def _listed_units(
+    block: Mapping[str, Any], part: Mapping[str, Any]
+) -> list[tuple[UnitChoice, str | None]]:
+    """The units `part`, the `/v2` part `block` keeps, lists on its unit axis, each with
+    its currency's noun: the unit each option's `params.unit` states, with its `noun`.
+    An option stating none stands for the unit `block` is served in where it is active,
+    else the unit its ready edit stores (`offered_unit`), and names no noun. An option
+    that is not active and carries no edit, one route 5 cannot store, or naming no unit
+    the harness reads, is left out."""
+    listed: list[tuple[UnitChoice, str | None]] = []
+    for alternative in unit_alternatives(part):
+        if not alternative.active and alternative.edit is None:
+            continue
+        stated = alternative.unit or {}
+        noun = stated.get("noun")
+        if stated:
+            wanted: Mapping[str, Any] | None = {k: v for k, v in stated.items() if k != "noun"}
+        elif alternative.edit is not None:
+            wanted = offered_unit(alternative.edit)
+        else:
+            wanted = None
+        if wanted is None and alternative.active:
+            unit = served_unit(block)
+        else:
+            try:
+                unit = UnitChoice.model_validate(wanted) if wanted is not None else None
+            except ValidationError:
+                logger.warning("unit alternative %r states no unit", alternative.label)
+                unit = None
+        if unit is not None:
+            listed.append((unit, noun if isinstance(noun, str) and noun else None))
+    return listed
+
+
+def _part_currencies(block: Mapping[str, Any], part: Mapping[str, Any]) -> dict[str, UnitCurrency]:
+    """The currencies `part`, the `/v2` part `block` keeps, lists units in
+    (`_listed_units`), by code, each named by the noun its options state, else its
+    code, with the prices listed in it and, with constant prices, the first and last
+    base year listed."""
+    listed: dict[str, list[UnitChoice]] = {}
+    nouns: dict[str, str] = {}
+    for unit, noun in _listed_units(block, part):
+        listed.setdefault(unit.currency, []).append(unit)
+        if noun is not None:
+            nouns.setdefault(unit.currency, noun)
+    offered: dict[str, UnitCurrency] = {}
+    for code, units in listed.items():
+        years = [u.base_year for u in units if u.prices is UnitPrices.CONSTANT and u.base_year]
+        prices = [
+            *([UnitPrices.CURRENT] if any(u.prices is UnitPrices.CURRENT for u in units) else []),
+            *([UnitPrices.CONSTANT] if years else []),
+        ]
+        if prices:
+            offered[code] = UnitCurrency(
+                code=code,
+                name=nouns.get(code, code),
+                prices=prices,
+                base_year_min=min(years) if years else None,
+                base_year_max=max(years) if years else None,
+            )
+    return offered
+
+
 def _currencies(block: Mapping[str, Any]) -> dict[str, UnitCurrency]:
-    """The currencies `block` converts into, by code, each with the bases it serves.
+    """The currencies `block` converts into, by code, each with the bases it serves:
+    for a block keeping a `/v2` part, the units its unit alternatives list
+    (`_part_currencies`); else its `resolved.unit_conversion`.
 
     Constant prices count only with a base-year range. A currency whose
     entry does not make a `UnitCurrency` (an inverted or non-integer range)
     is left out and logged, so a Search defect narrows the offer.
     """
+    if (part := answered_part(block)) is not None:
+        return _part_currencies(block, part)
     offered: dict[str, UnitCurrency] = {}
     for currency in _conversion(block).get("currencies") or ():
         if not isinstance(currency, Mapping) or not currency.get("code"):
@@ -63,6 +151,12 @@ def _currencies(block: Mapping[str, Any]) -> dict[str, UnitCurrency]:
         except ValidationError as error:
             logger.warning("unit_conversion currency %s left out: %s", code, error)
     return offered
+
+
+def converts_both_bases(block: Mapping[str, Any]) -> bool:
+    """True when some currency `block` converts into (`_currencies`) serves current and
+    constant prices."""
+    return any(len(currency.prices) == 2 for currency in _currencies(block).values())
 
 
 def _shared(first: UnitCurrency, other: UnitCurrency) -> UnitCurrency | None:

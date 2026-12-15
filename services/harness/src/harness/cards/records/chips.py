@@ -13,6 +13,7 @@ from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import (
     BASIS_LEAD,
     CLAUSE_JOIN,
+    HeldChoice,
     RoleNarrowing,
     SearchReading,
     aligned_bases,
@@ -20,6 +21,7 @@ from harness.cards.records.text import (
     part_name,
     used_readings,
 )
+from harness.plan.search.alternatives import AxisAlternatives
 from harness.plan.search.scope_choices import (
     PROVIDER_STREAMS,
     SERVED_OTHERWISE,
@@ -82,7 +84,7 @@ def basis_line(
         [
             reading
             for reading in used_readings(readings, plans=plans)
-            if reading.scope is not None or reading.counted_as
+            if reading.held_choices or reading.counted_as
         ]
     )
     narrowed = newest_narrowings(plans)
@@ -94,19 +96,21 @@ def basis_line(
     parts: dict[tuple[str, ...], list[str]] = {}
     for reading in used:
         served = reading.fetch.served if reading.fetch is not None else None
-        clauses = (
-            _scope_clauses(
+        if reading.scope is not None:
+            clauses = _scope_clauses(
                 reading.scope,
                 served,
                 narrowed=narrowed.get(reading.spec_id or "", ()),
                 own_choices=own_choices,
             )
-            if reading.scope is not None
-            else ()
-        )
-        if reading.counted_as and not (
-            reading.scope is not None
-            and any(choice.axis == "measure_basis" for choice in reading.scope.choices)
+        else:
+            clauses = tuple(
+                clause
+                for choice in reading.held_choices
+                if (clause := _alternative_clause(choice.alternatives)) is not None
+            )
+        if reading.counted_as and not any(
+            choice.axis == "measure_basis" for choice in reading.held_choices
         ):
             clauses = (reading.counted_as, *clauses)
         if clauses:
@@ -227,20 +231,18 @@ def scope_chips(
                 (0, reading, count_choice_id(reading.spec_id), other.spec_id, other.label)
                 for other in reading.alternatives
             )
-        if reading.scope is None:
-            continue
         placed = any("entities" in (args.get("scope") or {}) for args in reading.fetch.args)
-        for choice in reading.scope.choices:
-            if placed and any(isinstance(o.binding, EntitiesBinding) for o in choice.options):
+        for choice in reading.held_choices:
+            if placed and _binds_places(reading, choice):
                 continue
             newest = stored_choice(readings, choice.id)
             if newest is None or newest[0].spec_id != reading.spec_id:
                 continue
             rank = _CHIP_AXES.index(choice.axis) if choice.axis in _CHIP_AXES else len(_CHIP_AXES)
             offered.extend(
-                (rank, reading, choice.id, option.option_id, option.label)
-                for option in choice.options
-                if option.option_id != choice.active and option.availability.status != "unavailable"
+                (rank, reading, choice.id, option.id, option.label)
+                for option in choice.alternatives.options
+                if option.id != choice.active and option.status != "unavailable"
             )
     offered.sort(key=lambda item: item[0])
     offered = offered[:MAX_SCOPE_CHIPS]
@@ -260,6 +262,20 @@ def scope_chips(
     ]
 
 
+# The rule axis whose options add places to a role (a region's members), in a `/v2`
+# part's alternatives, which state no binding.
+_PLACES_AXIS = "region"
+
+
+def _binds_places(reading: SearchReading, choice: HeldChoice) -> bool:
+    """Whether the options of `choice`, one of `reading`'s, add places to a role: a scope
+    record's options binding entities, or a `/v2` part's options on `_PLACES_AXIS`."""
+    if reading.scope is None:
+        return choice.axis == _PLACES_AXIS
+    held = next((c for c in reading.scope.choices if c.id == choice.id), None)
+    return held is not None and any(isinstance(o.binding, EntitiesBinding) for o in held.options)
+
+
 # What a chip that does not apply to its answer says: the studio's refusal of
 # it (`harness.studio.answers._scope_chip_refusal`) and the turn that finds it stale (`harness.graph.nodes.switch`).
 CHIP_STALE_NOTE = "This answer has changed since that suggestion was offered, so nothing changed."
@@ -267,8 +283,9 @@ CHIP_STALE_NOTE = "This answer has changed since that suggestion was offered, so
 
 def stored_choice(
     readings: Sequence[Mapping[str, Any]], choice_id: str
-) -> tuple[SearchReading, ScopeChoice] | None:
-    """The newest of `readings` whose scope holds the choice `choice_id`, with that choice.
+) -> tuple[SearchReading, HeldChoice] | None:
+    """The newest of `readings` holding the choice `choice_id`
+    (`SearchReading.held_choices`), with that choice.
 
     A choice keeps its id through a switch (`"<base spec_id>:<axis>"`), so
     the newest reading holds the option it is on now. A reading this release
@@ -282,9 +299,9 @@ def stored_choice(
             reading = SearchReading.model_validate(raw)
         except ValidationError:
             continue
-        if reading.scope is None or reading.spec_id is None:
+        if reading.spec_id is None:
             continue
-        choice = next((c for c in reading.scope.choices if c.id == choice_id), None)
+        choice = next((c for c in reading.held_choices if c.id == choice_id), None)
         if choice is not None:
             return reading, choice
     return None
@@ -442,6 +459,20 @@ def _asked_words(entry: ScopeEntry) -> str:
         if asked:
             return asked
     return entry.option_id.partition(":")[2].replace("_", " ")
+
+
+def _alternative_clause(alternatives: AxisAlternatives) -> str | None:
+    """One axis of a `/v2` part in the basis line: its active option's label, and for
+    a partial one why (`REASON_COPY`) and the years it covers; `None` when the part
+    lists no option active on it."""
+    active = alternatives.active
+    if active is None:
+        return None
+    why = REASON_COPY.get(active.reason) if active.reason is not None else None
+    if active.status != "partial" or why is None:
+        return active.label
+    years = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in active.years or ())
+    return f"{active.label} ({why}: {years})" if years else f"{active.label} ({why})"
 
 
 def _choice_clause(choice: ScopeChoice, served: ServedScope | None) -> str | None:

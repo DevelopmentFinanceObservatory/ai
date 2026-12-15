@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.cards.records.text import CandidateReading, SearchReading, WindowReading
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
+from testkit.harness.data_mcp_definitions import (
+    DataMcpDefinitions,
+    SearchStub,
+    StubDataset,
+    described_part,
+    problem,
+)
 
 # Search's answer to "Bilateral plus imputed multilateral aid from France to
 # Kenya": gross disbursements in current prices, offering net disbursements.
@@ -69,31 +76,121 @@ def open_reading(
 OTHER = "spec_" + "b" * 32
 
 
-class UnitSearch:
-    """data-mcp's `resolve_definition` for a unit answer: each identity posted
-    is answered with the France-Kenya block under the posted spec_id and
-    identity, or refused with `refusal`."""
+def _unit_ref(unit: Mapping[str, Any]) -> str:
+    """The unit node a `/v2` part names for `unit`, a route 5 `set.unit`."""
+    if unit.get("prices") == "constant":
+        return f"Constant{unit['currency']}_{unit['base_year']}"
+    return f"Currency{unit['currency']}"
 
-    def __init__(self, *, refusal: dict[str, object] | None = None) -> None:
+
+def _block_years(block: Mapping[str, Any]) -> tuple[int, int]:
+    """The years `block`, a France to Kenya block, asks for: its identity's requested
+    window, else 2018 to 2022."""
+    window = ((block.get("definition") or {}).get("identity") or {}).get("requested_window")
+    if isinstance(window, Mapping) and "start" in window and "end" in window:
+        return int(window["start"]), int(window["end"])
+    return 2018, 2022
+
+
+def _block_unit_ref(block: Mapping[str, Any]) -> str:
+    """The unit node `block` binds: its identity's unit request, else its served unit."""
+    identity = (block.get("definition") or {}).get("identity") or {}
+    unit = (identity.get("facets") or {}).get("unit") or {}
+    if isinstance(unit.get("request"), Mapping):
+        return _unit_ref(unit["request"])
+    facet = ((block.get("resolved") or {}).get("facets") or {}).get("unit") or {}
+    return str(unit.get("ref") or facet.get("ref") or "CurrencyUSD")
+
+
+def _unit_part(dataset_id: str, *, years: tuple[int, int], unit_ref: str) -> dict[str, Any]:
+    """The route 4 part describing `dataset_id` as aid from France to Kenya over `years`,
+    in the unit `unit_ref` names."""
+    part = described_part(dataset_id, AID, rows=years[1] - years[0] + 1, years=years)
+    part["names"] = [
+        {"kind": "provider", "label": "France", "node": "country/FRA", "about": "origin:"},
+        {"kind": "recipient", "label": "Kenya", "node": "country/KEN", "about": "destination:"},
+        {"kind": "unit", "label": unit_ref, "node": unit_ref, "role": "asked"},
+    ]
+    for name in part["names"][:2]:
+        name["role"] = "asked"
+    return part
+
+
+class UnitSearch:
+    """data-mcp's `resolve_definition` for a part read in another unit, run in process
+    (`DataMcpDefinitions`) over dfo-apis' `/v2` routes (`SearchStub`).
+
+    Route 4 describes each France to Kenya dataset held (`hold`): `FK_GROSS`, `OTHER` and
+    the net count `FRANCE_KENYA` offers from the start, each over the years its
+    block's identity asks for. Route 5 stores each edit of a held dataset setting a unit
+    as a dataset of its own, under an id hashing the body (`made`), over its base's
+    years in that unit; or refuses it with `refusal` (`{"code", "retry_mode"?}`) as a
+    problem, where `refused` (each edit by default) says so.
+
+    `posted` holds each route 5 body, in order, and `search` the routes' own record."""
+
+    def __init__(
+        self,
+        *,
+        refusal: dict[str, object] | None = None,
+        refused: Callable[[Mapping[str, Any]], bool] = lambda body: True,
+    ) -> None:
         self.refusal = refusal
-        self.posted: list[dict[str, Any]] = []
+        self.refused = refused
+        self.made: dict[str, str] = {}
+        self.search = SearchStub(edits=self._edit)
+        self._surface = DataMcpDefinitions(search=self.search)
+        self.hold(FRANCE_KENYA)
+        self.hold(other_window())
+
+    def hold(self, block: Mapping[str, Any]) -> None:
+        """Hold `block`'s dataset, and each other count it offers, for route 4 to
+        describe."""
+        offered = [
+            {**alternative, "definition": dict(alternative["definition"])}
+            for alternative in (block.get("resolved") or {}).get("alternative_measures") or ()
+        ]
+        for one in (block, *offered):
+            definition = one.get("definition") or {}
+            spec_id = one.get("spec_id") or definition.get("spec_id")
+            if spec_id and spec_id not in self.search.datasets:
+                part = _unit_part(spec_id, years=_block_years(block), unit_ref=_block_unit_ref(one))
+                self.search.hold(StubDataset(part=part, definition={"base": spec_id}))
+
+    @property
+    def posted(self) -> list[dict[str, Any]]:
+        return self.search.edited()
+
+    def stored(self, body: Mapping[str, Any]) -> str:
+        """The id route 5 stored the edit `body` under."""
+        return self.made[json.dumps(body, sort_keys=True)]
+
+    def _edit(self, body: Mapping[str, Any]) -> StubDataset | dict[str, Any] | None:
+        unit = (body.get("set") or {}).get("unit")
+        if not isinstance(unit, Mapping):
+            return None
+        if self.refusal is not None and self.refused(body):
+            retryable = self.refusal.get("retry_mode") == "retry_after_delay"
+            return problem(
+                503 if retryable else 422,
+                str(self.refusal["code"]),
+                "retry" if retryable else "fix",
+                "Search does not serve this unit here.",
+            )
+        key = json.dumps(body, sort_keys=True)
+        stored = f"spec_{hashlib.sha256(key.encode()).hexdigest()[:32]}"
+        self.made[key] = stored
+        base = self.search.datasets[str(body["base"])].part["coverage"]
+        part = _unit_part(stored, years=(base["from"], base["to"]), unit_ref=_unit_ref(unit))
+        return StubDataset(part=part, definition={"base": stored}, made_by=(dict(body),))
+
+    async def list_tools(self) -> list[Any]:
+        return []
 
     async def call_tool(
         self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
-        del op, on_progress
-        self.posted.append(dict(arguments))
-        if self.refusal is not None:
-            return ToolCallResult(is_error=True, structured_content=self.refusal, text="refused")
-        spec = copy.deepcopy(FRANCE_KENYA)
-        spec["spec_id"] = arguments["spec_id"]
-        spec["definition"] = {
-            **spec["definition"],
-            "spec_id": arguments["spec_id"],
-            "identity": arguments["identity"],
-        }
-        part = {"status": "definite", "variable_text": arguments["spec_id"], "spec": spec}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 AID = "aid from France to Kenya"

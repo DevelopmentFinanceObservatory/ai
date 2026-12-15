@@ -31,7 +31,7 @@ from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
-    ref_unit,
+    offered_unit,
     served_unit,
     unit_offer,
     unit_phrase,
@@ -98,12 +98,15 @@ class Served:
     (`harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY`):
     `{"part", "unit", "sibling", "facets"}`, the part it stands for, the unit, the
     constant reading it was read as on the `sibling` route (`None` on the
-    `unit_request` route) and the scope's facets it was resolved with."""
+    `unit_request` route) and the scope's facets it was resolved with; and `edit`, the
+    route 5 edit this call posted to store the series, `None` for a series fetched by
+    its link or held from an earlier read."""
 
     spec_id: str
     block: Mapping[str, Any] | None
     scope: dict[str, Any] | None
     link: Mapping[str, Any]
+    edit: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -156,19 +159,6 @@ def unit_request(unit: UnitChoice | Mapping[str, Any]) -> dict[str, Any]:
             f"a unit's currency is an upper-case ISO 4217 code, not {choice.currency!r}"
         )
     return choice.model_dump(mode="json", exclude_none=True)
-
-
-def offered_unit(edit: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The unit a unit alternative's ready `edit` stores its dataset in, as `unit_request`
-    states one: the `unit` it sets, else the unit its `facets.unit` ref names
-    (`harness.cards.units.offer.ref_unit`); `None` when it sets neither."""
-    edit_set = mapping(edit.get("set"))
-    stated = mapping(edit_set.get("unit"))
-    if stated:
-        return dict(stated)
-    ref = mapping(edit_set.get("facets")).get("unit")
-    unit = ref_unit(ref) if isinstance(ref, str) else None
-    return unit.model_dump(mode="json", exclude_none=True) if unit is not None else None
 
 
 def facet_set(facets: Mapping[str, Any] | None) -> dict[str, str]:
@@ -285,7 +275,7 @@ async def resolve_series(
         "sibling": sibling,
         "facets": ref_facets(facets),
     }
-    return Served(str(block["spec_id"]), block, series_scope(scope), link)
+    return Served(str(block["spec_id"]), block, series_scope(scope), link, edit=edit)
 
 
 def series_args(served: Served, args: Mapping[str, Any]) -> dict[str, Any]:

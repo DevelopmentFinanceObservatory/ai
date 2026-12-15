@@ -63,6 +63,12 @@ def _block(part: Mapping[str, Any]) -> dict[str, Any]:
     return spec_block_view(part, part=part)
 
 
+def _route_5_body(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The route 5 body data-mcp posts for `resolve_definition` `arguments`."""
+    members = {"spec_id": "base", "scope_options": "options"}
+    return {members.get(key, key): value for key, value in arguments.items()}
+
+
 class _Search:
     """data-mcp's `resolve_definition`: each call is recorded, and it answers the
     recorded part describing `_STORED`, or refuses."""
@@ -197,6 +203,7 @@ async def test_a_series_is_the_dataset_its_unit_edit_stores() -> None:
     ]
     assert isinstance(result, Served)
     assert result.spec_id == _STORED
+    assert result.edit == _route_5_body(search.posted[0])
     assert result.scope == {"window": {"start": "2020", "end": "2022"}}
     assert result.link["facets"] == {"provenance": {"ref": "p"}}
 
@@ -216,6 +223,7 @@ async def test_a_sibling_series_is_that_reading_with_the_scopes_facets_set() -> 
 
     assert search.posted == [{"spec_id": sibling, "set": {"facets": {"provenance": "p"}}}]
     assert isinstance(result, Served)
+    assert result.edit == _route_5_body(search.posted[0])
     assert result.link["sibling"] == sibling
 
 

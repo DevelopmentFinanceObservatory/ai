@@ -9,8 +9,10 @@ from harness.cards.units.card import (
     CARD_UNIT_KEY,
     SummedFrame,
     UnitCard,
+    block_places,
     bound_facets,
     chosen_places,
+    definition_role,
     drawn_places,
     open_roles_left_open,
     role_column,
@@ -114,7 +116,9 @@ def years_held(block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
     """The first and last year `block`'s spec holds data, with the years
     between them it holds none of. They come from `years_with_data` where
     Search states it, else from the window its answer serves, with none
-    missing."""
+    missing: for a `/v2` part's block, the span its `coverage` states
+    (`harness.plan.search.answer.spec_block_view` keeps it as `resolved.coverage.window`),
+    the years the part holds data over, which states no gap years."""
     resolved = block.get("resolved") or {}
     held = resolved.get("years_with_data")
     if isinstance(held, Mapping):
@@ -149,19 +153,18 @@ def _scoped_entities(card: UnitCard) -> dict[str, list[str]] | None:
 def scope_needs_years(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str]] | None:
     """The places `card`'s scope names when they are not `block`'s own, so
     the block's years do not describe the card and Search must be read for
-    them (`UnitCard.years`); `None` when the block's years do."""
+    them (`UnitCard.years`); `None` when the block's years do. Roles compare by
+    the noun a `/v2` definition names them under (`definition_role`), so a role
+    keyed by its axis and the same role keyed by its noun are one."""
     scoped = _scoped_entities(card)
-    identity = (block.get("definition") or {}).get("identity") or {}
-    own = {
-        str(role): [str(ref) for ref in refs]
-        for role, refs in (identity.get("entities") or {}).items()
-        if isinstance(refs, list)
-    }
-    if scoped is None or {r: sorted(v) for r, v in scoped.items()} == {
-        r: sorted(v) for r, v in own.items()
-    }:
+    if scoped is None or _by_noun(scoped) == _by_noun(block_places(block)):
         return None
     return scoped
+
+
+def _by_noun(places: Mapping[str, list[str]]) -> dict[str, list[str]]:
+    """`places` keyed by the noun a `/v2` definition names each role under, refs sorted."""
+    return {definition_role(role): sorted(refs) for role, refs in places.items()}
 
 
 def _years_of(card: UnitCard, block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:

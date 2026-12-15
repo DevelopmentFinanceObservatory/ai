@@ -28,7 +28,11 @@ from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, FilterRequirement, inputs_of
 from harness.plan.model.text import cut_user_text
-from harness.plan.search.alternatives import PartAlternatives
+from harness.plan.search.alternatives import (
+    AxisAlternatives,
+    PartAlternatives,
+    choice_alternatives,
+)
 from harness.plan.search.envelope import PROVIDER_ACCOUNT, warning_code
 from harness.plan.search.groups import block_concept_label
 from harness.plan.search.scope_choices import PartScope, ScopeChoice, ServedScope, block_dataset
@@ -201,6 +205,26 @@ class FetchReading(StrictModel):
     args: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda args: not args)
 
 
+class HeldChoice(NamedTuple):
+    """One rule axis a reading's part was counted on, read one way for a resolve block's
+    scope record and a `/v2` part's alternatives (`SearchReading.held_choices`): `id` is
+    the choice's id (`"<base>:<axis>"`), which a chip names and a switch keeps, and
+    `alternatives` the options on the axis, the active one among them."""
+
+    id: str
+    alternatives: AxisAlternatives
+
+    @property
+    def axis(self) -> str:
+        return self.alternatives.axis
+
+    @property
+    def active(self) -> str | None:
+        """The id of the option the part is counted on; `None` when it lists none active."""
+        active = self.alternatives.active
+        return active.id if active is not None else None
+
+
 class SearchReading(StrictModel):
     """One search part as the turn read it.
 
@@ -235,7 +259,10 @@ class SearchReading(StrictModel):
     offering reading's own in other prices. `scope` is how search counted
     the part (`harness.plan.search.scope_choices.PartScope`), its scope choices with
     their options and the entries that settled them; `None` when the part's
-    block carries none. `planner_axes` are the scope axes the planner's own
+    block carries none. `scope_options` are the scope alternatives of a `/v2` part,
+    and `choice_base` the dataset their choice ids name (`held_choices`): the one a
+    switch moved this reading from, so a choice keeps its id through a switch; `None`
+    for a part no switch stored. `planner_axes` are the scope axes the planner's own
     words settled on the part (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`,
     copied from its block): their entries are the planner's.
     `entity_groups` are the named sets the part's places were asked for as
@@ -292,6 +319,7 @@ class SearchReading(StrictModel):
     scope_options: PartAlternatives | None = Field(
         default=None, exclude_if=lambda options: options is None
     )
+    choice_base: str | None = Field(default=None, exclude_if=lambda base: base is None)
     planner_axes: tuple[ScopeAxis, ...] = Field(default=(), exclude_if=lambda axes: not axes)
     entity_groups: tuple[ResolvedGroup, ...] = Field(
         default=(), exclude_if=lambda groups: not groups
@@ -325,6 +353,21 @@ class SearchReading(StrictModel):
         if not isinstance(data, Mapping) or "share_over" not in data:
             return data
         return {key: value for key, value in data.items() if key != "share_over"}
+
+    @property
+    def held_choices(self) -> tuple[HeldChoice, ...]:
+        """The part's choices on each rule axis: each of `scope`'s choices under its own
+        id, else each axis of `scope_options` under `"<choice_base>:<axis>"`, the
+        reading's own spec_id standing for an unset `choice_base`. Empty for a reading
+        holding neither."""
+        if self.scope is not None:
+            return tuple(
+                HeldChoice(choice.id, choice_alternatives(choice)) for choice in self.scope.choices
+            )
+        if self.scope_options is None or self.spec_id is None:
+            return ()
+        base = self.choice_base or self.spec_id
+        return tuple(HeldChoice(f"{base}:{axis.axis}", axis) for axis in self.scope_options.axes)
 
     @property
     def other_count_of(self) -> str | None:
@@ -419,6 +462,7 @@ class SearchReading(StrictModel):
             other_prices=_offers(part.get("other_prices")),
             scope=part.get("scope"),
             scope_options=part.get("scope_options"),
+            choice_base=str_or_none(part.get("choice_base")),
             planner_axes=tuple(part.get("planner_axes") or ()),
             entity_groups=tuple(part.get("entity_groups") or ()),
             entity_groups_unreadable=part.get("entity_groups_unreadable") is True,
@@ -451,7 +495,7 @@ class SearchReading(StrictModel):
                 summary=str_or_none(result.get("summary")),
                 args=(
                     held
-                    if (self.scope is None and not self.alternatives) or shaped in held
+                    if (not self.held_choices and not self.alternatives) or shaped in held
                     else (*held, shaped)
                 ),
             )

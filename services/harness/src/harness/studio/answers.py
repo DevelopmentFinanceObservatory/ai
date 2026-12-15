@@ -350,11 +350,7 @@ def _scope_chip_refusal(
     answer is the conversation's latest."""
     found = stored_choice(readings, pick.choice_id)
     reading, choice = found if found is not None else (None, None)
-    option = (
-        next((o for o in choice.options if o.option_id == pick.option_id), None)
-        if choice is not None
-        else None
-    )
+    option = choice.alternatives.option(pick.option_id) if choice is not None else None
     if (
         not latest
         or reading is None
@@ -365,7 +361,7 @@ def _scope_chip_refusal(
         return "scope_choice_stale", CHIP_STALE_NOTE
     if option is None:
         return "switch_option_unavailable", "That option is not offered here."
-    if option.availability.status == "unavailable":
+    if option.status == "unavailable":
         return (
             "switch_option_unavailable",
             f"{option.label} cannot be counted for this answer.",

@@ -233,6 +233,20 @@ def role_column(role: str) -> str:
     return FLOW_ROLE_COLUMNS[axis] if axis is not None else role
 
 
+# The role noun a `/v2` definition names the places on each axis under, as dfo-apis
+# writes a stored definition's `roles` from an identity's entity keys.
+_DEFINITION_ROLES = {"origin": "provider", "destination": "recipient", "place": "place"}
+
+
+def definition_role(role: str) -> str:
+    """The role a `/v2` definition's `roles`, and route 5's `set.roles`, name the places
+    of `role`, a card's or an identity's role key, under: `provider` on the origin
+    axis, `recipient` on the destination axis, `place` for the place a measure is
+    about, and any other role as it is named."""
+    axis = IDENTITY_KEY_AXES.get(role)
+    return _DEFINITION_ROLES[axis] if axis is not None else role
+
+
 @dataclass(frozen=True)
 class UnitCard:
     """A card that can change: the spec_id its Search block answers, the
@@ -1164,16 +1178,32 @@ def drawn_places(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str
 
 def chosen_places(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str]]:
     """The places each role of `card`'s frame holds, by ref: its scope's where
-    the scope names places, else its spec's identity's."""
+    the scope names places, else its block's (`block_places`)."""
     scoped = (card.scope or {}).get("entities")
     if isinstance(scoped, Mapping):
         return {
             str(role): [str(name).removeprefix("dcid:") for name in names]
             for role, names in scoped.items()
         }
+    return block_places(block)
+
+
+def block_places(block: Mapping[str, Any]) -> dict[str, list[str]]:
+    """The places `block` binds by role: its definition's identity's `entities`, else,
+    for a `/v2` part's block, which states no definition, the places its names say the
+    part serves (`resolved.entities`), by the column each sits on."""
     identity = (block.get("definition") or {}).get("identity") or {}
-    entities = identity.get("entities") or {}
-    return {str(role): [str(ref) for ref in refs] for role, refs in entities.items()}
+    if identity:
+        return {
+            str(role): [str(ref) for ref in refs]
+            for role, refs in (identity.get("entities") or {}).items()
+            if isinstance(refs, list)
+        }
+    places: dict[str, list[str]] = {}
+    for entity in (block.get("resolved") or {}).get("entities") or ():
+        if isinstance(entity, Mapping) and entity.get("role") and entity.get("ref"):
+            places.setdefault(str(entity["role"]), []).append(str(entity["ref"]))
+    return places
 
 
 def stored_block(

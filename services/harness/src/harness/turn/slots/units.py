@@ -26,6 +26,8 @@ from harness.cards.units.prices import PricesForm, open_prices, prices_form
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
+from harness.plan.search.alternatives import answered_part
+from harness.plan.search.answer import dataset_id, spec_block_view
 from harness.plan.state.plan_slots import earlier_block, earlier_blocks
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
@@ -406,12 +408,27 @@ def record_unit_default(state: SessionState, *, series: str, link: Mapping[str, 
 
 
 def count_block(block: Mapping[str, Any], count: str) -> dict[str, Any] | None:
-    """`block` with the definition of `count`, another count it offers
-    (`resolved.alternative_measures`), in place of its own; `None` when it offers none."""
+    """The block of `count`, another count `block` offers: for a block keeping a `/v2`
+    part (`harness.plan.search.alternatives.answered_part`), the part's `measure`
+    alternative on the `what` axis naming `count`'s dataset, as a block states it
+    (`harness.plan.search.answer.spec_block_view`); for a resolve block, `block` under
+    `count`'s spec_id, with the definition of `count` among its
+    `resolved.alternative_measures` in place of its own. `None` when it offers none."""
+    part = answered_part(block)
+    if part is not None:
+        for alternative in part.get("alternatives") or ():
+            if (
+                isinstance(alternative, Mapping)
+                and alternative.get("relation") == "measure"
+                and alternative.get("axis") == "what"
+                and dataset_id(alternative) == count
+            ):
+                return spec_block_view(alternative, part=part)
+        return None
     for alternative in (block.get("resolved") or {}).get("alternative_measures") or ():
         definition = alternative.get("definition") if isinstance(alternative, Mapping) else None
         if isinstance(definition, Mapping) and definition.get("spec_id") == count:
-            return {**block, "definition": dict(definition)}
+            return {**block, "spec_id": count, "definition": dict(definition)}
     return None
 
 
