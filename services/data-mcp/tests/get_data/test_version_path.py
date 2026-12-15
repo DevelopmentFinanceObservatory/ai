@@ -4,7 +4,9 @@ with `GET_DATA_READS_V2_VERSIONS` on. The v1 mint path these tests leave is
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -15,6 +17,7 @@ from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
 )
+from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
@@ -341,4 +344,156 @@ async def test_a_file_whose_rows_differ_from_the_version_is_refused(
     assert result.is_error is True
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
+    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
+
+
+# A flow version: the canonical Parquet and the CSV file apis writes beside it, the same
+# rows in the same order, then per role its `_label`, `_code`, `_party_kind`, `_type`,
+# `_party_class` and `_party_whole` cells.
+_FLOW = Frame.build(
+    role_keys=["financingProvider", "financingRecipient"],
+    rows=[
+        {
+            "stat_var": "dcid:Test",
+            "financingProvider": provider,
+            "financingRecipient": "country/KEN",
+            "time_period": "2023",
+            "value": value,
+        }
+        for provider, value in (("country/DEU", 1.5), ("dac/DACMembersTotal", 9.0))
+    ],
+)
+_FLOW_PARQUET = frame_to_parquet_bytes(_FLOW)
+_ENRICHMENT = ("label", "code", "party_kind", "type", "party_class", "party_whole")
+_FLOW_HEADER = [
+    *_FLOW.columns,
+    *(
+        f"{role}_{field}"
+        for role in ("financingProvider", "financingRecipient")
+        for field in _ENRICHMENT
+    ),
+]
+_KENYA = ["Kenya", "KEN", "party", "Country", "", "false"]
+_FLOW_ROWS = [
+    ["dcid:Test", "country/DEU", "country/KEN", "2023", "1.5", "", "", "", "",
+     "Germany", "DEU", "party", "Country", "official", "false", *_KENYA],
+    ["dcid:Test", "dac/DACMembersTotal", "country/KEN", "2023", "9.0", "", "", "", "",
+     "DAC members, Total", "", "total", "", "official", "true", *_KENYA],
+]  # fmt: skip
+_CSV_URL = "https://storage.test/working/data.csv?ttl=300"
+
+
+def _flow_csv(rows: list[list[str]] = _FLOW_ROWS) -> bytes:
+    """The CSV apis writes: Python's default dialect, minimal quoting, CRLF line ends."""
+    text = io.StringIO()
+    csv.writer(text).writerows([_FLOW_HEADER, *rows])
+    return text.getvalue().encode()
+
+
+def _flow_apis(csv_bytes: bytes) -> _Apis:
+    facts = _facts(
+        rows_sha256=frame_sha256(frame_from_verified_parquet_bytes(_FLOW_PARQUET)),
+        files={
+            "parquet": {
+                "href": f"{_ROWS}?format=parquet",
+                "sha256": hashlib.sha256(_FLOW_PARQUET).hexdigest(),
+                "state": "stored",
+            },
+            "csv": {
+                "href": f"{_ROWS}?format=csv",
+                "sha256": hashlib.sha256(csv_bytes).hexdigest(),
+                "state": "stored",
+            },
+        },
+    )
+    signed = {"parquet": _SIGNED_URL, "csv": _CSV_URL}
+
+    class _ByFormat(_Apis):
+        def __call__(self, request: httpx2.Request) -> httpx2.Response:
+            if request.url.path == _ROWS:
+                self.calls.append(request)
+                location = signed[request.url.params["format"]]
+                return httpx2.Response(302, headers={"Location": location})
+            return super().__call__(request)
+
+    return _ByFormat({("POST", _VERSIONS): [httpx2.Response(200, json=facts)]}, lambda: None)
+
+
+def _serve_files(monkeypatch: pytest.MonkeyPatch, csv_bytes: bytes) -> None:
+    files = {_SIGNED_URL: _FLOW_PARQUET, _CSV_URL: csv_bytes}
+    monkeypatch.setattr(
+        version_path,
+        "storage_transport",
+        httpx2.MockTransport(lambda request: httpx2.Response(200, content=files[str(request.url)])),
+    )
+
+
+async def test_place_types_are_read_from_the_version_csv(
+    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    csv_bytes = _flow_csv()
+    _serve_files(monkeypatch, csv_bytes)
+    apis = _flow_apis(csv_bytes)
+
+    result = await _call_get_data(
+        apis, _StubStore(None), {"spec_id": _DATASET, "place_types": True}
+    )
+
+    assert result.is_error is False, result.structured_content
+    assert [f"{r.method} {r.url.path}?{r.url.params['format']}" for r in apis.calls[1:]] == [
+        f"GET {_ROWS}?parquet",
+        f"GET {_ROWS}?csv",
+    ]
+    columns = (
+        "financingProvider_party_class",
+        "financingProvider_party_kind",
+        "financingProvider_party_whole",
+        "financingProvider_type",
+        "financingRecipient_party_class",
+        "financingRecipient_party_kind",
+        "financingRecipient_party_whole",
+        "financingRecipient_type",
+    )
+    pair = frame_ref_for(
+        spec_id=_DATASET,
+        content_version=_CV,
+        columns=columns,
+        artifact_digest=hashlib.sha256(csv_bytes).hexdigest(),
+    )
+    assert result.structured_content is not None
+    assert result.structured_content["frame_ref"] == pair.model_dump(mode="json")
+    assert sorted(result.structured_content["role_keys"]) == sorted(
+        ["financingProvider", "financingRecipient", *columns]
+    )
+    held = await frame_store.get(pair)
+    assert held is not None
+    rows = {
+        row["financingProvider"]: row
+        for row in held[0].table.select(["financingProvider", *columns]).to_pylist()
+    }
+    assert rows["dac/DACMembersTotal"]["financingProvider_party_kind"] == "total"
+    assert rows["dac/DACMembersTotal"]["financingProvider_party_whole"] == "true"
+    assert rows["dac/DACMembersTotal"]["financingProvider_type"] == "untyped"
+    assert rows["country/DEU"]["financingProvider_type"] == "Country"
+    assert rows["country/DEU"]["financingRecipient_party_class"] == "untyped"
+    assert "financingProvider_label" not in held[0].columns
+    # The version's canonical frame is not stored under the rendering's pair.
+    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
+
+
+async def test_a_csv_whose_rows_do_not_line_up_with_the_parquet_is_refused(
+    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    swapped = [_FLOW_ROWS[1], _FLOW_ROWS[0]]
+    csv_bytes = _flow_csv(swapped)
+    _serve_files(monkeypatch, csv_bytes)
+
+    result = await _call_get_data(
+        _flow_apis(csv_bytes), _StubStore(None), {"spec_id": _DATASET, "place_types": True}
+    )
+
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "upstream_error"
+    assert "do not line up" in result.structured_content["message"]
     assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None

@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from common.mcp.meta_keys import (
@@ -287,10 +287,14 @@ def drop_context(context: object) -> None:
 
 
 async def ask_answer(
-    body: Mapping[str, Any], *, budget_s: float, read_timeout_s: float | None = None
+    body: Mapping[str, Any],
+    *,
+    budget_s: float,
+    read_timeout_s: float | None = None,
+    tool: str = "search",
 ) -> dict[str, Any] | ToolResult:
     """POST `body` to the answer route for the buffered JSON answer, or the refusal
-    `ToolResult` the tool returns in its place."""
+    `ToolResult` the tool `tool` returns in its place."""
     try:
         response = await get_client().request(
             "POST",
@@ -302,7 +306,7 @@ async def ask_answer(
             deadline=CallDeadline.after(budget_s),
         )
     except UpstreamError as exc:
-        return to_tool_result(refusal_for_error(exc))
+        return to_tool_result(refusal_for_error(exc, tool=tool))
     try:
         answer = response.json()
     except ValueError as exc:
@@ -318,15 +322,25 @@ async def ask_answer(
     return answer
 
 
-def refusal_for_error(exc: UpstreamError) -> ToolRefusal:
-    """`search`'s refusal of a failed answer call: a `/v2` problem refused as a v1 problem
-    of the same code, any other failure as `from_upstream_error` refuses it."""
+def refusal_for_error(
+    exc: UpstreamError,
+    *,
+    tool: str = "search",
+    pointer_of: Callable[[str], str] | None = None,
+) -> ToolRefusal:
+    """`tool`'s refusal of a failed `/v2` call: a `/v2` problem refused as a v1 problem
+    of the same code, its `pointer` rebased onto the tool's arguments by `pointer_of`
+    (`argument_pointer_of` when `None`), and any other failure as `from_upstream_error`
+    refuses it."""
     problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
     if problem is None:
-        return from_upstream_error(exc, tool="search")
+        return from_upstream_error(exc, tool=tool)
     extensions = {k: v for k, v in problem.items() if k not in _NAMED_MEMBERS}
     if isinstance(pointer := extensions.get("pointer"), str):
-        extensions["pointer"] = argument_pointer_of(pointer)
+        extensions["pointer"] = (pointer_of or argument_pointer_of)(pointer)
+    if isinstance(cause := extensions.get("cause"), str):
+        # A `/v2` problem's `cause` is the sub-code a v1 refusal states as `cause.code`.
+        extensions["cause"] = {"code": cause}
     retry_after = problem.get("retry_after")
     detail, trace_id = problem.get("detail"), problem.get("trace_id")
     relayed = UpstreamError(
@@ -343,7 +357,7 @@ def refusal_for_error(exc: UpstreamError) -> ToolRefusal:
         if isinstance(retry_after, int | float) and not isinstance(retry_after, bool)
         else exc.retry_after_s,
     )
-    return from_upstream_error(relayed, tool="search")
+    return from_upstream_error(relayed, tool=tool)
 
 
 def _problem_of(exc: UpstreamError) -> dict[str, Any] | None:

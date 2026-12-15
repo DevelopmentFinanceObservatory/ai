@@ -500,7 +500,6 @@ async def get_data(
         scope=scope,
         stat_vars=stat_vars,
         breakdown=breakdown,
-        place_types=place_types,
         without_party_totals=without_party_totals,
         background=admission is not None,
     ):
@@ -510,6 +509,7 @@ async def get_data(
             settings=config,
             writer=current_writer(),
             deadline=deadline,
+            place_types=place_types,
         )
     if breakdown is not None and stat_vars == "sum":
         return to_tool_result(

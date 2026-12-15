@@ -19,44 +19,29 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_856888809da766c19ebd844dfd9a654a",
-            "options": [
-              "measure_basis:gross"
-            ]
-          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_856888809da766c19ebd844dfd9a654a",
-            "options": [
-              "measure_basis:net"
-            ]
-          },
           "id": "measure_basis:net",
           "label": "net disbursements, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_856888809da766c19ebd844dfd9a654a",
-            "options": [
-              "measure_basis:commitments"
-            ]
-          },
           "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {

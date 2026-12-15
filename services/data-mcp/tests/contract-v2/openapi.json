@@ -5704,7 +5704,7 @@
      "axis",
      "label"
     ],
-    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The sources of a part are scope alternatives on the source axis. The way back to the default source is the edit of the part's source departure (I-25).",
+    "description": "An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The sources of a part are scope alternatives on the source axis; an available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure (I-25).",
     "properties": {
      "relation": {
       "const": "scope"
@@ -5785,6 +5785,10 @@
      },
      "edit": {
       "$ref": "#/components/schemas/Edit"
+     },
+     "dataset": {
+      "$ref": "#/components/schemas/DatasetRef",
+      "description": "On an available source that is not active, where reading from it changes the family, measure or shape, the dataset that reads from it. A source alternative carries one of edit and dataset."
      }
     }
    },
@@ -5898,10 +5902,13 @@
     "required": [
      "base"
     ],
-    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on, compiling the base's scope with every axis it does not name kept on the option the base has, with no model call. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, and two that conflict 422 conflicting_requested_options.",
+    "description": "An edit of a stored dataset, the body of POST /v2/datasets with base. options switches scope options on, compiling the base's scope with every axis it does not name kept on the option the base has, with no model call. set and clear then apply to the result. set merges roles and facets by key and replaces window, unit and open_roles whole. clear returns the roles, open roles or facet axes it names to unstated. Any member may be absent, and an edit with none answers 400 request_invalid. An option the base's axes do not offer, or one that cannot serve, answers 422 requested_option_unavailable, and two that conflict 422 conflicting_requested_options. whole asks for the base's whole on one axis, with no model call, and goes with base alone. An edit with whole and options, set or clear answers 400 request_invalid.",
     "properties": {
      "base": {
       "$ref": "#/components/schemas/DatasetOrOldId"
+     },
+     "whole": {
+      "$ref": "#/components/schemas/EditWhole"
      },
      "options": {
       "type": "array",
@@ -5936,8 +5943,114 @@
       "required": [
        "clear"
       ]
+     },
+     {
+      "required": [
+       "whole"
+      ]
      }
-    ]
+    ],
+    "if": {
+     "required": [
+      "whole"
+     ]
+    },
+    "then": {
+     "not": {
+      "anyOf": [
+       {
+        "required": [
+         "options"
+        ]
+       },
+       {
+        "required": [
+         "set"
+        ]
+       },
+       {
+        "required": [
+         "clear"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "EditWhole": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "axis"
+    ],
+    "description": "The base's whole on one axis, the same figure with every other choice of the base kept. The provider axis widens to the option that counts every stream the base counts, and a flow side (donor, recipient) to its published total or its members summed. option names an option the axis offers as its whole or in its place, and its absence the whole the axis declares. A whole the base does not have answers 422 requested_option_unavailable or conflicting_requested_options with a cause, such as part_is_whole, whole_ambiguous, not_a_whole, part_outside_whole, option_not_covered, coverage_unknown, axis_absent or whole_moves_<axis>, and as alternatives an edit for each whole the base has in its place.",
+    "properties": {
+     "axis": {
+      "type": "string",
+      "enum": [
+       "provider",
+       "donor",
+       "recipient"
+      ]
+     },
+     "option": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(provider|donor|recipient):[A-Za-z0-9_+]+$",
+      "description": "An option on axis, such as provider:inclusive or donor:members."
+     }
+    }
+   },
+   "DatasetWhole": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "axis",
+     "kind",
+     "option"
+    ],
+    "description": "The whole an edit with whole minted, on route 5's response only. kind is option for a provider option counting every stream the base counts, published_total for a side's published total, and sum_of_members for a side left open and summed over its members. rebind is the side option a provider whole takes beside option, such as DAC2a's total ODA to all recipients, absent where no side moves.",
+    "properties": {
+     "axis": {
+      "type": "string",
+      "enum": [
+       "provider",
+       "donor",
+       "recipient"
+      ]
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "option",
+       "published_total",
+       "sum_of_members"
+      ]
+     },
+     "option": {
+      "$ref": "#/components/schemas/LabelledOption"
+     },
+     "rebind": {
+      "$ref": "#/components/schemas/LabelledOption"
+     }
+    }
+   },
+   "LabelledOption": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "label"
+    ],
+    "description": "A scope option id with its label.",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     }
+    }
    },
    "EditClear": {
     "type": "array",
@@ -6373,6 +6486,9 @@
         "type": "string"
        }
       }
+     },
+     "whole": {
+      "$ref": "#/components/schemas/DatasetWhole"
      }
     }
    },

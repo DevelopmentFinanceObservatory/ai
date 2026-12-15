@@ -481,15 +481,15 @@ class ToolRefusal:
         retry_after_s: float | None,
         service_failure: bool,
         cause: str | None = None,
-        alternatives: Sequence[Mapping[str, str]] = (),
+        alternatives: Sequence[Mapping[str, Any]] = (),
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
         """An upstream call that failed. `service_failure` is true when the service
         itself failed, and `fix.kind` then says so (`SERVICE_FAILURE`). `cause` and
         `alternatives` are the refusal's own `cause.code` and `alternatives`
-        (`{ref, label}`), carried in `fix` where it states them, as a whole request's
-        refusal does."""
+        (`{ref, label}`, or a `/v2` alternative with its ready request), carried in
+        `fix` where it states them, as a whole request's refusal does."""
         message = (
             f"Upstream call failed ({upstream_code or 'unclassified'}): {detail}. "
             f"Retry after {retry_after_s:.1f}s."
