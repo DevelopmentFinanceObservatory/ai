@@ -19,6 +19,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     open_window,
 )
+from harness.plan.search.answer import served_years, source_mentions, whole
 from harness.plan.search.envelope import source_from_spec_block, warning_code
 from harness.plan.state.slot import (
     SessionState,
@@ -450,6 +451,27 @@ def full_history(block: Mapping[str, Any]) -> FullHistory | None:
     return FullHistory(first_year=first_year, rows=rows if counted else None)
 
 
+def answer_full_history(
+    part: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> FullHistory | None:
+    """What the `/v2` part `part`, whose dataset's stored definition is `definition`,
+    states about every year its dataset holds, as `full_history` reads a resolve block.
+
+    Only a part over a definition with no window (`window` of kind `all`) states it:
+    the first year is its coverage's `from`, the rows its coverage's `rows`. `None`
+    when the definition is not read, is over a window, or the coverage states no first
+    year.
+    """
+    window = definition.get("window") if definition is not None else None
+    if not isinstance(window, Mapping) or window.get("kind") != "all":
+        return None
+    years = served_years(part)
+    if years is None:
+        return None
+    rows = (part.get("coverage") or {}).get("rows")
+    return FullHistory(first_year=years[0], rows=rows if whole(rows) else None)
+
+
 class RecordedDefinition(Protocol):
     """A dataset's definition as a search in the conversation recorded it (`recorded_identity`).
 
@@ -627,6 +649,27 @@ def shown_definition(spec_id: str, block: Mapping[str, Any]) -> DefinitionOnReco
     return DefinitionOnRecord(_ShownDefinition(identity, source.groups, source.resolved_sources))
 
 
+def answer_definition(spec_id: str, source: PinSource) -> DefinitionOnRecord:
+    """The definition `source`, a pin source holding the `/v2` part that settled on
+    `spec_id`, puts on record: the definition dfo-apis stores for the dataset
+    (`PinSource.definition`), with the sources the part was asked for or to leave out.
+
+    Neither field is set when no definition was read. `reason` is set when data-mcp
+    would refuse the definition (`caller_definition`), as `shown_definition` refuses a
+    block's.
+    """
+    if source.definition is None or source.answer is None:
+        return DefinitionOnRecord()
+    try:
+        caller_definition({"schema_version": 1, "spec_id": spec_id, "identity": source.definition})
+    except (IdentityMismatch, IdentityUnusable) as exc:
+        return DefinitionOnRecord(reason=str(exc))
+    mentions = tuple(
+        ResolvedSourceMention.model_validate(mention) for mention in source_mentions(source.answer)
+    )
+    return DefinitionOnRecord(_ShownDefinition(source.definition, (), mentions))
+
+
 def identity_or_refusal(
     pin: str,
     *,
@@ -641,7 +684,8 @@ def identity_or_refusal(
     (`harness.pipeline.translation.discovery.log.DiscoveryLog.recorded_definition`), which holds
     each source the translator offered. Otherwise it is the one `pin`'s
     block in `shown` carries, when data-mcp would take it
-    (`shown_definition`). A pin compiled in code is on record through that
+    (`shown_definition`), or for a pin holding a `/v2` part, the one dfo-apis stores
+    for its dataset (`answer_definition`). A pin compiled in code is on record through that
     block alone. A scope choice switched on the plan card
     (`harness.graph.nodes.switch`) or an input put on its calculation's basis
     (`harness.agents.planner.reads.source_reads.compile_on_basis`,
@@ -656,6 +700,8 @@ def identity_or_refusal(
         recorded = definition_lookup(pin)
     if recorded is not None or pin not in shown:
         return DefinitionOnRecord(recorded)
+    if shown[pin].answer is not None:
+        return answer_definition(pin, shown[pin])
     block = shown[pin].spec_block(pin)
     return shown_definition(pin, block) if block is not None else DefinitionOnRecord()
 
@@ -709,11 +755,20 @@ class PinSource(StrictModel):
     search elected for the source that offered it. `asked_roles` are the
     flow parties the search part that settled on it asked for, each a
     `harness.plan.terms.parties.PARTY_ROLES` word, empty when it named none.
+    `answer` is the `/v2` part that settled on it when data-mcp's `search` reads the
+    `/v2` answer, held in place of `block`; `None` for a source of the resolve route.
+    `definition` is the definition dfo-apis stores for that part's dataset
+    (`harness.plan.search.dataset_definition.read_dataset_definition`), `None` when
+    none was read.
     """
 
     provenance_ref: str | None = None
     provenance_account: str | None = None
     block: dict[str, Any] | None = None
+    answer: dict[str, Any] | None = Field(default=None, exclude_if=lambda answer: answer is None)
+    definition: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda definition: definition is None
+    )
     warnings: tuple[str, ...] = ()
     settled: bool = False
     earlier_turn: bool = False

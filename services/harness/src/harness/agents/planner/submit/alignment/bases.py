@@ -5,6 +5,7 @@ calculation input, and the refusals they raise.
 from __future__ import annotations
 
 import functools
+import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import chain
@@ -36,9 +37,10 @@ from harness.pipeline.translation.stated_drop import (
     note_stated_drop,
     offers_current_prices,
     stated_drop_answer,
+    stated_drop_of_answer,
 )
 from harness.plan.model.decisions import ScopeWords
-from harness.plan.model.plan import DecisionPick, Plan
+from harness.plan.model.plan import DecisionPick, Plan, exact_codes
 from harness.plan.model.requirements import (
     AlignedInput,
     ComparisonRequirement,
@@ -54,6 +56,7 @@ from harness.plan.model.requirements import (
     reached,
     whole_of_fault,
 )
+from harness.plan.search.answer import answer_exact_codes, source_of_answer
 from harness.plan.search.envelope import readable_source
 from harness.plan.search.families import countries_apart, slot_codes, stat_var_reading_of
 from harness.plan.search.groups import block_group, is_country
@@ -85,6 +88,8 @@ from harness.plan.terms.workflow import SelectedSource
 # What a combination ask asks about: the `sum_of` requirement's id and the
 # datasets its sides read (`_sum_datasets`).
 type Combination = tuple[str, frozenset[str]]
+
+logger = logging.getLogger(__name__)
 
 
 class ReferralAnswers(NamedTuple):
@@ -256,15 +261,23 @@ class SourceReadings:
     once and an unreadable one logs its warning once.
     """
 
-    def __init__(self, block_of: Callable[[str], Mapping[str, Any] | None]) -> None:
+    def __init__(
+        self,
+        block_of: Callable[[str], Mapping[str, Any] | None],
+        answered_of: Callable[[str], PinSource | None] | None = None,
+    ) -> None:
         self._block_of = block_of
+        self._answered_of = answered_of
         self._blocks: dict[str, Mapping[str, Any] | None] = {}
         self._sources: dict[str, SelectedSource | None] = {}
 
     @classmethod
     def of_shown(cls, shown: Mapping[str, PinSource]) -> SourceReadings:
-        """The readings of the blocks of the datasets the planner was shown (`pin_block`)."""
-        return cls(lambda spec_id: pin_block(spec_id, shown))
+        """The readings of the datasets the planner was shown: each one's `/v2` part
+        with its stored definition (`answered_pin`), else its block (`pin_block`)."""
+        return cls(
+            lambda spec_id: pin_block(spec_id, shown), lambda spec_id: answered_pin(spec_id, shown)
+        )
 
     def block(self, spec_id: str) -> Mapping[str, Any] | None:
         """The spec block of `spec_id`, `None` when none is held."""
@@ -273,11 +286,29 @@ class SourceReadings:
         return self._blocks[spec_id]
 
     def get(self, spec_id: str) -> SelectedSource | None:
-        """The source `spec_id`'s block states, `None` where no block is held or it is not readable."""
+        """The source `spec_id`'s `/v2` part and stored definition state
+        (`source_of_answer`), else its block; `None` where neither is held or the one
+        held is not readable."""
         if spec_id not in self._sources:
-            block = self.block(spec_id)
-            self._sources[spec_id] = readable_source(block) if block is not None else None
+            answered = self._answered_of(spec_id) if self._answered_of is not None else None
+            if answered is not None and answered.answer:
+                self._sources[spec_id] = _answer_source(answered.answer, answered.definition)
+            else:
+                block = self.block(spec_id)
+                self._sources[spec_id] = readable_source(block) if block is not None else None
         return self._sources[spec_id]
+
+
+def _answer_source(
+    part: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> SelectedSource | None:
+    """The source `part`, a `/v2` part whose dataset's stored definition is `definition`,
+    states; `None`, logged, when it is not readable."""
+    try:
+        return source_of_answer(part, part=part, definition=definition)
+    except ValueError as exc:
+        logger.warning("a /v2 part shown to the planner is not readable as a source: %s", exc)
+        return None
 
 
 @dataclass(frozen=True)
@@ -717,10 +748,12 @@ def _donor_money(donor: str, entity: Mapping[str, Any] | None) -> frozenset[Prov
 
 def stated_drop_held(pin: SearchedPin | None, *, state: SessionState) -> StatedDropAnswer | None:
     """The stated choices `pin`, a search held for an unpinned input, left out, read
-    off its digest's block, less those the user accepted this turn
-    (`accepted_drops`); `None` for a pin held with none."""
+    off its `/v2` part (`stated_drop_of_answer`), else its digest's block, less those
+    the user accepted this turn (`accepted_drops`); `None` for a pin held with none."""
     if pin is None or pin.status != STATED_DROP_STATUS or pin.spec_id is None:
         return None
+    if pin.answer is not None:
+        return stated_drop_of_answer(pin.spec_id, pin.answer, accepted=accepted_drops(state))
     block = (pin.digest or {}).get("spec_block")
     return stated_drop_answer(
         pin.spec_id,
@@ -1390,10 +1423,27 @@ def declared_wholes(
     return wholes
 
 
+def answered_pin(pin: str, shown: Mapping[str, PinSource]) -> PinSource | None:
+    """The source of `pin` among the datasets the planner was shown when it holds a `/v2`
+    part (`PinSource.answer`); `None` when not shown or shown from the resolve route."""
+    source = shown.get(pin)
+    return source if source is not None and source.answer is not None else None
+
+
 def pin_block(pin: str, shown: Mapping[str, PinSource]) -> Mapping[str, Any] | None:
     """The spec block of `pin` among the datasets the planner was shown, `None` when not shown."""
     source = shown.get(pin)
     return source.spec_block(pin) if source is not None else None
+
+
+def pin_exact_codes(pin: str, shown: Mapping[str, PinSource]) -> frozenset[str]:
+    """The publisher codes the dataset of `pin` among the datasets the planner was shown is
+    exactly: its `/v2` part's (`answer_exact_codes`) or its block's (`exact_codes`); none
+    when it was not shown."""
+    source = shown.get(pin)
+    if source is not None and source.answer is not None:
+        return frozenset(answer_exact_codes(source.answer))
+    return exact_codes(pin_block(pin, shown))
 
 
 def bound_parties(scope: PartScope, column: str) -> tuple[str, ...]:

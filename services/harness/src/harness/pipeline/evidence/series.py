@@ -83,7 +83,8 @@ def _stated(unit: Unit | None) -> StatedUnit | None:
 
 
 def requested_unit(identity: Mapping[str, JsonValue] | None) -> Unit | None:
-    """The unit a definition binds by request (`facets.unit.request`), which its frame is
+    """The unit a definition binds by request (`facets.unit.request`, or `unit` in an
+    identity version 2 definition), which its frame is
     converted to on fetch.
 
     A request states a currency, a price basis and a base year. Whose prices
@@ -91,14 +92,18 @@ def requested_unit(identity: Mapping[str, JsonValue] | None) -> Unit | None:
     converted frame's unit cells state (`StatedUnit.deflation_basis`). `None`
     when the definition binds no unit by request, or binds one that is not a
     single `Unit`, such as a currency named by entity role, which resolves per
-    row.
+    row. An identity version 2 definition states it as its `unit`.
     """
-    facets = (identity or {}).get("facets")
-    unit = facets.get("unit") if isinstance(facets, dict) else None
-    if not isinstance(unit, dict) or "request" not in unit:
+    if (identity or {}).get("identity_version") == 2:
+        request = (identity or {}).get("unit")
+    else:
+        facets = (identity or {}).get("facets")
+        unit = facets.get("unit") if isinstance(facets, dict) else None
+        request = unit.get("request") if isinstance(unit, dict) else None
+    if not isinstance(request, dict):
         return None
     try:
-        return Unit.model_validate(unit["request"])
+        return Unit.model_validate(request)
     except ValidationError:
         return None
 

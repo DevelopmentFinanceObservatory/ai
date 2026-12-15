@@ -21,7 +21,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from common.mcp.refusal import RetryMode
-from data_mcp.search.digest_v2 import part_refused
 
 from harness.pipeline.contracts import (
     NO_DATA_WARNING,
@@ -34,9 +33,10 @@ from harness.plan.search.answer import (
     entry_sentence,
     offered_entries,
     part_warnings,
+    served_years,
     source_mentions,
     spec_block_view,
-    whole,
+    words_unread,
 )
 from harness.plan.search.envelope import warning_code
 from harness.plan.search.groups import mapping, sequence, text
@@ -94,13 +94,10 @@ def answer_digest(
 
 
 def _served_window(part: Mapping[str, Any]) -> dict[str, int | str] | None:
-    """The years `part`'s coverage states it serves, as `graph_envelope`'s `window` with
-    `source` `coverage`; `None` when it states no first or last year."""
-    coverage = mapping(part.get("coverage"))
-    start, end = coverage.get("from"), coverage.get("to")
-    if not (whole(start) and whole(end)):
-        return None
-    return {"start": start, "end": end, "source": "coverage"}
+    """The years `part`'s coverage states it serves (`served_years`), as
+    `graph_envelope`'s `window` with `source` `coverage`."""
+    years = served_years(part)
+    return None if years is None else {"start": years[0], "end": years[1], "source": "coverage"}
 
 
 def _wire_warnings(warnings: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -134,7 +131,7 @@ def _part_summary(answer: Mapping[str, Any], part: Mapping[str, Any]) -> dict[st
     """One `/v2` part, as `graph_envelope`'s `part_digests` names an envelope's part.
 
     A `no_data` part keeps its status when it refused an ask it could not read
-    (`data_mcp.search.digest_v2.part_refused`, its `category` `unresolved`) or offers
+    (`harness.plan.search.answer.words_unread`, its `category` `unresolved`) or offers
     nearest alternatives (`absent`); any other is read as `unsupported` with the
     `no_data` warning, as the envelope's understood-but-absent part is.
     """
@@ -169,7 +166,7 @@ def _part_summary(answer: Mapping[str, Any], part: Mapping[str, Any]) -> dict[st
             "candidates": candidates,
             "spec_block": None,
         }
-    elif status == "no_data" and (part_refused(part) or candidates):
+    elif status == "no_data" and (words_unread(part) or candidates):
         summary = {
             "status": "no_data",
             "spec_id": None,
@@ -177,7 +174,7 @@ def _part_summary(answer: Mapping[str, Any], part: Mapping[str, Any]) -> dict[st
             "warnings": warnings,
             "candidates": candidates,
             "spec_block": None,
-            "category": "unresolved" if part_refused(part) else "absent",
+            "category": "unresolved" if words_unread(part) else "absent",
             **{key: value for key, value in (("reason", reason), ("message", message)) if value},
         }
     elif status == "no_data":
@@ -203,6 +200,6 @@ def _part_summary(answer: Mapping[str, Any], part: Mapping[str, Any]) -> dict[st
         for departure in sequence(part.get("departures"))
         if departure.get("code") and departure.get("detail")
     ]
-    if departures and not part_refused(part):
+    if departures and not words_unread(part):
         summary["departures"] = departures
     return summary

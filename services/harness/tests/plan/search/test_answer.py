@@ -8,7 +8,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.plan.search.answer import ANSWER_ENTRY_KEY, outcome_from_answer, spec_block_view
+from harness.plan.search.answer import (
+    ANSWER_ENTRY_KEY,
+    UNRESOLVED_REFUSALS,
+    outcome_from_answer,
+    served_years,
+    source_of_answer,
+    spec_block_view,
+    stated_drops,
+    words_unread,
+)
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.terms.records import ResolvedSourceMention
 from harness.plan.terms.workflow import ResolvedEntity
@@ -173,3 +182,82 @@ def test_a_candidate_s_block_states_only_its_dataset_and_sentence() -> None:
         "resolved": {"rendered_sentence": "Another reading."},
         ANSWER_ENTRY_KEY: candidate,
     }
+
+
+_CONTRACT = json.loads(
+    (Path(__file__).parents[4] / "data-mcp/tests/contract-v2/openapi.json").read_text()
+)
+
+
+def test_every_unresolved_refusal_is_a_route_4_refusal_that_asks_for_a_fix_or_retry() -> None:
+    route = _CONTRACT["paths"]["/v2/search/resolve"]["post"]
+    registry = _CONTRACT["x-problem-registry"]
+
+    assert set(route["x-refusal-codes"]) >= UNRESOLVED_REFUSALS
+    assert {registry[code]["action"] for code in UNRESOLVED_REFUSALS} <= {"fix", "retry"}
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "unread"),
+    [
+        ("no_data", "variable_not_resolved", True),
+        ("no_data", "timed_out", True),
+        ("no_data", "qualifier_not_bound", False),
+        ("no_data", "no_observations", False),
+        ("unsupported", "out_of_scope", True),
+    ],
+)
+def test_a_refused_part_is_unread_by_its_refusal_code(status: str, code: str, unread: bool) -> None:
+    part = {"status": status, "refusal": {"code": code, "action": "fix"}}
+
+    assert words_unread(part) is unread
+
+
+def test_served_years_are_the_coverage_years_when_both_are_whole() -> None:
+    assert served_years({"coverage": {"from": 1990, "to": 2023}}) == (1990, 2023)
+    assert served_years({"coverage": {"from": 1990, "to": None}}) is None
+    assert served_years({"coverage": {"from": True, "to": 2023}}) is None
+
+
+def test_a_stated_choice_departure_is_a_drop_on_its_axis() -> None:
+    part = {
+        "departures": [
+            {"about": "unit:", "code": "year_unavailable", "detail": "d"},
+            {
+                "about": "measure_basis:",
+                "asked": "measure_basis:grant_equivalent",
+                "code": "stated_choice_not_applied",
+            },
+        ]
+    }
+
+    (drop,) = stated_drops(part)
+
+    assert (drop.axis, drop.requested, drop.served, drop.available) == (
+        "measure_basis",
+        "measure_basis:grant_equivalent",
+        None,
+        False,
+    )
+
+
+def test_a_part_s_measure_is_its_measure_name_with_the_measures_it_offers() -> None:
+    answer = _one_part("definite")
+    other = "spec_" + "d" * 32
+    part = {
+        **answer["parts"][0],
+        "names": _UK_ODA_NAMES,
+        "alternatives": [
+            {"relation": "measure", "label": "net ODA", "axis": "what", "dataset": {"id": other}},
+            {"relation": "measure", "label": "no axis", "dataset": {"id": other}},
+            {"relation": "scope", "axis": "source", "label": "OECD DAC1", "active": True},
+        ],
+    }
+
+    source = source_of_answer(part, part=part)
+
+    assert source.elected_measure is not None
+    assert source.elected_measure.label == "OECD headline ODA"
+    assert [(a.spec_id, a.label, a.axis) for a in source.elected_measure.alternatives] == [
+        (other, "net ODA", "what")
+    ]

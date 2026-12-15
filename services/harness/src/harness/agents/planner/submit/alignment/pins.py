@@ -7,6 +7,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Final, NamedTuple, cast
 
+from pydantic import Field
+
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.search import requirement_parties, search_part
@@ -112,13 +114,16 @@ class SearchedPin(StrictModel):
     searched words state (`harness.pipeline.translation.stated_drop.stated_drop_answer`), which keeps
     its `spec_id` and `digest` and which `aligned_bases` refuses each time it is
     read until the user accepts the drop. `asked_roles` and `open_roles` are the parties the search named
-    and held open.
+    and held open. `answer` is the `/v2` part Search answered with when data-mcp's
+    `search` reads the `/v2` answer, which the held search's readers read in place of
+    the digest's block; `None` for an answer of the resolve route.
     """
 
     requirement_key: str
     status: str
     spec_id: str | None = None
     digest: dict[str, Any] | None = None
+    answer: dict[str, Any] | None = Field(default=None, exclude_if=lambda answer: answer is None)
     asked_roles: tuple[str, ...] = ()
     open_roles: tuple[str, ...] = ()
 

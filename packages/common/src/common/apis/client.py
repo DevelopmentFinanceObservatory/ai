@@ -3,8 +3,9 @@
 Four consumers share it: the harness refresh endpoint and replayer,
 presentation-mcp's rebuild of a lost summed or cut frame, the planner's read of
 the provider scope the user's words state (`read_stated_scopes`), and the harness's
-read of a dataset version's definition its own store misses
-(`read_version_definition`). Each call is one apis
+reads of a dataset version's definition its own store misses
+(`read_version_definition`) and of a `/v2` dataset's stored definition
+(`read_dataset_definition`). Each call is one apis
 route and returns a small typed result or raises `LiveApisError`.
 
 Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
@@ -15,9 +16,9 @@ Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
   `render` and `stream_render_data`.
 
-`read_component`, `read_version_definition`, `list_versions`, `read_rendering_name`,
-`analysis_execution_identity`, `read_stated_scopes` (unless `first_party`) and
-`read_search_doors` need neither.
+`read_component`, `read_version_definition`, `read_dataset_definition`,
+`list_versions`, `read_rendering_name`, `analysis_execution_identity`,
+`read_stated_scopes` (unless `first_party`) and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
 `repr`.
@@ -104,6 +105,7 @@ _RECIPE_PATH = "/api/datasets/frames/{spec_id}/{content_version}/recipe"
 _REPLAY_PATH = "/api/datasets/recipes/replays/{replay_key}"
 _VERSION_DEFINITION_PATH = "/api/datasets/{spec_id}/{content_version}/definition"
 _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
+_DATASET_PATH = "/v2/datasets/{dataset_id}"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
 _COMPONENT_PATH = "/api/presentation/components/{component_id}"
@@ -350,6 +352,26 @@ class LiveApisClient:
             raise invalid(response, "version definition")
         return definition
 
+    async def read_dataset_definition(self, *, dataset_id: str) -> dict[str, Any]:
+        """The stored definition of the dataset `dataset_id`, read from its `/v2` route
+        (`GET /v2/datasets/{id}`, route 6), which answers the dataset with its
+        `definition`: a base definition or a derived one, each stating
+        `"identity_version": 2`. An identity version 1 id the id map holds answers 308
+        to its version 2 dataset, which the call follows. The route reads the stored
+        dataset alone, so the call starts no work on apis.
+
+        Raises:
+            LiveApisError: apis refused the call, `dataset_unknown`, `not_found` or
+                `dataset_not_carried_over` for an id it holds no dataset under included,
+                or answered a body outside the contract (`response_invalid`).
+        """
+        path = _DATASET_PATH.format(dataset_id=segment(dataset_id))
+        response = await self._send("GET", path, follow_redirects=True)
+        definition = json_object(response, "dataset").get("definition")
+        if not isinstance(definition, dict) or definition.get("identity_version") != 2:
+            raise invalid(response, "dataset")
+        return definition
+
     async def list_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
         """Every stored version of the dataset, newest first, each with its own
         `enrichment_stamp`, read page by page.
@@ -585,6 +607,7 @@ class LiveApisClient:
         headers: Mapping[str, str] | None = None,
         json: Any | None = None,
         params: Mapping[str, Any] | None = None,
+        follow_redirects: bool = False,
     ) -> httpx2.Response:
         """Issue one call, retrying a transport failure, a `retryable` 5xx, or a
         `retryable` 408, 425 or 429 (`TRANSIENT_STATUSES`), each after a jittered
@@ -596,7 +619,14 @@ class LiveApisClient:
         attempt = 0
         while True:
             attempt += 1
-            error = await self._attempt(method, path, headers=headers, json=json, params=params)
+            error = await self._attempt(
+                method,
+                path,
+                headers=headers,
+                json=json,
+                params=params,
+                follow_redirects=follow_redirects,
+            )
             if isinstance(error, httpx2.Response):
                 return error
             transient = isinstance(error, LiveApisTransportError) or (
@@ -630,10 +660,16 @@ class LiveApisClient:
         headers: Mapping[str, str],
         json: Any | None,
         params: Mapping[str, Any] | None,
+        follow_redirects: bool,
     ) -> httpx2.Response | LiveApisError:
         try:
             response = await self._client.request(
-                method, path, headers=headers, json=json, params=params
+                method,
+                path,
+                headers=headers,
+                json=json,
+                params=params,
+                follow_redirects=follow_redirects,
             )
         except httpx2.TransportError as exc:
             return LiveApisTransportError(detail=type(exc).__name__)

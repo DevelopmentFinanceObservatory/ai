@@ -1,0 +1,238 @@
+"""The planner's searches read a `/v2` answer, as data-mcp's `search` answers with
+`search_reads_v2_answer` on, over the generated `/v2` answers data-mcp's tests hold."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from harness.agents.planner.reads import source_reads
+from harness.agents.planner.submit.alignment.bases import (
+    SourceReadings,
+    pin_exact_codes,
+    stated_drop_held,
+)
+from harness.agents.planner.submit.alignment.pins import Unpinned, searched_pins
+from harness.pipeline.prices import answer_measure_key
+from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.pipeline.translation.stated_drop import ACCEPTED_DROPS_SLOT, STATED_DROP_STATUS
+from harness.plan.state.plan_slots import (
+    PIN_SOURCES_SLOT,
+    FullHistory,
+    PinSource,
+    answer_full_history,
+    identity_or_refusal,
+)
+
+_FIXTURES = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
+
+
+def _definite(*, stated_drop: bool) -> dict[str, Any]:
+    """The first generated single-part definite answer whose part states a
+    `stated_choice_not_applied` departure, or states none."""
+    for path in sorted(_FIXTURES.glob("*envelope.json")):
+        answer = json.loads(path.read_text())
+        if answer.get("status") == "declined" or len(answer["parts"]) != 1:
+            continue
+        (part,) = answer["parts"]
+        dropped = any(
+            d.get("code") == "stated_choice_not_applied" for d in part.get("departures", [])
+        )
+        if part["status"] == "definite" and dropped is stated_drop:
+            return answer
+    raise AssertionError("no generated answer of that shape")
+
+
+class _Answering:
+    """A surface whose `search` answers `answer` as the `/v2` answer."""
+
+    def __init__(self, answer: dict[str, Any]) -> None:
+        self.answer = answer
+
+    async def call_tool(self, **_: Any) -> ToolCallResult:
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: self.answer})
+
+
+def _unpinned() -> Unpinned:
+    return Unpinned(
+        requirement_id="r",
+        step_id="s",
+        requirement_key="k",
+        part={},
+        asked_roles=(),
+        open_roles=(),
+    )
+
+
+async def _held(answer: dict[str, Any]) -> dict[str, Any]:
+    read = await source_reads.pin_by_search(cast(Any, _Answering(answer)), _unpinned())
+    state: dict[str, Any] = {}
+    assert read is not None
+    assert read(state) is None
+    return state
+
+
+async def test_a_definite_answer_is_shown_and_held_as_its_part() -> None:
+    answer = _definite(stated_drop=False)
+    (part,) = answer["parts"]
+    spec_id = part["dataset"]["id"]
+
+    state = await _held(answer)
+
+    shown = PIN_SOURCES_SLOT.read(state)[spec_id]
+    assert shown.answer == part
+    assert shown.block is None
+    assert shown.settled is True
+    assert shown.warnings == tuple(
+        w["code"] for w in [*answer.get("warnings", []), *part.get("warnings", [])]
+    )
+    (held,) = searched_pins(state)
+    assert (held.status, held.spec_id, held.answer) == ("definite", spec_id, part)
+    assert held.digest is not None
+    assert held.digest["spec_id"] == spec_id
+    assert stated_drop_held(held, state=state) is None
+
+
+async def test_a_part_that_left_out_a_stated_choice_is_held_until_the_drop_is_accepted() -> None:
+    answer = _definite(stated_drop=True)
+    (part,) = answer["parts"]
+    (departure,) = [d for d in part["departures"] if d["code"] == "stated_choice_not_applied"]
+    axis = departure["about"].partition(":")[0]
+
+    state = await _held(answer)
+
+    (held,) = searched_pins(state)
+    assert held.status == STATED_DROP_STATUS
+    dropped = stated_drop_held(held, state=state)
+    assert dropped is not None
+    assert [(d.axis, d.requested, d.served) for d in dropped.drops] == [
+        (axis, departure["asked"], None)
+    ]
+    ACCEPTED_DROPS_SLOT.write(state, [[axis, departure["asked"], None]])
+    assert stated_drop_held(held, state=state) is None
+
+
+async def test_a_no_data_answer_settles_on_nothing() -> None:
+    answer = {
+        "status": "no_data",
+        "parts": [
+            {
+                "index": 0,
+                "status": "no_data",
+                "sentence": "Lighthouses in Malawi.",
+                "tokens": [],
+                "names": [],
+                "refusal": {"code": "variable_not_resolved", "action": "fix"},
+            }
+        ],
+    }
+
+    state = await _held(answer)
+
+    (held,) = searched_pins(state)
+    assert (held.status, held.spec_id, held.answer) == ("no_data", None, None)
+    assert PIN_SOURCES_SLOT.read(state) == {}
+
+
+async def test_the_planner_reads_a_shown_part_as_its_source() -> None:
+    answer = _definite(stated_drop=False)
+    (part,) = answer["parts"]
+    spec_id = part["dataset"]["id"]
+    state = await _held(answer)
+
+    source = SourceReadings.of_shown(PIN_SOURCES_SLOT.read(state)).get(spec_id)
+
+    assert source is not None
+    assert (source.spec_id, source.sentence) == (spec_id, part["sentence"])
+
+
+# A base definition as dfo-apis' route 6 serves it (`read_dataset_definition`).
+_DEFINITION: dict[str, Any] = {
+    "identity_version": 2,
+    "shape": {"measure": "dcid:Amount", "population_type": "dcid:ODA"},
+    "roles": {"provider": ["country/GBR"]},
+    "window": {"kind": "all"},
+    "unit": {"currency": "USD", "prices": "constant", "base_year": 2022},
+}
+
+
+@pytest.mark.parametrize("definition", [_DEFINITION, None], ids=["read", "unread"])
+async def test_a_held_part_puts_its_datasets_stored_definition_on_record(
+    monkeypatch: pytest.MonkeyPatch, definition: dict[str, Any] | None
+) -> None:
+    answer = _definite(stated_drop=False)
+    (part,) = answer["parts"]
+    spec_id = part["dataset"]["id"]
+    asked: list[str] = []
+
+    async def stored(dataset_id: str) -> dict[str, Any] | None:
+        asked.append(dataset_id)
+        return definition
+
+    monkeypatch.setattr(source_reads, "read_dataset_definition", stored)
+    shown = PIN_SOURCES_SLOT.read(await _held(answer))
+
+    assert asked == [spec_id]
+    assert shown[spec_id].definition == definition
+    on_record = identity_or_refusal(spec_id, shown=shown)
+    source = SourceReadings.of_shown(shown).get(spec_id)
+    assert source is not None
+    if definition is None:
+        assert on_record == (None, None)
+        assert source.identity is None
+    else:
+        assert on_record.definition is not None
+        assert on_record.definition.identity == definition
+        assert source.identity == definition
+
+
+def _with(part: dict[str, Any], **members: Any) -> dict[str, Any]:
+    return {**part, **members}
+
+
+def test_a_part_over_no_window_states_its_full_history() -> None:
+    (part,) = _definite(stated_drop=False)["parts"]
+    part = _with(part, coverage={"kind": "exact", "from": 2005, "to": 2023, "rows": 1900})
+    windowed = {**_DEFINITION, "window": {"kind": "range", "from": 2010, "to": 2020}}
+
+    assert answer_full_history(part, _DEFINITION) == FullHistory(first_year=2005, rows=1900)
+    assert answer_full_history(part, windowed) is None
+    assert answer_full_history(part, None) is None
+
+
+def test_a_shown_part_is_exactly_the_codes_its_exact_code_names_state() -> None:
+    (part,) = _definite(stated_drop=False)["parts"]
+    part = _with(
+        part,
+        names=[
+            *part.get("names", []),
+            {"kind": "code", "text": " 1a ", "exact": True},
+            {"kind": "code", "text": "2B", "exact": False},
+        ],
+    )
+
+    shown = {"spec": PinSource(answer=part)}
+
+    assert pin_exact_codes("spec", shown) == {"1A"}
+    assert pin_exact_codes("other", shown) == frozenset()
+
+
+def test_a_parts_measure_key_leaves_out_its_window_and_prices() -> None:
+    (part,) = _definite(stated_drop=False)["parts"]
+    current = {
+        **_DEFINITION,
+        "window": {"kind": "latest"},
+        "unit": {"currency": "USD", "prices": "current"},
+    }
+    other_measure = {**_DEFINITION, "shape": {"measure": "dcid:Count"}}
+
+    key = answer_measure_key(part, _DEFINITION)
+
+    assert key is not None
+    assert json.loads(key)[1] == "USD"
+    assert answer_measure_key(part, current) == key
+    assert answer_measure_key(part, other_measure) != key
+    assert answer_measure_key(part, None) is None

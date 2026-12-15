@@ -68,6 +68,7 @@ from harness.agents.planner.submit.alignment.bases import (
     bound_parties,
     invalid_plan,
     pin_block,
+    pin_exact_codes,
     unsupported,
 )
 from harness.agents.planner.submit.alignment.derivations import aligned_bases, input_groups
@@ -160,7 +161,6 @@ from harness.plan.model.plan import (
     Plan,
     check_shares_state_their_whole,
     check_wholes_span_their_totals,
-    exact_codes,
     licensed_include,
     period_licences_held,
     ranks_among_settled,
@@ -237,6 +237,7 @@ from harness.plan.state.plan_slots import (
     WindowedPin,
     aligned_input,
     aligned_pins,
+    answer_full_history,
     full_history,
     identity_on_record,
     identity_or_refusal,
@@ -1590,10 +1591,10 @@ def _aligned_requirements(
 ) -> list[EvidenceRequirement]:
     """`requirements` with each one `entries` names pinned to its compile, the source
     fields it stated cleared (`repinned`) by the codes the compile's
-    block on record (`on_record`) is exactly. Only the requirement moves. The
-    decisions it cites stay on the pin it states."""
+    block or `/v2` part on record (`on_record`) is exactly (`pin_exact_codes`). Only
+    the requirement moves. The decisions it cites stay on the pin it states."""
     return [
-        repinned(requirement, entry.spec_id, exact_codes(pin_block(entry.spec_id, on_record)))
+        repinned(requirement, entry.spec_id, pin_exact_codes(entry.spec_id, on_record))
         if isinstance(requirement, DatasetRequirement)
         and (entry := entries.get(requirement.id)) is not None
         else requirement
@@ -1637,13 +1638,16 @@ def _first_year_on_record(
     """What is on record about every year the dataset `pin` holds; `None` when nothing is.
 
     Read from the Search answer the planner was shown for `pin`
-    (`full_history`), or else from what `propose_plan` read for
-    it over no window (`read`, `FULL_HISTORIES_SLOT`). A first year
-    outside the years a plan states (`Year`) is none.
+    (`full_history`, or `answer_full_history` for a `/v2` part), or else from what
+    `propose_plan` read for it over no window (`read`, `FULL_HISTORIES_SLOT`). A
+    first year outside the years a plan states (`Year`) is none.
     """
     source = shown.get(pin)
-    block = source.spec_block(pin) if source is not None else None
-    history = full_history(block) if block is not None else None
+    if source is not None and source.answer is not None:
+        history = answer_full_history(source.answer, source.definition)
+    else:
+        block = source.spec_block(pin) if source is not None else None
+        history = full_history(block) if block is not None else None
     if history is None or not _is_year(history.first_year):
         history = read.get(pin)
     return history if history is not None and _is_year(history.first_year) else None

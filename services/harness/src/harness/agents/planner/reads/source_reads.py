@@ -20,7 +20,7 @@ from collections.abc import (
 from datetime import datetime
 from typing import Any, NamedTuple, cast
 
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import IdentityUnusable, windowed_identity
 from pydantic import JsonValue
 
@@ -51,7 +51,8 @@ from harness.agents.planner.submit.chain import (
     stated_alone_unanswered,
     stated_compile_unanswered,
 )
-from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.stated_scope import (
     CombinedRefusal,
@@ -77,8 +78,14 @@ from harness.pipeline.translation.discovery.resolution import (
     resolve_definition,
     resolve_definition_at,
 )
-from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS, stated_drop_answer
+from harness.pipeline.translation.stated_drop import (
+    STATED_DROP_STATUS,
+    stated_drop_answer,
+    stated_drop_of_answer,
+)
 from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.search.answer import dataset_id
+from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import WHOLE_COLUMNS, open_side_column, readable_wire_groups
 from harness.plan.search.scope_choices import (
@@ -874,6 +881,9 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     proposal's other refused search discarded (`with_source_reads`) is not
     repeated.
 
+    With data-mcp's `search` reading the `/v2` answer, the answer is held as it is
+    (`_held_answer`).
+
     The holds are made when the read returned is applied (`SourceRead`). It
     answers `None` once the search is held, or `SURFACE_UNAVAILABLE` when
     Search did not answer, or refused in a way that can succeed later
@@ -904,6 +914,9 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
         refusal = answer.structured_content or {}
         cause = refusal.get("message") or answer.text or "Search refused it for now"
         return _refusing(_search_unavailable(unpinned, str(cause)))
+    v2_answer = None if answer.is_error else (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
+    if isinstance(v2_answer, dict):
+        return await _held_answer(unpinned, v2_answer, searched_at)
     envelope = None if answer.is_error else (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
     parts = envelope.get("parts") if isinstance(envelope, dict) else None
     part = parts[0] if isinstance(parts, list) and len(parts) == 1 else None
@@ -936,6 +949,58 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     def hold(into: SessionState) -> None:
         PIN_SOURCES_SLOT.write(into, {**PIN_SOURCES_SLOT.read(into), spec_id: shown})
         save_searched_pin(into, searched.model_copy(update={"spec_id": spec_id, "digest": digest}))
+        record_spec_searched(into, spec_id, searched_at)
+
+    return hold
+
+
+async def _held_answer(
+    unpinned: Unpinned, answer: dict[str, Any], searched_at: datetime | None
+) -> SourceRead:
+    """`pin_by_search`'s hold of `answer`, the `/v2` answer to the search of `unpinned`.
+
+    A `definite` part is shown to the planner as a source of its own holding the part
+    (`PinSource.answer`) and the definition dfo-apis stores for its dataset
+    (`PinSource.definition`, `read_dataset_definition`), with the codes of its warnings
+    and the answer's, and held as
+    a `SearchedPin` holding the part and its digest
+    (`harness.pipeline.answer_digest.answer_digest`). A part stating a
+    `stated_choice_not_applied` departure (`stated_drop_of_answer`) is held under that
+    status. Any other answer is held under its part's status, or `unreadable` for an
+    answer holding no one part, and settles on nothing.
+    """
+    parts = answer.get("parts")
+    part = parts[0] if isinstance(parts, list) and len(parts) == 1 else None
+    status = part.get("status") if isinstance(part, dict) else None
+    spec_id = dataset_id(part) if isinstance(part, dict) and status == "definite" else None
+    searched = SearchedPin(
+        requirement_key=unpinned.requirement_key,
+        status=status if isinstance(status, str) else "unreadable",
+        asked_roles=unpinned.asked_roles,
+        open_roles=unpinned.open_roles,
+    )
+    if part is None or spec_id is None:
+        return lambda into: save_searched_pin(into, searched)
+    try:
+        digest = answer_digest(answer, skill_descriptions={})
+    except ResolverError:
+        return lambda into: save_searched_pin(
+            into, searched.model_copy(update={"status": "refused"})
+        )
+    if stated_drop_of_answer(spec_id, part) is not None:
+        searched = searched.model_copy(update={"status": STATED_DROP_STATUS})
+    shown = PinSource(
+        answer=dict(part),
+        definition=await read_dataset_definition(spec_id),
+        warnings=warning_codes(digest["warnings"]),
+        settled=True,
+        asked_roles=unpinned.asked_roles,
+    )
+    held = searched.model_copy(update={"spec_id": spec_id, "digest": digest, "answer": dict(part)})
+
+    def hold(into: SessionState) -> None:
+        PIN_SOURCES_SLOT.write(into, {**PIN_SOURCES_SLOT.read(into), spec_id: shown})
+        save_searched_pin(into, held)
         record_spec_searched(into, spec_id, searched_at)
 
     return hold

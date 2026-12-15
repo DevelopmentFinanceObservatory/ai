@@ -76,7 +76,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from common.telemetry.tracing import current_trace_id
 from google.genai import Client, types
 from pydantic import ValidationError
@@ -167,6 +167,7 @@ from harness.pipeline.translation.stated_drop import (
 )
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.answer import served_years
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
@@ -1140,13 +1141,22 @@ class _Run:
         return draft.model_copy(update={"steps": tuple(steps)}), problems
 
     async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | None:
-        """The years Search finds for `part`, `None` where it answers with none."""
+        """The years Search finds for `part`, `None` where it answers with none: a `/v2`
+        answer's first part's served years (`served_years`), else the window of the
+        resolve envelope's digest."""
         try:
             answer = await self.tools.call_tool(op=SEARCH, arguments={"parts": [part]})
         except ToolSurfaceUnavailableError:
             return None
+        if answer.is_error:
+            return None
+        v2_answer = (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
+        if isinstance(v2_answer, Mapping):
+            parts = v2_answer.get("parts")
+            first = parts[0] if isinstance(parts, list) and parts else None
+            return served_years(first) if isinstance(first, Mapping) else None
         envelope = mapping((answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY))
-        if answer.is_error or envelope is None:
+        if envelope is None:
             return None
         digest = resolver_digest(envelope)
         parts = digest.get("part_digests") or [digest]

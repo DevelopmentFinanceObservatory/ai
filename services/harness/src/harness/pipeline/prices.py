@@ -61,6 +61,7 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     Unit,
 )
+from harness.plan.search.answer import source_of_answer
 from harness.plan.search.envelope import readable_source
 from harness.plan.state.plan_slots import PinSource
 from harness.plan.state.slot import SessionState, Slot
@@ -753,6 +754,19 @@ def measure_key(block: Mapping[str, Any]) -> str | None:
     return identity_measure_key(identity, readable_source(block))
 
 
+def answer_measure_key(part: Mapping[str, Any], definition: Mapping[str, Any] | None) -> str | None:
+    """`measure_key` of the `/v2` part `part`, whose dataset's stored definition is
+    `definition`: the definition's measure key with the source the part and definition
+    state (`source_of_answer`). `None` when no definition was read."""
+    if definition is None:
+        return None
+    try:
+        source = source_of_answer(part, part=part, definition=definition)
+    except ValueError:
+        source = None
+    return identity_measure_key(definition, source)
+
+
 def source_measure_key(source: SelectedSource) -> str | None:
     """`measure_key` of the block `source` was read from, from `source`
     alone (`identity_measure_key`)."""
@@ -771,16 +785,23 @@ def identity_measure_key(identity: object, source: SelectedSource | None) -> str
     return json.dumps([priceless, currency], sort_keys=True)
 
 
+# The identity members stating a window or a requested unit, by identity version:
+# `requested_window` in a version 1 definition, `window` and `unit` in a version 2 one.
+_WINDOW_AND_UNIT = {1: frozenset({"requested_window"}), 2: frozenset({"window", "unit"})}
+
+
 def _priceless(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """A block's identity less its window, its unit facet and its measurement
     qualifier, which state its prices; `None` when it states none. No facets
     but the unit reads as no facets, since stating a unit by request gives an
     identity with no facets a `facets` holding the unit alone
-    (`data_mcp.definitions.writes.unit_identity`)."""
+    (`data_mcp.definitions.writes.unit_identity`). An identity version 2 definition
+    states its window as `window` and the unit it asks for as `unit`, both left out."""
     identity = ((block or {}).get("definition") or {}).get("identity")
     if not isinstance(identity, Mapping):
         return None
-    kept = {k: v for k, v in identity.items() if k != "requested_window"}
+    left_out = _WINDOW_AND_UNIT[2 if identity.get("identity_version") == 2 else 1]
+    kept = {k: v for k, v in identity.items() if k not in left_out}
     facets = kept.pop("facets", None)
     if isinstance(facets, Mapping) and (others := {k: v for k, v in facets.items() if k != "unit"}):
         kept["facets"] = others

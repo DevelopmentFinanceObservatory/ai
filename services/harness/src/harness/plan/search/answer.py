@@ -3,16 +3,19 @@
 With data-mcp's `search_reads_v2_answer` on, `search` answers with dfo-apis' route 4
 answer under `SEARCH_ANSWER_META_KEY`: one entry in `parts` per part asked, each with
 its own `status`, a `definite` part naming its `dataset`, a `candidates` part its
-`candidates`, and a `no_data` or `unsupported` part its `refusal`. `outcome_from_answer`
-reads the one part discovery asks into a `DiscoveryOutcome`, as `outcome_from_envelope`
-reads a resolve envelope.
+`candidates`, and a `no_data` or `unsupported` part its `refusal`. `source_of_answer`
+reads a part, or one entry it offers, as a `SelectedSource` from the answer's own
+members and the dataset's stored definition, and `outcome_from_answer` reads the one
+part discovery asks into a `DiscoveryOutcome`, as `outcome_from_envelope` reads a
+resolve envelope. `words_unread`,
+`served_years` and `stated_drops` read a part's refusal, coverage and departures.
 
-The planner and the pins read a source's block in the resolve envelope's shape.
-`spec_block_view` is the one place a `/v2` part or candidate is put in that shape: it
-copies only what the `/v2` answer states (the dataset id, the sentence, the coverage,
-the members and the names) and keeps the `/v2` entry whole under `ANSWER_ENTRY_KEY`.
-Every member of the block the answer has no counterpart for, `definition.identity`
-and the scope choices among them, is left out, which those readers read as unknown.
+`spec_block_view` puts a `/v2` part or candidate in the resolve envelope's block shape
+for the readers of stored blocks (the orchestrator's searches, fetch, pins and cards)
+until they read the part itself. It copies only what the answer states and keeps the
+`/v2` entry whole under `ANSWER_ENTRY_KEY`; every member of the block the answer has
+no counterpart for, `definition.identity` and the scope choices among them, is left
+out, which those readers read as unknown.
 """
 
 from __future__ import annotations
@@ -20,14 +23,24 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, TypeIs
 
+from pydantic import ValidationError
+
 from harness.plan.search.envelope import (
+    EXACT_COVERAGE,
     DiscoveryOutcome,
     DiscoveryStatus,
     PartWarning,
-    source_from_spec_block,
     warning_code,
 )
 from harness.plan.search.groups import mapping, sequence, text
+from harness.plan.search.scope_choices import StatedDrop
+from harness.plan.terms.records import Period, ResolvedSourceMention
+from harness.plan.terms.workflow import (
+    ElectedMeasure,
+    MeasureAlternative,
+    ResolvedEntity,
+    SelectedSource,
+)
 
 ANSWER_ENTRY_KEY = "_answer_entry"
 """The block key `spec_block_view` keeps the `/v2` part or candidate under, whole."""
@@ -36,6 +49,74 @@ ANSWER_ENTRY_KEY = "_answer_entry"
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place", "creditor", "debtor"})
 # The name roles of a source the part was asked for, and of one it was asked to leave out.
 _ASKED_SOURCE_ROLES = {"asked": "include", "excluded": "exclude"}
+
+
+UNRESOLVED_REFUSALS = frozenset(
+    {
+        "source_not_resolved",
+        "source_ambiguous",
+        "source_code_not_held",
+        "source_code_ambiguous",
+        "source_code_shares_variable",
+        "entity_not_resolved",
+        "entity_ambiguous",
+        "entity_set_too_large",
+        "entity_role_not_admitted",
+        "variable_not_resolved",
+        "role_not_resolved",
+        "unit_not_resolved",
+        "timed_out",
+    }
+)
+"""The route 4 refusal codes of a `no_data` part whose words the answer could not read:
+a source, code, entity, role, unit or variable it resolved to nothing or to several, and
+a read cut off by its deadline. The contract's problem registry gives each `in_answer`
+with action `fix`, or `retry` for `timed_out`. Every other `no_data` refusal read the
+words and found no data for them."""
+
+# The departure a part states for a scope entry its words stated and it did not apply.
+_STATED_DROP_DEPARTURE = "stated_choice_not_applied"
+
+
+def words_unread(part: Mapping[str, object]) -> bool:
+    """Whether `part` refused an ask it could not read: `unsupported`, or `no_data` with
+    a refusal in `UNRESOLVED_REFUSALS`."""
+    status = part.get("status")
+    code = mapping(part.get("refusal")).get("code")
+    return status == "unsupported" or (status == "no_data" and code in UNRESOLVED_REFUSALS)
+
+
+def served_years(part: Mapping[str, object]) -> tuple[int, int] | None:
+    """The first and last years `part`'s coverage states it serves; `None` when it
+    states either not as a whole year."""
+    coverage = mapping(part.get("coverage"))
+    start, end = coverage.get("from"), coverage.get("to")
+    return (start, end) if whole(start) and whole(end) else None
+
+
+def stated_drops(part: Mapping[str, object]) -> tuple[StatedDrop, ...]:
+    """The scope entries `part`'s words stated that it did not apply, one per
+    `stated_choice_not_applied` departure: its axis from `about`, the option stated from
+    `asked`. The answer names the option it serves on the axis by label alone, so
+    `served` is `None`, and the stated option counts as not available, since no option
+    id says the part offers it."""
+    drops = []
+    for departure in sequence(part.get("departures")):
+        asked = text(departure.get("asked"))
+        axis = (text(departure.get("about")) or "").partition(":")[0]
+        if departure.get("code") != _STATED_DROP_DEPARTURE or asked is None or not axis:
+            continue
+        drops.append(
+            StatedDrop(
+                axis=axis,
+                requested=asked,
+                served=None,
+                cause=_STATED_DROP_DEPARTURE,
+                why=None,
+                available=False,
+            )
+        )
+    return tuple(drops)
 
 
 def dataset_id(entry: Mapping[str, object]) -> str | None:
@@ -104,6 +185,110 @@ def _facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
         if name.get("kind") == kind and (node := text(name.get("node"))):
             return {"ref": node, "label": text(name.get("label")) or node}
     return None
+
+
+def source_of_answer(
+    entry: Mapping[str, object],
+    *,
+    part: Mapping[str, object],
+    definition: Mapping[str, Any] | None = None,
+) -> SelectedSource:
+    """`entry`, a `/v2` part or one entry it offers, as the source a plan selects, read
+    from the answer's own members.
+
+    The source is the dataset `entry` names, with its sentence. For `part` itself it
+    also holds its coverage (`kind`, and the served years as `coverage_window` on an
+    `exact` coverage), whether it has rows, its members' count, its parties and places,
+    unit and source from its names, the publisher codes it is exactly
+    (`answer_exact_codes`), the sources it was asked for or to leave out, and the
+    measure it serves with the other measures it offers (`elected_measure`). A
+    candidate or alternative states only its dataset and sentence. The answer states no
+    definition: `definition`, the one dfo-apis stores for the dataset
+    (`harness.plan.search.dataset_definition.read_dataset_definition`), is the source's
+    `identity` when given.
+
+    Raises:
+        ValueError: If `entry` names no dataset id a source takes.
+    """
+    spec_id = dataset_id(entry)
+    fields: dict[str, Any] = {"spec_id": spec_id, "sentence": entry_sentence(entry) or ""}
+    if entry is part:
+        fields.update(_own_source_fields(part))
+    if definition is not None:
+        fields["identity"] = dict(definition)
+    try:
+        return SelectedSource(has_data=fields.pop("has_data", None), **fields)
+    except ValidationError as exc:
+        raise ValueError(f"the /v2 entry is not usable as a source: {exc}") from exc
+
+
+def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
+    """What a `/v2` part states of its own dataset, as `SelectedSource` fields."""
+    coverage = mapping(part.get("coverage"))
+    members = mapping(part.get("members"))
+    unit, provenance = _facet(part, "unit"), _facet(part, "source")
+    kind = text(coverage.get("kind"))
+    years = served_years(part)
+    rows = coverage.get("rows")
+    return {
+        "has_data": rows > 0 if whole(rows) else None,
+        "coverage_kind": kind,
+        "coverage_window": (
+            Period(start=years[0], end=years[1]) if years and kind == EXACT_COVERAGE else None
+        ),
+        "stat_var_member_count": members.get("count") if whole(members.get("count")) else None,
+        "stat_var_member_count_exact": (
+            members.get("exact") if isinstance(members.get("exact"), bool) else None
+        ),
+        "entities": tuple(ResolvedEntity(**entity) for entity in _entities(part)),
+        "unit_ref": unit["ref"] if unit else None,
+        "unit_label": unit["label"] if unit else None,
+        "provenance_ref": provenance["ref"] if provenance else None,
+        "provenance_label": provenance["label"] if provenance else None,
+        "exact_codes": answer_exact_codes(part),
+        "resolved_sources": tuple(
+            ResolvedSourceMention.model_validate(mention) for mention in source_mentions(part)
+        ),
+        "elected_measure": elected_measure_of(part),
+    }
+
+
+def answer_exact_codes(part: Mapping[str, object]) -> tuple[str, ...]:
+    """The publisher codes `part`'s code names state with `exact` true, stripped and
+    upper-cased, in answer order, as the resolve route's `exact_codes` reads them. A code
+    name with any other `exact` proves nothing about the dataset."""
+    codes = (
+        text(name.get("text"))
+        for name in sequence(part.get("names"))
+        if name.get("kind") == "code" and name.get("exact") is True
+    )
+    return tuple(dict.fromkeys(code.strip().upper() for code in codes if code and code.strip()))
+
+
+def elected_measure_of(part: Mapping[str, object]) -> ElectedMeasure | None:
+    """The measure `part` serves, its `measure` name's label, with each `measure`
+    alternative it offers as another measure on the axis that alternative names; `None`
+    when no name states the measure. An alternative naming no axis or dataset offers
+    nothing to switch to and is left out."""
+    label = next(
+        (
+            text(name.get("label"))
+            for name in sequence(part.get("names"))
+            if name.get("kind") == "measure" and name.get("role") != "excluded"
+        ),
+        None,
+    )
+    if label is None:
+        return None
+    alternatives = tuple(
+        MeasureAlternative(spec_id=spec_id, label=alt_label, axis=axis)
+        for alternative in sequence(part.get("alternatives"))
+        if alternative.get("relation") == "measure"
+        and (spec_id := dataset_id(alternative))
+        and (alt_label := text(alternative.get("label")))
+        and (axis := text(alternative.get("axis")))
+    )
+    return ElectedMeasure(label=label, alternatives=alternatives)
 
 
 def spec_block_view(entry: Mapping[str, object], *, part: Mapping[str, object]) -> dict[str, Any]:
@@ -177,8 +362,9 @@ def outcome_from_answer(answer: Mapping[str, object]) -> DiscoveryOutcome:
     """Read a single-part `/v2` answer into a `DiscoveryOutcome`.
 
     A `definite` part is one source, a `candidates` part one per candidate and a
-    `no_data` part one per nearest alternative, each read from its block
-    (`spec_block_view`) as `source_from_spec_block` reads a resolve envelope's. A
+    `no_data` part one per nearest alternative, each read from the answer
+    (`source_of_answer`), beside its block (`spec_block_view`) for the readers that
+    read blocks. A
     `no_data` or `unsupported` part's refusal code is the outcome's `reason` (`no_data`
     only) and its detail the outcome's `detail`.
 
@@ -210,7 +396,7 @@ def outcome_from_answer(answer: Mapping[str, object]) -> DiscoveryOutcome:
     else:
         entries = offered_entries(part)
     blocks = tuple(spec_block_view(entry, part=part) for entry in entries)
-    sources = tuple(source_from_spec_block(block) for block in blocks)
+    sources = tuple(source_of_answer(entry, part=part) for entry in entries)
     refusal = mapping(part.get("refusal"))
     return DiscoveryOutcome(
         status=status,

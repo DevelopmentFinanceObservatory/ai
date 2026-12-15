@@ -46,6 +46,7 @@ from harness.plan.model.requirements import (
     Unit,
     inputs_of,
 )
+from harness.plan.search.answer import stated_drops
 from harness.plan.search.scope_choices import (
     PROVIDER_OPTION_LABELS,
     StatedDrop,
@@ -281,6 +282,18 @@ def stated_drop_answer(
         return None
     labels = {option.option_id: option.label for c in scope.choices for option in c.options}
     return StatedDropAnswer(spec_id=spec_id, drops=drops, labels=labels)
+
+
+def stated_drop_of_answer(
+    spec_id: str, part: Mapping[str, Any], *, accepted: Collection[DropKey] = ()
+) -> StatedDropAnswer | None:
+    """The stated choices `part`, the definite `/v2` part of `spec_id` a search in the
+    planner's words answered, did not apply (`harness.plan.search.answer.stated_drops`),
+    less the drops the user `accepted`; `None` where none is left. The part's scope
+    options carry no option id, so `labels` is empty and the question names a stated
+    option by its option id's words (`StatedDropAnswer._label`)."""
+    drops = tuple(drop for drop in stated_drops(part) if drop_key(drop) not in accepted)
+    return StatedDropAnswer(spec_id=spec_id, drops=drops, labels={}) if drops else None
 
 
 def note_stated_drop(

@@ -33,6 +33,7 @@ from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
     PricesAnswers,
     PricesChoice,
+    answer_measure_key,
     measure_key,
     prices_slot,
     save_absorbed_rows,
@@ -218,11 +219,12 @@ def prices_answers(call: PlannerCall) -> PricesAnswers:
     question that marks a choice `asked` sets nothing
     (`harness.pipeline.prices.plan_held_choices`)."""
     earlier = earlier_blocks()
-    measures = {
-        spec_id: measure_key(block)
-        for spec_id, source in PIN_SOURCES_SLOT.read(call.state).items()
-        if (block := source.spec_block(spec_id, earlier)) is not None
-    }
+    measures: dict[str, str | None] = {}
+    for spec_id, source in PIN_SOURCES_SLOT.read(call.state).items():
+        if source.answer is not None:
+            measures[spec_id] = answer_measure_key(source.answer, source.definition)
+        elif (block := source.spec_block(spec_id, earlier)) is not None:
+            measures[spec_id] = measure_key(block)
     reads = unit_reads(call.state)
     served = units_served(call.state)
     since = plan_read(call.state)
