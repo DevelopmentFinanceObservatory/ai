@@ -139,7 +139,7 @@ from harness.cards.units.switch import UnitRefused, UnitResubmitted
 from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes.orchestrate import reread_in_unit, turn_id
 from harness.pipeline.answer_digest import answer_digest
-from harness.pipeline.contracts import HarnessCode, resolver_digest
+from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.prices import (
     PRICES_SLOT_PREFIX,
     UNIT_SLOT_PREFIX,
@@ -165,7 +165,11 @@ from harness.plan.search.alternatives import (
     part_alternatives,
     settled_after_edit,
 )
-from harness.plan.search.answer import answer_exact_codes, block_source, dataset_id
+from harness.plan.search.answer import (
+    answer_exact_codes,
+    block_source,
+    dataset_id,
+)
 from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.search.dataset_edit import (
     APIS_UNAVAILABLE,
@@ -676,10 +680,20 @@ async def _edited(target: _EditTarget, *, axis: str, option_id: str, label: str)
     digest = answer_digest(answer, skill_descriptions={})
     (summary,) = digest.get("part_digests") or [{}]
     summary["variable"] = target.reading.text
+    summary["choice_base"] = _choice_base(target.reading)
     mark_settled_axes(digest, settled_after_edit(before, moved=(axis,)))
     settled = target.reading.planner_axes if target.block is None else planner_axes(target.block)
     mark_planner_axes(digest, set(settled) - {axis})
     return _Edited(target=target, answer=answer, spec_id=spec_id, digest=digest)
+
+
+def _choice_base(reading: SearchReading) -> str | None:
+    """The dataset the choice ids of `reading` name (`SearchReading.held_choices`), which
+    the reading a switch stores from it keeps, so each choice keeps its id: a scope
+    record's base, else the reading's own `choice_base` or spec_id."""
+    if reading.scope is not None:
+        return reading.scope.id
+    return reading.choice_base or reading.spec_id
 
 
 async def _switched_by_edit(
@@ -1088,16 +1102,14 @@ async def _reread_pin(
 ) -> UnitResubmitted | UnitRefused | None:
     """Search's read of the series `pin` in `unit`
     (`harness.graph.nodes.orchestrate.reread_in_unit`), `None` when its block
-    (`harness.turn.slots.units.pin_block`) is served in `unit` as it stands: for
-    another count with no block of its own, when its definition requests
-    the unit.
+    (`harness.turn.slots.units.pin_block`) is served in `unit` as it stands.
 
-    The series is posted from the newest of `readings` of it, so a scope a
-    switch read it with stands (`harness.cards.units.switch.resubmit_unit`), else
-    from its block. A pin a count switch moved to another count of a series
-    (`harness.turn.slots.units.counted_from`) has no reading of its own: it is
-    posted from that series' newest reading, its scope compiled over the
-    count's identity (`_count_reading`).
+    The series is posted from the newest of `readings` of it, so its words and roles
+    stand, else from its block. A pin a count switch moved to another count of a series
+    (`harness.turn.slots.units.counted_from`) has no block or reading of its own: its
+    block is the `/v2` alternative the series' part offers it as
+    (`harness.turn.slots.units.count_block`), a dataset of its own holding any scope
+    the series was switched to, read under the series' newest reading.
 
     Raises:
         SwitchFailedError: Non-retryable when no block on record states `pin`.
@@ -1106,15 +1118,10 @@ async def _reread_pin(
     block = pin_block(state, pin)
     if block is None:
         raise _unit_not_switchable()
-    source = counted_from(state, pin) if own_block(state, pin) is None else None
-    # A count's unit is read off its own definition alone: the block offering
-    # it states the unit of its own count.
-    served = served_unit({"definition": block.get("definition")} if source else block)
-    if served == unit:
+    if served_unit(block) == unit:
         return None
-    reading = next((r for r in readings if r.spec_id == pin), None)
-    if reading is None and source is not None:
-        reading = _count_reading(next((r for r in readings if r.spec_id == source), None), block)
+    source = counted_from(state, pin) if own_block(state, pin) is None else None
+    reading = next((r for r in readings if r.spec_id == (source or pin)), None)
     label = (reading.text if reading is not None else None) or pin
     return await reread_in_unit(
         state, surface, reading=reading, block=block, unit=unit, label=label
@@ -1146,23 +1153,6 @@ async def _reread_unread(
     return read
 
 
-def _count_reading(reading: SearchReading | None, block: Mapping[str, Any]) -> SearchReading | None:
-    """`reading`, of the series a count switch moved a pin from, as the read
-    of that pin, the other count whose definition `block` states: its scope,
-    when it holds choices, compiled over the count's identity in place of
-    the series' base, so a scope switch read before the count switch stands
-    and Search answers with the scope's choices again, which a resubmit of
-    the count's identity alone leaves out."""
-    if reading is None or reading.scope is None or not reading.scope.choices:
-        return reading
-    identity = (block.get("definition") or {}).get("identity")
-    if not isinstance(identity, Mapping):
-        return reading.model_copy(update={"scope": None})
-    scope = reading.scope
-    base = scope.base.model_copy(update={"identity": dict(identity)})
-    return reading.model_copy(update={"scope": scope.model_copy(update={"base": base})})
-
-
 def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmitted]) -> None:
     """Hold each series Search read a unit row's pin as (`reads`, by the pin)
     as a pin source (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), the pin's source replaced
@@ -1179,7 +1169,7 @@ def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmi
         reading = next((r for r in readings if r.spec_id == result.spec_id), None)
         if reading is None:
             continue
-        digest = resolver_digest({"parts": [dict(result.part)]})
+        digest = answer_digest({"parts": [dict(result.part)]}, skill_descriptions={})
         held[result.spec_id] = _pin_source(sources.get(pin), digest, reading)
     if held:
         PIN_SOURCES_SLOT.write(state, {**sources, **held})
@@ -1252,16 +1242,8 @@ def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
     source that offers `pin`. Empty when no block on record names `pin`'s
     counts.
     """
-    state = cast(SessionState, ctx.state)
-    earlier = earlier_blocks()
-    blocks = {
-        spec_id: block
-        for spec_id, source in held_sources(state).items()
-        if (block := source.spec_block(spec_id, earlier)) is not None
-    }
-    for spec_id, block in ORCHESTRATOR_SPECS_SLOT.read(ctx.state).items():
-        blocks.setdefault(spec_id, block)
-    if pin not in blocks and (own := earlier(pin)) is not None:
+    blocks = _blocks_held(ctx)
+    if pin not in blocks and (own := earlier_blocks()(pin)) is not None:
         blocks[pin] = own
     offers: list[tuple[str, Mapping[str, Any]]] = [(pin, blocks[pin])] if pin in blocks else []
     offers += [(spec_id, block) for spec_id, block in blocks.items() if spec_id != pin]
@@ -1278,6 +1260,22 @@ def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
         if pin in counts.values():
             return counts
     return {}
+
+
+def _blocks_held(ctx: NodeCtx[GraphEvent]) -> dict[str, Mapping[str, Any]]:
+    """The block of each source the planner holds
+    (`harness.plan.state.standing.held_sources`), then of each this turn's searches
+    returned, by spec_id."""
+    state = cast(SessionState, ctx.state)
+    earlier = earlier_blocks()
+    blocks = {
+        spec_id: block
+        for spec_id, source in held_sources(state).items()
+        if (block := source.spec_block(spec_id, earlier)) is not None
+    }
+    for spec_id, block in ORCHESTRATOR_SPECS_SLOT.read(ctx.state).items():
+        blocks.setdefault(spec_id, block)
+    return blocks
 
 
 def _readings(ctx: NodeCtx[GraphEvent]) -> list[SearchReading]:
@@ -1431,7 +1429,7 @@ async def apply_stored_choice(
         )
     args = _Pick(choice_id=choice_id, option_id=option_id)
     reading, choice = stored_choice(conversation_readings(ctx.state), choice_id) or (None, None)
-    option = next((o for o in choice.options if o.option_id == option_id), None) if choice else None
+    option = choice.alternatives.option(option_id) if choice is not None else None
     label = option.label if option is not None else option_id
     try:
         if reading is None or choice is None:
@@ -1440,11 +1438,7 @@ async def apply_stored_choice(
             )
         if reading.spec_id != spec_id:
             raise SwitchFailedError(CHIP_STALE_NOTE, code=SCOPE_CHOICE_NOT_APPLIED)
-        if (
-            option is None
-            or option_id == choice.active
-            or option.availability.status == "unavailable"
-        ):
+        if option is None or option_id == choice.active or option.status == "unavailable":
             raise SwitchFailedError(
                 f"Search does not offer {label} for this source.", code=_OPTION_UNAVAILABLE
             )
@@ -1486,7 +1480,7 @@ async def apply_stored_choice(
         args=args,
         result={"outcome": "ok", "frame_refs": [], "summary": f"counting {label}"},
     )
-    held = choice.active_option
+    held = choice.alternatives.active
     assert target.part is not None
     moved = [
         f"Search also moved {entry['from_label']} to {entry['to_label']}: {entry['reason']}"

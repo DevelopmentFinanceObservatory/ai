@@ -39,7 +39,7 @@ from harness.agents.orchestrator.run import (
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import priced_unit, served_unit, unit_phrase
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit
-from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.plan.state.slot import SessionState
@@ -609,7 +609,7 @@ async def reread_in_unit(
     if isinstance(result, UnitRefused):
         return result
     settle_unit(state, result.spec_id)
-    digest = resolver_digest({"parts": [dict(result.part)]})
+    digest = answer_digest({"parts": [dict(result.part)]}, skill_descriptions={})
     for read in digest.get("part_digests") or ():
         read["variable"] = label
     if reading is not None:

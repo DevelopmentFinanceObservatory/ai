@@ -65,6 +65,7 @@ from ...support.cards.turn_records import (
     switchable_scope,
     top_donors_plan,
 )
+from ...support.cards.v2_units import constant_usd, v2_block
 from ...support.plan.split_plan import SPEC_DEBT, stored_split_plan
 
 _BILATERAL_SPEC = "spec_4b23d29a5d384574e1a40d2ffb22e952"
@@ -2343,6 +2344,13 @@ _CONSTANT_2024 = UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_yea
             "constant_not_served",
         ),
         ([_us_total(), _in_euros()], _TREND, [], "no_shared_unit"),
+        (
+            [v2_block(constant_usd(2015), constant_usd(2022))],
+            _TREND,
+            [],
+            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2022}), "unit_request"),
+        ),
+        ([v2_block()], _TREND, [], "constant_not_served"),
     ],
     ids=[
         "trend-in-current-dollars",
@@ -2357,6 +2365,8 @@ _CONSTANT_2024 = UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_yea
         "current-only",
         "one-part-current-only-moves-none",
         "parts-in-different-currencies",
+        "v2-part-listing-constant-units",
+        "v2-part-listing-no-other-unit",
     ],
 )
 def test_a_trend_in_current_money_defaults_to_constant_prices(

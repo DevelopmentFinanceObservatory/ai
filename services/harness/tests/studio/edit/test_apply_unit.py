@@ -20,14 +20,13 @@ import re
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import httpx2
 import pytest
 from common.apis.errors import LiveApisError
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from common.mcp.refusal import RetryMode
-from data_mcp.definitions.identity import canonicalize, spec_id_for
 from dfo_frame_grammar import Frame
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import FrameColumns
@@ -236,10 +235,7 @@ async def test_a_unit_change_redraws_the_card_in_its_slot_and_records_the_new_sp
     assert calls[1]["args"] == {"spec_id": new_spec, "stat_vars": "sum"}
     assert calls[3]["args"]["intent"]["frame_ref"] == _new_ref(new_spec)
     assert calls[3]["args"]["intent"]["title"] == "France's aid to Kenya, constant 2023 US dollars"
-    assert search.posted[0]["identity"]["facets"]["unit"] == {
-        "state": "value",
-        "request": CONSTANT_2023,
-    }
+    assert search.posted[0] == {"base": SPEC, "set": {"unit": CONSTANT_2023}}
 
     created = frame_of(frames, "component.created")
     assert created["unit_change"]["spec_id"] == new_spec
@@ -418,7 +414,7 @@ async def test_a_card_drawn_after_a_unit_question_offers_its_units(
 
     def spec_id() -> str:
         """The spec the answer tells the agent to fetch: the re-read, if any."""
-        return search.posted[-1]["spec_id"] if search.posted else SPEC
+        return search.stored(search.posted[-1]) if search.posted else SPEC
 
     def draw(_: Any) -> Any:
         return make_charts_call(
@@ -463,7 +459,7 @@ async def test_a_card_drawn_after_a_unit_question_offers_its_units(
         )
         read, reread = (
             spec_id(),
-            [p["identity"]["facets"]["unit"]["request"] for p in search.posted],
+            [p["set"]["unit"] for p in search.posted],
         )
         created = frame_of(frames, "component.created")
         changed = await stream_frames(
@@ -1346,7 +1342,7 @@ async def test_a_unit_change_whose_served_retrieval_states_no_identity_records_i
 
     _, fetched = changer.fetched()
     in_unit = fetched["spec_id"]
-    asked = [p["spec_id"] for p in search.posted[posted:]]
+    asked = [search.stored(p) for p in search.posted[posted:]]
     assert in_unit in asked
     # The retrieval it drew is served under a spec of its own, never read.
     assert changer.redrawn[-1] != in_unit
@@ -1731,26 +1727,23 @@ async def test_a_cards_places_are_read_over_the_years_and_places_it_shows(
 
 
 class _ScopedSearch(Search):
-    """Search's resolve, whose answer for France to Uganda holds data from
-    1999 to 2020 only, or, with `unknown`, states no years for it."""
+    """`Search`, whose datasets of France's aid to Uganda hold data from 1999 to 2020
+    only, or, with `unknown`, state no years."""
 
     def __init__(self, *, unknown: bool = False) -> None:
         super().__init__()
         self.unknown = unknown
 
-    async def call_tool(
-        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
-    ) -> ToolCallResult:
-        result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
-        if (arguments["identity"].get("entities") or {}).get("destination") != ["country/UGA"]:
-            return result
-        envelope = copy.deepcopy((result.meta or {})[SEARCH_ENVELOPE_META_KEY])
-        resolved = envelope["parts"][0]["spec"]["resolved"]
-        resolved.pop("download", None)
-        resolved.pop("coverage", None)
-        if not self.unknown:
-            resolved["years_with_data"] = {"start_year": 1999, "end_year": 2020}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+    @override
+    def part_for(self, identity: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
+        part = super().part_for(identity, dataset_id)
+        if not any(name.get("node") == "country/UGA" for name in part["names"]):
+            return part
+        if self.unknown:
+            part.pop("coverage", None)
+        else:
+            part["coverage"] = {**part["coverage"], "from": 1999, "to": 2020}
+        return part
 
 
 @pytest.mark.parametrize(
@@ -1784,10 +1777,10 @@ async def test_after_a_change_of_places_the_years_offered_are_the_new_places(
     assert (
         (offered["first_year"], offered["last_year"]) if offered is not None else None
     ) == window
-    # The years read, then the read again of the retrieval the card drew.
-    years, drawn = search.posted
-    assert years["identity"]["entities"]["destination"] == ["country/UGA"]
-    assert drawn["spec_id"] == changer.redrawn[-1]
+    # The years read on route 5, then route 4's read again of the retrieval the card drew.
+    (years,) = search.posted
+    assert years["set"]["roles"] == {"provider": ["country/FRA"], "recipient": ["country/UGA"]}
+    assert search.search.described()[-1] == changer.redrawn[-1]
 
 
 @pytest.mark.parametrize(
@@ -2016,12 +2009,12 @@ async def test_a_unit_change_binds_the_source_and_method_the_card_was_drawn_with
         )
 
     (posted,) = search.posted
-    facets = posted["identity"]["facets"]
+    facets = posted["set"]["facets"]
     assert {axis: facets[axis] for axis in ("provenance", "measurementMethod")} == {
-        "provenance": {"state": "value", "ref": "provenance/OECDDAC2A"},
-        "measurementMethod": {"state": "value", "ref": "GrantEquivalent"},
+        "provenance": "provenance/OECDDAC2A",
+        "measurementMethod": "GrantEquivalent",
     }
-    assert facets["unit"]["request"] == CONSTANT_2023
+    assert posted["set"]["unit"] == CONSTANT_2023
 
 
 def _places_query(
@@ -4554,17 +4547,18 @@ _PROVENANCE = {"provenance": {"ref": "provenance/ONEDAC2a"}}
 
 
 class _DefaultSearch(Search):
-    """`_Search`, refusing every resolve once `refuses` is set."""
+    """`Search`, refusing every resolve once `refuses` is set, each refused in `refused`."""
 
     def __init__(self) -> None:
         super().__init__()
         self.refuses = False
+        self.refused: list[dict[str, Any]] = []
 
     async def call_tool(
         self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
         if self.refuses:
-            self.posted.append(dict(arguments))
+            self.refused.append(dict(arguments))
             return ToolCallResult(is_error=True, structured_content=dict(_NOT_RESOLVED))
         return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
@@ -4721,12 +4715,10 @@ async def test_a_place_change_of_a_defaulted_card_names_no_series(
 
 
 def _resolves(search: Search) -> list[dict[str, Any]]:
-    """What `search` was posted to resolve a series of the France to Kenya
-    part: its identity, whose entities a scope leaves alone, apart from the
-    reads of the retrievals a change drew over other places
-    (`harness.studio.edit.reads.drawn_readings`)."""
-    entities = ENVELOPE["parts"][0]["spec"]["definition"]["identity"]["entities"]
-    return [posted for posted in search.posted if posted["identity"]["entities"] == entities]
+    """The route 5 edits `search` was posted to read a series of the France to Kenya
+    part, which leave its places alone, apart from the reads of the retrievals a
+    change drew over other places (`harness.studio.edit.reads.drawn_readings`)."""
+    return [posted for posted in search.posted if "roles" not in posted.get("set", {})]
 
 
 async def test_a_place_change_keeps_a_defaulted_cards_constant_unit(
@@ -4742,7 +4734,7 @@ async def test_a_place_change_keeps_a_defaulted_cards_constant_unit(
     assert fetched["spec_id"] == series
     assert fetched["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
     # The first turn's default alone resolved the series.
-    assert [posted["spec_id"] for posted in _resolves(search)] == [series]
+    assert [search.stored(posted) for posted in _resolves(search)] == [series]
     assert created["unit_change"]["offer"]["start"] == CONSTANT_2023
     assert created["unit_change"]["spec_id"] == fetched["spec_id"]
 
@@ -4757,7 +4749,7 @@ async def test_a_place_change_of_a_stale_defaulted_card_resolves_its_part_once(
 
     fetches = [call["args"]["spec_id"] for call in changer.calls if call["tool"] == "get_data"]
     assert fetches == [series, series]
-    assert [posted["spec_id"] for posted in _resolves(search)] == [series, series]
+    assert [search.stored(posted) for posted in _resolves(search)] == [series, series]
     assert frame_of(frames, "component.created")["unit_change"]["offer"]["start"] == CONSTANT_2023
 
 
@@ -4883,10 +4875,8 @@ async def test_a_place_change_of_a_card_fetched_over_facets_keeps_its_series(
             client, "/api/studio/turn", change_body(created["component_id"], series, YEARS)
         )
 
-    resolves = [posted["identity"]["facets"] for posted in _resolves(search)]
-    assert [json.dumps(facets["provenance"]) for facets in resolves] == [
-        json.dumps({"state": "value", "ref": "provenance/ONEDAC2a"})
-    ]
+    resolves = [posted["set"]["facets"] for posted in _resolves(search)]
+    assert [facets["provenance"] for facets in resolves] == ["provenance/ONEDAC2a"]
     assert [fetched["spec_id"] for fetched in changer.fetched()] == [series, series]
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     (link,) = conversation.unit_defaults()[series]
@@ -4895,55 +4885,6 @@ async def test_a_place_change_of_a_card_fetched_over_facets_keeps_its_series(
     record = conversation.turns[-1]
     assert series not in record["user"]
     assert f'"spec_id": "{SPEC}"' in record["user"]
-
-
-def _sibling_envelope() -> tuple[dict[str, Any], str]:
-    """`_ENVELOPE` whose part is served in constant prices only as another
-    reading Search offered beside it, in constant 2023 US dollars, and that
-    reading's spec_id."""
-    envelope = copy.deepcopy(ENVELOPE)
-    part = envelope["parts"][0]["spec"]
-    part["resolved"].pop("unit_conversion")
-    part["resolved"]["price_bases"] = [
-        {"prices": "current", "via": "served"},
-        {"prices": "constant", "via": "alternative"},
-    ]
-    identity = {
-        **part["definition"]["identity"],
-        "facets": {"unit": {"state": "value", "ref": "ConstantUSD_2023"}},
-    }
-    sibling = spec_id_for(canonicalize(identity))
-    part["resolved"]["alternative_measures"] = [
-        {
-            "axis": "unit",
-            "label": "constant prices",
-            "definition": {"spec_id": sibling, "identity": identity},
-        }
-    ]
-    return envelope, sibling
-
-
-async def test_a_place_change_of_a_card_on_a_constant_sibling_fetches_it_with_no_facets(
-    pg_engine: AsyncEngine,
-) -> None:
-    """A trend fetch served France's aid to Kenya through the constant
-    reading Search offered beside it, and the card drawn on that reading
-    changes to Uganda: `get_data` gets the reading with the new places and
-    no facets, which its identity binds."""
-    envelope, sibling = _sibling_envelope()
-    app, search, _, _ = _defaulted_app(pg_engine, envelope=envelope, series=sibling)
-    changer = Changer(search=search)
-    async with app_client(app) as client:
-        await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
-        app.state.studio.recorder._executor = changer
-        await stream_frames(
-            client, "/api/studio/turn", change_body("cmp_01unit0001", sibling, UGANDA)
-        )
-
-    (fetched,) = changer.fetched()
-    assert fetched["spec_id"] == sibling
-    assert fetched["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
-    assert "facets" not in fetched["scope"]
 
 
 # A key number for 2022 of France's aid to Kenya, stored as `decide` stores a headline
@@ -6214,12 +6155,14 @@ async def _search_seed(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], st
     """A turn opening on France's aid to Kenya, brought from Search; its
     frames and the seed's spec_id."""
     block = ENVELOPE["parts"][0]["spec"]
+    # dfo-apis holds France's aid to Kenya, listing its units on route 4.
+    held = Search().search.datasets[SPEC]
     app = build_app(
         fetch_call(SPEC, stat_vars="sum"),
         _chart_on(REF),
         text_part("Here is the card."),
         executor=ScriptedExecutor(_card_on(REF, "cmp_01seed0001")),
-        served=[block],
+        served=[held],
         engine=pg_engine,
     )
     body = {

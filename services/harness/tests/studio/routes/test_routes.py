@@ -260,7 +260,7 @@ from ...support.studio.studio_app import (
     turn_endpoint,
     view_with,
 )
-from ...support.tools.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
+from ...support.tools.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET
 
 # The frame `ScriptedSurface`'s plan hands back to the agent once it has run.
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})
@@ -11300,17 +11300,40 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
     ]
 
 
+def _count_datasets() -> list[StubDataset]:
+    """Aid from France to Kenya's gross and net counts as dfo-apis holds them on `/v2`:
+    each part names the count it reads and offers the other as a `measure` alternative
+    on the `what` axis, a dataset of its own."""
+    gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
+    counts = {gross: "gross disbursements", FRANCE_KENYA_NET: "net disbursements"}
+    held = []
+    for dataset, label in counts.items():
+        (other, other_label), *_ = [(o, lab) for o, lab in counts.items() if o != dataset]
+        part = described_part(dataset, "aid from France to Kenya")
+        part["names"] = [{"kind": "measure", "label": label, "node": "Aid", "role": "served"}]
+        part["alternatives"] = [
+            {
+                "relation": "measure",
+                "axis": "what",
+                "label": other_label,
+                "dataset": {"id": other, "href": f"/v2/datasets/{other}"},
+            }
+        ]
+        held.append(StubDataset(part=part, definition={"base": dataset}))
+    return held
+
+
 def _count_chip_app(
     *script: types.Part, executor: ScriptedExecutor | None = None
 ) -> tuple[FastAPI, ScriptedExecutor, SearchStub]:
     """An app whose first turn searches aid from France to Kenya, which Search
     counts as gross disbursements and offers as net disbursements too, fetches
     it over two years and answers, then runs `script`, its calls answered by
-    `executor`. Search answers the net count's definition. Returns the app,
+    `executor`. Search describes each count on `/v2` (`_count_datasets`). Returns the app,
     the executor and the Search stub."""
     executor = executor or ScriptedExecutor()
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    search = SearchStub(answer={FRANCE_KENYA_NET: _net_family_envelope(), gross: FRANCE_KENYA})
+    search = SearchStub(_count_datasets())
     app = build_app(
         search_call("aid"),
         fetch_call(gross, scope={"window": _TWO_YEARS}),
@@ -11326,8 +11349,8 @@ def _count_chip_app(
 async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -> None:
     """The answer counted gross disbursements and Search offered net ones, so
     its first chip switches the count. Clicking it fetches the net count's
-    spec_id over the answer's years, resolving its definition on record with
-    no scope entries, and records the chip applied. The turn's reading is the
+    spec_id over the answer's years, describing that dataset on route 4 with no
+    edit, and records the chip applied. The turn's reading is the
     net count, read as the gross count's other count. The same chip again is
     stale, since the part reads the net count. The net answer offers the
     gross count back, and clicking that reads the first spec_id again, with
@@ -11359,12 +11382,8 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         "turn": 1,
         "spec_id": gross,
     }
-    entries = [entry for posted in search.posted for entry in posted["input"]["entries"]]
-    assert [spec_id_for(canonicalize(entry["identity"])) for entry in entries] == [
-        FRANCE_KENYA_NET,
-        gross,
-    ]
-    assert not any("scope_entries" in entry for entry in entries)
+    assert search.described() == [FRANCE_KENYA_NET, gross]
+    assert search.edited() == []
     fetched = [call["args"] for call in executor.calls if call["tool"] == "get_data"]
     assert [(args["spec_id"], args["scope"]) for args in fetched] == [
         (gross, {"window": _TWO_YEARS}),
@@ -11476,7 +11495,7 @@ async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() 
     beside it, and data-mcp refuses the net fetch. The part still reads
     gross, so the answer offers the net count's chip on the gross spec_id."""
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    search = SearchStub(answer={FRANCE_KENYA_NET: _net_family_envelope(), gross: FRANCE_KENYA})
+    search = SearchStub(_count_datasets())
     app = build_app(
         search_call("aid"),
         fetch_call(gross, scope={"window": _TWO_YEARS}),

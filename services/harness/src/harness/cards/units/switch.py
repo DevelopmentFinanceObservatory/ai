@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from harness.cards.records.text import SearchReading
+from harness.cards.units.card import definition_role
 from harness.cards.units.changes import years_held
 from harness.cards.units.series import edited_part, unit_edit
 from harness.pipeline.surface.tool_surface import ToolSurface
@@ -111,11 +112,14 @@ async def scope_years(
 ) -> tuple[int, int, tuple[int, ...]] | None:
     """The first and last year Search holds data for the dataset `base` over `roles`, the
     places a card's scope names by role, and the years between with none, as Search
-    states them: route 5 stores `{base, set: {roles}}` and route 4 describes it
+    states them: route 5 stores `{base, set: {roles}}`, each role under the noun the
+    `/v2` definition names it by (`harness.cards.units.card.definition_role`), and
+    route 4 describes it
     (`harness.cards.units.series.edited_part`), read as
     `harness.cards.units.changes.years_held` reads a block. `None` when Search refuses,
     answers no definite part, or states no years."""
-    edit = {"base": base, "set": {"roles": {role: list(refs) for role, refs in roles.items()}}}
+    posted = {definition_role(role): list(refs) for role, refs in roles.items()}
+    edit = {"base": base, "set": {"roles": posted}}
     try:
         # Read for its years alone; its block is never held.
         spec = resolved_spec(await edited_part(surface, edit))

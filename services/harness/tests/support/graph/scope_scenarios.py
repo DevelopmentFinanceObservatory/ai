@@ -83,8 +83,9 @@ def _alternatives(
     scope: dict[str, Any], *, dataset_id: str, active: dict[str, str]
 ) -> list[dict[str, Any]]:
     """`scope`'s choices as the `/v2` part describing `dataset_id` lists them: the option
-    `active` names on each axis active, and every other available option with the ready
-    route 5 edit that stores `dataset_id` on it."""
+    `active` names on each axis active, every other available option with the ready
+    route 5 edit that stores `dataset_id` on it, and each unavailable one with its
+    availability code as its reason."""
     listed: list[dict[str, Any]] = []
     for choice in scope["choices"]:
         for option in choice["options"]:
@@ -102,6 +103,8 @@ def _alternatives(
                 entry["settled_by"] = "asked"
             elif available:
                 entry["edit"] = {"base": dataset_id, "options": [option["option_id"]]}
+            if not available and (code := option["availability"].get("code")):
+                entry["reason"] = code
             listed.append(entry)
     return listed
 
@@ -113,18 +116,18 @@ def switch_datasets(scope: dict[str, Any]) -> tuple[StubDataset, StubDataset]:
     equivalents since gross is out of reach beside the switch, as `_switched_answer`
     answers it."""
     pin = scope["compiled"]["spec_id"]
-    new_pin, _ = _switched_answer(scope)
+    new_pin, envelope = _switched_answer(scope)
     sentence = "US health aid to Africa"
     base = described_part(pin, sentence)
     base["alternatives"] = _alternatives(scope, dataset_id=pin, active={})
     switched = described_part(new_pin, sentence)
     switched["alternatives"] = _alternatives(
-        scope,
+        envelope["parts"][0]["spec"]["resolved"]["scope_choices"],
         dataset_id=new_pin,
         active={"sector": "sector:120+130", "measure_basis": "measure_basis:grant_equivalent"},
     )
     edit = {"base": pin, "options": ["sector:120+130"]}
     return (
-        StubDataset(part=base, definition={"base": pin}),
-        StubDataset(part=switched, definition={"base": new_pin}, made_by=(edit,)),
+        StubDataset(part=base, definition={"identity_version": 2}),
+        StubDataset(part=switched, definition={"identity_version": 2}, made_by=(edit,)),
     )

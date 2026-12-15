@@ -31,7 +31,7 @@ from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
-    ref_unit,
+    offered_unit,
     served_unit,
     unit_offer,
     unit_phrase,
@@ -156,19 +156,6 @@ def unit_request(unit: UnitChoice | Mapping[str, Any]) -> dict[str, Any]:
             f"a unit's currency is an upper-case ISO 4217 code, not {choice.currency!r}"
         )
     return choice.model_dump(mode="json", exclude_none=True)
-
-
-def offered_unit(edit: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The unit a unit alternative's ready `edit` stores its dataset in, as `unit_request`
-    states one: the `unit` it sets, else the unit its `facets.unit` ref names
-    (`harness.cards.units.offer.ref_unit`); `None` when it sets neither."""
-    edit_set = mapping(edit.get("set"))
-    stated = mapping(edit_set.get("unit"))
-    if stated:
-        return dict(stated)
-    ref = mapping(edit_set.get("facets")).get("unit")
-    unit = ref_unit(ref) if isinstance(ref, str) else None
-    return unit.model_dump(mode="json", exclude_none=True) if unit is not None else None
 
 
 def facet_set(facets: Mapping[str, Any] | None) -> dict[str, str]:

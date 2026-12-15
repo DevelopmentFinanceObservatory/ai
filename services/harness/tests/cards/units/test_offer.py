@@ -3,11 +3,16 @@ blocks."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 from harness.cards.units.offer import served_unit, unit_offer, unit_phrase, unit_words, whole_units
+from harness.plan.search.answer import spec_block_view
 from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
+
+from ...support.cards.v2_units import constant_usd, v2_block
 
 
 def _currency(code: str, noun: str, *, low: int = 2000, high: int = 2023) -> dict[str, Any]:
@@ -24,6 +29,64 @@ def _currency(code: str, noun: str, *, low: int = 2000, high: int = 2023) -> dic
 
 def _block(*currencies: dict[str, Any], **conversion: Any) -> dict[str, Any]:
     return {"resolved": {"unit_conversion": {"currencies": list(currencies), **conversion}}}
+
+
+@pytest.mark.parametrize(
+    ("options", "offered"),
+    [
+        (
+            [constant_usd(2015), constant_usd(2022), constant_usd(2024, available=False)],
+            UnitCurrency(
+                code="USD",
+                name="US dollars",
+                prices=[UnitPrices.CURRENT, UnitPrices.CONSTANT],
+                base_year_min=2015,
+                base_year_max=2022,
+            ),
+        ),
+        ([constant_usd(2022, available=False)], None),
+    ],
+    ids=["current-and-constant", "constant-unavailable"],
+)
+def test_a_v2_part_offers_the_units_its_unit_axis_lists(
+    options: list[dict[str, Any]], offered: UnitCurrency | None
+) -> None:
+    """A `/v2` part converts into the units its unit axis lists with a ready edit, beside
+    the unit it is served in: constant prices from the first base year listed to the
+    last, the start on the last."""
+    offer = unit_offer([v2_block(*options)])
+
+    if offered is None:
+        assert offer is None
+        return
+    assert offer is not None
+    assert offer.currencies == [offered]
+    assert offer.start == UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2022)
+
+
+# dfo-apis' recorded answer for health aid to Nigeria, whose part lists its unit
+# options: current and constant 2024 US dollars, Nigerian naira and euros.
+_UNIT_ROWS = (
+    Path(__file__).parents[2]
+    / "fixtures/answers_v2/unit_rows/answer-definite-fetch.exchanges_0_response_json.json"
+)
+
+
+def test_a_recorded_v2_part_offers_each_currency_its_unit_options_name() -> None:
+    """Each currency a recorded part's unit options list is offered under the noun their
+    labels give it, with the prices and base year listed, starting on constant US
+    dollars."""
+    (part,) = json.loads(_UNIT_ROWS.read_text())["parts"]
+
+    offer = unit_offer([spec_block_view(part, part=part)])
+
+    assert offer is not None
+    both = [UnitPrices.CURRENT, UnitPrices.CONSTANT]
+    assert offer.currencies == [
+        UnitCurrency(code=code, name=name, prices=both, base_year_min=2024, base_year_max=2024)
+        for code, name in (("USD", "US dollars"), ("NGN", "Nigerian naira"), ("EUR", "euros"))
+    ]
+    assert offer.start == UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2024)
 
 
 def test_the_offer_lists_us_dollars_then_each_role_s_currency_and_starts_on_constant() -> None:
