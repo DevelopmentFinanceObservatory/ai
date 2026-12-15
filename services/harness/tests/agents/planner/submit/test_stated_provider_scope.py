@@ -2395,8 +2395,8 @@ _WHOLES: dict[str, Any] = json.loads(
 
 class _Wholes:
     """A tool surface whose `resolve_definition` answers each recorded whole request:
-    the case whose `posted` identity, entries and `whole` the call posts, with its
-    whole, or its refusal as data-mcp relays it, `fix` carrying its `detail`, the
+    the case whose part the call asks the whole of, on the case's posted `whole`, with
+    its whole, or its refusal as data-mcp relays it, `fix` carrying its `detail`, the
     `cause` it states and `alternatives` where given. Each call's arguments are
     recorded in `calls`."""
 
@@ -2419,8 +2419,8 @@ class _Wholes:
         (case,) = [
             case
             for case in self.cases
-            if case["posted"]
-            == {key: arguments.get(key) for key in ("identity", "scope_entries", "whole")}
+            if case["part"]["spec_id"] == arguments["spec_id"]
+            and case["posted"]["whole"] == arguments["whole"]
         ]
         if "whole" in case:
             part = {"status": "definite", "spec": copy.deepcopy(case["whole"])}
@@ -2474,8 +2474,7 @@ async def test_a_provider_whole_is_the_whole_search_derives_from_its_part(
     case: str, donor: str, period: tuple[int, int], words: str | None
 ) -> None:
     """The bilateral share of US and of G7 ODA, its whole declared over every provider:
-    admission posts the part's base identity and scope entries as its block records
-    them, with `whole: {axis: provider}`, and pins the whole to Search's answer, DAC1
+    admission asks route 5 for the part's whole, `whole: {axis: provider}`, and pins the whole to Search's answer, DAC1
     total ODA for the same donors. The share's caveat names the option the total counts
     beside the part's."""
     ctx = _Context()
@@ -2493,9 +2492,7 @@ async def test_a_provider_whole_is_the_whole_search_derives_from_its_part(
 
     assert result["outcome"] == Outcome.OK.value, result
     (call,) = surface.calls
-    scope = recorded["part"]["resolved"]["scope_choices"]
-    assert call["identity"] == scope["base"]["identity"]
-    assert call["scope_entries"] == scope["entries"]
+    assert call["spec_id"] == recorded["part"]["spec_id"]
     assert call["whole"] == {"axis": "provider"}
     assert _pins(ctx) == {
         "part": recorded["part"]["spec_id"],
@@ -3052,7 +3049,7 @@ def _dropped_in_constant_prices(block: Mapping[str, Any]) -> dict[str, Any]:
 
 class _Searching(_Search):
     """`_Search` that answers `search` too, with the block `answer` gives for the
-    posted part, as one definite part, and a resolve posting no scope entries with the
+    posted part, as one definite part, and a describe (`{spec_id}` alone) with the
     block of `blocks` it names; each part posted is kept in `searched`."""
 
     def __init__(
@@ -3065,7 +3062,7 @@ class _Searching(_Search):
     async def call_tool(
         self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
-        if op != "search" and "scope_entries" in arguments:
+        if op != "search" and set(arguments) != {"spec_id"}:
             return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         if op != "search":
             (block,) = [b for b in self.blocks if b["spec_id"] == arguments["spec_id"]]

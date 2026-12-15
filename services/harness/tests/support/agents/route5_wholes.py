@@ -1,14 +1,16 @@
-"""dfo-apis' route 5 wholes served from a resolve-route double of Search's `whole` request.
+"""dfo-apis' route 5 wholes served from a double of Search's `whole` request.
 
 The planner asks route 5 for a declared whole (`POST /v2/datasets` with `{base, whole}`)
 and describes the dataset it answers on route 4 (`{"base": id}`)
 (`harness.plan.search.dataset_edit.whole_answer`). The planner tests hold their wholes as
-doubles of Search's resolve-route `whole` request, which answer a whole spec block stating
+doubles of Search's `whole` request, which answer a whole spec block stating
 `resolved.scope_choices.derived`. `Route5Wholes` serves route 5 from such a double: it
-asks it for the part's whole as the resolve route took it, then answers the whole's dataset id with
-the `whole` route 5 states (`DatasetWhole`, read from `derived`), the describe with a
-`/v2` part listing the whole's scope options, and a refusal as route 5's 422 problem with
-its cause and each alternative as a ready edit.
+asks it for the whole of the stored dataset `base` (`{spec_id, definition, options,
+whole}`: the definition route 6 stores for it and the scope options route 4 describes it
+on as active), then answers the whole's dataset id with the `whole` route 5 states
+(`DatasetWhole`, read from `derived`), the describe with a `/v2` part listing the whole's
+scope options, and a refusal as route 5's 422 problem with its cause and each alternative
+as a ready edit.
 
 It answers the edit counting a dataset on scope options (`{base, options}`, the ready
 edit `described` lists on each option) with the dataset `surface` compiles on those
@@ -18,7 +20,9 @@ It also answers the edit setting the window of a dataset the session holds, or o
 whose definition a search in the conversation recorded
 (`harness.agents.planner.reads.source_reads.mint_window`): the dataset's definition over
 that window, stored under the id of a version 2 dataset it already knows with that
-definition, else under `minted_id`'s, as dfo-apis stores one dataset per definition.
+definition, else under `minted_id`'s, as dfo-apis stores one dataset per definition. The
+definition is the base's own as route 6 serves it, so two bases over one window are two
+datasets.
 """
 
 from __future__ import annotations
@@ -45,10 +49,8 @@ from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
     readable_groups,
-    readable_wire_groups,
-    wire_groups,
 )
-from harness.plan.search.scope_choices import option_axis, part_scope
+from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.plan_slots import dataset_window, recorded_identity, requested_window
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
@@ -67,7 +69,7 @@ RELEASE = "a" * 64
 
 
 class Route5Wholes:
-    """Route 5 and route 4, served from `surface`, a double of Search's resolve-route
+    """Route 5 and route 4, served from `surface`, a double of Search's
     `whole` request, for the parts `state` holds. Route 6 also answers each dataset
     the surface compiled (`compiled_answer`) from the surface's `definitions`.
 
@@ -144,9 +146,10 @@ class Route5Wholes:
         a block for, or one whose definition a search in the conversation recorded; any
         other base is refused with route 5's 404."""
         block = self._block_of(base)
-        if block is None:
+        stored = self._definition_of(base)
+        if block is None or stored is None:
             return _problem(404, "dataset_unknown", "fix")
-        definition = {**self._definition_of(base, block), "window": dict(window)}
+        definition = {**stored, "window": dict(window)}
         spec_id = next(
             (held for held, stored in self._stored().items() if stored == definition), None
         ) or minted_id(definition)
@@ -192,42 +195,57 @@ class Route5Wholes:
             return None
         return {"spec_id": spec_id, "definition": {"identity": dict(recorded.identity)}}
 
-    def _definition_of(self, spec_id: str, block: Mapping[str, Any]) -> dict[str, Any]:
-        """The definition route 6 serves for `spec_id`, which a window edit of it keeps:
-        the one this double stored, the one its surface's compile stored (with the scope
-        options it counts on), a whole's stored definition, else the block's own
-        (`definition_of`)."""
+    def _definition_of(self, spec_id: str) -> dict[str, Any] | None:
+        """The definition route 6 serves for `spec_id`, which a window edit or a whole of
+        it reads: the one this double stored, the one the session holds beside its
+        `/v2` part, the one its surface's compile stored (with the scope options it
+        counts on), a whole's stored definition, else that of its spec block
+        (`definition_of`). A dataset held as a `/v2` part with no definition, or one
+        this double cannot describe, has none."""
+        source = held_sources(self.state).get(spec_id)
         compiled = getattr(self.surface, "definitions", None)
-        for stored in (self.definitions, compiled if isinstance(compiled, Mapping) else {}):
+        for stored in (
+            self.definitions,
+            {spec_id: source.definition} if source is not None and source.definition else {},
+            compiled if isinstance(compiled, Mapping) else {},
+        ):
             if spec_id in stored:
                 return dict(stored[spec_id])
         if spec_id in self.wholes:
             return stored_definition(self.wholes[spec_id])
+        block = self._block_of(spec_id)
+        if block is None or ANSWER_ENTRY_KEY in block:
+            return None
         return definition_of(block)
 
-    async def _whole(self, base: str, whole: Mapping[str, Any]) -> httpx2.Response:
-        """Search's whole of `base` on `whole["axis"]`, asked of `surface` as the
-        resolve-route `whole` request, as route 5 answers it."""
-        axis = whole["axis"]
+    def _part_of(self, base: str) -> Mapping[str, Any] | None:
+        """The `/v2` part route 4 describes `base` with: the part the session holds for
+        it, else the describe of a dataset this double stored or of a held block."""
         source = held_sources(self.state).get(base)
-        block = source.spec_block(base) if source is not None else None
-        scope = part_scope(base, block)
-        definition = (block or {}).get("definition") or {}
-        identity = scope.base.identity if scope is not None else definition.get("identity")
-        groups = readable_wire_groups(block or {}, leaving_out=WHOLE_COLUMNS.get(axis))
-        if block is None or not isinstance(identity, Mapping) or groups is None:
-            return _problem(422, "dataset_unknown", "fix")
+        if source is not None and isinstance(source.answer, Mapping):
+            return _reidentified(source.answer, base)
+        if base in self.edited:
+            return self.edited[base]
+        block = self._known().get(base)
+        return described(block) if block is not None else None
+
+    async def _whole(self, base: str, whole: Mapping[str, Any]) -> httpx2.Response:
+        """Route 5's answer to the whole of `base` (`{base, whole}`): Search's whole of
+        the dataset, asked of `surface` with the definition route 6 stores for `base`
+        and the scope options route 4 describes it on as active (`{spec_id, definition,
+        options, whole}`). A base this double cannot describe is refused with route
+        5's 404."""
+        part = self._part_of(base)
+        definition = self._definition_of(base)
+        if part is None or definition is None:
+            return _problem(404, "dataset_unknown", "fix")
+        axis = whole["axis"]
         arguments: dict[str, Any] = {
-            "spec_id": scope.base.spec_id if scope is not None else base,
-            "identity": dict(identity),
-            "scope_entries": [
-                entry.model_dump(mode="json", exclude_none=True)
-                for entry in (scope.entries if scope is not None else ())
-            ],
-            "whole": {"axis": axis},
+            "spec_id": base,
+            "definition": definition,
+            "options": active_options(part),
+            "whole": dict(whole),
         }
-        if groups:
-            arguments["entity_groups"] = wire_groups(groups)
         answer = await self.surface.call_tool(op="resolve_definition", arguments=arguments)
         if answer.is_error:
             return _refused(base, axis, answer.structured_content or {})
@@ -235,8 +253,8 @@ class Route5Wholes:
         if len(parts) != 1:
             # Search answering no one part says nothing of whether the part has a whole.
             return _problem(502, "upstream_error", "fix")
-        (part,) = parts
-        spec = part.get("spec") if part.get("status") == "definite" else None
+        (answered,) = parts
+        spec = answered.get("spec") if answered.get("status") == "definite" else None
         scope_choices = ((spec or {}).get("resolved") or {}).get("scope_choices") or {}
         derived = scope_choices.get("derived")
         if not isinstance(spec, Mapping):
@@ -244,10 +262,20 @@ class Route5Wholes:
         if not isinstance(derived, Mapping):
             # An answer stating no derived whole, as route 5 answering with no `whole`.
             return httpx2.Response(201, json={"id": spec["spec_id"], "kind": "base"})
-        self.wholes[spec["spec_id"]] = _with_provider(spec, block, derived)
+        held = self._known().get(base) or {}
+        self.wholes[spec["spec_id"]] = _with_provider(spec, held, derived)
         return httpx2.Response(
             201, json={"id": spec["spec_id"], "kind": "base", "whole": minted(spec, derived)}
         )
+
+
+def active_options(part: Mapping[str, Any]) -> list[str]:
+    """The scope options `part`, a `/v2` part, states as active, in its order."""
+    return [
+        str(alternative["id"])
+        for alternative in part.get("alternatives") or ()
+        if alternative.get("relation") == "scope" and alternative.get("active")
+    ]
 
 
 def _refused(base: str, axis: str, refusal: Mapping[str, Any]) -> httpx2.Response:
@@ -322,7 +350,8 @@ def _with_provider(
 ) -> dict[str, Any]:
     """`whole`, a whole's spec block, stating the provider choice `derived` says it
     counts on, as route 4 lists every option of each rule axis on a part: where its
-    scope record holds no provider choice, the part's, active on that option."""
+    scope record holds no provider choice, that of `part`, the base's held spec block,
+    active on that option. A base held as a `/v2` part alone states no such choice."""
     copied = json.loads(json.dumps(whole))
     provider = (derived.get("whole") or {}).get("provider")
     scope = (copied.get("resolved") or {}).get("scope_choices")

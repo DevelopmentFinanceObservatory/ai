@@ -6348,12 +6348,7 @@ async def test_a_declared_whole_is_counted_from_its_parts_own_dataset(
 
     assert result["outcome"] == Outcome.OK.value, result
     (call,) = surface.calls
-    scope = us_2023_block(part)["resolved"]["scope_choices"]
-    assert (call["spec_id"], call["identity"]) == (
-        scope["base"]["spec_id"],
-        scope["base"]["identity"],
-    )
-    assert (call["scope_entries"], call["whole"]) == (scope["entries"], {"axis": axis})
+    assert (call["spec_id"], call["whole"]) == (part_pin, {"axis": axis})
     assert _pins(ctx) == [(_PART, part_pin), (_WHOLE, compiled_pin)]
     assert searched_pins(ctx.state) == ()
     (whole_compile,) = [pin for pin in aligned_pins(ctx.state) if pin.whole_axis is not None]
@@ -6819,9 +6814,8 @@ async def test_a_declared_whole_follows_its_part_when_another_calculation_realig
     assert result["outcome"] == Outcome.OK.value, result
     (call,) = surface.calls
     assert call["whole"] == {"axis": "donor"}
-    assert [e["option_id"] for e in call["scope_entries"] if e["axis"] == "provider"] == [
-        "provider:inclusive"
-    ]
+    assert call["spec_id"] == inclusive["spec_id"]
+    assert [o for o in call["options"] if option_axis(o) == "provider"] == ["provider:inclusive"]
     assert dict(_pins(ctx))[_PART] == inclusive["spec_id"]
     assert dict(_pins(ctx))[_WHOLE] == us_2023_block("whole_inclusive")["spec_id"]
 
@@ -6863,9 +6857,8 @@ async def test_a_provider_whole_of_a_part_alignment_moves_to_the_inclusive_scope
     assert result["code"] == ProblemCode.SHARE_WHOLE_UNDERIVABLE.value, result
     assert result["detail"]["whole"]["part_spec_id"] == inclusive["spec_id"]
     (call,) = surface.calls
-    assert [e["option_id"] for e in call["scope_entries"] if e["axis"] == "provider"] == [
-        "provider:inclusive"
-    ]
+    assert call["spec_id"] == inclusive["spec_id"]
+    assert [o for o in call["options"] if option_axis(o) == "provider"] == ["provider:inclusive"]
 
 
 async def test_a_quotient_over_a_declared_whole_divides_by_the_parts_own_total(
@@ -8302,9 +8295,9 @@ def _us_health_to_africa() -> dict[str, Any]:
 
 class _OpenedWholeCompiles:
     """A tool surface whose `resolve_definition` answers a whole request on a donor or
-    recipient (`whole: {axis}`) as `part`, the part's spec block, with that role left
-    open in the posted identity, the posted entries, the choices it posts entries for
-    and the sector, under `_OPENED_WHOLE`'s spec_id for the role it opens, its scope
+    recipient (`whole: {axis}`) of `part`, the part's spec block, as `part` with that
+    role left open in its scope's base identity, its scope entries, the choices it
+    holds entries for and the sector, under `_OPENED_WHOLE`'s spec_id for the role it opens, its scope
     stating the pair as Search derives it (`derived`). `groups` are the sets Search
     names on the answer, a published total; else it counts the members left open on
     the role, as Search does where no total holds them (`sum_of_members`). With
@@ -8335,9 +8328,11 @@ class _OpenedWholeCompiles:
         del on_progress
         assert op == "resolve_definition", op
         self.calls.append(arguments)
+        assert arguments["spec_id"] == self.part["spec_id"], arguments
         axis = arguments["whole"]["axis"]
         opened = "origin" if axis == "donor" else "destination"
-        base = arguments["identity"]
+        held = self.part["resolved"]["scope_choices"]
+        base = held["base"]["identity"]
         spec_id = _OPENED_WHOLE[axis]
         kept = {role: refs for role, refs in base["entities"].items() if role != opened}
         identity = {
@@ -8371,8 +8366,8 @@ class _OpenedWholeCompiles:
         scope = resolved["scope_choices"]
         scope["id"] = scope["base"]["spec_id"] = scope["compiled"]["spec_id"] = spec_id
         scope["base"]["identity"] = scope["compiled"]["identity"] = identity
-        scope["entries"] = arguments["scope_entries"]
-        posted = {entry["axis"] for entry in arguments["scope_entries"]}
+        scope["entries"] = held["entries"]
+        posted = {entry["axis"] for entry in held["entries"]}
         scope["choices"] = [
             {
                 **choice,
@@ -8570,15 +8565,7 @@ async def test_a_declared_whole_over_every_donor_or_recipient_leaves_that_role_o
         return
     assert result["outcome"] == Outcome.OK.value, result
     (call,) = surface.calls
-    scope = block["resolved"]["scope_choices"]
-    assert (call["identity"], call["scope_entries"], call["whole"]) == (
-        scope["base"]["identity"],
-        scope["entries"],
-        {"axis": axis},
-    )
-    # Africa's set sits on the recipient side, which a recipient whole widens.
-    posted = [] if axis == "recipient" else ["destination"]
-    assert list(call.get("entity_groups") or {}) == posted
+    assert (call["spec_id"], call["whole"]) == (block["spec_id"], {"axis": axis})
     assert _pins(ctx) == [(_PART, block["spec_id"]), (_WHOLE, _OPENED_WHOLE[axis])]
     plan = load_plan(ctx.state)
     assert plan is not None
@@ -9201,7 +9188,8 @@ _SEARCH_WHOLES: dict[str, Any] = json.loads(
 
 class _SearchWhole:
     """A tool surface whose `resolve_definition` answers the whole request of
-    `_SEARCH_WHOLES[name]` as dfo-apis did, once the post is the one recorded."""
+    `_SEARCH_WHOLES[name]` as dfo-apis did, once it asks for the recorded part's
+    whole on the recorded axis."""
 
     def __init__(self, name: str, *, edit: Callable[[dict[str, Any]], None] | None = None) -> None:
         self.recorded = _SEARCH_WHOLES[name]
@@ -9219,8 +9207,8 @@ class _SearchWhole:
         del on_progress
         assert op == "resolve_definition", op
         self.calls.append(arguments)
-        posted = {key: arguments.get(key) for key in ("identity", "scope_entries", "whole")}
-        assert posted == self.recorded["posted"]
+        assert arguments["spec_id"] == self.recorded["part"]["spec_id"], arguments
+        assert arguments["whole"] == self.recorded["posted"]["whole"], arguments
         part = {"status": "definite", "spec": json.loads(json.dumps(self.whole))}
         return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
 
@@ -18470,7 +18458,7 @@ async def test_first_year_reads_name_each_read_propose_plan_can_still_make(
     )
 
     assert proposed["outcome"] == Outcome.OK.value, proposed
-    assert before == [_AID_2020_2024]
+    assert before == [_AID_2020_2024_SPEC]
     assert reads.calls == [_FIRST_YEAR_READ]
     assert first_year_reads(ctx.state) == []
 

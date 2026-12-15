@@ -416,10 +416,10 @@ class WholeCompiles:
         axis = arguments["whole"]["axis"]
         if self.refusal is not None:
             return ToolCallResult(is_error=True, structured_content=dict(self.refusal))
-        # The health part takes bilateral flows by default, and posts an entry only
-        # where another option settled it.
+        # The provider option the posted dataset counts on; the health part takes
+        # bilateral flows by default.
         provider = next(
-            (e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"),
+            (o for o in arguments["options"] if option_axis(o) == "provider"),
             "provider:bilateral",
         )
         if axis != "provider":
@@ -436,8 +436,8 @@ class WholeCompiles:
             whole = derived_answer(
                 us_2023_block("health"), us_2023_block("health_inclusive"), axis=axis
             )
-            # Search compiles the part from what is posted, on its default bilateral
-            # flows, the posted base's own compile.
+            # Search derives the whole from the posted dataset, on its default bilateral
+            # flows.
             whole["resolved"]["scope_choices"]["derived"]["part"]["spec_id"] = arguments["spec_id"]
         part = {"status": "definite", "spec": whole}
         return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})

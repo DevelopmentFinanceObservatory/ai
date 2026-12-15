@@ -99,6 +99,7 @@ from harness.plan.model.requirements import (
 from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
 from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.envelope import bound_refs
+from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.held_plan import decision_pick, load_plan, save_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
@@ -4132,9 +4133,9 @@ class _PartAndWholeCompiles:
     (`{spec_id}`) answers it as it stands. A compile of the part on a scope option
     (`{spec_id, scope_options}`) answers the part counted on that provider, as dev
     Search recorded it, with the dataset id Search gives it. A whole request over every
-    donor (`whole`, as route 5's double posts it) answers the part on that provider with
-    its donor left open, under `_DONOR_WHOLES`' spec_id, its scope stating the pair
-    (`derived_answer`). Each call's arguments are recorded in `calls`; the stored
+    donor (`whole`, as route 5's double posts it) answers the part on the provider option
+    the posted dataset is active on (`options`) with its donor left open, under
+    `_DONOR_WHOLES`' spec_id, its scope stating the pair (`derived_answer`). Each call's arguments are recorded in `calls`; the stored
     definitions of the datasets it compiled are held in `definitions`."""
 
     def __init__(self) -> None:
@@ -4166,8 +4167,7 @@ class _PartAndWholeCompiles:
 
     def _whole(self, arguments: Mapping[str, Any]) -> ToolCallResult:
         assert arguments["whole"] == {"axis": "donor"}, arguments
-        provider = [e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"]
-        option = provider[0] if provider else "provider:bilateral"
+        (option,) = [o for o in arguments["options"] if option_axis(o) == "provider"]
         part = US_2023["health_inclusive" if option == "provider:inclusive" else "health"]
         whole = copy.deepcopy(part["spec"])
         spec_id = _DONOR_WHOLES[option]
@@ -4196,8 +4196,9 @@ class _PartAndWholeCompiles:
 
 
 class _PartMovedCompiles(_PartAndWholeCompiles):
-    """`_PartAndWholeCompiles`, whose Search answers the part with a scope other than
-    the one posted: its provider entry carries the concept "health"."""
+    """`_PartAndWholeCompiles`, whose Search answers the part with a scope record other
+    than the one posted: its provider entry carries the concept "health", which the
+    `/v2` part describing the dataset does not state."""
 
     @override
     def answered(self, block: dict[str, Any]) -> dict[str, Any]:
@@ -4210,15 +4211,14 @@ class _PartMovedCompiles(_PartAndWholeCompiles):
 
 
 @pytest.mark.parametrize(
-    ("fake", "options", "calls", "concept"),
+    ("fake", "options", "wholes"),
     [
         (
             _PartAndWholeCompiles,
             ("provider:inclusive", "provider:bilateral", "provider:inclusive"),
-            [1, 3, 4, 4],
-            None,
+            [1, 2, 2, 2],
         ),
-        (_PartMovedCompiles, ("provider:inclusive",), [1, 3], "health"),
+        (_PartMovedCompiles, ("provider:inclusive",), [1, 2]),
     ],
     ids=["scope-kept", "scope-moved"],
 )
@@ -4227,17 +4227,15 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
     monkeypatch: pytest.MonkeyPatch,
     fake: type[_PartAndWholeCompiles],
     options: tuple[str, ...],
-    calls: list[int],
-    concept: str | None,
+    wholes: list[int],
 ) -> None:
     """US health aid in 2023 as a share of its declared whole over every donor, switched on the plan
     card to bilateral plus imputed multilateral aid, back to bilateral, and to the
-    inclusive scope again. Each switch posts the part, and the revision compiles
-    the whole from Search's answer. A resubmit the turn already made is not posted
-    again. The whole on bilateral flows is the one the first draft compiled, and
-    the second inclusive switch repeats the first, so it posts nothing. Where
-    Search answers the part with another scope, the revision compiles the whole
-    from that scope."""
+    inclusive scope again. Each switch posts the part's route 5 edit, and the revision
+    asks route 5 for the whole of the dataset that edit stored. The whole on bilateral
+    flows is the one the first draft compiled, and the second inclusive switch repeats
+    the first, so neither asks for a whole again. Where Search answers the part with
+    another scope record, the whole is still asked of the dataset the edit stored."""
     # The user's words asked for bilateral aid, so the card shows the provider row.
     searched = copy.deepcopy(US_2023["health"])
     scope = searched["spec"]["resolved"]["scope_choices"]
@@ -4310,7 +4308,7 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
             )
             assert "plan" in drafted, drafted
             ctx.state["plan"] = json.dumps(drafted["plan"])
-            counted = [len(compiles.calls)]
+            counted = [_whole_calls(compiles)]
             for option_id in options:
                 shown = Plan.model_validate_json(ctx.state["plan"])
                 (row,) = [
@@ -4326,7 +4324,7 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
                 pick = {"choice_id": plan_display.choice_id(shown, row), "option_id": option_id}
                 offered = await switching.run(ctx, {"switch": pick})
                 assert "switch_failed" not in offered.output, offered.output["switch_failed"]
-                counted.append(len(compiles.calls))
+                counted.append(_whole_calls(compiles))
         shown = Plan.model_validate_json(ctx.state["plan"])
         return {
             "calls": counted,
@@ -4335,13 +4333,18 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
 
     result = await _node(node_ctx(message="switch"))
 
-    # The draft compiles the whole. Each switch posts the part, and a new whole once.
-    assert result["calls"] == calls
-    # The plan reads the inclusive whole, compiled from the part Search answered.
+    # The draft asks for the whole, and each switch asks for a whole it has not had.
+    assert result["calls"] == wholes
+    # The plan reads the inclusive whole, asked of the dataset the switch's edit stored.
     assert result["whole"] == _DONOR_WHOLES["provider:inclusive"]
     whole = [call for call in compiles.calls if "whole" in call][-1]
-    (provider,) = [e for e in whole["scope_entries"] if e["axis"] == "provider"]
-    assert provider.get("concept") == concept
+    assert whole["spec_id"] == US_2023["health_inclusive"]["spec"]["spec_id"]
+    assert "provider:inclusive" in whole["options"]
+
+
+def _whole_calls(compiles: _PartAndWholeCompiles) -> int:
+    """How many whole requests `compiles` answered."""
+    return sum("whole" in call for call in compiles.calls)
 
 
 # A flow family on record over every year, which a rolling step may pin.
