@@ -525,6 +525,18 @@ When `--count` exits 1, read its summary's `blocking`. A conversation `in_card` 
 
 Every run surveys each conversation it covers, and one that is busy stops even a dry run with exit 3. On prod a user mid-turn in any conversation can hold an unscoped run back; a run with one `--conversation` for each of the count's `candidates` surveys only those, and a busy one among them still exits 3.
 
+### Price decision key rewrite
+
+`python -m harness.db.price_key_rewrite` moves the keys of the price decisions a conversation stores (`turn_price_decisions` in `conversations.turn_state`, `price_decisions` in each `conversation_turns.record`, and `orchestrator:price_decisions` and the prior ledger's `price_decisions` in each `turn_cursors.state`) from the part keys earlier releases computed to the keys `harness.cards.units.price_decisions.part_key_of_record` computes. It finds each spec_id's blocks and definitions on record in the conversation, computes the old key with a frozen copy of the earlier key, and moves every decision held under it. Each conversation is one transaction, taken only while its lease is lapsed or unset, and it shares the plan rewrite job's session lock.
+
+- With no mode it runs a dry run: every write, then a rollback.
+- `--apply` commits. It records the conversation in `plan_rewrite_conversations` under targets `price_key_rewrite`, and the before-image of the conversation's row and each changed row in `plan_rewrite_backup`. `plan_rewrite --drop-backup` drops both.
+- `--conversation PK`, repeatable, limits the run.
+
+An old key that maps to two new keys, or to a new key and none, is a `collision`, and its conversation stays as it is. A key no spec_id on record maps (`unmapped`), or whose spec_id has no new key (`no_new_key`), stays and is reported. Two keys that land on one keep a `user` decision over any other, else the first held (`merged`). A rerun after an apply changes nothing. Exit status: 0 when nothing is left, 1 when a conversation is refused or errs, 3 when only busy conversations remain.
+
+Run it as the plan rewrite job runs, with `--args=-m,harness.db.price_key_rewrite` and then `--args=-m,harness.db.price_key_rewrite,--apply`, once the release whose part keys it writes serves.
+
 ## Langfuse export
 
 `python -m harness.langfuse_export` loads the Langfuse observations of one environment into the BigQuery table `observations`, day-partitioned on `start_time`. It runs as the Cloud Run job named by `JOB_LANGFUSE_EXPORT` on this image, and `build-deploy.yml` points that job at each new image in an Environment that sets the var. It reads these settings from the environment or `.env` and exits 2 naming any that is unset:
