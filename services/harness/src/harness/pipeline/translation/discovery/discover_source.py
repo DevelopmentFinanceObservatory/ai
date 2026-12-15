@@ -500,9 +500,11 @@ async def _recorded_source(
     Search's part (`resolved_spec`), so its sentence, coverage and member
     counts are the ones Search states for that period. An identity has no
     words, so the source keeps the rows Search bound for the words of the
-    search that found the dataset (`_named_on_record`, `named_by_part`),
-    which name its sets, and the roles it leaves open from the definition dfo-apis
-    stores for the dataset (`read_dataset_definition`). `revision` is the `plan_revision` of the draft being
+    search that found the dataset (`_named_on_record`, `named_by_part`), or,
+    for a compile admission holds, the dataset it was compiled from
+    (`_compiled_from`), which name its sets; the named sets the records of the
+    dataset state where the describe states none (`_with_recorded_sets`); and
+    the roles it leaves open from the definition dfo-apis stores for the dataset (`read_dataset_definition`). `revision` is the `plan_revision` of the draft being
     translated, whose own searches `_named_on_record` passes over.
 
     `None` when no such identity is on record, or when Search does not
@@ -538,22 +540,44 @@ async def _recorded_source(
         answered = dataset_id(part)
         definition = await read_dataset_definition(answered) if answered is not None else None
         source = source_of_answer(part, part=part, definition=definition)
-        named = _named_on_record(
-            _shown_block(records, spec_id),
-            found=records.found.get(spec_id),
-            log=records.log,
-            spec_id=spec_id,
-            revision=revision,
-            entities=requirement.entities,
+        named = next(
+            (
+                rows
+                for one in (spec_id, *_compiled_from(records, spec_id))
+                if (
+                    rows := _named_on_record(
+                        _shown_block(records, one),
+                        found=records.found.get(one),
+                        log=records.log,
+                        spec_id=one,
+                        revision=revision,
+                        entities=requirement.entities,
+                    )
+                )
+                is not None
+            ),
+            None,
         )
         if named is not None:
             source = named_by_part(source, named, opened=None)
+        source = _with_recorded_sets(source, _recorded_sets(records, spec_id, named=named))
         # Resolving an immutable pin may restate the canonical source label.
-        # Keep the original aliases/exclusions that produced this identity.
+        # Keep the original aliases/exclusions that produced this identity, and those
+        # of the dataset a compile admission holds was made from, since an edit has
+        # no words.
+        held = held_blocks(records.shown, records.compiled, records.found)
+        compiled_from = tuple(
+            mention
+            for origin in _compiled_from(records, spec_id)
+            for mention in getattr(
+                definition_on_record(origin, held=held, log=records.log), "resolved_sources", ()
+            )
+        )
         return source.model_copy(
             update={
                 "resolved_sources": source.resolved_sources
                 + tuple(getattr(recorded, "resolved_sources", ()))
+                + compiled_from
             }
         )
     except DefinitionNotResolvedError as exc:
@@ -567,6 +591,61 @@ async def _recorded_source(
         )
     except (PartNotResolvedError, ValueError):
         return None
+
+
+def _compiled_from(records: _PinRecords, spec_id: str) -> list[str]:
+    """The pins a compile admission holds as `spec_id` was made from
+    (`harness.plan.state.plan_slots.AlignedPin.origin`)."""
+    return list(dict.fromkeys(pin.origin for pin in records.compiled if pin.spec_id == spec_id))
+
+
+def _recorded_sets(
+    records: _PinRecords, spec_id: str, *, named: SelectedSource | None
+) -> list[SelectedSource]:
+    """The sources on record for the dataset `spec_id`, nearest first, whose named sets
+    its describe (`_with_recorded_sets`) and a copy of it (`_minted_copy_source`) keep:
+    its block as the planner was shown it or a compile aligned it, and the block of the
+    dataset a compile was made from (`_copied_blocks`), the source holding the rows that name it
+    (`named`), the source this session's discovery log last named it with
+    (`DiscoveryLog.recorded_source`), and its found block. A block that cannot be read
+    is passed over."""
+
+    def read(block: Mapping[str, Any] | None) -> SelectedSource | None:
+        try:
+            return block_source(block) if block is not None else None
+        except ValueError:
+            return None
+
+    candidates = (
+        *(read(block) for block in _copied_blocks(records, spec_id)),
+        named,
+        records.log.recorded_source(spec_id),
+        read(records.found.get(spec_id)),
+    )
+    return [one for one in candidates if one is not None]
+
+
+def _with_recorded_sets(
+    source: SelectedSource, recorded: Sequence[SelectedSource]
+) -> SelectedSource:
+    """`source`, the describe of a dataset with no words, with the named sets the sources
+    on record (`recorded`, nearest first) state on each role column `source` states
+    none on, the nearest source's set on each.
+
+    dfo-apis' describe states a group only where the graph holds a node for it, so a set
+    a search read with its registry id alone ("OECD Development Assistance Committee",
+    `groups/OECD.DAC`) is absent from it. A record of the same dataset read its sets
+    over the same parties, so each stands as recorded. A record of the dataset a compile
+    or copy was made from lends a set only where `source` binds it (`with_sets_of`)."""
+    for one in recorded:
+        if one.spec_id != source.spec_id:
+            source = with_sets_of(source, one)
+            continue
+        stated = {group.role for group in source.groups}
+        added = tuple(group for group in one.groups if group.role not in stated)
+        if added:
+            source = source.model_copy(update={"groups": (*source.groups, *added)})
+    return source
 
 
 def _read_over_its_window(
@@ -764,19 +843,14 @@ def _minted_copy_source(
     definition, with no call: route 5 stored it over that period, so it is honoured as
     Search's answer for a resolve copy is. It keeps the rows Search bound for the words
     of the search that found the dataset it copies (`_named_on_record`), as
-    `_recorded_source` does, and the named sets of the blocks it was copied from
-    (`_copied_blocks`, `with_sets_of`). `None` when its block does not read as a
-    source."""
+    `_recorded_source` does, and the named sets the records of the dataset it copies
+    state (`_recorded_sets`) where the copy binds them (`with_sets_of`). `None` when its
+    block does not read as a source."""
     assert copy.block is not None
     try:
         source = block_source(copy.block, definition=copy.identity)
     except ValueError:
         return None
-    for base in _copied_blocks(records, copy.windowed_from):
-        try:
-            source = with_sets_of(source, block_source(base))
-        except ValueError:
-            continue
     named = _named_on_record(
         _shown_block(records, copy.windowed_from),
         found=records.found.get(copy.windowed_from),
@@ -785,6 +859,8 @@ def _minted_copy_source(
         revision=revision,
         entities=requirement.entities,
     )
+    for base in _recorded_sets(records, copy.windowed_from, named=named):
+        source = with_sets_of(source, base)
     if named is not None:
         source = named_by_part(source, named, opened=None)
     return source.model_copy(
@@ -854,7 +930,7 @@ def _copied_blocks(records: _PinRecords, spec_id: str) -> list[Mapping[str, Any]
     own as the planner was shown it or a compile aligned it (`_shown_block`), then, for
     a pin a compile aligned, the block of the pin it was compiled from
     (`harness.plan.state.plan_slots.AlignedPin.origin`)."""
-    origins = [spec_id, *(pin.origin for pin in records.compiled if pin.spec_id == spec_id)]
+    origins = [spec_id, *_compiled_from(records, spec_id)]
     return [block for origin in dict.fromkeys(origins) if (block := _shown_block(records, origin))]
 
 
@@ -1089,7 +1165,15 @@ def _narrowed(records: _PinRecords, requirement: DatasetRequirement) -> bool:
 def _block_source(
     records: _PinRecords, *, plan: Plan, requirement: DatasetRequirement
 ) -> SelectedSource | None:
-    """The source of the pinned dataset's block as the planner was shown it, when it covers `requirement.period` exactly; `None` otherwise."""
+    """The source of the pinned dataset's block as the planner was shown it, when it covers `requirement.period` exactly; `None` otherwise.
+
+    A copy route 5 stored over the requirement's period is `None` here: its block is
+    the describe of the copy, which states no words, and names a set only where the
+    graph holds a node for it, so `_recorded_source` reads it with the rows and named sets of the dataset it
+    copies (`_minted_copy_source`), with no call."""
+    copy = records.copies.get(requirement.source_spec_id or "")
+    if copy is not None and copy.block is not None:
+        return None
     held = _resolve_pin_block(records, plan=plan, requirement=requirement)
     if held is None:
         return None

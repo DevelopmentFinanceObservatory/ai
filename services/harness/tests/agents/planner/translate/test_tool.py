@@ -32,7 +32,7 @@ import harness.agents.planner.translate.tool
 import harness.pipeline.translation.discovery.discover_source
 import harness.pipeline.translation.discovery.groups
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.upstream import resolution
 from harness.agents.planner import authored as authored_
@@ -143,6 +143,7 @@ from ....support.agents.planner_translation import (
     SPEC_OTHER,
     SPEC_THIRD,
 )
+from ....support.agents.route5_wholes import compiled_answer, through_route5
 from ....support.pipeline.described_nodes import stat_var_node
 from ....support.pipeline.unreachable_surface import unreachable_surface
 from ....support.plan.split_plan import SPEC_DEBT_HISTORY, split_draft
@@ -173,6 +174,31 @@ class _UnreadableSurface(FixtureSurface):
         )
 
 
+def _described(block: dict[str, Any], definitions: dict[str, dict[str, Any]]) -> ToolCallResult:
+    """data-mcp's `resolve_definition` answer to `{spec_id}` for the dataset of `block`, a
+    spec block: the route 4 part describing it (`compiled_answer`), with the definition
+    route 6 serves for it held in `definitions`, which `route5_wholes` serves from a
+    surface holding them.
+
+    The part names each set `block` reads whose group the graph holds a node for (its
+    `ref`), as dfo-apis does: the name of the set's published total states `total_of`
+    that node, and each other name on the set's column `member_of` it. A set read by its
+    registry id alone has no node, and the part states none."""
+    answer = compiled_answer(block, definitions)
+    (part,) = (answer.meta or {})[SEARCH_ANSWER_META_KEY]["parts"]
+    groups = (block.get("resolved") or {}).get("entity_groups") or {}
+    for name in part["names"]:
+        column = str(name.get("about") or "").partition(":")[0]
+        group = groups.get(column) or {}
+        if not group.get("ref"):
+            continue
+        if name["node"] == group.get("total"):
+            name["total_of"] = group["ref"]
+        elif name["node"] != group["ref"]:
+            name["member_of"] = group["ref"]
+    return answer
+
+
 class _CountingSurface(FixtureSurface):
     """A `FixtureSurface` that counts each tool it was asked to call, and each list.
 
@@ -180,10 +206,14 @@ class _CountingSurface(FixtureSurface):
     same-revision retry, rather than only checking the result.
     """
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(
+        self, *, definitions: dict[str, dict[str, Any]] | None = None, **kwargs: Any
+    ) -> None:
         super().__init__(**kwargs)
         self.calls: dict[str, int] = {}
         self.listed = 0
+        # The definition route 6 serves for each dataset (`route5_wholes`).
+        self.definitions = definitions if definitions is not None else {}
 
     async def list_tools(self) -> list[ToolSchema]:
         self.listed += 1
@@ -1383,19 +1413,20 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     block = _AFRICA_BLOCK | {
         "resolved": _AFRICA_BLOCK["resolved"] | {"entity_groups": entity_groups}
     }
-    resolved = ToolCallResult(
-        is_error=False,
-        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [{"status": "definite", "spec": block}]}},
+    definitions: dict[str, dict[str, Any]] = {}
+    surface = _CountingSurface(
+        schemas=real_schemas,
+        responses={"resolve_definition": _described(block, definitions)},
+        definitions=definitions,
     )
-    surface = _CountingSurface(schemas=real_schemas, responses={"resolve_definition": resolved})
 
     translate = build_translate(surface=surface)
-    answer = await translate(FakeCall(context.state))
+    answer = await through_route5(surface, context.state, translate(FakeCall(context.state)))
 
     assert surface.calls["resolve_definition"] == 1
     # Only a translation that reaches a compile lists the surface. The set-aside one
     # goes back before it.
-    assert surface.listed == int(named)
+    assert surface.listed == int(named), answer
     assert ("named_in_place_of_across" in answer) is named
 
     translated = context.state[PLAN_STATE_KEY]
@@ -1403,7 +1434,7 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
         decisions=[pinning_decision(SPEC_AFRICA)],
         evidence_requirements=[pinned, derived_requirement()],
     ).model_dump_json()
-    again = await translate(FakeCall(context.state))
+    again = await through_route5(surface, context.state, translate(FakeCall(context.state)))
 
     assert surface.calls["resolve_definition"] == 1
     assert surface.listed == 2 * int(named)
@@ -1746,19 +1777,21 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
             )
             log = log.with_record(pin, rowless)
         save_log(context.state, log)
-    reply = ToolCallResult(
-        is_error=False,
-        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [recorded["reply"]]}},
-    )
+    definitions: dict[str, dict[str, Any]] = {}
+    reply = _described(recorded["reply"]["spec"], definitions)
     search = ToolCallResult(
         is_error=False,
         meta={SEARCH_ENVELOPE_META_KEY: {"parts": [_NAMED_SETS["searches"][recorded["task"]]]}},
     )
     surface = _SearchRecordingSurface(
-        schemas=real_schemas, responses={"resolve_definition": reply, "search": search}
+        schemas=real_schemas,
+        responses={"resolve_definition": reply, "search": search},
+        definitions=definitions,
     )
 
-    answer = await build_translate(surface=surface)(FakeCall(context.state))
+    answer = await through_route5(
+        surface, context.state, build_translate(surface=surface)(FakeCall(context.state))
+    )
 
     if searched_again:
         assert surface.calls == {"resolve_definition": 1, "search": 1}
@@ -1812,17 +1845,17 @@ async def test_translate_names_a_set_by_a_wordless_found_block_again_for_the_sam
     context = context_holding(plan)
     searched = outcome_from_envelope({"parts": [_NAMED_SETS["searches"][recorded["task"]]]})
     save_found_sources(context.state, {spec_id: searched.blocks[0]})
-    reply = ToolCallResult(
-        is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [recorded["reply"]]}}
+    definitions: dict[str, dict[str, Any]] = {}
+    reply = _described(recorded["reply"]["spec"], definitions)
+    surface = _CountingSurface(
+        schemas=real_schemas, responses={"resolve_definition": reply}, definitions=definitions
     )
-    translate = build_translate(
-        surface=_CountingSurface(schemas=real_schemas, responses={"resolve_definition": reply})
-    )
+    translate = build_translate(surface=surface)
 
-    answer = await translate(FakeCall(context.state))
+    answer = await through_route5(surface, context.state, translate(FakeCall(context.state)))
     assert [record.tool for record in load_log(context.state).records] == ["pin"]
     context.state[PLAN_STATE_KEY] = plan.model_dump_json()
-    again = await translate(FakeCall(context.state))
+    again = await through_route5(surface, context.state, translate(FakeCall(context.state)))
 
     assert answer["outcome"] == Outcome.OK.value, answer
     assert again == answer
@@ -1872,10 +1905,8 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     net = _net_compile(searched["spec"])
     if source is not None:
         origin["_resolved_sources"] = [{"text": source, "ref": _CRS}]
-    reply = ToolCallResult(
-        is_error=False,
-        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [{"status": "definite", "spec": net}]}},
-    )
+    definitions: dict[str, dict[str, Any]] = {}
+    reply = _described(net, definitions)
     pinned = requirement(
         measure="humanitarian aid",
         entities=[Entity(name="DAC countries", role="donor", members=True)],
@@ -1895,22 +1926,27 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
         context.state, {origin["spec_id"]: PinSource(block=origin, settled=True)}
     )
     compile_surface = _CountingSurface(
-        schemas=real_schemas, responses={"resolve_definition": reply}
+        schemas=real_schemas, responses={"resolve_definition": reply}, definitions=definitions
     )
-    hold = await compile_on_basis(
+    hold = await through_route5(
         compile_surface,
-        Realignment(origin["spec_id"], ("measure_basis:net",), pinned.id, "rank"),
-        state=context.state,
+        context.state,
+        compile_on_basis(
+            compile_surface,
+            Realignment(origin["spec_id"], ("measure_basis:net",), pinned.id, "rank"),
+            state=context.state,
+        ),
     )
     assert hold(context.state) is None
     (compiled,) = aligned_pins(context.state)
     assert compiled.block is not None
-    assert [group.group_id for group in source_from_spec_block(compiled.block).groups] == [
-        "groups/OECD.DAC"
-    ]
-    surface = _CountingSurface(schemas=real_schemas, responses={"resolve_definition": reply})
+    surface = _CountingSurface(
+        schemas=real_schemas, responses={"resolve_definition": reply}, definitions=definitions
+    )
 
-    answer = await build_translate(surface=surface)(FakeCall(context.state))
+    answer = await through_route5(
+        surface, context.state, build_translate(surface=surface)(FakeCall(context.state))
+    )
 
     assert surface.calls == {"resolve_definition": 1}
     assert answer["outcome"] == Outcome.OK.value, answer
@@ -1992,18 +2028,18 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     PIN_SOURCES_SLOT.write(
         context.state, {stored["spec_id"]: PinSource(block=stored, settled=True)}
     )
-    resolved = ToolCallResult(
-        is_error=False,
-        meta={
-            SEARCH_ENVELOPE_META_KEY: {"parts": [{"status": "definite", "spec": searched["spec"]}]}
-        },
-    )
+    definitions: dict[str, dict[str, Any]] = {}
+    resolved = _described(searched["spec"], definitions)
     reply = ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [searched]}})
     surface = _SearchRecordingSurface(
-        schemas=real_schemas, responses={"resolve_definition": resolved, "search": reply}
+        schemas=real_schemas,
+        responses={"resolve_definition": resolved, "search": reply},
+        definitions=definitions,
     )
 
-    answer = await build_translate(surface=surface)(FakeCall(context.state))
+    answer = await through_route5(
+        surface, context.state, build_translate(surface=surface)(FakeCall(context.state))
+    )
 
     if not searched_again:
         assert "search" not in surface.calls

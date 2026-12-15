@@ -397,7 +397,8 @@ def with_sets_of(copy: SelectedSource, base: SelectedSource) -> SelectedSource:
     or scope option, with each named set `base` states on a role column `copy` states
     no set on, where `copy` binds that set: an entity of `copy` on the column is the
     set's ref, published total or registry id, or `copy`'s entities on the column are
-    exactly the set's members, so a copy binding one member keeps no set.
+    exactly the set's members, or exactly the parties `base` read the set over there,
+    so a copy binding one member keeps no set.
 
     A copy keeps its base's parties, but its describe answers no words: dfo-apis names
     a published total by the total's own label ("DAC countries, total") and states its
@@ -405,7 +406,12 @@ def with_sets_of(copy: SelectedSource, base: SelectedSource) -> SelectedSource:
     ("DAC countries") names the same parties on the copy.
     """
     stated = {group.role for group in copy.groups}
-    kept = [group for group in base.groups if group.role not in stated and _binds_set(copy, group)]
+    kept = [
+        group
+        for group in base.groups
+        if group.role not in stated
+        and (_binds_set(copy, group) or _same_parties(copy, base, group.role))
+    ]
     if not kept:
         return copy
     return copy.model_copy(update={"groups": (*copy.groups, *kept)})
@@ -418,6 +424,13 @@ def _binds_set(source: SelectedSource, group: ResolvedGroup) -> bool:
     if refs & {key for key in (group.ref, group.total, group.group_id) if key}:
         return True
     return bool(refs) and refs == set(group.members)
+
+
+def _same_parties(copy: SelectedSource, base: SelectedSource, role: str) -> bool:
+    """Whether `copy` binds exactly the parties `base` binds on the role column `role`,
+    at least one (`with_sets_of`)."""
+    held = {entity.ref for entity in copy.entities if entity.role == role}
+    return bool(held) and held == {entity.ref for entity in base.entities if entity.role == role}
 
 
 class Containment(NamedTuple):

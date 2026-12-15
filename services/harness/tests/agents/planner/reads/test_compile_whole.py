@@ -36,19 +36,16 @@ from ....support.agents.basis_alignment import (
     derived_answer,
     us_2023_block,
 )
-from ....support.agents.route5_wholes import route5_wholes
+from ....support.agents.route5_wholes import route5_wholes, through_route5
 
 _WHOLE = "whole"
 
-# A named set stating a registry id that is not text, so what a resubmit posts of it
-# does not read.
+# A named set stating a registry id that is not text.
 _UNREADABLE = {"label": "Africa", "ref": "africa", "group_id": 7}
-# A named set stating no label, which names nothing a resubmit can post.
+# A named set stating no label.
 _UNLABELLED = {"ref": "africa", "total": "DACAfricaTotal"}
-# A named set stating a class of party outside `dfo_analysis_engine.vocabulary.place_type.PartyClass`: the
-# set does not read, but what a resubmit posts of it does.
+# A named set stating a class of party outside `dfo_analysis_engine.vocabulary.place_type.PartyClass`.
 _UNKNOWN_CLASS = {"label": "Africa", "ref": "africa", "whole_of": ["sovereign_fund"]}
-_POSTED = {"label": "Africa", "ref": "africa"}
 
 
 def _with_groups(block: dict[str, Any], groups: dict[str, Any]) -> dict[str, Any]:
@@ -59,22 +56,22 @@ def _with_groups(block: dict[str, Any], groups: dict[str, Any]) -> dict[str, Any
 
 
 @pytest.mark.parametrize(
-    ("group", "posted"),
+    "group",
     [
-        pytest.param(_UNREADABLE, None, id="group-id-not-text"),
-        pytest.param(_UNLABELLED, {}, id="no-label"),
-        pytest.param(_UNKNOWN_CLASS, {"origin": _POSTED}, id="unknown-class"),
+        pytest.param(_UNREADABLE, id="group-id-not-text"),
+        pytest.param(_UNLABELLED, id="no-label"),
+        pytest.param(_UNKNOWN_CLASS, id="unknown-class"),
     ],
 )
-async def test_a_basis_compile_whose_sets_cannot_be_read_is_refused_unposted(
-    group: dict[str, Any], posted: dict[str, Any] | None
+async def test_a_basis_compile_posts_the_dataset_whatever_sets_its_block_names(
+    group: dict[str, Any],
 ) -> None:
     """The US donor total, counted in grant equivalents, is wanted gross for a share,
-    and its block names a set whose posted identity this release cannot read. The
-    compile is refused as an unsupported ask with no call to Search, since posting
-    the identity without the set lets Search count another population. A set naming
-    a class of party this release does not know is posted by its label and ref, and
-    one stating no label, which names nothing to post, is left out of the post."""
+    and its block names a set this release cannot read. The compile posts the dataset's
+    id and the scope option alone (route 5's `{base, options}` through data-mcp's
+    `resolve_definition`): the parties it counts, the set's among them, are the ones the
+    definition dfo-apis stores for the dataset holds, so no set is posted and none
+    that does not read refuses the compile."""
     surface = BasisCompiles()
     state = cast(SessionState, {})
     block = _with_groups(
@@ -83,21 +80,18 @@ async def test_a_basis_compile_whose_sets_cannot_be_read_is_refused_unposted(
     )
     PIN_SOURCES_SLOT.write(state, {TOTAL: PinSource(block=block, settled=True)})
 
-    read = await planner_source_reads.compile_on_basis(
-        cast(ToolSurface, surface),
-        Realignment(TOTAL, ("measure_basis:gross",), "total", "share"),
-        state=state,
+    read = await through_route5(
+        surface,
+        state,
+        planner_source_reads.compile_on_basis(
+            cast(ToolSurface, surface),
+            Realignment(TOTAL, ("measure_basis:gross",), "total", "share"),
+            state=state,
+        ),
     )
-    refused = read(state)
 
-    if posted is not None:
-        (call,) = surface.calls
-        assert call.get("entity_groups", {}) == posted
-        return
-    assert surface.calls == []
-    assert refused is not None
-    assert refused["code"] == ProblemCode.OPERATION_UNSUPPORTED.value
-    assert cast(dict[str, Any], refused["detail"])["basis"]["requirement_id"] == "total"
+    assert surface.calls == [{"spec_id": TOTAL, "scope_options": ["measure_basis:gross"]}]
+    assert read(state) is None
 
 
 # A recipient region choice as Search states it on a DAC2a part naming Africa
