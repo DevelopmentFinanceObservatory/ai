@@ -15,6 +15,8 @@ from harness.cards.units.price_decisions import decided, decision_keys, merged_d
 from harness.cards.units.series import default_entry, facet_ref
 from harness.cards.units.switch import UnitRefused, resubmit_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.plan.search.dataset_definition import currency_items, read_currency_offer
+from harness.plan.search.envelope import CURRENCY_OPTIONS_KEY
 from harness.studio.edit.reads import DefaultedPart, Read, default_of, read_again
 from harness.studio.edit.titles import changed_meta, changed_title, shown_labels, unit_said
 from harness.studio.translate.fatal import failure_detail
@@ -50,8 +52,9 @@ async def read_change(
 ) -> Read | UnitRefused:
     """What `move` fetches, each read through the price gate (`gated_fetch`):
     a unit change resubmits the card's spec in the new unit and keeps the
-    card's scope; a change of years or places reads the card's spec over its
-    new scope."""
+    card's scope, its block holding the currencies dfo-apis converts the new
+    dataset to (`read_currency_offer`), so the redrawn card offers them; a
+    change of years or places reads the card's spec over its new scope."""
     if isinstance(move, ChangeMove):
         return Read(
             spec_id=move.card.spec_id,
@@ -71,10 +74,13 @@ async def read_change(
     )
     if isinstance(resubmitted, UnitRefused):
         return resubmitted
+    spec = dict(resubmitted.spec)
+    if (currencies := await read_currency_offer(resubmitted.spec_id)) is not None:
+        spec[CURRENCY_OPTIONS_KEY] = currency_items(currencies)
     return Read(
         spec_id=resubmitted.spec_id,
         scope=move.card.scope,
-        specs={resubmitted.spec_id: dict(resubmitted.spec)},
+        specs={resubmitted.spec_id: spec},
         readings=read_again(move, resubmitted),
         phrase=f"in {words[:1].lower()}{words[1:]}",
     )

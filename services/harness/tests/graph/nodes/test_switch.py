@@ -175,6 +175,7 @@ from ...support.graph.scope_scenarios import (
     _switched_answer,
     switch_datasets,
 )
+from ...support.studio.apply_unit import usd_currency
 
 _BRIEF = "kenya debt"
 
@@ -3331,7 +3332,8 @@ def _scope_unit_search(
 ) -> UnitSearch:
     """`UnitSearch` holding the datasets of `scope` and its sector switch
     (`switch_datasets`): the switched dataset in US dollars (`_in_usd`), and, with
-    `net`, the net count beside its own as a dataset of its own, also in US dollars."""
+    `net`, the net count beside its own as a dataset of its own, also in US dollars, each
+    converting to US dollars over `constant_years` on route 7 (`usd_currency`)."""
     search = UnitSearch()
     base, switched = switch_datasets(scope)
     part = _in_usd(switched.part, constant_years)
@@ -3348,9 +3350,17 @@ def _scope_unit_search(
             }
         )
         held = _in_usd(described_part(net, "US net health aid to Africa"), constant_years)
-        search.search.hold(StubDataset(part=held, definition={"base": net}))
+        search.search.hold(
+            StubDataset(
+                part=held,
+                definition={"base": net},
+                currencies=(usd_currency(net, constant_years),),
+            )
+        )
     search.search.hold(base)
-    search.search.hold(replace(switched, part=part))
+    search.search.hold(
+        replace(switched, part=part, currencies=(usd_currency(switched.id, constant_years),))
+    )
     return search
 
 

@@ -48,14 +48,15 @@ async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[s
     the one its id map holds for it, else its cutover importer's, which route 5 stores.
 
     The link is `{"dataset_id", "definition"}`, the imported dataset's id and
-    definition, or `{"refused": code}` where dfo-apis refused the import for good, a
-    4xx it marks not retryable (such as `no_family` or `placement_error` for a
-    definition its importer holds), so the conversation keeps either and asks no more
+    definition, or `{"refused": code}` where the importer itself refused the definition
+    (`importer_refused`), so the conversation keeps either and asks no more
     (`harness.turn.slots.units.record_imported_definitions`).
 
-    `None` when the process holds no dfo-apis client, or the import failed in a way a
-    later ask may mend: no answer, a retryable refusal, or an answer outside the
-    contract. Each failure is logged as a warning with the problem.
+    `None` when the process holds no dfo-apis client, or the import failed any other
+    way: no answer, a 5xx, or a 4xx naming the route or the call rather than the
+    definition (such as 404 `dataset_unknown`), or an answer outside the contract, so a
+    misconfiguration mends once fixed. Each failure is logged as a warning with the
+    problem.
     """
     client = record_lookup_client()
     if client is None:
@@ -64,10 +65,29 @@ async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[s
         dataset = await client.import_dataset(definition=identity)
     except LiveApisError as exc:
         logger.warning("dfo-apis did not import %s: %r", spec_id, exc)
-        if exc.retryable or exc.status is None or not 400 <= exc.status < 500:
-            return None
-        return {"refused": exc.code or f"http_{exc.status}"}
+        return {"refused": exc.code} if importer_refused(exc) and exc.code else None
     return {"dataset_id": str(dataset["id"]), "definition": dataset["definition"]}
+
+
+# The codes route 5 refuses an import with for the definition itself, which no later
+# ask mends: its importer's reasons, answered 422.
+IMPORTER_REFUSALS = frozenset(
+    {"no_family", "pinned_variable", "placement_error", "merge_unverified"}
+)
+
+
+def importer_refused(exc: LiveApisError) -> bool:
+    """Whether `exc`, route 5's refusal of an import, refuses the definition itself: a
+    422 with one of its importer's reasons (`IMPORTER_REFUSALS`), or a 400
+    `request_invalid` pointing at `/import`, a definition the identity rules refuse."""
+    if exc.status == 422 and exc.code in IMPORTER_REFUSALS:
+        return True
+    pointer = exc.pointer or ""
+    return (
+        exc.status == 400
+        and exc.code == "request_invalid"
+        and (pointer == "/import" or pointer.startswith("/import/"))
+    )
 
 
 class YearSpan(BaseModel):
@@ -82,8 +102,9 @@ class YearSpan(BaseModel):
 class ConversionPrices(BaseModel):
     """One price basis a currency converts a dataset at: the years a request at it shows
     (`coverage`), at constant prices the base years it converts at (`base_years`) and
-    the one a request naming none completes to (`base_year`), and the route 5 edit
-    stating it (`edit`), absent where route 5 refuses it."""
+    the one a request naming none completes to (`base_year`), the route 5 edit
+    stating it (`edit`), absent where route 5 refuses it, as it refuses the unit in
+    force, and whether it is the unit in force (`active`)."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -91,6 +112,7 @@ class ConversionPrices(BaseModel):
     base_years: YearSpan | None = None
     base_year: int | None = None
     edit: dict[str, Any] | None = None
+    active: bool = False
 
 
 class CurrencyOption(BaseModel):
@@ -129,6 +151,32 @@ async def read_currency_offer(dataset_id: str) -> tuple[CurrencyOption, ...] | N
     return None
 
 
+async def read_base_year_edit(
+    dataset_id: str, currency: str, base_year: int
+) -> dict[str, Any] | None:
+    """The route 5 edit stating constant prices in `currency` at `base_year` for the `/v2`
+    dataset `dataset_id`, as route 7 lists it among the base years of `currency`
+    (`LiveApisClient.read_base_year_options`).
+
+    `None` when the process holds no dfo-apis client, route 7 lists no edit at that
+    base year, or dfo-apis refused the read or answered outside the contract, each
+    refusal logged as a warning.
+    """
+    client = record_lookup_client()
+    if client is None:
+        return None
+    try:
+        items = await client.read_base_year_options(dataset_id=dataset_id, currency=currency)
+    except LiveApisError as exc:
+        logger.warning(
+            "dfo-apis did not list the %s base years of %s: %r", currency, dataset_id, exc
+        )
+        return None
+    year = str(base_year)
+    edit = next((item.get("edit") for item in items if item.get("id") == year), None)
+    return dict(edit) if isinstance(edit, Mapping) else None
+
+
 class PartRecords(BaseModel):
     """What dfo-apis stores for the datasets of a `/v2` answer's definite parts, by
     dataset id: each one's definition (`read_dataset_definition`) and the currencies it
@@ -140,11 +188,13 @@ class PartRecords(BaseModel):
     currencies: dict[str, tuple[CurrencyOption, ...]] = Field(default_factory=dict)
 
     def currencies_json(self) -> dict[str, list[dict[str, Any]]]:
-        """`currencies` as route 7 states them, each item as JSON."""
-        return {
-            key: [item.model_dump(mode="json", by_alias=True, exclude_none=True) for item in items]
-            for key, items in self.currencies.items()
-        }
+        """`currencies` as route 7 states them, each item as JSON (`currency_items`)."""
+        return {key: currency_items(items) for key, items in self.currencies.items()}
+
+
+def currency_items(options: Sequence[CurrencyOption]) -> list[dict[str, Any]]:
+    """`options` as route 7 states them, each item as JSON."""
+    return [item.model_dump(mode="json", by_alias=True, exclude_none=True) for item in options]
 
 
 async def read_part_records(

@@ -152,7 +152,9 @@ class SearchStub:
     (such as a 422 `no_family`), or with a 422 `placement_error` where it holds neither.
     `GET /v2/datasets/{id}` answers the dataset with its `definition`, and
     `GET /v2/datasets/{id}/options?role=currency` its `currencies`, every one on one
-    page; another role answers 400 `request_invalid`. An id the stub holds no dataset
+    page, and `role=base_year&currency=` one item per year of that currency's constant
+    `base_years`, each with the edit `{base, set: {unit}}` stating it; another role, or a
+    currency it does not list, answers 400 `request_invalid`. An id the stub holds no dataset
     under is refused with the contract's 404 `dataset_unknown` on every route.
 
     `answer` replaces the describe of a dataset id with a whole answer, and `refuse`
@@ -213,7 +215,8 @@ class SearchStub:
         path = request.url.path
         if request.method == "GET" and path.endswith("/options"):
             dataset_id = path.removeprefix(f"{DATASETS_PATH}/").removesuffix("/options")
-            return self._options(dataset_id, request.url.params.get("role"))
+            params = request.url.params
+            return self._options(dataset_id, params.get("role"), params.get("currency"))
         if request.method == "GET" and path.startswith(f"{DATASETS_PATH}/"):
             return self._stored(path.removeprefix(f"{DATASETS_PATH}/"))
         assert request.method == "POST", request
@@ -243,16 +246,60 @@ class SearchStub:
             200, json={"id": held.id, "kind": "base", "definition": dict(held.definition)}
         )
 
-    def _options(self, dataset_id: str, role: str | None) -> httpx2.Response:
+    def _options(self, dataset_id: str, role: str | None, currency: str | None) -> httpx2.Response:
         self.options.append((dataset_id, role))
         if (refused := self._refused(dataset_id)) is not None:
             return refused
-        if role != "currency":
+        currencies = self.datasets[dataset_id].currencies
+        if role == "currency":
+            return httpx2.Response(200, json={"items": [dict(item) for item in currencies]})
+        if role == "base_year":
+            return self._base_years(dataset_id, currencies, currency)
+        return _problem_response(
+            problem(400, "request_invalid", "fix", "The stub lists role=currency and base_year.")
+        )
+
+    @staticmethod
+    def _base_years(
+        dataset_id: str, currencies: Iterable[Mapping[str, Any]], currency: str | None
+    ) -> httpx2.Response:
+        """Route 7's `role=base_year` items for `currency`: one per year of its constant
+        `base_years`, each with the edit stating constant prices at that year."""
+        held = next((item for item in currencies if item.get("id") == currency), None)
+        if held is None:
             return _problem_response(
-                problem(400, "request_invalid", "fix", "The stub lists role=currency only.")
+                problem(
+                    400,
+                    "request_invalid",
+                    "fix",
+                    f"This dataset does not convert to {currency}.",
+                    pointer="/currency",
+                )
             )
+        years = (held.get("constant") or {}).get("base_years") or {}
+        span = range(years["from"], years["to"] + 1) if years else range(0)
         return httpx2.Response(
-            200, json={"items": [dict(item) for item in self.datasets[dataset_id].currencies]}
+            200,
+            json={
+                "items": [
+                    {
+                        "id": str(year),
+                        "label": str(year),
+                        "active": False,
+                        "edit": {
+                            "base": dataset_id,
+                            "set": {
+                                "unit": {
+                                    "currency": currency,
+                                    "prices": "constant",
+                                    "base_year": year,
+                                }
+                            },
+                        },
+                    }
+                    for year in span
+                ]
+            },
         )
 
     def _refused(self, dataset_id: str) -> httpx2.Response | None:

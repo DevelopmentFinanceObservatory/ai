@@ -418,11 +418,36 @@ class LiveApisClient:
                 included, or answered a body outside the contract (`response_invalid`):
                 a page with no `items` list or an item that is no object.
         """
+        return await self._read_options(dataset_id, {"role": "currency"})
+
+    async def read_base_year_options(
+        self, *, dataset_id: str, currency: str
+    ) -> list[dict[str, Any]]:
+        """Each base year a constant-price request for the dataset `dataset_id` in
+        `currency` converts at, read from `/v2` route 7
+        (`GET /v2/datasets/{id}/options?role=base_year&currency=`), every page of it: each
+        item is `{id, label}`, both the year, with `edit`, the route 5 edit stating
+        constant prices in `currency` at that base year, absent where route 5 refuses
+        it, and `active`, true on the base year of the unit in force. An identity
+        version 1 id the id map has answers 308 to its version 2 dataset, which the call
+        follows.
+
+        Raises:
+            LiveApisError: apis refused the call, `request_invalid` for a currency the
+                dataset does not convert to included, or answered a body outside the
+                contract (`response_invalid`).
+        """
+        return await self._read_options(dataset_id, {"role": "base_year", "currency": currency})
+
+    async def _read_options(
+        self, dataset_id: str, query: Mapping[str, str]
+    ) -> list[dict[str, Any]]:
+        """Every item of route 7 for `dataset_id` asked with `query`, page by page."""
         path = _DATASET_OPTIONS_PATH.format(dataset_id=segment(dataset_id))
         items: list[dict[str, Any]] = []
         token: str | None = None
         while True:
-            params: dict[str, Any] = {"role": "currency", "page_size": _OPTIONS_PAGE_SIZE}
+            params: dict[str, Any] = {**query, "page_size": _OPTIONS_PAGE_SIZE}
             if token is not None:
                 params["page_token"] = token
             response = await self._send("GET", path, params=params, follow_redirects=True)

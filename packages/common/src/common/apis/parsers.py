@@ -59,8 +59,8 @@ def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
 
     A `/v2` problem states its `action` (`retry`, `fix` or `stop`) where an earlier
     apis problem states `retryable`, which `parse_problem_json` requires. It is
-    retryable when its action is `retry`, and keeps its `cause` and, on a 422, its
-    `alternatives`.
+    retryable when its action is `retry`, and keeps its `cause`, its `pointer` and, on a
+    422, its `alternatives`.
     """
     try:
         problem = response.json()
@@ -78,6 +78,7 @@ def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
         retryable=action == "retry",
         detail=text(problem.get("detail")),
         cause=text(problem.get("cause")),
+        pointer=text(problem.get("pointer")),
         alternatives=tuple(
             dict(alternative)
             for alternative in (alternatives if isinstance(alternatives, list) else ())

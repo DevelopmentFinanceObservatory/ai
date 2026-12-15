@@ -14,6 +14,7 @@ from harness.turn.slots.units import definitions_on_record, record_imported_defi
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
+    dataset_unknown,
     described_part,
     problem,
     serving_apis,
@@ -80,16 +81,28 @@ async def test_a_version_1_dataset_is_imported_once_a_conversation() -> None:
     ("refusal", "asked", "kept"),
     [
         (problem(422, "no_family", "stop", "No family holds it."), [1, 0], True),
+        (
+            problem(400, "request_invalid", "fix", "Not a definition.", pointer="/import/shape"),
+            [1, 0],
+            True,
+        ),
         (problem(503, "service_unavailable", "retry", "Try again."), [1, 1], False),
+        (dataset_unknown("spec_import"), [1, 1], False),
+        (
+            problem(400, "request_invalid", "fix", "Unknown member.", pointer="/base"),
+            [1, 1],
+            False,
+        ),
     ],
-    ids=["refused-for-good", "retryable"],
+    ids=["refused-for-good", "invalid-definition", "retryable", "unknown-route", "invalid-call"],
 )
 async def test_a_refused_import_is_kept_and_a_retryable_one_asked_again(
     refusal: dict[str, Any], asked: list[int], kept: bool
 ) -> None:
-    """A refusal for good is the import's lasting answer: the record keeps it and no
-    later turn asks again, and the part keys by its spec_id. A retryable one keeps
-    nothing, so the next turn asks again."""
+    """The importer's own refusal of the definition is the import's lasting answer: the
+    record keeps it and no later turn asks again, and the part keys by its spec_id. Any
+    other refusal, retryable or naming the route or the call, as a misconfigured
+    dfo-apis answers, keeps nothing, so the next turn asks again."""
     search = SearchStub(imports={FK_GROSS: refusal})
 
     conversation, counts = await _two_turns(search)

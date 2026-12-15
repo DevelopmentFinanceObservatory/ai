@@ -127,6 +127,7 @@ from ...support.studio.apply_unit import (
     first_turn,
     first_turn_results,
     in_units,
+    usd_currency,
     written_component,
 )
 from ...support.studio.failure_text import classed_sentence
@@ -6128,7 +6129,16 @@ async def _scope_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
     switched_ref = {"spec_id": switched_id, "content_version": "cv_" + "7" * 32}
     # dfo-apis holds the dataset route 5 stores for the sector switch, listing its units.
     base, switched = switch_datasets(scope)
-    search = SearchStub((base, replace(switched, part=in_units(switched.part))))
+    search = SearchStub(
+        (
+            base,
+            replace(
+                switched,
+                part=in_units(switched.part),
+                currencies=(usd_currency(switched.id),),
+            ),
+        )
+    )
     app = build_app(
         search_call("health aid"),
         fetch_call(pin, stat_vars="sum"),

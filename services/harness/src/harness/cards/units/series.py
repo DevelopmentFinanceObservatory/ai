@@ -10,9 +10,11 @@ its spec_id alone, and resolved again only on a `RESOLVE_AGAIN` refusal.
 a card change alike.
 
 The series is a dataset dfo-apis stores for a route 5 edit of the part's dataset
-(`unit_edit`): the ready edit of the unit alternative the part's `/v2` answer lists in
-that unit (`harness.plan.search.alternatives.unit_alternatives`), else
-`{base, set: {unit}}` stating the unit, with a scope's facets set beside it. On the
+(`read_unit_edit`): the ready edit route 7 states for that unit, held on the part's
+block or listed among its currency's base years, else the ready edit of the unit
+alternative the part's `/v2` answer lists in that unit
+(`harness.plan.search.alternatives.unit_alternatives`), else `{base, set: {unit}}`
+stating the unit, with a scope's facets set beside it. On the
 `sibling` route it is the constant reading Search offered beside the part, a dataset
 of its own. data-mcp's `resolve_definition` posts the edit and describes the dataset
 it stores on route 4 (`edited_part`), so the series' spec_id is the one dfo-apis
@@ -31,6 +33,8 @@ from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
+    held_currencies,
+    held_edit,
     offered_unit,
     served_unit,
     unit_offer,
@@ -46,6 +50,7 @@ from harness.pipeline.translation.discovery.pins import (
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.alternatives import answered_part, unit_alternatives
+from harness.plan.search.dataset_definition import read_base_year_edit
 from harness.plan.search.groups import mapping
 from harness.plan.state.plan_slots import scope_unread
 from harness.wire.units import UnitChoice
@@ -176,16 +181,61 @@ def unit_edit(
     """The route 5 edit that stores the dataset of `block`, a part's spec block, in
     `unit`, with `facets`, a scope's facets by axis, bound beside it (`facet_set`).
 
-    It is the ready edit of the unit alternative in `unit` that the `/v2` part `block`
-    keeps lists (`harness.plan.search.alternatives.unit_alternatives`, `offered_unit`),
-    posted as dfo-apis offers it. A part that lists none in `unit`, and a block of the
-    resolve route, take `{base, set: {unit}}`, `base` the block's dataset.
+    It is the ready edit `block`'s held currencies state for `unit`
+    (`harness.cards.units.offer.held_edit`), else the ready edit of the unit alternative
+    in `unit` that the `/v2` part `block` keeps lists
+    (`harness.plan.search.alternatives.unit_alternatives`, `offered_unit`), each posted as
+    dfo-apis offers it. A part that offers neither in `unit`, and a block of the resolve
+    route, take `{base, set: {unit}}`, `base` the block's dataset.
 
     Raises:
         ValueError: If `unit` is not a unit Search states (`unit_request`), or `block`
             names no dataset.
     """
     request = unit_request(unit)
+    return _with_facets(
+        held_edit(block, UnitChoice.model_validate(request)) or _listed_edit(block, request),
+        facets,
+    )
+
+
+async def read_unit_edit(
+    block: Mapping[str, Any],
+    unit: UnitChoice | Mapping[str, Any],
+    *,
+    facets: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """`unit_edit`, with constant prices at a base year other than the one `block`'s held
+    currency completes an unnamed one to read from route 7's base years of that
+    currency (`harness.plan.search.dataset_definition.read_base_year_edit`), one call,
+    posted as dfo-apis lists it. Where `block` holds no such currency or route 7 lists
+    no edit at that year, `unit_edit`'s.
+
+    Raises:
+        ValueError: As `unit_edit` raises it.
+    """
+    request = unit_request(unit)
+    choice = UnitChoice.model_validate(request)
+    held = (held_currencies(block) or {}).get(choice.currency)
+    base = block.get("spec_id")
+    if (
+        held_edit(block, choice) is None
+        and held is not None
+        and choice.base_year is not None
+        and isinstance(base, str)
+        and (edit := await read_base_year_edit(base, choice.currency, choice.base_year))
+    ):
+        return _with_facets(edit, facets)
+    return unit_edit(block, choice, facets=facets)
+
+
+def _listed_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> dict[str, Any]:
+    """The ready edit of the unit alternative in `request` that the `/v2` part `block`
+    keeps lists, else `{base, set: {unit}}`, `base` the block's dataset.
+
+    Raises:
+        ValueError: If neither reads: `block` names no dataset.
+    """
     part = answered_part(block)
     offered = next(
         (
@@ -195,10 +245,17 @@ def unit_edit(
         ),
         None,
     )
+    if offered is not None:
+        return dict(offered)
     base = block.get("spec_id")
-    if offered is None and not isinstance(base, str):
+    if not isinstance(base, str):
         raise ValueError("the part names no dataset")
-    edit = dict(offered) if offered is not None else {"base": base, "set": {"unit": request}}
+    return {"base": base, "set": {"unit": dict(request)}}
+
+
+def _with_facets(edit: Mapping[str, Any], facets: Mapping[str, Any] | None) -> dict[str, Any]:
+    """`edit` with `facets`, a scope's facets by axis, bound beside its unit (`facet_set`)."""
+    edit = dict(edit)
     if bound := facet_set(facets):
         edit_set = dict(mapping(edit.get("set")))
         edit_set["facets"] = {**mapping(edit_set.get("facets")), **bound}
@@ -237,7 +294,7 @@ async def resolve_series(
     fetched over `scope`, a `get_data` scope, and the link that ties it to
     `part` (`Served.link`).
 
-    The series is the dataset route 5 stores for `unit_edit` of `part_block` in
+    The series is the dataset route 5 stores for `read_unit_edit` of `part_block` in
     `unit`, the scope's facets set beside it, or with `sibling` the dataset of that
     constant reading among the part's `resolved.alternative_measures`, with the
     scope's facets set on it where it names any. Its block is the route 4 part
@@ -255,7 +312,7 @@ async def resolve_series(
         edit: dict[str, Any] = {"base": sibling, **({"set": {"facets": bound}} if bound else {})}
     else:
         try:
-            edit = unit_edit(part_block, unit, facets=facets)
+            edit = await read_unit_edit(part_block, unit, facets=facets)
         except ValueError as exc:
             return Refused(f"That unit is not one Search states: {exc}.", retryable=False)
     try:

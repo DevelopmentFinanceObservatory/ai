@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, overload
 
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
+from harness.plan.search.envelope import CURRENCY_OPTIONS_KEY
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.plan_slots import (
     ALIGNED_PIN_WARNINGS_SLOT,
@@ -109,6 +110,9 @@ def standing_block(
     - Only the scope content moves. `holder` keeps the record of the answer
       that served it (`SHOWING_KEYS`, and the warnings its entry holds
       beside the block), and no other block's record moves to it.
+    - The currencies dfo-apis converts the spec_id's dataset to
+      (`CURRENCY_OPTIONS_KEY`) are the dataset's own, so the standing block
+      keeps `holder`'s where it holds none.
     - The axes a block marks as the planner's (`PLANNER_AXES_BLOCK_KEY`) say
       who settled the scope choices it states, so they move with a search's
       or a read's choices. A compile's marks name the axes alignment moved
@@ -123,6 +127,8 @@ def standing_block(
     if best is holder or best is None:
         return best
     record = {key: holder[key] for key in SHOWING_KEYS if holder is not None and key in holder}
+    if holder is not None and CURRENCY_OPTIONS_KEY in holder and CURRENCY_OPTIONS_KEY not in best:
+        record[CURRENCY_OPTIONS_KEY] = holder[CURRENCY_OPTIONS_KEY]
     axes = (marks or {}).get(PLANNER_AXES_BLOCK_KEY)
     return {
         **{

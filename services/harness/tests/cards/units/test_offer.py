@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from harness.cards.units.offer import served_unit, unit_offer, unit_phrase, unit_words, whole_units
 from harness.plan.search.answer import spec_block_view
+from harness.plan.search.envelope import CURRENCY_OPTIONS_KEY
 from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 
 from ...support.cards.v2_units import constant_usd, v2_block
@@ -62,6 +63,116 @@ def test_a_v2_part_offers_the_units_its_unit_axis_lists(
     assert offer is not None
     assert offer.currencies == [offered]
     assert offer.start == UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2022)
+
+
+def _held(
+    code: str,
+    label: str,
+    *,
+    years: tuple[int, int] = (2000, 2023),
+    base_year: int = 2021,
+    roles: tuple[str, ...] = (),
+    current: bool = True,
+) -> dict[str, Any]:
+    """Route 7's `role=currency` item for `code` of the dataset `spec_a`: current prices
+    stored by an edit where `current`, else listed with neither edit nor active, and
+    constant prices over `years`, completing an unnamed base year to `base_year`."""
+    coverage = {"from": 2010, "to": 2022}
+    unit = {"currency": code, "prices": "constant", "base_year": base_year}
+    return {
+        "id": code,
+        "label": label,
+        **({"roles": list(roles)} if roles else {}),
+        "current": {
+            "coverage": coverage,
+            **(
+                {
+                    "edit": {
+                        "base": "spec_a",
+                        "set": {"unit": {"currency": code, "prices": "current"}},
+                    }
+                }
+                if current
+                else {}
+            ),
+        },
+        "constant": {
+            "coverage": coverage,
+            "base_years": {"from": years[0], "to": years[1]},
+            "base_year": base_year,
+            "edit": {"base": "spec_a", "set": {"unit": unit}},
+        },
+    }
+
+
+def _holding(*items: dict[str, Any]) -> dict[str, Any]:
+    """`v2_block`, listing constant 2015 US dollars on its unit axis, holding `items` as
+    the currencies dfo-apis converts its dataset to."""
+    return {**v2_block(constant_usd(2015)), CURRENCY_OPTIONS_KEY: list(items)}
+
+
+def test_a_v2_part_offers_the_currencies_its_block_holds_over_its_unit_axis() -> None:
+    """The held currencies are the offer: each under its noun, constant prices over its
+    base-year range, a currency whose current prices route 5 neither stores nor serves
+    offered at constant prices alone, US dollars then each role's currency as presets,
+    and the start on the base year US dollars complete an unnamed one to. The unit axis,
+    listing constant 2015 US dollars alone, is not read."""
+    block = _holding(
+        _held("EUR", "euros", roles=("provider",), current=False),
+        _held("USD", "US dollars", years=(1990, 2023), base_year=2021),
+        _held("KES", "Kenyan shillings", roles=("recipient",)),
+    )
+
+    offer = unit_offer([block])
+
+    both = [UnitPrices.CURRENT, UnitPrices.CONSTANT]
+    assert offer == UnitOffer(
+        currencies=[
+            UnitCurrency(
+                code="EUR",
+                name="euros",
+                prices=[UnitPrices.CONSTANT],
+                base_year_min=2000,
+                base_year_max=2023,
+            ),
+            UnitCurrency(
+                code="USD", name="US dollars", prices=both, base_year_min=1990, base_year_max=2023
+            ),
+            UnitCurrency(
+                code="KES",
+                name="Kenyan shillings",
+                prices=both,
+                base_year_min=2000,
+                base_year_max=2023,
+            ),
+        ],
+        presets=["USD", "EUR", "KES"],
+        start=UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2021),
+    )
+
+
+@pytest.mark.parametrize(
+    ("other", "shared"),
+    [
+        (_holding(_held("USD", "US dollars", years=(2010, 2020))), (2010, 2020)),
+        (_holding(), None),
+        (v2_block(constant_usd(2015)), (2015, 2015)),
+    ],
+    ids=["held-narrower", "held-none", "unit-axis"],
+)
+def test_parts_holding_currencies_offer_what_every_part_serves(
+    other: dict[str, Any], shared: tuple[int, int] | None
+) -> None:
+    """Held currencies intersect across parts as any others do; a part whose block holds
+    an empty list converts to nothing, so the parts share no offer."""
+    offer = unit_offer([_holding(_held("USD", "US dollars")), other])
+
+    if shared is None:
+        assert offer is None
+        return
+    assert offer is not None
+    ((currency),) = offer.currencies
+    assert (currency.base_year_min, currency.base_year_max) == shared
 
 
 # dfo-apis' recorded answer for health aid to Nigeria, whose part lists its unit
