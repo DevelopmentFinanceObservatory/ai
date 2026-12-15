@@ -162,6 +162,13 @@ class Settings(FrameServiceSettings):
     (`data_mcp.get_data.version_path`) in place of the `/api/datasets` mint. Off,
     every call mints through `/api/datasets` as before.
 
+    `search_reads_v2_answer` (`SEARCH_READS_V2_ANSWER`), off by default, sends the
+    `search` tool's parts to dfo-apis' `POST /v2/search/resolve` and renders the digest
+    from the `/v2` answer (`data_mcp.search.tool`). The answer names `/v2` dataset ids,
+    which only the `/v2` version routes read, so the setting requires
+    `get_data_reads_v2_versions` and Settings construction, and so startup, fails
+    without it. The harness reads a setting of the same name, so one variable moves both.
+
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis shares
     with the website. Every dfo-apis call carries it beside an `ip:<digest>` or
     `user:<digest>` caller the website named, or a harness `conversation:` caller
@@ -215,6 +222,15 @@ class Settings(FrameServiceSettings):
         ),
     )
 
+    search_reads_v2_answer: bool = Field(
+        default=False,
+        description=(
+            "Whether `search` asks dfo-apis' /v2 answer route and renders its digest "
+            "from the /v2 answer in place of the /api/search/resolve envelope. Requires "
+            "`get_data_reads_v2_versions`."
+        ),
+    )
+
     dfo_caller_principal: SecretStr | None = None
 
     _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
@@ -245,6 +261,16 @@ class Settings(FrameServiceSettings):
                 "DFO_SITE_ORIGIN must be set on Cloud Run (K_SERVICE is set): the "
                 "artifact links handed to models would otherwise sit on the dfo-apis "
                 "origin, which refuses callers without an ID token."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _v2_answer_needs_v2_versions(self) -> Self:
+        if self.search_reads_v2_answer and not self.get_data_reads_v2_versions:
+            raise ValueError(
+                "SEARCH_READS_V2_ANSWER is on but GET_DATA_READS_V2_VERSIONS is off: the "
+                "/v2 answer names datasets that only the /v2 version routes read, so "
+                "get_data could not fetch them. Turn both on, or neither."
             )
         return self
 

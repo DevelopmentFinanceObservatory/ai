@@ -81,3 +81,20 @@ def test_default_get_data_deadline_leaves_headroom_under_the_harness_call_timeou
 
     assert 0 < settings.get_data_deadline_s <= 170.0
     assert math.isfinite(settings.get_data_deadline_s)
+
+
+@pytest.mark.parametrize(
+    ("answer", "versions", "starts"),
+    [("true", "false", False), ("true", "true", True), ("false", "false", True)],
+)
+def test_the_v2_answer_starts_only_beside_the_v2_version_reads(
+    monkeypatch: pytest.MonkeyPatch, answer: str, versions: str, starts: bool
+) -> None:
+    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", answer)
+    monkeypatch.setenv("GET_DATA_READS_V2_VERSIONS", versions)
+
+    if starts:
+        assert Settings().search_reads_v2_answer is (answer == "true")
+        return
+    with pytest.raises(ValidationError, match="GET_DATA_READS_V2_VERSIONS is off"):
+        Settings()

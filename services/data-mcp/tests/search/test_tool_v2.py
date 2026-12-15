@@ -1,0 +1,360 @@
+"""The `search` tool with `SEARCH_READS_V2_ANSWER` on: the `/v2` answer route's body, its
+transport and refusals, and the digest it renders from generated `/v2` answers.
+
+`tests/contract-v2/openapi.json` is dfo-apis' packaged `/v2` contract, kept with two-space
+indents; written back with one-space indents it hashes to the `contract_sha256` the
+generated fixtures' manifest names, so the bodies here are validated against the contract
+the fixtures were generated from.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from common.mcp.meta_keys import (
+    SEARCH_ANSWER_META_KEY,
+    SEARCH_CONTEXT_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+)
+from data_mcp.search import answer_route
+from data_mcp.search.answer_route import (
+    ENTITY_MEMBERS,
+    PART_MEMBERS,
+    ROLE_WORDS,
+    SOURCE_MEMBERS,
+    UnstatableArgumentError,
+    argument_pointer_of,
+    to_answer_request,
+)
+from data_mcp.search.digest import render
+from data_mcp.search.digest_v2 import collect_v2
+from data_mcp.search.tool import SearchEntity, SearchPart, SearchSource
+from data_mcp.server import mcp
+from data_mcp.upstream import holder as client_holder
+from fastmcp import Client
+from fastmcp.client.client import CallToolResult
+from jsonschema import Draft202012Validator
+
+from ..support.search_digest import _envelope, _spec
+from ..support.skills_fixtures import list_entry
+from ..support.upstream_client import Handler, _client, _problem_body, text_of
+
+_TESTS = Path(__file__).resolve().parents[1]
+_FIXTURES = _TESTS / "fixtures-v2"
+_CONTRACT = json.loads((_TESTS / "contract-v2" / "openapi.json").read_text())
+_MANIFEST = json.loads((_FIXTURES / "manifest.json").read_text())
+_ANSWER_REQUEST = Draft202012Validator({**_CONTRACT, "$ref": "#/components/schemas/AnswerRequest"})
+_DESCRIPTION = "Core ODA concepts: grant equivalents."
+
+
+def _valid_answer_names() -> list[str]:
+    """One generated answer per shape: answer status, part statuses, and whether it names
+    guides."""
+    by_shape: dict[tuple[Any, ...], str] = {}
+    for row in _MANIFEST["rows"]:
+        if row["status"] != "valid":
+            continue
+        answer = json.loads((_FIXTURES / row["v2"]).read_text())
+        shape = (
+            answer.get("status"),
+            tuple(part["status"] for part in answer["parts"]),
+            bool(answer.get("guides")),
+        )
+        by_shape.setdefault(shape, row["v2"])
+    return sorted(by_shape.values())
+
+
+@pytest.fixture(autouse=True)
+def _reads_v2_answer(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "true")
+    monkeypatch.setenv("GET_DATA_READS_V2_VERSIONS", "true")
+    yield
+
+
+async def _call(
+    handler: Handler, parts: list[dict[str, Any]], *, meta: dict[str, Any] | None = None
+) -> CallToolResult:
+    async with _client(handler) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp) as client:
+            return await client.call_tool(
+                "search", {"parts": parts}, meta=meta, raise_on_error=False
+            )
+
+
+def _answering(answer: dict[str, Any]) -> tuple[list[httpx2.Request], Handler]:
+    """A dfo-apis double: route 4 answers `answer`, the skills list names every guide."""
+    seen: list[httpx2.Request] = []
+    skills = {"skills": [list_entry(skill_id=str(g)) for g in answer.get("guides") or []]}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        if request.url.path == "/v2/search/resolve":
+            return httpx2.Response(200, json=answer)
+        if request.url.path == "/api/skills":
+            return httpx2.Response(200, json=skills)
+        return httpx2.Response(404)
+
+    return seen, handler
+
+
+def test_the_contract_copy_is_the_one_the_fixtures_were_generated_from() -> None:
+    packaged = (json.dumps(_CONTRACT, indent=1) + "\n").encode()
+    assert hashlib.sha256(packaged).hexdigest() == _MANIFEST["contract_sha256"]
+
+
+@pytest.mark.parametrize("name", _valid_answer_names())
+async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answer(
+    name: str,
+) -> None:
+    answer = json.loads((_FIXTURES / name).read_text())
+    seen, handler = _answering(answer)
+    parts = [
+        {
+            "variable": "aid",
+            "entities": [{"text": "Kenya", "role": "to"}, {"text": "France", "role": "donor"}],
+            "time": "since 2010",
+        }
+    ]
+
+    result = await _call(handler, parts)
+
+    posts = [r for r in seen if r.url.path == "/v2/search/resolve"]
+    assert len(posts) == 1
+    body = json.loads(posts[0].content)
+    assert list(_ANSWER_REQUEST.iter_errors(body)) == []
+    assert body == {
+        "parts": [
+            {
+                "text": "aid",
+                "entities": [
+                    {"text": "Kenya", "role": "recipient"},
+                    {"text": "France", "role": "provider"},
+                ],
+                "time": "since 2010",
+            }
+        ]
+    }
+    assert posts[0].headers["accept"] == "application/json"
+    assert not any(r.url.path == "/api/search/resolve" for r in seen)
+    assert result.is_error is False
+    descriptions = {str(g): _DESCRIPTION for g in answer.get("guides") or []}
+    assert text_of(result) == render(collect_v2(answer, skill_descriptions=descriptions))
+    assert result.meta is not None
+    assert result.meta[SEARCH_ANSWER_META_KEY] == answer
+    assert SEARCH_ENVELOPE_META_KEY not in result.meta
+    assert result.structured_content is not None
+    assert [p["status"] for p in result.structured_content["parts"]] == [
+        p["status"] for p in answer["parts"]
+    ]
+    if answer.get("guides"):
+        assert f"- {answer['guides'][0]}: {_DESCRIPTION}" in text_of(result)
+    else:
+        assert not any(r.url.path == "/api/skills" for r in seen)
+
+
+async def test_the_digest_lists_guides_without_descriptions_when_the_skills_list_fails() -> None:
+    answer = json.loads((_FIXTURES / _valid_answer_names()[0]).read_text())
+    answer["guides"] = ["oda-concepts"]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/v2/search/resolve":
+            return httpx2.Response(200, json=answer)
+        return httpx2.Response(
+            404, content=_problem_body(code="not_found", retryable=False), headers={}
+        )
+
+    result = await _call(handler, [{"variable": "aid"}])
+
+    assert result.is_error is False
+    assert "- oda-concepts\n" in text_of(result) + "\n"
+
+
+_EVERY_FIELD = SearchPart(
+    variable="debt service",
+    entities=[
+        SearchEntity(text="Congo", role="lender", name="Republic of the Congo"),
+        SearchEntity(text="Kenya", role="Borrower", dcid="country/KEN"),
+        SearchEntity(text="Africa", members=True),
+    ],
+    time="2015 to 2020",
+    unit="constant 2015 US dollars",
+    open_roles=["creditor"],
+    sources=[
+        SearchSource(text="IDS", ref="dc/s/WorldBankIDS"),
+        SearchSource(text="CRS", exclude=True),
+    ],
+    source_code="DT.TDS.DEGG.CD",
+    separate=True,
+)
+
+
+def test_every_search_part_field_reaches_its_v2_member() -> None:
+    body = to_answer_request([_EVERY_FIELD, SearchPart(variable="aid")])
+
+    assert list(_ANSWER_REQUEST.iter_errors(body)) == []
+    assert body == {
+        "parts": [
+            {
+                "text": "debt service",
+                "entities": [
+                    {"text": "Congo", "role": "creditor", "name": "Republic of the Congo"},
+                    {"text": "Kenya", "role": "debtor", "node": "country/KEN"},
+                    {"text": "Africa", "members": True},
+                ],
+                "time": "2015 to 2020",
+                "unit": "constant 2015 US dollars",
+                "open_roles": ["creditor"],
+                "sources": [
+                    {"text": "IDS", "node": "dc/s/WorldBankIDS"},
+                    {"text": "CRS", "exclude": True},
+                ],
+                "code": "DT.TDS.DEGG.CD",
+                "separate": True,
+            },
+            {"text": "aid"},
+        ]
+    }
+
+
+def test_every_tool_field_has_a_member_table_row() -> None:
+    assert set(SearchPart.model_fields) == set(PART_MEMBERS)
+    assert set(SearchEntity.model_fields) == set(ENTITY_MEMBERS)
+    assert set(SearchSource.model_fields) == set(SOURCE_MEMBERS)
+
+
+@pytest.mark.parametrize("word", sorted(ROLE_WORDS))
+def test_every_role_word_states_a_contract_role(word: str) -> None:
+    body = to_answer_request(
+        [SearchPart(variable="aid", entities=[SearchEntity(text="Kenya", role=word)])]
+    )
+
+    assert list(_ANSWER_REQUEST.iter_errors(body)) == []
+
+
+def test_a_field_with_no_member_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(answer_route, "PART_MEMBERS", {"variable": "text"})
+
+    with pytest.raises(UnstatableArgumentError) as refused:
+        to_answer_request([SearchPart(variable="aid", time="2020")])
+
+    assert refused.value.pointer == "/parts/0/time"
+
+
+async def test_a_role_word_with_no_v2_role_refuses_before_any_call() -> None:
+    seen, handler = _answering({"parts": []})
+
+    result = await _call(
+        handler,
+        [{"variable": "aid"}, {"variable": "aid", "entities": [{"text": "Kenya", "role": "via"}]}],
+    )
+
+    assert seen == []
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "request_invalid"
+    assert "/parts/1/entities/0/role" in json.dumps(result.structured_content)
+
+
+async def test_a_conversation_context_is_dropped_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    answer = json.loads((_FIXTURES / _valid_answer_names()[0]).read_text())
+    seen, handler = _answering(answer)
+
+    result = await _call(
+        handler,
+        [{"variable": "aid"}],
+        meta={SEARCH_CONTEXT_META_KEY: {"user_message": "aid to Kenya"}},
+    )
+
+    assert result.is_error is False
+    body = json.loads(next(r for r in seen if r.url.path == "/v2/search/resolve").content)
+    assert body == {"parts": [{"text": "aid"}]}
+    assert "search context dropped" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "action", "retryable", "extra"),
+    [
+        (400, "request_invalid", "fix", False, {"pointer": "/parts/0/code"}),
+        (429, "rate_limited", "retry", True, {"retry_after": 7}),
+        (503, "upstream_unavailable", "retry", True, {}),
+        (503, "model_unavailable", "retry", True, {}),
+        (403, "forbidden", "stop", False, {}),
+    ],
+)
+async def test_a_problem_refuses_as_the_v1_path_refuses_the_same_code(
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    code: str,
+    action: str,
+    retryable: bool,
+    extra: dict[str, Any],
+) -> None:
+    v2_problem = {"code": code, "action": action, "status": status, "detail": "because", **extra}
+    v1_extra = {**extra}
+    if "pointer" in v1_extra:
+        v1_extra["pointer"] = "/input/parts/0/source_code"
+    if "retry_after" in v1_extra:
+        v1_extra["retry_after_s"] = v1_extra.pop("retry_after")
+
+    def v2(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status, json=v2_problem)
+
+    def v1(_request: httpx2.Request) -> httpx2.Response:
+        body = _problem_body(code=code, retryable=retryable, **v1_extra)
+        return httpx2.Response(status, content=body)
+
+    v2_result = await _call(v2, [{"variable": "aid", "source_code": "X"}])
+    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "false")
+    v1_result = await _call(v1, [{"variable": "aid", "source_code": "X"}])
+
+    assert v2_result.is_error is v1_result.is_error is True
+    left, right = v2_result.structured_content, v1_result.structured_content
+    assert left is not None
+    assert right is not None
+    kept = ("code", "retry_mode", "upstream_code", "retry_after_s")
+    assert {k: left.get(k) for k in kept} == {k: right.get(k) for k in kept}
+    if "pointer" in extra:
+        assert "/parts/0/source_code" in json.dumps(left)
+
+
+@pytest.mark.parametrize(
+    ("pointer", "argument"),
+    [
+        ("/parts/0/text", "/parts/0/variable"),
+        ("/parts/2/code", "/parts/2/source_code"),
+        ("/parts/0/entities/1/node", "/parts/0/entities/1/dcid"),
+        ("/parts/0/sources/0/node", "/parts/0/sources/0/ref"),
+        ("/parts/0/entities/1/role", "/parts/0/entities/1/role"),
+        ("/question", "/question"),
+    ],
+)
+def test_a_body_pointer_names_the_tool_argument(pointer: str, argument: str) -> None:
+    assert argument_pointer_of(pointer) == argument
+
+
+async def test_with_the_setting_off_the_tool_asks_the_v1_door(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "false")
+    seen: list[httpx2.Request] = []
+    envelope = _envelope("definite", spec=_spec())
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, json=envelope)
+
+    result = await _call(handler, [{"variable": "aid"}])
+
+    assert [r.url.path for r in seen] == ["/api/search/resolve"]
+    assert result.meta is not None
+    assert SEARCH_ENVELOPE_META_KEY in result.meta
+    assert SEARCH_ANSWER_META_KEY not in result.meta

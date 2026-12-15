@@ -11,7 +11,10 @@ result puts the digest in `content`, a small model-facing answer in
 in the request's `_meta`, which a parsed request carries to Search when
 `Settings.search_sends_conversation_context` is on. Rendering the digest and
 the answer lives in `data_mcp.search.digest`; the shared upstream client lives in
-`data_mcp.upstream.holder`.
+`data_mcp.upstream.holder`. With `Settings.search_reads_v2_answer` on, the parts go
+to dfo-apis' `/v2` answer route instead (`data_mcp.search.answer_route`), and the
+result carries the `/v2` answer in `_meta` under `SEARCH_ANSWER_META_KEY` in place of
+the envelope.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.definitions.writes import put_definitions, stored_definition
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
+from data_mcp.search import answer_route
 from data_mcp.search.answer import render_answer, withheld_warning_codes
 from data_mcp.search.digest import render_digest
 from data_mcp.search.scope import MAX_USER_MESSAGE_CHARS, ScopeEntry
@@ -649,6 +653,8 @@ async def search(
         each part's status and spec_ids, and the skill ids, for hosts that
         read it.
     """
+    if settings().search_reads_v2_answer:
+        return await _search_v2(parts)
     sent = _request_context()
     if sent is not None and not settings().search_sends_conversation_context:
         logger.debug("search context dropped: search_sends_conversation_context is off")
@@ -681,3 +687,26 @@ async def search(
         meta={SEARCH_ENVELOPE_META_KEY: envelope},
         is_error=False,
     )
+
+
+async def _search_v2(parts: Sequence[SearchPart]) -> ToolResult:
+    """`search` through dfo-apis' `/v2` answer route (`data_mcp.search.answer_route`)."""
+    try:
+        body = answer_route.to_answer_request(parts)
+    except answer_route.UnstatableArgumentError as exc:
+        return to_tool_result(
+            ToolRefusal.request_invalid(tool="search", pointer=exc.pointer, detail=str(exc))
+        )
+    answer_route.drop_context(_request_context())
+    answer = await answer_route.ask_answer(body, budget_s=SEARCH_CALL_BUDGET_S)
+    if isinstance(answer, ToolResult):
+        return answer
+    descriptions = await answer_route.skill_descriptions(answer)
+    try:
+        return answer_route.answer_result(answer, descriptions=descriptions)
+    except (AttributeError, KeyError, TypeError) as exc:
+        return to_tool_result(
+            ToolRefusal.upstream_response_unusable(
+                detail=shape_mismatch_detail("search answer", exc)
+            )
+        )

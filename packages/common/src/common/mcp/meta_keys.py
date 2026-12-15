@@ -37,6 +37,10 @@ class Audience(StrEnum):
 # (`data_mcp.search.result`). The public parent renders its digest again from it.
 SEARCH_ENVELOPE_META_KEY = "org.one.dfo/search_envelope"
 
+# `search`'s `/v2` answer, in place of the envelope when the tool reads the `/v2` answer
+# route (`data_mcp.search.result`).
+SEARCH_ANSWER_META_KEY = "org.one.dfo/search_answer"
+
 # The conversation a caller searches in (`data_mcp.search.tool.SearchContext`), sent on
 # the request.
 SEARCH_CONTEXT_META_KEY = "org.one.dfo/search_context"
@@ -122,6 +126,7 @@ DIGEST_LIST_LINES_META_KEY = "org.one.dfo/digest_list_lines"
 DECLARED: Mapping[str, Audience] = MappingProxyType(
     {
         SEARCH_ENVELOPE_META_KEY: Audience.HARNESS,
+        SEARCH_ANSWER_META_KEY: Audience.HARNESS,
         SEARCH_CONTEXT_META_KEY: Audience.REQUEST,
         MINT_ADMISSION_META_KEY: Audience.REQUEST,
         RESOLVED_PAYLOAD_META_KEY: Audience.HARNESS,

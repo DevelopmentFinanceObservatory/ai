@@ -291,6 +291,7 @@ Settings load from environment variables using `data_mcp.settings.Settings`.
 | `EXTERNAL_MINT_CONCURRENCY`          | `1`                     | Mint slots one process holds for outside callers under `EXTERNAL_CALL_BUDGET` |
 | `EXTERNAL_MINT_WAITERS`              | `4`                     | Outside calls one process lets wait on a mint at once, queued or joining      |
 | `GET_DATA_READS_V2_VERSIONS`         | `false`                 | Read a plain `get_data` call's dataset through the `/v2` version routes       |
+| `SEARCH_READS_V2_ANSWER`             | `false`                 | Answer `search` through `/v2`; requires `GET_DATA_READS_V2_VERSIONS`          |
 | `DFO_SITE_ORIGIN`                    | `None`                  | Public site origin for artifact and export links; required on Cloud Run       |
 | `DFO_CALLER_PRINCIPAL`               | `None`                  | Secret sent beside an `ip:`, `user:` or `conversation:` caller to dfo-apis    |
 | `PORT`                               | `8080`                  | Port for the streamable HTTP transport                                        |

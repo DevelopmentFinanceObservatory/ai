@@ -1,0 +1,404 @@
+"""`search` through dfo-apis' `/v2` answer route (`POST /v2/search/resolve`).
+
+With `Settings.search_reads_v2_answer` on, `data_mcp.search.tool.search` sends its parts
+here in place of the `/api/search/resolve` parsed door. `to_answer_request` writes the
+route's `parts` body, one v2 part per `SearchPart`, member by member (`PART_MEMBERS`,
+`ENTITY_MEMBERS`, `SOURCE_MEMBERS`). An entity's role word becomes the route's role
+(`ROLE_WORDS`); a word outside that table has no v2 role, so the call refuses
+`request_invalid` at that row's `role` before anything is sent. The conversation context
+(`SearchContext`) has no v2 member: a call that carries one logs the drop and marks its
+span, and asks with the parts alone.
+
+`ask_answer` posts the body for the buffered JSON answer, with the upstream client's
+auth, timeouts and retries. A `/v2` problem is read off its body and refused as
+`from_upstream_error` refuses a v1 problem of the same code, its `pointer` rebased onto
+the tool's own arguments (`argument_pointer_of`).
+
+`answer_result` renders the answer with `data_mcp.search.digest_v2.collect_v2` and the
+digest's own `render`. Guide descriptions come from the Skills API list route, which does
+not depend on the answer. dfo-apis writes a definition row for every dataset id the
+answer names, so nothing is registered in data-mcp's definition store, and `get_data`
+reads those ids through the `/v2` version routes (`Settings.get_data_reads_v2_versions`).
+
+One digest line reads differently from the v1 path. The coverage line prints the served
+years ("data for 2000 to 2023") only where the answer states a `year_unavailable`
+departure about the years, which dfo-apis states only for a bound the ask names. An ask
+that names no years, or an open range, therefore prints no years, where the v1 digest
+printed them beside an open or `latest` ask.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
+
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from common.mcp.refusal import unparsed_detail
+from common.service.call_limit import CallDeadline
+from fastmcp.tools import ToolResult
+from opentelemetry import trace
+
+from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
+from data_mcp.search.answer import CANDIDATE_CAP, NEAREST_REAL_CAP
+from data_mcp.search.digest import render
+from data_mcp.search.digest_v2 import collect_v2
+from data_mcp.skills.client import SkillReadRefused, fetch_skill_list
+from data_mcp.upstream.errors import UpstreamError, UpstreamTransportError
+from data_mcp.upstream.holder import get_client
+
+if TYPE_CHECKING:
+    from pydantic import BaseModel
+
+    from data_mcp.search.tool import SearchEntity, SearchPart, SearchSource
+
+logger = logging.getLogger(__name__)
+
+ANSWER_ROUTE = "/v2/search/resolve"
+
+PART_MEMBERS: Mapping[str, str] = {
+    "variable": "text",
+    "entities": "entities",
+    "time": "time",
+    "unit": "unit",
+    "open_roles": "open_roles",
+    "sources": "sources",
+    "source_code": "code",
+    "separate": "separate",
+}
+"""Every `SearchPart` field and the v2 part member that carries it."""
+
+ENTITY_MEMBERS: Mapping[str, str] = {
+    "text": "text",
+    "role": "role",
+    "members": "members",
+    "name": "name",
+    "dcid": "node",
+}
+"""Every `SearchEntity` field and the v2 entity row member that carries it."""
+
+SOURCE_MEMBERS: Mapping[str, str] = {"text": "text", "ref": "node", "exclude": "exclude"}
+"""Every `SearchSource` field and the v2 source row member that carries it."""
+
+ROLE_WORDS: Mapping[str, str] = {
+    **dict.fromkeys(
+        (
+            "from",
+            "origin",
+            "donor",
+            "provider",
+            "funder",
+            "source",
+            "exporter",
+            "financingprovider",
+            "financingextender",
+        ),
+        "provider",
+    ),
+    **dict.fromkeys(
+        (
+            "to",
+            "recipient",
+            "beneficiary",
+            "destination",
+            "importer",
+            "target",
+            "financingrecipient",
+        ),
+        "recipient",
+    ),
+    "creditor": "creditor",
+    "lender": "creditor",
+    "debtor": "debtor",
+    "borrower": "debtor",
+}
+"""The role words of dfo-apis' parsed door (`ROLE_TEXT_AXES` there), casefolded, and the v2
+role each states: a debt party as itself, any other word as its flow side."""
+
+# The tool argument each v2 part member is written from, the inverse of the tables above.
+_ARGUMENT_OF_PART_MEMBER = {member: field for field, member in PART_MEMBERS.items()}
+_ARGUMENT_OF_ROW_MEMBER = {
+    "entities": {member: field for field, member in ENTITY_MEMBERS.items()},
+    "sources": {member: field for field, member in SOURCE_MEMBERS.items()},
+}
+
+# A `/v2` problem's `action`: retry the same request, fix it, or stop.
+_ACTIONS = frozenset({"retry", "fix", "stop"})
+# The members of a `/v2` problem `UpstreamError` names itself; the rest are extensions.
+_NAMED_MEMBERS = frozenset(
+    {"type", "status", "code", "title", "detail", "action", "retry_after", "trace_id"}
+)
+
+
+class UnstatableArgumentError(ValueError):
+    """A `search` argument the `/v2` answer route has no member for."""
+
+    def __init__(self, detail: str, *, pointer: str) -> None:
+        super().__init__(detail)
+        self.pointer = pointer
+
+
+def to_answer_request(parts: Sequence[SearchPart]) -> dict[str, Any]:
+    """The route's `parts` body for `parts`, member by member (`PART_MEMBERS`).
+
+    Raises:
+        UnstatableArgumentError: a field holds a value no v2 member states, such as a role word
+            outside `ROLE_WORDS`.
+    """
+    return {"parts": [_part(part, index) for index, part in enumerate(parts)]}
+
+
+def _part(part: SearchPart, index: int) -> dict[str, Any]:
+    body: dict[str, Any] = {"text": part.variable}
+    if part.entities is not None:
+        body["entities"] = [
+            _entity(entity, f"/parts/{index}/entities/{row}")
+            for row, entity in enumerate(part.entities)
+        ]
+    if part.time is not None:
+        body["time"] = part.time
+    if part.unit is not None:
+        body["unit"] = part.unit
+    if part.open_roles is not None:
+        body["open_roles"] = list(part.open_roles)
+    if part.sources is not None:
+        body["sources"] = [
+            _source(source, f"/parts/{index}/sources/{row}")
+            for row, source in enumerate(part.sources)
+        ]
+    if part.source_code is not None:
+        body["code"] = part.source_code
+    if part.separate:
+        body["separate"] = True
+    _check_every_field_stated(part, PART_MEMBERS, pointer=f"/parts/{index}")
+    return body
+
+
+def _entity(entity: SearchEntity, pointer: str) -> dict[str, Any]:
+    row: dict[str, Any] = {"text": entity.text}
+    if entity.role is not None:
+        role = ROLE_WORDS.get(entity.role.casefold())
+        if role is None:
+            raise UnstatableArgumentError(
+                f"the role {entity.role!r} is not one of the role words search reads: "
+                + ", ".join(sorted(ROLE_WORDS)),
+                pointer=f"{pointer}/role",
+            )
+        row["role"] = role
+    if entity.members:
+        row["members"] = True
+    if entity.name is not None:
+        row["name"] = entity.name
+    if entity.dcid is not None:
+        row["node"] = entity.dcid
+    _check_every_field_stated(entity, ENTITY_MEMBERS, pointer=pointer)
+    return row
+
+
+def _source(source: SearchSource, pointer: str) -> dict[str, Any]:
+    row: dict[str, Any] = {"text": source.text}
+    if source.ref is not None:
+        row["node"] = source.ref
+    if source.exclude:
+        row["exclude"] = True
+    _check_every_field_stated(source, SOURCE_MEMBERS, pointer=pointer)
+    return row
+
+
+def _check_every_field_stated(
+    model: BaseModel, members: Mapping[str, str], *, pointer: str
+) -> None:
+    """Refuse a field the member table does not carry, so a field added to the tool's
+    input reaches the route or refuses, and is never dropped."""
+    for field in type(model).model_fields:
+        if field not in members and getattr(model, field) is not None:
+            raise UnstatableArgumentError(
+                f"{field} has no member on dfo-apis' /v2 answer route",
+                pointer=f"{pointer}/{field}",
+            )
+
+
+def drop_context(context: object) -> None:
+    """Log and mark the span for a call whose conversation context the route cannot state."""
+    if context is None:
+        return
+    logger.warning(
+        "search context dropped: the /v2 answer route has no member for the user's "
+        "message or carried scope entries"
+    )
+    trace.get_current_span().set_attribute("dfo.search.context_dropped", True)
+
+
+async def ask_answer(
+    body: Mapping[str, Any], *, budget_s: float, read_timeout_s: float | None = None
+) -> dict[str, Any] | ToolResult:
+    """POST `body` to the answer route for the buffered JSON answer, or the refusal
+    `ToolResult` the tool returns in its place."""
+    try:
+        response = await get_client().request(
+            "POST",
+            ANSWER_ROUTE,
+            route=ANSWER_ROUTE,
+            json=body,
+            headers={"Accept": "application/json"},
+            timeout=read_timeout_s,
+            deadline=CallDeadline.after(budget_s),
+        )
+    except UpstreamError as exc:
+        return to_tool_result(refusal_for_error(exc))
+    try:
+        answer = response.json()
+    except ValueError as exc:
+        return to_tool_result(
+            ToolRefusal.upstream_response_unusable(detail=unparsed_detail("search answer", exc))
+        )
+    if not isinstance(answer, dict) or not isinstance(answer.get("parts"), list):
+        return to_tool_result(
+            ToolRefusal.upstream_response_unusable(
+                detail="the search answer is not an object with a list of parts"
+            )
+        )
+    return answer
+
+
+def refusal_for_error(exc: UpstreamError) -> ToolRefusal:
+    """`search`'s refusal of a failed answer call: a `/v2` problem refused as a v1 problem
+    of the same code, any other failure as `from_upstream_error` refuses it."""
+    problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
+    if problem is None:
+        return from_upstream_error(exc, tool="search")
+    extensions = {k: v for k, v in problem.items() if k not in _NAMED_MEMBERS}
+    if isinstance(pointer := extensions.get("pointer"), str):
+        extensions["pointer"] = argument_pointer_of(pointer)
+    retry_after = problem.get("retry_after")
+    detail, trace_id = problem.get("detail"), problem.get("trace_id")
+    relayed = UpstreamError(
+        status=exc.status,
+        code=problem["code"],
+        title=problem.get("title") if isinstance(problem.get("title"), str) else None,
+        detail=detail if isinstance(detail, str) else None,
+        retryable=problem["action"] == "retry",
+        trace_id=trace_id if isinstance(trace_id, str) else exc.trace_id,
+        capability_version=exc.capability_version,
+        body=exc.body,
+        extensions=extensions,
+        retry_after_s=float(retry_after)
+        if isinstance(retry_after, int | float) and not isinstance(retry_after, bool)
+        else exc.retry_after_s,
+    )
+    return from_upstream_error(relayed, tool="search")
+
+
+def _problem_of(exc: UpstreamError) -> dict[str, Any] | None:
+    """The `/v2` problem `exc` answered: a JSON object with a string `code` and an
+    `action`. `UpstreamClient` parses only problems that carry `retryable`, which a `/v2`
+    problem has no member for, so it leaves this one's `code` unset."""
+    try:
+        problem = json.loads(exc.body)
+    except ValueError:
+        return None
+    if not isinstance(problem, dict) or not isinstance(problem.get("code"), str):
+        return None
+    return problem if problem.get("action") in _ACTIONS else None
+
+
+def argument_pointer_of(pointer: str) -> str:
+    """A pointer into the route's body as a pointer into `search`'s arguments:
+    `/parts/0/code` is `/parts/0/source_code`, `/parts/0/entities/1/node` is
+    `/parts/0/entities/1/dcid`. A pointer outside the parts is kept as it is."""
+    steps = pointer.split("/")
+    if len(steps) < 4 or steps[1] != "parts":
+        return pointer
+    member = steps[3]
+    steps[3] = _ARGUMENT_OF_PART_MEMBER.get(member, member)
+    rows = _ARGUMENT_OF_ROW_MEMBER.get(member)
+    if rows is not None and len(steps) >= 6:
+        steps[5] = rows.get(steps[5], steps[5])
+    return "/".join(steps)
+
+
+async def skill_descriptions(answer: Mapping[str, Any]) -> dict[str, str]:
+    """Each guide the answer names mapped to its description, from the Skills API list
+    route. Empty when the answer names none or the list cannot be read, which leaves the
+    digest's skill lines without descriptions."""
+    if not answer.get("guides"):
+        return {}
+    try:
+        catalogue = await fetch_skill_list()
+    except SkillReadRefused as refused:
+        logger.warning(
+            "search: the Skills API list read failed, so the skills show no descriptions: %s",
+            refused.refusal.message,
+        )
+        return {}
+    return {
+        skill.id: skill.description
+        for skill in catalogue.value.skills
+        if skill.description is not None
+    }
+
+
+def answer_result(answer: Mapping[str, Any], *, descriptions: Mapping[str, str]) -> ToolResult:
+    """The tool's result for `answer`: the digest in `content`, the small answer in
+    `structuredContent` (`structured_answer`), and the answer in `_meta`."""
+    content = render(collect_v2(answer, skill_descriptions=descriptions))
+    return ToolResult(
+        content=content,
+        structured_content=structured_answer(answer),
+        meta={SEARCH_ANSWER_META_KEY: dict(answer)},
+        is_error=False,
+    )
+
+
+def structured_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
+    """The small model-facing answer: the answer's `status`, per part its `label` (its
+    `question`), `status`, the datasets a model can pass to `get_data` under the digest's
+    caps, each with its sentence as `label`, its departures' `code` and `text`, and its
+    warnings' `code` and `message`; then the guide ids as `skills`, and the answer's own
+    warnings."""
+    structured: dict[str, Any] = {
+        "status": answer.get("status"),
+        "parts": [_structured_part(part) for part in answer.get("parts") or []],
+    }
+    if guides := answer.get("guides"):
+        structured["skills"] = [str(guide) for guide in guides]
+    if warnings := answer.get("warnings"):
+        structured["warnings"] = [_structured_warning(w) for w in warnings]
+    return structured
+
+
+def _structured_part(part: Mapping[str, Any]) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "label": part.get("question"),
+        "status": part.get("status"),
+        "specs": [
+            {"spec_id": (offered.get("dataset") or {}).get("id"), "label": offered.get("sentence")}
+            for offered in _offered(part)
+        ],
+    }
+    if departures := part.get("departures"):
+        entry["departures"] = [
+            {"code": d.get("code"), "text": d.get("detail")} for d in departures if d.get("code")
+        ]
+    if warnings := part.get("warnings"):
+        entry["warnings"] = [_structured_warning(w) for w in warnings]
+    return entry
+
+
+def _offered(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """What the digest offers for `part`, in its order and under its caps: a definite
+    part itself, the candidates, or a no-data part's nearest alternatives."""
+    status = part.get("status")
+    if status == "definite":
+        return [part] if part.get("dataset") else []
+    if status == "candidates":
+        return list(part.get("candidates") or [])[:CANDIDATE_CAP]
+    if status == "no_data":
+        nearest = [a for a in part.get("alternatives") or [] if a.get("relation") == "nearest"]
+        return nearest[:NEAREST_REAL_CAP]
+    return []
+
+
+def _structured_warning(warning: Mapping[str, Any]) -> dict[str, Any]:
+    return {"code": warning.get("code"), "message": warning.get("detail")}

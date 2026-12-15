@@ -15,6 +15,11 @@ reads both. Comparators:
 - `text`: the same strings, as a set or joined.
 - `map`: each v1 value has a key in the row's map and one of its v2 values is at the path,
   or nothing is for `-`.
+
+`ai_digest_keys` mirrors `offered_sets(v1, v2)["ai_digest"]` there: per part, the things the
+digest offers, keyed by kind and id or code. `digest_keys` reads the same kinds from the
+digest's own entries (`data_mcp.search.digest.DigestEntries`), for the kinds those entries
+hold.
 """
 
 from __future__ import annotations
@@ -23,6 +28,8 @@ import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Literal
+
+from data_mcp.search.digest import CandidatesEntry, DefiniteEntry, DigestEntries, NoDataEntry
 
 Outcome = Literal["equal", "different", "not_evidenced"]
 
@@ -266,3 +273,116 @@ def v1_holds(row: Mapping[str, str], v1: Mapping[str, Any]) -> bool:
     return any(
         value not in _EMPTY for path in envelope_paths(row) for _, _, value in walk(v1, path)
     )
+
+
+# ---------------------------------------------------------------- offered sets
+
+Key = tuple[str, str]
+
+
+def _spec_id(spec: Any) -> str | None:
+    if not isinstance(spec, Mapping):
+        return None
+    definition = spec.get("definition") or {}
+    return spec.get("spec_id") or spec.get("id") or definition.get("spec_id")
+
+
+def _v1_digest(part: Mapping[str, Any]) -> list[Key]:
+    res = ((part.get("spec") or {}).get("resolved")) or {}
+    nd = part.get("no_data") or {}
+    measure = [("measure", _spec_id(m)) for m in res.get("alternative_measures") or []][:3]
+    related = [("related", _spec_id(m)) for m in res.get("related_measures") or []][:5]
+    unsupported = part.get("unsupported") or {}
+    callout: list[Key] = []
+    if code := nd.get("reason") or nd.get("category") or unsupported.get("code"):
+        callout.append(("refusal", code))
+    callout += [("nearest", _spec_id(n)) for n in nd.get("nearest_real") or []][:3]
+    if alternate := nd.get("alternate_match"):
+        callout.append(("alternate", _spec_id(alternate)))
+    assumptions = {("assumption", a.get("kind")) for a in part.get("assumptions") or []}
+    departures = {("departure", d.get("code")) for d in part.get("departures") or []}
+    candidates = [
+        ("candidate", _spec_id(s)) for s in (part.get("candidates") or {}).get("specs") or []
+    ]
+    datasets = [("dataset", _spec_id(part.get("spec")))] if part.get("spec") else []
+    actives = [
+        ("scope", f"{c.get('axis')}:{o.get('label')}")
+        for c in (res.get("scope_choices") or {}).get("choices") or []
+        for o in c.get("options") or []
+        if o.get("option_id") == c.get("active")
+    ]
+    warnings = [("warning", w.get("code")) for w in part.get("warnings") or []]
+    # The first callout entry is the refusal, which the digest does not offer.
+    keys = {*datasets, *candidates, *measure, *related, *callout[1:], *actives, *warnings}
+    return sorted(keys | departures | assumptions)
+
+
+def _v2_digest(part: Mapping[str, Any]) -> list[Key]:
+    alternatives = part.get("alternatives") or []
+
+    def ids(relation: str) -> list[Key]:
+        return [
+            (relation, (a.get("dataset") or {}).get("id") or a.get("node"))
+            for a in alternatives
+            if a.get("relation") == relation
+        ]
+
+    refusal = part.get("refusal") or {}
+    callout: list[Key] = [("refusal", refusal["code"])] if refusal.get("code") else []
+    callout += ids("nearest") + ids("alternate")
+    assumptions = {("assumption", a.get("code")) for a in part.get("assumptions") or []}
+    departures = {("departure", d.get("code")) for d in part.get("departures") or []}
+    candidates = [
+        ("candidate", (c.get("dataset") or {}).get("id")) for c in part.get("candidates") or []
+    ]
+    datasets = [("dataset", part["dataset"]["id"])] if part.get("dataset") else []
+    actives = [
+        ("scope", f"{a.get('axis')}:{a.get('label')}")
+        for a in alternatives
+        if a.get("relation") == "scope" and a.get("active") and a.get("axis") != "source"
+    ]
+    warnings = [("warning", w.get("code")) for w in part.get("warnings") or []]
+    keys = {
+        *datasets,
+        *candidates,
+        *ids("measure"),
+        *ids("related"),
+        *callout[1:],
+        *actives,
+        *warnings,
+    }
+    return sorted(keys | departures | assumptions)
+
+
+def ai_digest_keys(
+    v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> list[tuple[list[Key], list[Key]]]:
+    """`offered_sets(v1, v2)["ai_digest"]`: per part in order, the keys v1 offers and the
+    keys v2 offers, each sorted. A part one side lacks offers nothing."""
+    left = [_v1_digest(p) for p in v1.get("parts") or []]
+    right = [_v2_digest(p) for p in v2.get("parts") or []]
+    count = max(len(left), len(right))
+    left += [[] for _ in range(count - len(left))]
+    right += [[] for _ in range(count - len(right))]
+    return list(zip(left, right, strict=True))
+
+
+def digest_keys(entries: DigestEntries) -> list[list[Key]]:
+    """Per part, the `ai_digest_keys` kinds the digest's entries hold, sorted: the dataset,
+    candidates, measure alternatives, nearest readings, active scope options and warning
+    codes. Departures (held as text) and assumptions (not held) are compared in tier 1."""
+    out: list[list[Key]] = []
+    for part in entries.parts:
+        keys: set[Key] = {("warning", w.code) for w in part.warnings if w.code}
+        body = part.body
+        if isinstance(body, DefiniteEntry):
+            keys.add(("dataset", body.spec.spec_id))
+            if body.measure_choice is not None:
+                keys |= {("measure", a.spec_id) for a in body.measure_choice.alternatives}
+            keys |= {("scope", f"{c.axis}:{c.active_label}") for c in body.scope_choices}
+        elif isinstance(body, CandidatesEntry):
+            keys |= {("candidate", s.spec_id) for s in body.specs}
+        elif isinstance(body, NoDataEntry):
+            keys |= {("nearest", n.spec.spec_id) for n in body.nearest}
+        out.append(sorted(keys))
+    return out
