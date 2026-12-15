@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +48,7 @@ from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript
 
 from ...support.agents.planner_host import KEY
+from ...support.agents.route5_wholes import route5_wholes
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "old_planner_state"
 
@@ -86,6 +87,7 @@ class _Stored:
         )
         self.model: Any = None
         self.adapter: PlannerAdapter | None = None
+        self.surface: Any = None
 
     async def script(self, script: Sequence[Sequence[tuple[str, dict[str, Any]]]]) -> None:
         entry.quiet_logs()
@@ -93,6 +95,8 @@ class _Stored:
         recording = recordings.load_recording(task.recording_id)
         surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
         translation = surface.translation
+        # The recording's translation, which answers route 5's edits (`_conversation`).
+        self.surface = translation
         self.model = validate.ScriptedModel(script)
         self.adapter = PlannerAdapter(
             settings=Settings(),
@@ -107,26 +111,29 @@ class _Stored:
             client=self.model.client,
         )
 
-    @contextlib.contextmanager
-    def _conversation(self) -> Iterator[None]:
+    @contextlib.asynccontextmanager
+    async def _conversation(self) -> AsyncIterator[None]:
+        """The stored turn's conversation, with route 5 served from the recording's
+        translation (`route5_wholes`)."""
         conversation = ConversationState(conversation_id=self.ctx.key.conversation_id)
         conversation.turn.specs = dict(self.state.get(ORCHESTRATOR_SPECS_KEY) or {})
         identities = current_recorded_identity.set(conversation.recorded_identity)
         blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:
-            yield
+            async with route5_wholes(self.surface, self.state):
+                yield
         finally:
             current_earlier_blocks.reset(blocks)
             current_recorded_identity.reset(identities)
 
     async def run(self, node_input: dict[str, Any]) -> Any:
         assert self.adapter is not None
-        with self._conversation():
+        async with self._conversation():
             return await planner_node(planner=self.adapter).run(self.ctx, node_input)
 
     async def resume(self, answer: dict[str, Any]) -> Any:
         assert self.adapter is not None
-        with self._conversation():
+        async with self._conversation():
             resume = planner_node(planner=self.adapter).resume
             assert resume is not None
             return await resume(self.ctx, self.stored["node_input"], answer)
