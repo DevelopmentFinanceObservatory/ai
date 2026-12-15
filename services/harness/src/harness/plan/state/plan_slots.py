@@ -593,6 +593,34 @@ def requested_window(window: object) -> dict[str, Any] | None:
     return stated
 
 
+def definition_window(identity: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The window `identity`, a source's definition, reads, as a `/v2` definition states
+    it: its `window`, or a resolve identity's `requested_window` restated
+    (`dataset_window`). `None` when it states none."""
+    if not identity:
+        return None
+    if identity.get("identity_version") == 2:
+        window = identity.get("window")
+        return dict(window) if isinstance(window, Mapping) else None
+    requested = identity.get("requested_window")
+    return dataset_window(requested) if isinstance(requested, Mapping) else None
+
+
+def definition_unit_request(identity: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """The unit `identity`, a source's definition, binds by request, as it states it: a
+    `/v2` definition's `unit`, or a resolve identity's `facets.unit.request`. `None`
+    when it binds its unit by ref or binds none."""
+    if not identity:
+        return None
+    if identity.get("identity_version") == 2:
+        request = identity.get("unit")
+    else:
+        facets = identity.get("facets")
+        unit = facets.get("unit") if isinstance(facets, Mapping) else None
+        request = unit.get("request") if isinstance(unit, Mapping) else None
+    return request if isinstance(request, Mapping) else None
+
+
 def save_full_history(state: SessionState, spec_id: str, history: FullHistory | None) -> None:
     """Record `history` as what a read of the dataset `spec_id` over no window
     stated. Every other entry is kept as stored."""
