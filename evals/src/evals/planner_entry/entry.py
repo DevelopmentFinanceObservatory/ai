@@ -65,6 +65,7 @@ from harness.pipeline.surface.tool_surface import (
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
 from harness.plan.model.plan import Plan
+from harness.plan.search.dataset_definition import PartRecords
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import current_recorded_identity
 from harness.plan.state.slot import SessionState
@@ -327,6 +328,7 @@ class RecordedResolver:
         *,
         parts: list[dict[str, Any]],
         context: SearchContext | None = None,
+        held: PartRecords | None = None,
     ) -> dict[str, Any]:
         if not self._calls:
             raise RecordingMismatchError(f"no recorded search left for {parts!r}")

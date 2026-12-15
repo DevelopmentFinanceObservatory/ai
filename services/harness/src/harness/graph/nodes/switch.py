@@ -171,6 +171,7 @@ from harness.plan.search.answer import (
     block_source,
     dataset_id,
 )
+from harness.plan.search.dataset_definition import PartRecords
 from harness.plan.search.dataset_edit import (
     APIS_UNAVAILABLE,
     UPSTREAM_UNAVAILABLE,
@@ -201,6 +202,7 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import conversation_readings, readable_plan, store_search
 from harness.turn.slots.units import (
     counted_from,
+    held_part_records,
     hold_currencies,
     own_block,
     pin_block,
@@ -644,7 +646,9 @@ class _Edited:
     digest: dict[str, Any]
 
 
-async def _edited(target: _EditTarget, *, axis: str, option_id: str, label: str) -> _Edited:
+async def _edited(
+    target: _EditTarget, *, axis: str, option_id: str, label: str, held: PartRecords | None = None
+) -> _Edited:
     """`target` moved to `option_id` on `axis`: the ready edit its part's alternative
     carries, posted as it is to route 5, and the answer describing the dataset it
     stored (`harness.plan.search.dataset_edit.edited_answer`).
@@ -679,7 +683,7 @@ async def _edited(target: _EditTarget, *, axis: str, option_id: str, label: str)
     spec_id = dataset_id(part)
     if spec_id is None:
         raise _compile_failed("empty", label=label, code=SCOPE_CHOICE_NOT_APPLIED)
-    digest = await recorded_answer_digest(answer, skill_descriptions={})
+    digest = await recorded_answer_digest(answer, skill_descriptions={}, held=held)
     (summary,) = digest.get("part_digests") or [{}]
     summary["variable"] = target.reading.text
     summary["choice_base"] = _choice_base(target.reading)
@@ -730,7 +734,8 @@ async def _switched_by_edit(
     first = part_alternatives(targets[0].part or {}).option(option_id)
     label = first.label if first is not None else label
     switched = await run_together(
-        _edited(target, axis=axis, option_id=option_id, label=label) for target in targets
+        _edited(target, axis=axis, option_id=option_id, label=label, held=held_part_records(state))
+        for target in targets
     )
     sources = PIN_SOURCES_SLOT.read(state)
     PIN_SOURCES_SLOT.write(
@@ -901,7 +906,12 @@ async def _switched_count(
     readings = _readings(ctx)
     held = _blocks_held(ctx)
     described = {
-        new: await _described_count(new, reading=_reading_of(readings, pin), label=label)
+        new: await _described_count(
+            new,
+            reading=_reading_of(readings, pin),
+            label=label,
+            held=held_part_records(cast(SessionState, ctx.state)),
+        )
         for pin, new in moves.items()
         if _undescribed(held.get(pin) or earlier(pin), blocks.get(new) or earlier(new))
     }
@@ -970,7 +980,7 @@ def _reading_of(readings: Sequence[SearchReading], pin: str) -> SearchReading | 
 
 
 async def _described_count(
-    dataset: str, *, reading: SearchReading | None, label: str
+    dataset: str, *, reading: SearchReading | None, label: str, held: PartRecords | None = None
 ) -> dict[str, Any]:
     """The digest of the route 4 answer describing `dataset`, a count a switch moves a
     pin to (`harness.plan.search.dataset_edit.described_answer`), keeping the words and
@@ -987,7 +997,7 @@ async def _described_count(
         raise _compile_failed(
             "unanswered" if unanswered else "empty", label=label, code=exc.code
         ) from exc
-    digest = await recorded_answer_digest(answer, skill_descriptions={})
+    digest = await recorded_answer_digest(answer, skill_descriptions={}, held=held)
     if reading is not None:
         (summary,) = digest.get("part_digests") or [{}]
         summary["variable"] = reading.text
@@ -1233,7 +1243,11 @@ async def _hold_read_sources(
         if (reading := next((r for r in readings if r.spec_id == result.spec_id), None)) is not None
     }
     digests = await run_together(
-        recorded_answer_digest({"parts": [dict(result.part)]}, skill_descriptions={})
+        recorded_answer_digest(
+            {"parts": [dict(result.part)]},
+            skill_descriptions={},
+            held=held_part_records(state),
+        )
         for result, _ in read.values()
     )
     held: dict[str, PinSource] = {
@@ -1529,7 +1543,13 @@ async def apply_stored_choice(
             surface,
             label=label,
         )
-        switched = await _edited(target, axis=choice.axis, option_id=option_id, label=label)
+        switched = await _edited(
+            target,
+            axis=choice.axis,
+            option_id=option_id,
+            label=label,
+            held=held_part_records(cast(SessionState, ctx.state)),
+        )
     except SwitchFailedError as exc:
         return _not_applied(record_step, args=args, label=label, error=exc)
     store_search(

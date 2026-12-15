@@ -18,6 +18,7 @@ from harness.plan.search.alternatives import (
     carried_entries,
     scope_held,
 )
+from harness.plan.search.dataset_definition import PartRecords
 from harness.plan.search.scope_choices import PartScope
 from harness.plan.state.slot import SessionState
 from harness.tools.arguments import add_next_steps
@@ -25,7 +26,7 @@ from harness.tools.budgets import service_failed, spend
 from harness.tools.call import OrchestratorCall
 from harness.tools.fetch import asked_roles, open_roles
 from harness.turn.slots.searches import conversation_readings, store_search
-from harness.turn.slots.units import record_imported_definitions
+from harness.turn.slots.units import held_part_records, record_imported_definitions
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -61,7 +62,9 @@ class Resolver(Protocol):
     """Stands in for data-mcp `search`: the search parts -> the search digest
     (`harness.pipeline.contracts.resolver_digest`).
 
-    `context` is the conversation the search is made in (`_search_context`).
+    `context` is the conversation the search is made in (`_search_context`). `held` is
+    what the conversation already holds of the datasets' records
+    (`harness.turn.slots.units.held_part_records`), which the digest does not read again.
     """
 
     async def __call__(
@@ -69,6 +72,7 @@ class Resolver(Protocol):
         *,
         parts: list[dict[str, Any]],
         context: SearchContext | None = None,
+        held: PartRecords | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -213,6 +217,7 @@ def build_search(ctx: ToolContext) -> FunctionType:
             digest = await resolver(
                 parts=[part.model_dump(exclude_none=True) for part in parts],
                 context=_search_context(call.state),
+                held=held_part_records(call.state),
             )
         except ResolverError as exc:
             # The service's own code and retry mode word the user's line for

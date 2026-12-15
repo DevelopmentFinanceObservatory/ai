@@ -136,8 +136,10 @@ NON_RETRYABLE_CODES = frozenset({"upstream_version_changed", "operation_failed"}
 
 # Used only when no problem body parsed. 501 stays out deliberately. A parsed
 # `capability_unavailable` carries its own `retryable: false`, and an
-# unparsable 501 is better left non-retryable than guessed at.
-_RETRYABLE_STATUS_FALLBACK = frozenset({502, 503, 504})
+# unparsable 501 is better left non-retryable than guessed at. 408, 425 and 429 are
+# the statuses a proxy or load balancer answers, with no problem document, for a call
+# that can pass later (`common.apis.parsers.TRANSIENT_STATUSES`).
+_RETRYABLE_STATUS_FALLBACK = frozenset({408, 425, 429, 502, 503, 504})
 
 # Bounds what is kept on the error, not what is parsed.
 _ERROR_BODY_CAP_BYTES = 64 * 1024

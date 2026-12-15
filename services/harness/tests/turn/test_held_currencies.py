@@ -9,8 +9,10 @@ from typing import Any
 
 from harness.agents.planner.prompt.brief import render_brief
 from harness.cards.units.offer import unit_offer
-from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.answer_digest import answer_digest, recorded_answer_digest
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
+from harness.tools.build import build_orchestrator_tools
+from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.slots.keys import (
@@ -18,9 +20,16 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from harness.turn.slots.searches import store_search
-from harness.turn.slots.units import held_currency_offers
+from harness.turn.slots.units import held_currency_offers, held_part_records
+from testkit.harness.data_mcp_definitions import (
+    SearchStub,
+    StubDataset,
+    described_part,
+    serving_apis,
+)
 
 from ..support.cards.v2_units import v2_block
+from ..support.tools.orchestrator_tools import FakeExecutor
 
 # A currency noun no other text of the fixtures holds, so its every copy can be counted.
 _NOUN = "zorkmids of the held offer"
@@ -96,3 +105,31 @@ def test_a_turn_record_keeps_one_copy_that_the_next_turn_reads() -> None:
     conversation.close_turn(final_text="again")
     assert "currencies" not in conversation.turns[1]
     assert json.dumps(conversation.turns).count(_NOUN) == 1
+
+
+async def test_a_second_search_of_a_held_dataset_reads_no_route_7() -> None:
+    """The conversation holds the dataset's currencies after the first search, so the
+    second search's digest reads route 7 for no dataset, where the first read it once."""
+    part = described_part("spec_a", "aid")
+    apis = SearchStub(
+        [StubDataset(part=part, definition={"base": "spec_a"}, currencies=(_ZORKMIDS,))]
+    )
+
+    async def resolver(
+        *, parts: list[dict[str, Any]], context: Any = None, held: Any = None
+    ) -> dict[str, Any]:
+        return await recorded_answer_digest({"parts": [part]}, skill_descriptions={}, held=held)
+
+    tools = {
+        fn.__name__: fn
+        for fn in build_orchestrator_tools(resolver=resolver, executor=FakeExecutor())
+    }
+    ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
+
+    async with serving_apis(apis):
+        await tools["search"](ctx, [{"variable": "aid"}])
+        assert apis.options == [("spec_a", "currency")]
+        await tools["search"](ctx, [{"variable": "aid"}])
+
+    assert apis.options == [("spec_a", "currency")]
+    assert list(held_part_records(ctx.state).currencies) == ["spec_a"]

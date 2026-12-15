@@ -678,7 +678,7 @@ async def test_a_parsed_search_sends_its_parts_and_no_raw_query(message, args):
 
     assert "invalid" not in found
     [call] = resolver.calls
-    assert set(call) == {"parts", "context"}
+    assert set(call) == {"parts", "context", "held"}
     assert call["parts"] == args["parts"]
     assert "invalid_arguments" not in ctx.state.get(ORCHESTRATOR_CALLS_KEY, {})
 

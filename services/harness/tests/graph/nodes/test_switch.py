@@ -1173,11 +1173,19 @@ async def test_a_switch_keeps_the_planners_basis_mark_unless_it_switches_the_bas
     [
         ("search", "requested_option_unavailable", False),
         ("search", "transient_unavailable", True),
+        ("search", "rate_limited", True),
         ("revision", "operation_unsupported", False),
         ("revision", "discovery_unavailable", True),
         ("revision", "surface_unavailable", True),
     ],
-    ids=["search", "search-transient", "revision", "revision-transient", "revision-surface"],
+    ids=[
+        "search",
+        "search-transient",
+        "search-rate-limited",
+        "revision",
+        "revision-transient",
+        "revision-surface",
+    ],
 )
 async def test_a_switch_that_cannot_apply_offers_the_plan_unchanged_with_why(
     pg_engine: AsyncEngine,
@@ -1203,7 +1211,7 @@ async def test_a_switch_that_cannot_apply_offers_the_plan_unchanged_with_why(
         SearchStub(
             [base],
             edits=lambda body: problem(
-                503 if retryable else 422,
+                429 if code == "rate_limited" else 503 if retryable else 422,
                 code,
                 "retry" if retryable else "fix",
                 "Scope option sector:120+130 cannot apply to this dataset.",

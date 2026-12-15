@@ -277,6 +277,24 @@ async def test_json_body_without_retryable_falls_back_to_status_classification()
     assert exc_info.value.code is None
 
 
+@pytest.mark.parametrize("status", [408, 425, 429])
+async def test_a_transient_4xx_without_a_problem_body_is_retryable_for_the_caller(
+    status: int,
+) -> None:
+    """A proxy's 408, 425 or 429 carries no problem document, and the call can pass later:
+    the error states it `retryable`, so a refusal built from it asks the caller to retry.
+    A 4xx is not repeated by the client's own loop."""
+    calls, handler = _counting_handler(httpx2.Response(status, content=b"slow down"))
+
+    async with _client(handler) as client:
+        with pytest.raises(UpstreamError) as exc_info:
+            await client.request("POST", "/v2/datasets", route="/v2/datasets")
+
+    assert len(calls) == 1
+    assert exc_info.value.status == status
+    assert exc_info.value.retryable is True
+
+
 async def test_an_attempt_that_outlives_the_budget_stops_the_loop() -> None:
     """A single attempt run past the call's wall-clock budget is cut off rather than left to retry to exhaustion.
 

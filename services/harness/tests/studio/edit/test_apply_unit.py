@@ -280,6 +280,54 @@ async def test_a_unit_change_redraws_the_card_in_its_slot_and_records_the_new_sp
     assert card["unit_change"] == created["unit_change"]
 
 
+async def test_a_unit_change_reads_the_new_datasets_currencies_for_the_redrawn_card(
+    pg_engine: AsyncEngine,
+) -> None:
+    """The dataset route 5 stores for the new unit lists euros beside US dollars on route 7,
+    which the conversation holds none of: the change reads them, and the redrawn card
+    offers both."""
+    euros = {**usd_currency("x"), "id": "EUR", "label": "Euros"}
+    search = Search(
+        currencies=lambda dataset_id: (
+            usd_currency(dataset_id),
+            {**euros, "constant": {**euros["constant"], "edit": {"base": dataset_id}}},
+        )
+    )
+    executor = ScriptedExecutor(first_turn_results())
+    app = build_app(
+        *first_turn(),
+        resolver=CannedSearch(ENVELOPE),
+        executor=executor,
+        tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool the change reads
+        engine=pg_engine,
+    )
+    async with serving_apis(search.search), app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
+        new_spec: str | None = None
+
+        async def answer(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
+            nonlocal new_spec
+            if tool == "describe_component":
+                return described_component("cmp_01unit0001", REF, TITLE)
+            if tool == "describe_frame":
+                return VIEW
+            if tool == "get_data":
+                new_spec = args["spec_id"]
+                return {"outcome": "ok", "frame_refs": [_new_ref(new_spec)], "summary": "fetched"}
+            assert tool == "write_component"
+            assert new_spec is not None
+            return written_component("cmp_01unit0002", _new_ref(new_spec), args["intent"]["title"])
+
+        app.state.studio.recorder._executor = answer
+        frames = await stream_frames(
+            client, "/api/studio/turn", apply_body("cmp_01unit0001", SPEC, CONSTANT_2023)
+        )
+
+    created = frame_of(frames, "component.created")
+    assert created["unit_change"]["spec_id"] == new_spec
+    assert [c["code"] for c in created["unit_change"]["offer"]["currencies"]] == ["USD", "EUR"]
+
+
 async def test_a_held_card_offers_no_unit_change(pg_engine: AsyncEngine) -> None:
     """A card kept off the canvas (`auto_add` false) gets no `unit_change`:
     the route refuses a card that holds no block."""

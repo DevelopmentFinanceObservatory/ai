@@ -72,6 +72,7 @@ from harness.turn.slots.searches import PRICE_AXIS, block_picks, offers, paired,
 from harness.turn.slots.units import (
     count_block,
     held_currency_offers,
+    held_part_records,
     record_imported_definitions,
     record_unit_read,
     record_unit_served,
@@ -615,7 +616,11 @@ async def reread_in_unit(
     if isinstance(result, UnitRefused):
         return result
     settle_unit(state, result.spec_id)
-    digest = await recorded_answer_digest({"parts": [dict(result.part)]}, skill_descriptions={})
+    digest = await recorded_answer_digest(
+        {"parts": [dict(result.part)]},
+        skill_descriptions={},
+        held=held_part_records(state),
+    )
     for read in digest.get("part_digests") or ():
         read["variable"] = label
     if reading is not None:

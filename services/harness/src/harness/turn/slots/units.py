@@ -31,6 +31,7 @@ from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import dataset_id, spec_block_view
 from harness.plan.search.dataset_definition import (
     HeldCurrencies,
+    PartRecords,
     currency_items,
     held_currency_map,
     import_definition,
@@ -488,6 +489,18 @@ def held_currency_offers(state: SessionState) -> HeldCurrencies:
     return with_imports(
         held_currency_map({**earlier, **ORCHESTRATOR_CURRENCIES_SLOT.read(state)}),
         imported_links(state),
+    )
+
+
+def held_part_records(state: SessionState) -> PartRecords:
+    """The currencies the conversation holds (`held_currency_offers`) as the `PartRecords`
+    a search's digest reads beside (`harness.pipeline.answer_digest.recorded_answer_digest`),
+    so a held dataset's route 7 is not read again."""
+    return PartRecords(
+        currencies={
+            dataset_id: tuple(options.values())
+            for dataset_id, options in held_currency_offers(state).items()
+        }
     )
 
 

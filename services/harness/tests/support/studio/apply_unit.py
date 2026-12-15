@@ -360,9 +360,14 @@ class Search:
     with the places its `set.roles` binds by role noun (`_part_for`). `posted` holds each
     route 5 body, in order, and `identity` the identity each dataset stands for: the
     France to Kenya identity with each edit's unit and places set on it
-    (`_edited_identity`)."""
+    (`_edited_identity`). `currencies` names the route 7 items each stored dataset lists,
+    by its id, read where the process's dfo-apis client is `search`
+    (`testkit.harness.data_mcp_definitions.serving_apis`)."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self, currencies: Callable[[str], tuple[Mapping[str, Any], ...]] | None = None
+    ) -> None:
+        self._currencies = currencies
         self.search = _ServingStub(edits=self._edit, describe=self.part_for)
         self._surface = DataMcpDefinitions(search=self.search)
         self.identities: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(dict(BASE_IDENTITY))}
@@ -395,7 +400,12 @@ class Search:
         stored = self.stored(body)
         self.identities[stored] = _edited_identity(base, body)
         part = self.part_for(self.identities[stored], stored)
-        return StubDataset(part=part, definition={"base": stored}, made_by=(dict(body),))
+        return StubDataset(
+            part=part,
+            definition={"base": stored},
+            made_by=(dict(body),),
+            currencies=self._currencies(stored) if self._currencies is not None else (),
+        )
 
     async def list_tools(self) -> list[Any]:
         return []

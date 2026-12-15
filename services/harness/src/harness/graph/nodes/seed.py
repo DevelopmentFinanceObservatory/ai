@@ -32,7 +32,6 @@ from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.stated_scope import StatedScopeReader, start_stated_scope_read
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
-from harness.plan.search.dataset_definition import PartRecords
 from harness.tools.arguments import raised_answer
 from harness.tools.call import OrchestratorCall
 from harness.turn.executor import Executor
@@ -41,6 +40,7 @@ from harness.turn.slots.asks import TurnInput
 from harness.turn.slots.budgets import turn_budgets
 from harness.turn.slots.keys import APPLY_CHOICE_SLOT
 from harness.turn.slots.searches import store_search
+from harness.turn.slots.units import held_part_records
 
 logger = logging.getLogger(__name__)
 
@@ -288,7 +288,9 @@ def seed_node(
                 await recorded_answer_digest(
                     {"status": "definite", "parts": parts},
                     skill_descriptions={},
-                    held=PartRecords(definitions=definitions),
+                    held=held_part_records(ctx.state).model_copy(
+                        update={"definitions": definitions}
+                    ),
                 ),
                 origin="seed",
             )

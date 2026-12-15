@@ -151,7 +151,17 @@ async def test_a_unit_no_alternative_offers_sets_the_unit_and_the_cards_facets()
     [
         ({"code": "upstream_error", "upstream_code": "edit_changes_shape"}, False),
         ({"code": "upstream_error", "retry_mode": "retry_after_delay"}, True),
+        (
+            {
+                "code": "upstream_error",
+                "retry_mode": "retry_after_delay",
+                "upstream_code": "rate_limited",
+                "retry_after_s": 7.0,
+            },
+            True,
+        ),
     ],
+    ids=["refused", "retry-after-delay", "rate-limited"],
 )
 async def test_a_search_refusal_is_a_value_not_a_raise(
     refusal: dict[str, object], retryable: bool

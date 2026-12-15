@@ -46,6 +46,7 @@ from harness.agents.planner.submit.chain import first_year_reads
 from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
+from harness.plan.search.dataset_definition import PartRecords
 from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from mcp.types import TextContent
@@ -94,6 +95,7 @@ class RecordingResolver:
         *,
         parts: list[dict[str, Any]],
         context: SearchContext | None = None,
+        held: PartRecords | None = None,
     ) -> dict[str, Any]:
         meta = search_context_meta(context)
         result = await self._client.call_tool(

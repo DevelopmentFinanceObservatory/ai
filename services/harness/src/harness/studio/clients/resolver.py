@@ -29,6 +29,7 @@ from harness.pipeline.contracts import HarnessCode, ResolverError, resolver_dige
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ChildCaller, ChildCallError, call_child
 from harness.pipeline.surface.tool_surface import ProgressCallback
+from harness.plan.search.dataset_definition import PartRecords
 from harness.settings import Settings
 
 # Whether the `get_data` attempt `_retried` is running under its deadline has
@@ -206,11 +207,13 @@ class McpResolver:
         *,
         parts: list[dict[str, Any]],
         context: SearchContext | None = None,
+        held: PartRecords | None = None,
     ) -> dict[str, Any]:
         """Call data-mcp `search` and digest what it returns: the `/v2` answer
         (`harness.pipeline.answer_digest.recorded_answer_digest`), with the definition and
         the currencies dfo-apis stores for each definite part's dataset, two calls a
-        dataset, else the envelope (`resolver_digest`).
+        dataset, else the envelope (`resolver_digest`). A dataset `held` holds a record of
+        is not read again.
 
         `context` rides in the request's `_meta` under
         `SEARCH_CONTEXT_META_KEY`, where data-mcp reads it and the tool's
@@ -250,6 +253,7 @@ class McpResolver:
                     answer,
                     skill_descriptions=descriptions if isinstance(descriptions, dict) else {},
                     request_parts=parts,
+                    held=held,
                 )
             except ValueError as exc:
                 raise ResolverError(f"search answered unreadably: {exc}") from exc
