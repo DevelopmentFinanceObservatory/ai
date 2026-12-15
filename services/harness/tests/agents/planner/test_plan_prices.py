@@ -21,7 +21,7 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import unit_identity, windowed_identity
 from data_mcp.server import mcp as data_mcp
@@ -59,7 +59,7 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     Unit,
 )
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import ANSWER_ENTRY_KEY, spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
@@ -106,6 +106,7 @@ from ...support.tools.orchestrator_tools import (
     _next_turn,
     _searched_parts,
     _sibling_part,
+    _unit_requests,
     _UnitSearch,
 )
 
@@ -114,6 +115,8 @@ _CURRENT_CHOICE = UnitChoice.model_validate({"currency": "USD", "prices": "curre
 _ONE_YEAR = {"window": {"kind": "range", "start_year": 2022, "end_year": 2022}}
 _TREND_YEARS = Period(start=2010, end=2022)
 _LATER = Period(start=2015, end=2022)
+# The years Search found `_US_TOTAL` over.
+_FOUND_YEARS = Period(start=2010, end=2023)
 
 
 def _donor_total(donor: str) -> dict[str, Any]:
@@ -154,10 +157,9 @@ class _Translation:
     the one the conversation's fetches read (`_UnitSearch`). An edit setting a unit on
     a dataset of `refused_donor` when set, storing a definition over `refused_window`
     when set, is refused with `refusal`, or raises `raises`. An answer to a call that
-    sets no unit is answered through `searched_as` when set, and one describing a
-    dataset of a donor `currencies` names is served in that currency; an answer to a
-    call setting a unit states no scope alternatives with `unscoped`, and is no
-    `definite` part with `undefinite`."""
+    sets no unit describing a dataset of a donor `currencies` names is served in that
+    currency; an answer to a call setting a unit states no scope alternatives with
+    `unscoped`, and is no `definite` part with `undefinite`."""
 
     def __init__(
         self, schemas: list[ToolSchema], found: Sequence[Mapping[str, Any]], resolver: _UnitSearch
@@ -172,7 +174,6 @@ class _Translation:
         self.refused_donor: str | None = None
         self.refused_window: dict[str, Any] | None = None
         self.unscoped = False
-        self.searched_as: Any = None
         self.undefinite = False
         self.currencies: dict[str, str] = {}
         self._translating = 0
@@ -219,8 +220,6 @@ class _Translation:
             return answer
         if self.unscoped and unit_set:
             answer = _answer_part(answer, _unscoped)
-        if self.searched_as and not unit_set:
-            answer = self.searched_as(answer)
         if self.undefinite and unit_set:
             answer = _answer_part(answer, _undefinite)
         donor = next(
@@ -234,10 +233,6 @@ class _Translation:
                 meta=_currency_of(answer.meta, currency),
             )
         return answer
-
-    def resolved(self, spec_id: str) -> int:
-        """How many times `spec_id` was posted."""
-        return sum(posted["spec_id"] == spec_id for posted in self.posted)
 
 
 def _answer_part(
@@ -262,15 +257,6 @@ def _unscoped(part: dict[str, Any]) -> None:
 def _undefinite(part: dict[str, Any]) -> None:
     """`part` not `definite`."""
     part["status"] = "candidates"
-
-
-def _as_family(answer: ToolCallResult) -> ToolCallResult:
-    """`answer`, a resolve's, with its spec a family of StatVars stating an
-    exact publisher code."""
-    meta = json.loads(json.dumps(answer.meta))
-    for part in meta[SEARCH_ENVELOPE_META_KEY]["parts"]:
-        part["spec"] = _family(part["spec"])
-    return answer.model_copy(update={"meta": meta})
 
 
 def _family(block: Mapping[str, Any]) -> dict[str, Any]:
@@ -362,6 +348,20 @@ class _Conversation:
         """The definition of the dataset `spec_id` names, as dfo-apis stores it
         (`_UnitSearch.definition`): its `unit` and `window` among it."""
         return self.fetch_search.definition(spec_id)
+
+    def unit_edits(self, party: str) -> list[dict[str, Any]]:
+        """The units the translation's route 5 edits set on a dataset binding `party`, a
+        country code, in posting order."""
+        return [
+            unit
+            for posted in self.translation.posted
+            if (unit := _unit_set(posted)) and self.binds(posted, party)
+        ]
+
+    def binds(self, posted: Mapping[str, Any], party: str) -> bool:
+        """Whether `posted`, an edit's arguments, edits a dataset binding `party`."""
+        roles = self.fetch_search.definition(str(posted["spec_id"])).get("roles")
+        return f"country/{party}" in json.dumps(roles)
 
     def requirement(self, requirement_id: str) -> DatasetRequirement:
         requirement = self.plan.requirement(requirement_id)
@@ -502,6 +502,11 @@ def _unit_requested(definition: Mapping[str, Any]) -> Any:
     return definition.get("unit")
 
 
+def _unit_set(posted: Mapping[str, Any]) -> Any:
+    """The unit `posted`, a route 5 edit's arguments, sets."""
+    return (posted.get("set") or {}).get("unit")
+
+
 def _window(period: Period) -> dict[str, Any]:
     """`period` as a `/v2` definition's window."""
     return {"kind": "range", "from": period.start, "to": period.end}
@@ -553,8 +558,7 @@ async def test_a_plan_over_the_fetched_series_window_reuses_its_block() -> None:
     no copy is recorded, the plan as the planner states it pins the series,
     and an amendment carrying the requirement keeps it."""
     conversation = await _conversation(_US_TOTAL, fetches={_US_TOTAL["spec_id"]: None})
-    (posted,) = conversation.fetch_search.posted
-    series = posted["spec_id"]
+    (series,) = conversation.fetch_search.stored
 
     answer = await conversation.propose([_dataset(period=Period(start=2010, end=2023)), _totals()])
 
@@ -592,7 +596,7 @@ async def test_a_carried_requirement_follows_a_later_user_decision() -> None:
 
     retrieved = conversation.identity(conversation.retrieved("us_oda"))
     assert _unit_requested(retrieved) == constant_2022.model_dump(mode="json", exclude_none=True)
-    assert retrieved["requested_window"] == _window(_TREND_YEARS)
+    assert retrieved["window"] == _window(_TREND_YEARS)
     assert conversation.stated_pin("us_oda") == _US_TOTAL["spec_id"]
 
 
@@ -639,11 +643,11 @@ async def test_a_pin_its_own_search_confirms_reads_the_decided_unit(
     retrieved = conversation.identity(conversation.retrieved("us_oda"))
     assert conversation.translation.searched == 1
     assert _unit_requested(retrieved) == _CONSTANT_2024
-    assert retrieved["requested_window"] == _US_TOTAL["definition"]["identity"]["requested_window"]
+    assert retrieved["window"] == _window(_FOUND_YEARS)
     # The series over the years Search found the part over is the one the
     # fetch read, a dataset on record, pinned as itself.
-    (posted,) = conversation.fetch_search.posted
-    assert conversation.stated_pin("us_oda") == posted["spec_id"]
+    (series,) = conversation.fetch_search.stored
+    assert conversation.stated_pin("us_oda") == series
 
 
 async def test_a_part_with_no_held_block_reads_its_decision_by_the_found_identity() -> None:
@@ -1022,11 +1026,7 @@ async def test_a_part_whose_prices_are_not_open_holds_its_unit_against_a_decided
         "unit_not_served",
     )
     assert {referral["requirement_id"], *referral["partners"]} == {"us_oda", "fr_oda"}
-    assert not [
-        posted
-        for posted in conversation.translation.posted
-        if "country/FRA" in json.dumps(posted["identity"]) and _unit_requested(posted["identity"])
-    ]
+    assert conversation.unit_edits("FRA") == []
     assert _decision_of(conversation.state, unpriced) is None
 
 
@@ -1129,8 +1129,8 @@ async def test_a_moved_read_is_the_series_own_source() -> None:
     reads the series as Search states it: no exact code, and no StatVar
     reading for the rule to set."""
     family = _family(_US_TOTAL)
+    assert source_from_spec_block(family).exact_codes == ("ODA_TOTAL",)
     conversation = await _conversation(family, fetches={family["spec_id"]: _TREND})
-    conversation.translation.searched_as = _as_family
 
     await conversation.propose([_dataset(period=_OTHER_YEARS), _totals()])
 
@@ -1168,8 +1168,9 @@ async def test_a_part_decided_as_searched_pairs_its_partner_in_its_served_unit()
 
 async def test_a_resolved_series_is_kept_as_a_fetch_keeps_it() -> None:
     """The plan's series over other years is resolved, and kept as a fetch
-    serving it keeps it: held for the turn under its part, and its block,
-    which states no scope choices, marked unread."""
+    serving it keeps it: held for the turn under its part, and its block held
+    with the turn's as the `/v2` part describing it, which states every scope
+    option the series has, so a part listing none is read, not marked unread."""
     conversation = await _conversation(_US_TOTAL, fetches={_US_TOTAL["spec_id"]: _TREND})
     conversation.translation.unscoped = True
 
@@ -1178,7 +1179,9 @@ async def test_a_resolved_series_is_kept_as_a_fetch_keeps_it() -> None:
     retrieved = conversation.retrieved("us_oda")
     held = conversation.state[PRICE_SERIES_KEY][_US_TOTAL["spec_id"]]
     assert retrieved in [entry["spec_id"] for entry in held.values() if entry]
-    assert conversation.state[ORCHESTRATOR_SPECS_KEY][retrieved][SCOPE_UNREAD_BLOCK_KEY] is True
+    block = conversation.state[ORCHESTRATOR_SPECS_KEY][retrieved]
+    assert block[ANSWER_ENTRY_KEY]["dataset"]["id"] == retrieved
+    assert SCOPE_UNREAD_BLOCK_KEY not in block
 
 
 _NAMED_SETS = json.loads(
@@ -1304,7 +1307,7 @@ async def test_a_plan_read_moved_to_a_series_posts_the_parts_unit_edit() -> None
         {"spec_id": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
     ]
     assert not isinstance(moved, UnitNotServed)
-    source, served, on_record = moved
+    source, served, on_record, _ = moved
     assert not on_record
     assert source.spec_id == served.spec_id == stored
 
@@ -1363,7 +1366,8 @@ async def test_a_later_round_of_the_entry_reuses_a_resolved_series() -> None:
 
     await conversation.propose([_totals()], amends_version=answer["version"])
 
-    assert conversation.translation.resolved(conversation.retrieved("us_oda")) == 1
+    assert conversation.retrieved("us_oda") in conversation.fetch_search.stored
+    assert conversation.unit_edits("USA") == [_CONSTANT_2024]
 
 
 # --- one unit per part, in order --------------------------------------------
@@ -1410,7 +1414,7 @@ async def test_a_plan_first_read_of_a_part_decides_the_unit_a_later_fetch_reads(
     found = await conversation.tools["fetch"](_US_TOTAL["spec_id"], second, scope=_TREND)
 
     assert found["spec_id"] == _US_TOTAL["spec_id"]
-    assert [p for p in conversation.fetch_search.posted if _unit_requested(p["identity"])] == []
+    assert _unit_requests(conversation.fetch_search) == []
 
 
 async def test_a_stated_read_holds_its_part_unstated_reads_in_its_unit() -> None:
@@ -1575,7 +1579,7 @@ async def test_a_plan_read_of_one_year_decides_the_part_as_searched_for_the_turn
     assert _decision_unit(conversation.state, _US_TOTAL) == ("default_refused", _CURRENT_CHOICE)
     call = OrchestratorCall(state=conversation.state, turn_id="turn-1")
     await conversation.tools["fetch"](_US_TOTAL["spec_id"], call, scope=_TREND)
-    assert [p for p in conversation.fetch_search.posted if _unit_requested(p["identity"])] == []
+    assert _unit_requests(conversation.fetch_search) == []
 
 
 async def test_a_refused_parts_unstated_read_takes_the_searched_unit_not_a_stated_reads() -> None:
@@ -1783,11 +1787,7 @@ async def test_a_fetch_and_a_plan_read_a_part_by_one_answer(seed: str) -> None:
     _seeded(fetched.state, seed)
     call = OrchestratorCall(state=fetched.state, turn_id="turn-1")
     await fetched.tools["fetch"](_US_TOTAL["spec_id"], call, scope=_TREND)
-    requested = [
-        _unit_requested(p["identity"])
-        for p in fetched.fetch_search.posted
-        if _unit_requested(p["identity"])
-    ]
+    requested = [_unit_set(body) for body in _unit_requests(fetched.fetch_search)]
     assert requested == ([fetch_unit] if fetch_unit else [])
 
     planned = await _conversation(_US_TOTAL)
@@ -1838,11 +1838,7 @@ async def test_two_units_neither_the_conversation_chose_go_to_the_compiler() -> 
     assert referral.get("stop_code") is None
     assert "partners" not in referral
     # The sum holds two units, so no read moves to read it in one form.
-    assert not [
-        p
-        for p in conversation.translation.posted
-        if "country/FRA" in json.dumps(p["identity"]) and _unit_requested(p["identity"])
-    ]
+    assert conversation.unit_edits("FRA") == []
 
 
 async def test_a_conversation_taking_no_default_prices_only_the_users_pick() -> None:
@@ -1861,9 +1857,9 @@ async def test_a_conversation_taking_no_default_prices_only_the_users_pick() -> 
 
     referral = answer["translation"]
     assert referral.get("stop_code") is None
-    posted = [p for p in conversation.translation.posted if _unit_requested(p["identity"])]
-    assert [_unit_requested(p["identity"]) for p in posted] == [_USER_2022["unit"]]
-    assert "country/USA" in json.dumps(posted[0]["identity"])
+    posted = [p for p in conversation.translation.posted if _unit_set(p)]
+    assert [_unit_set(p) for p in posted] == [_USER_2022["unit"]]
+    assert conversation.binds(posted[0], "USA")
     assert _decision_of(conversation.state, _FR_TOTAL) is None
 
 
@@ -1927,11 +1923,7 @@ async def test_a_conversation_taking_no_default_leaves_stated_forms_to_the_compi
         translated=False,
     )
 
-    assert not [
-        p
-        for p in conversation.translation.posted
-        if "country/USA" in json.dumps(p["identity"]) and _unit_requested(p["identity"])
-    ]
+    assert conversation.unit_edits("USA") == []
     assert not conversation.state.get(PRICE_SERIES_KEY)
     referral = answer["translation"]
     assert (referral["kind"], referral["constraint"]) == (
@@ -1982,11 +1974,7 @@ async def test_a_read_with_no_unit_links_no_reads_into_one_form(
         translated=not before_decisions and not refused,
     )
 
-    us_requests = [
-        p
-        for p in conversation.translation.posted
-        if "country/USA" in json.dumps(p["identity"]) and _unit_requested(p["identity"])
-    ]
+    us_requests = conversation.unit_edits("USA")
     referral = answer.get("translation")
     if before_decisions:
         assert not us_requests
@@ -2066,11 +2054,7 @@ async def test_a_stated_read_out_of_its_unit_moves_by_its_parts_route(
 
     answer = await conversation.propose([stated, *requirements], translated=False)
 
-    us_requests = [
-        _unit_requested(p["identity"])
-        for p in conversation.translation.posted
-        if "country/USA" in json.dumps(p["identity"]) and _unit_requested(p["identity"])
-    ]
+    us_requests = conversation.unit_edits("USA")
     referral = answer.get("translation") or {}
     if before_decisions:
         assert not us_requests
@@ -2167,16 +2151,17 @@ async def test_a_part_read_by_request_beside_its_partner_records_its_own_route()
 
     await conversation.propose([_dataset(), _fr(fr_constant), _sum("both", "us_oda", "fr_oda")])
 
+    (sibling,) = part["resolved"]["alternative_measures"]
+    # A series of the US part: an edit setting a unit on it, or one of the reading beside it.
     us_series = [
         p
         for p in conversation.translation.posted
-        if "country/USA" in json.dumps(p["identity"])
-        and "unit" in (p["identity"].get("facets") or {})
+        if conversation.binds(p, "USA")
+        and (_unit_set(p) or p["spec_id"] == sibling["definition"]["spec_id"])
     ]
-    assert len(us_series) == 1 and _unit_requested(us_series[0]["identity"])
+    assert len(us_series) == 1 and _unit_set(us_series[0])
     decision = _decision_of(conversation.state, part)
     assert decision is not None
-    (sibling,) = part["resolved"]["alternative_measures"]
     assert (decision["route"], decision["sibling"]) == (
         "sibling",
         sibling["definition"]["spec_id"],

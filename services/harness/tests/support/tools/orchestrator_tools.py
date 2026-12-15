@@ -273,11 +273,16 @@ def _v2_window(window: Mapping[str, Any]) -> dict[str, Any]:
     return {"kind": window.get("kind") or "all"}
 
 
+# The `/v2` role noun of each resolve identity's entity column.
+_V2_ROLES = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
+
+
 def _facts(definition: Mapping[str, Any]) -> dict[str, Any]:
     """`definition`, a held dataset's, as a `/v2` definition states it: its facets as
     `{axis: ref}`, its unit and its window. A resolve block's definition is read from its
     identity, whose facets bind refs by value, whose unit facet's request is the unit,
-    whose `requested_window` is the window and whose `entities` are the roles."""
+    whose `requested_window` is the window and whose `entities` are the roles, each
+    under its `/v2` noun (`_V2_ROLES`)."""
     identity = definition.get("identity")
     if not isinstance(identity, Mapping):
         return dict(definition)
@@ -294,7 +299,7 @@ def _facts(definition: Mapping[str, Any]) -> dict[str, Any]:
     }
     stated = {**kept, "identity_version": 2, "facets": facets}
     if entities := identity.get("entities"):
-        stated["roles"] = {role: list(refs) for role, refs in entities.items()}
+        stated["roles"] = {_V2_ROLES.get(role, role): list(refs) for role, refs in entities.items()}
     if isinstance(request := (stated_facets.get("unit") or {}).get("request"), Mapping):
         stated["unit"] = dict(request)
     if isinstance(window := identity.get("requested_window"), Mapping):

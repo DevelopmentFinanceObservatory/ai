@@ -19,7 +19,7 @@ import logging
 from collections.abc import Awaitable, Callable, Container, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from typing import Any, Final, Literal, cast
+from typing import Any, Final, Literal, NamedTuple, cast
 
 from common.mcp.refusal import RetryMode
 from pydantic import ValidationError
@@ -43,6 +43,7 @@ from harness.cards.units.series import (
     Served,
     default_entry,
     edited_part,
+    facet_set,
     ref_facets,
     refused_entry,
     resolve_series,
@@ -66,7 +67,9 @@ from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.state.plan_slots import (
     WINDOWED_PINS_SLOT,
     WindowedPin,
-    dataset_window,
+    definition_unit_request,
+    definition_window,
+    requested_window,
     scope_unread,
     windowed_origins,
 )
@@ -571,7 +574,7 @@ class PricedPlan:
     discovered: dict[str, SelectedSource]
     decisions: Mapping[str, dict[str, Any]] = field(default_factory=dict)
     copies: tuple[WindowedPin, ...] = ()
-    series: tuple[Served, ...] = ()
+    series: tuple[_KeptSeries, ...] = ()
     found: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     assumed: Mapping[str, tuple[tuple[str, ...], dict[str, Any] | None]] = field(
         default_factory=dict
@@ -622,8 +625,10 @@ class PricedPlan:
             )
         if self.found:
             save_read_sources(state, self.found)
-        for served in self.series:
-            _keep_series(state, served, lambda spec_id: own_block(state, spec_id))
+        for kept in self.series:
+            _keep_series(
+                state, kept.served, lambda spec_id: own_block(state, spec_id), edit=kept.edit
+            )
 
 
 # Why a plan read of a part known only by the source Search stated, with no
@@ -667,8 +672,8 @@ def _plan_read(
     stated unit enters the solve on its own."""
     pin = requirement.source_spec_id
     spec_id = _origin(state, origins.get(pin, pin) if pin is not None else source.spec_id)
-    window = (source.identity or {}).get("requested_window")
-    scope = {"window": window} if isinstance(window, Mapping) else None
+    window = requested_window(definition_window(source.identity))
+    scope = {"window": window} if window is not None else None
     read = PartRead(spec_id, source=source, scope=scope)
     stated = (
         UnitChoice.model_validate(requirement.unit.model_dump(mode="json"))
@@ -1008,19 +1013,6 @@ def _not_served(
     )
 
 
-def _source_window(identity: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """The window `identity`, a source's definition, reads, as the `window` of a `/v2`
-    definition (`harness.plan.state.plan_slots.dataset_window`); `None` when it states
-    none."""
-    if not identity:
-        return None
-    if identity.get("identity_version") == 2:
-        window = identity.get("window")
-        return dict(window) if isinstance(window, Mapping) else None
-    requested = identity.get("requested_window")
-    return dataset_window(requested) if isinstance(requested, Mapping) else None
-
-
 def _series_wanted(
     read: _PlanRead,
     unit: UnitChoice,
@@ -1042,7 +1034,7 @@ def _series_wanted(
     Raises:
         ValueError: If `unit` is not one Search states, or the source names no dataset.
     """
-    window = _source_window(read.source.identity)
+    window = definition_window(read.source.identity)
     windowed = {"set": {"window": window}} if window is not None else {}
     if unit == searched and read.block:
         # Back to the part as searched, over the read's years: a read whose
@@ -1069,22 +1061,25 @@ async def _series_source(
     decision: Mapping[str, Any] | None,
     searched: UnitChoice | None = None,
     by_request: bool = False,
-) -> tuple[SelectedSource, Served, bool] | UnitNotServed:
+) -> _SeriesRead | UnitNotServed:
     """`read`'s source as the series serving its part in `unit`
-    (`_series_wanted`): a dataset as it stands is read from the block on record for it
-    with no call (`own_block`); every other series is the dataset route 5 stores for
-    its edit, which data-mcp's `resolve_definition` posts and describes
+    (`_series_wanted`), read with no call where it is on record: a dataset as it
+    stands, and a series the turn holds for the very edit (`_held_for_edit`), since
+    route 5 stores one dataset per definition, are read from the block on record for
+    them (`own_block`). Every other series is the dataset route 5 stores for its edit,
+    which data-mcp's `resolve_definition` posts and describes
     (`harness.cards.units.series.edited_part`) once a turn
     (`harness.pipeline.translation.discovery.resolution.resolving_once`), so a later
-    round of the planner entry reads the part it answered with no second call. The
-    source is the series' own (`moved_source`), and the flag says whether it is a
-    dataset on record. `UnitNotServed` when none serves it, naming why it is read in
-    `unit` (`_not_served`)."""
+    round of the planner entry reads the part it answered with no second call; one
+    whose answer is a dataset on record is on record too. The source is the series'
+    own (`moved_source`). `UnitNotServed` when none serves it, naming why it is read
+    in `unit` (`_not_served`)."""
     try:
         edit, sibling = _series_wanted(read, unit, decision, searched, by_request=by_request)
     except ValueError as exc:
         return _not_served(read, unit, because, str(exc), by_request=by_request)
-    held = own_block(state, str(edit["base"])) if edit.keys() == {"base"} else None
+    standing = str(edit["base"]) if edit.keys() == {"base"} else _held_for_edit(state, edit)
+    held = own_block(state, standing) if standing is not None else None
     source: SelectedSource | None = None
     kept: Mapping[str, Any] | None = None
     if held is not None:
@@ -1110,8 +1105,28 @@ async def _series_source(
         except ValueError as exc:
             return _not_served(read, unit, because, str(exc), by_request=by_request)
         kept = scope_unread(resolved)
+        on_record = own_block(state, source.spec_id) is not None
     link = _wanted_link(read.part.spec_id, None, unit, sibling)
-    return source, Served(source.spec_id, kept, None, link), on_record
+    return _SeriesRead(source, Served(source.spec_id, kept, None, link), on_record, edit)
+
+
+class _SeriesRead(NamedTuple):
+    """A plan read moved to a series (`_series_source`): the series' `source`, the
+    `served` series to keep, whether it is a dataset `on_record`, and the route 5
+    `edit` that stores it."""
+
+    source: SelectedSource
+    served: Served
+    on_record: bool
+    edit: Mapping[str, Any]
+
+
+class _KeptSeries(NamedTuple):
+    """A series a plan's pricing keeps once the plan compiles (`PricedPlan.series`):
+    the `served` series and the route 5 `edit` that stores it."""
+
+    served: Served
+    edit: Mapping[str, Any]
 
 
 def _repinned(plan: Plan, pins: Mapping[str, str]) -> Plan:
@@ -1173,11 +1188,10 @@ def _repinned(plan: Plan, pins: Mapping[str, str]) -> Plan:
 
 
 def _by_request(source: SelectedSource) -> bool:
-    """Whether `source` states its unit by request, the form its frame's
-    `unit` cells take (`harness.pipeline.compilation.readings.frame_unit`), rather than by ref."""
-    facets = (source.identity or {}).get("facets")
-    unit = facets.get("unit") if isinstance(facets, Mapping) else None
-    return isinstance(unit, Mapping) and unit.get("request") is not None
+    """Whether `source` states its unit by request (`definition_unit_request`), the
+    form its frame's `unit` cells take (`harness.pipeline.compilation.readings.frame_unit`),
+    rather than by ref."""
+    return definition_unit_request(source.identity) is not None
 
 
 @dataclass
@@ -1190,7 +1204,7 @@ class _Moves:
     moved: dict[str, SelectedSource] = field(default_factory=dict)
     pins: dict[str, str] = field(default_factory=dict)
     copies: list[WindowedPin] = field(default_factory=list)
-    series: list[Served] = field(default_factory=list)
+    series: list[_KeptSeries] = field(default_factory=list)
     found: dict[str, Mapping[str, Any]] = field(default_factory=dict)
 
     def source_of(self, read: _PlanRead) -> SelectedSource:
@@ -1219,10 +1233,10 @@ class _Moves:
         )
         if isinstance(priced, UnitNotServed):
             return priced
-        source, served, on_record = priced
+        source, served, on_record, edit = priced
         self.moved[read.requirement.id] = source
         if by_request or unit != entry.searched:
-            self.series.append(served)
+            self.series.append(_KeptSeries(served, edit))
         if read.requirement.source_spec_id is None:
             return served
         self.pins[read.requirement.id] = source.spec_id
@@ -1551,15 +1565,24 @@ def _held_series(
     return None
 
 
-def _keep_series(state: SessionState, served: Served, block_of: BlockOf) -> None:
+def _keep_series(
+    state: SessionState,
+    served: Served,
+    block_of: BlockOf,
+    *,
+    edit: Mapping[str, Any] | None,
+) -> None:
     """Keep `served` for the turn (`PRICE_SERIES_KEY`), under its part and
-    what it was resolved with (`_link_key`), its block with the turn's
+    what it was resolved with (`_link_key`), beside `edit`, the route 5 edit that
+    stores it (`_held_for_edit`), where known; its block with the turn's
     (`ORCHESTRATOR_SPECS_KEY`), read through `block_of` for a series reused
-    by its link, since a card drawn on it reads its changes from it, and its
+    by its link, since a card drawn on it reads its changes from it; and its
     link with the conversation's (`record_unit_default`)."""
     part = served.link["part"]
     series = PRICE_SERIES_SLOT.read(state)
-    kept = {"spec_id": served.spec_id, "link": dict(served.link)}
+    kept: dict[str, Any] = {"spec_id": served.spec_id, "link": dict(served.link)}
+    if edit is not None:
+        kept["edit"] = _edit_key(edit)
     PRICE_SERIES_SLOT.write(
         state,
         {
@@ -1573,6 +1596,48 @@ def _keep_series(state: SessionState, served: Served, block_of: BlockOf) -> None
             state, with_blocks(ORCHESTRATOR_SPECS_SLOT.read(state), {served.spec_id: block})
         )
     record_unit_default(state, series=served.spec_id, link=served.link)
+
+
+def _edit_key(edit: Mapping[str, Any]) -> str:
+    """The JSON of a route 5 edit, its keys sorted, as a held series states it."""
+    return json.dumps(edit, sort_keys=True)
+
+
+def _held_for_edit(state: SessionState, edit: Mapping[str, Any]) -> str | None:
+    """The series the turn holds for `edit`, a route 5 edit (`PRICE_SERIES_KEY`): route
+    5 stores one dataset per definition, so the dataset an earlier post of the same
+    edit answered is its answer. `None` when the turn holds none, or `get_data`
+    refused the one it held (`_drop_series`)."""
+    key = _edit_key(edit)
+    return next(
+        (
+            str(entry["spec_id"])
+            for by_link in PRICE_SERIES_SLOT.read(state).values()
+            for entry in (by_link or {}).values()
+            if entry and entry.get("edit") == key
+        ),
+        None,
+    )
+
+
+def _resolved_edit(
+    block: Mapping[str, Any],
+    unit: UnitChoice,
+    scope: Mapping[str, Any] | None,
+    sibling: str | None,
+) -> dict[str, Any] | None:
+    """The route 5 edit `resolve_series` posts for the series serving the part whose
+    block is `block` in `unit` over `scope`, on the `sibling` route when named: the
+    sibling's dataset with the scope's facets set (`facet_set`), else the part's
+    `unit_edit`. `None` where `unit_edit` refuses the unit, as `resolve_series` does."""
+    facets = scope.get("facets") if scope is not None else None
+    if sibling is not None:
+        bound = facet_set(facets)
+        return {"base": sibling, **({"set": {"facets": bound}} if bound else {})}
+    try:
+        return unit_edit(block, unit, facets=facets)
+    except ValueError:
+        return None
 
 
 def _drop_series(state: SessionState, served: Served) -> None:
@@ -1647,6 +1712,7 @@ async def _serve_series(
     to the part once it serves or replays a read this turn. A refusal naming
     a stale or unheld series (`RESOLVE_AGAIN`) resolves it again, once."""
     scope = args.get("scope")
+    edit = _resolved_edit(block, unit, scope, sibling)
     failed: _SeriesFailed | None = None
     for _ in range(2):
         served = _held_series(state, part, scope, unit, sibling)
@@ -1662,11 +1728,11 @@ async def _serve_series(
         sent = series_args(served, args)
         found = answered_earlier(sent, None) if answered_earlier is not None else None
         if found is not None:
-            _keep_series(state, served, block_of)
+            _keep_series(state, served, block_of, edit=edit)
             return _SeriesServed(sent, served, replayed=found)
         outcome = await _series_outcome(get_data, sent)
         if not isinstance(outcome, _SeriesFailed):
-            _keep_series(state, served, block_of)
+            _keep_series(state, served, block_of, edit=edit)
             return _SeriesServed(sent, served, data=outcome)
         logger.info("series %s failed: %s", served.spec_id, outcome.reason)
         failed = replace(

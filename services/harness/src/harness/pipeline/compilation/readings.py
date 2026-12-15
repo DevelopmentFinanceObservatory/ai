@@ -12,6 +12,7 @@ from pydantic import JsonValue, ValidationError
 from harness.pipeline.compilation.shapes import ResolvedRole
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.shapes.rules import PLACE_PHRASE, role_named
+from harness.plan.state.plan_slots import definition_unit_request
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
@@ -131,10 +132,11 @@ def keyed_axes(
 def frame_unit(source: SelectedSource) -> FrameUnit:
     """The unit a frame fetched from `source` declares, as far as it is known ahead.
 
-    A definition that binds its unit by request (`facets.unit.request` in its
-    identity) is converted on fetch, so its frame denotes that request
-    object; its cells extend it at constant prices with whose prices deflated
-    the amount (`deflation_basis`), so it pins no side (`_unit_pins`). A
+    A definition that binds its unit by request (`definition_unit_request`: a `/v2`
+    definition's `unit`, a resolve identity's `facets.unit.request`) is converted on
+    fetch, so its frame denotes that request object; its cells extend it at constant
+    prices with whose prices deflated the amount (`deflation_basis`), so it pins no
+    side (`_unit_pins`). A
     definition whose request names its currency by entity role resolves a
     currency per row, which no single pin covers, so it is
     `_PerRowUnit.PER_ROW`, as is a source whose unit varies per series
@@ -142,12 +144,11 @@ def frame_unit(source: SelectedSource) -> FrameUnit:
     once sliced. Any other definition serves its source's own unit ref, `None`
     when the source declares no unit.
     """
-    facets = (source.identity or {}).get("facets")
-    unit = facets.get("unit") if isinstance(facets, dict) else None
-    if not isinstance(unit, dict) or "request" not in unit:
+    request = definition_unit_request(source.identity)
+    if request is None:
         return _PerRowUnit.PER_ROW if source.unit_per_series else source.unit_ref
     try:
-        converted = Unit.model_validate(unit["request"])
+        converted = Unit.model_validate(request)
     except ValidationError:
         return _PerRowUnit.PER_ROW
     return converted.model_dump(exclude_none=True)
