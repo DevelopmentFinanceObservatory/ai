@@ -56,7 +56,9 @@ _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
     ".parts[].discarded_places": ("Departure.asked",),
     # A refused part shows only the warnings about the refusal; an unresolved ask refuses.
     ".parts[].warnings": ("Warning.code", "Warning.message", "Unresolved.ask"),
-    ".parts[].warnings[].spec_id": ("Warning.spec_id",),
+    # A v2 warning sits on the part or candidate it concerns, so its spec_id is that dataset's id
+    # where v1 leaves None for a warning tied to no one spec.
+    ".parts[].warnings[].spec_id": ("Warning.spec_id", _DERIVED),
     ".parts[].body": ("Part.status",),
     ".parts[].body.spec.spec_id": ("Spec.spec_id",),
     ".parts[].body.spec.sentence": ("ResolvedSpec.rendered_sentence",),

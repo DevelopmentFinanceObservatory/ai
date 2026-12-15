@@ -23,8 +23,10 @@ register gives each v1 member the digest reads:
   and `measure_not_recognised` departures, its nearby readings the `nearest` alternatives,
   and its flagged match the part's `sentence`, `dataset` and entity tokens.
 - An unsupported part reads `refusal.code`, `detail` and `pointer`.
+- Ambiguous entities are the `node`s the refusal's `edit` alternatives set on an entity,
+  grouped by the entity's position in the ask, each with the alternative's label.
 - Departures print their `detail`; warnings their `detail`, filtered for a model as v1's
-  are. The answer's own `warnings` are the trailer.
+  are. A part's warning names the part's dataset. The answer's own `warnings` are the trailer.
 - Skills are the answer's `guides`. Their descriptions come from the skills routes,
   which do not depend on the answer: pass them as `skill_descriptions`.
 
@@ -33,7 +35,7 @@ Entries whose v1 member another route serves stay empty: the facet value lines (
 (`ResolvedSpec.slots`, route 6 `GET /v2/datasets/{id}`). Entries the answer states as
 provisional prose or not at all stay empty too: held-back runs (`coverage.held_back` is a
 list of phrases), dropped scope entries (their departures name an option id with no
-label), ambiguous entity and source wordings, and the no-data gate.
+label), ambiguous source wordings, and the no-data gate.
 """
 
 from __future__ import annotations
@@ -47,9 +49,11 @@ from data_mcp.search.answer import CANDIDATE_CAP, CHOICE_AXIS_LEADS, NEAREST_REA
 from data_mcp.search.digest import (
     _DIRECTION_DISCARDED,
     _DISCLOSED_BY,
+    AmbiguousEntity,
     CandidatesEntry,
     DefiniteEntry,
     DigestEntries,
+    EntityCandidate,
     FlaggedMatch,
     MeasureAlternative,
     MeasureChoiceEntry,
@@ -108,6 +112,8 @@ _SOURCE_AXIS = "source"
 # The token kinds that name an entity, and the flow side of the two that sit on one.
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place"})
 _SIDES = {"provider": "origin", "recipient": "destination"}
+# The role word an ambiguous entity prints under: the preposition the ask puts before the end.
+_ROLE_WORDS = {"provider": "from", "recipient": "to"}
 # Warnings v2 adds for v1 members the digest prints elsewhere: the confidence grade, the
 # axis that varies by series, and the members of a group.
 _NOT_LISTED = frozenset(
@@ -168,7 +174,7 @@ def _part(part: Mapping[str, Any]) -> PartEntry:
             and d.get("detail")
             and not _DISCLOSED_BY.get(d["code"], frozenset()) & warned
         ),
-        warnings=_warnings(warnings),
+        warnings=_warnings(warnings, spec_id=(part.get("dataset") or {}).get("id")),
         discarded_places=tuple(
             str(d["asked"])
             for d in part.get("departures") or []
@@ -321,6 +327,7 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     dataset = (part.get("dataset") or {}).get("id")
     return NoDataEntry(
         message=str(refusal.get("detail") or "") or None,
+        ambiguous_entities=_ambiguous_entities(refusal),
         unresolved=code in _UNRESOLVED,
         reason=str(code) if code else None,
         unbound_qualifiers=tuple(
@@ -350,12 +357,49 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     )
 
 
-def _warnings(warnings: Sequence[Mapping[str, Any]]) -> tuple[WarningEntry, ...]:
+def _ambiguous_entities(refusal: Mapping[str, Any]) -> tuple[AmbiguousEntity, ...]:
+    """The entity wordings the refusal's edit alternatives each read one way.
+
+    An edit alternative is one reading of the ask: it sets `node` on the entity that was
+    ambiguous and labels the reading. A wording is the entity's position in the ask, so
+    two ends sharing a text stay two; its candidates are the distinct nodes in
+    alternative order.
+    """
+    groups: dict[tuple[int, int], tuple[str, str | None, dict[str, str]]] = {}
+    for alternative in refusal.get("alternatives") or []:
+        if alternative.get("relation") != "edit":
+            continue
+        for p, ask_part in enumerate((alternative.get("ask") or {}).get("parts") or []):
+            for e, entity in enumerate(ask_part.get("entities") or []):
+                node = entity.get("node")
+                if not node or not entity.get("text"):
+                    continue
+                _, _, nodes = groups.setdefault(
+                    (p, e), (str(entity["text"]), _ROLE_WORDS.get(str(entity.get("role"))), {})
+                )
+                nodes.setdefault(str(node), str(alternative.get("label") or node))
+    return tuple(
+        AmbiguousEntity(
+            text=text,
+            role=role,
+            candidates=tuple(
+                EntityCandidate(label, node) for node, label in list(nodes.items())[:CANDIDATE_CAP]
+            ),
+            more=max(len(nodes) - CANDIDATE_CAP, 0),
+        )
+        for text, role, nodes in groups.values()
+    )
+
+
+def _warnings(
+    warnings: Sequence[Mapping[str, Any]], *, spec_id: object = None
+) -> tuple[WarningEntry, ...]:
+    """The warnings as entries, each on the dataset of the part it sits on."""
     return tuple(
         WarningEntry(
             message=str(w.get("detail") or ""),
             code=str(code) if (code := w.get("code")) else None,
-            spec_id=None,
+            spec_id=str(spec_id) if spec_id else None,
         )
         for w in warnings
     )
