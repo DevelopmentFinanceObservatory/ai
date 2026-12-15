@@ -20,7 +20,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     open_window,
 )
-from harness.plan.search.alternatives import DatasetWhole
+from harness.plan.search.alternatives import DatasetWhole, answered_part
 from harness.plan.search.answer import served_years, source_mentions, whole
 from harness.plan.search.envelope import source_from_spec_block, warning_code
 from harness.plan.state.slot import (
@@ -576,6 +576,24 @@ def dataset_window(window: Mapping[str, Any]) -> dict[str, Any]:
     return stated
 
 
+def requested_window(window: object) -> dict[str, Any] | None:
+    """`window`, the `window` of a `/v2` definition, as an identity's
+    `requested_window`, the inverse of `dataset_window`: a range from its `from` year
+    to its `to` year, with no end year where it states none, and the held-back classes
+    it opts into; any other kind by its kind alone. `None` for a window that is not
+    a mapping stating its kind."""
+    if not isinstance(window, Mapping) or not isinstance(kind := window.get("kind"), str):
+        return None
+    if kind != "range":
+        return {"kind": kind}
+    stated: dict[str, Any] = {"kind": "range", "start_year": window.get("from")}
+    if window.get("to") is not None:
+        stated["end_year"] = window["to"]
+    if include := window.get("include"):
+        stated["include"] = list(include)
+    return stated
+
+
 def save_full_history(state: SessionState, spec_id: str, history: FullHistory | None) -> None:
     """Record `history` as what a read of the dataset `spec_id` over no window
     stated. Every other entry is kept as stored."""
@@ -984,8 +1002,14 @@ def stale_whole_pins(state: SessionState) -> frozenset[str]:
 
 
 def states_scope_choices(block: Mapping[str, Any]) -> bool:
-    """Whether `block` states `resolved.scope_choices`, so it says how its series
-    is counted: as a choice, or as no choice where it has none."""
+    """Whether `block` says how its series is counted on each scope axis, as a choice,
+    or as no choice where it has none: a block keeping a `/v2` part (`answered_part`)
+    that is a part, stating its `status`, whose alternatives list every rule axis it
+    offers, and a resolve block stating `resolved.scope_choices`. A candidate or
+    alternative a `/v2` part offers states none."""
+    part = answered_part(block)
+    if part is not None:
+        return part.get("status") is not None
     return (block.get("resolved") or {}).get("scope_choices") is not None
 
 

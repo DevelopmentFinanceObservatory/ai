@@ -1689,6 +1689,34 @@ async def test_discovery_reads_a_v2_answer_as_the_dataset_it_names(
     ]
 
 
+async def test_discovery_refuses_a_v2_part_that_left_out_a_stated_choice(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+) -> None:
+    """A route 4 part stating a `stated_choice_not_applied` departure counts another
+    option than the words state, so discovery refuses it as the resolve route's block
+    stating the drop is refused, naming the stated option and the one served."""
+    answer = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "fixtures/answers_v2/answer-several-readings-folded.exchanges_0_response_json.json"
+        ).read_text()
+    )
+    part = answer["parts"][0]
+    (departure,) = [d for d in part["departures"] if d["code"] == "stated_choice_not_applied"]
+    context = context_holding(draft(evidence_requirements=[requirement(), derived_requirement()]))
+    surface = _AnswerRouteAnswering({**answer, "parts": [part]}, DataMcpDefinitions())
+
+    result = await _discover(surface, context)
+
+    assert result["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value, result
+    assert [(drop["requested"], drop["served"]) for drop in result["detail"]["drops"]] == [
+        (departure["asked"]["id"], departure["served"]["id"])
+    ]
+
+
 def _over(window: dict[str, Any], *held_back: dict[str, Any]) -> dict[str, Any]:
     """Search's Kenya block re-windowed to `window`, its coverage stating `held_back`."""
     block = copy.deepcopy(_KENYA_OVER["2015-2023"])

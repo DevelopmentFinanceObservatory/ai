@@ -455,6 +455,20 @@ async def test_a_search_in_the_planners_words_marks_the_axes_its_words_settled()
     assert planner_axes((held.digest or {}).get("spec_block")) == {"sector"}
 
 
+def test_a_definite_part_states_its_scope_and_an_entry_it_offers_does_not() -> None:
+    """A `/v2` part lists every rule axis it offers, so its block says how its series is
+    counted and is never marked unread; a candidate it offers states no alternatives,
+    so its block is marked unread and its scope is read by describing it."""
+    answer = _definite(stated_drop=False)
+    (part,) = answer["parts"]
+    entry = {"dataset": dict(part["dataset"])}
+
+    assert SCOPE_UNREAD_BLOCK_KEY not in scope_unread(spec_block_view(part, part=part))
+    assert scope_unread(spec_block_view(entry, part={"status": "candidates"}))[
+        SCOPE_UNREAD_BLOCK_KEY
+    ]
+
+
 async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     """A share input pinned to a `/v2` candidate, whose part states no scope
     alternatives: its scope is read by describing the candidate's dataset on route 4,

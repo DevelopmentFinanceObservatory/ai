@@ -9,9 +9,9 @@ availability, the explicit and carried entries applied
 `harness.cards.records.text.SearchReading.scope` stores it. Identities stay the JSON documents
 Search wrote, since a later resubmit posts them back byte for byte.
 
-`carried_entries` turns the choices a conversation settled into the
-entries a later search posts as `carried_entries`. Search attaches each to
-a part by axis and concept and reports those it drops in
+`harness.plan.search.alternatives.carried_entries` turns the choices a conversation
+settled into the entries a later search posts as `carried_entries`. Search attaches
+each to a part by axis and concept and reports those it drops in
 `PartScope.dropped_entries`; the harness never matches an entry to a part.
 
 `switch_entries` builds the entries a switch of one choice to another option posts
@@ -28,7 +28,7 @@ it where the served figures hold another option, in the words
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.apis.composite import manifest_components, year_spans, years_of
@@ -40,7 +40,7 @@ from data_mcp.search.scope import (
     ScopeEntry,
     ScopeReasonCode,
 )
-from pydantic import Field, ValidationError, ValidationInfo, field_validator
+from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 from harness.plan.terms.records import OptionStatus, StrictModel
 
@@ -460,46 +460,11 @@ class LedgerStep(StrictModel):
 WholeAxis = Literal["provider", "donor", "recipient"]
 
 
-class DerivedSide(StrictModel):
-    """One figure of a whole Search derived from its part (`DerivedWhole`): its
-    spec_id, the option it holds on the derived axis and on the provider axis
-    (`None` where it has no provider axis), and the dcids each flow side names, by
-    role key, a side left open absent. A side axis's option names a party, as
-    `donor:DACOfficialDonors`, so it reads as text."""
-
-    spec_id: str
-    option_id: str
-    provider: OptionId | None = None
-    populations: dict[str, tuple[str, ...]]
-
-
-class DerivedWhole(StrictModel):
-    """The whole Search derived from a part (`resolved.scope_choices.derived`): the
-    part's choices held and `axis` switched to the whole's option.
-
-    `kind` is `option` for a provider option counting every stream the part counts,
-    `published_total` for a side's published total, `sum_of_members` for a side left
-    open and summed over its `members`, the parties the open side holds. `years` are
-    the years both figures serve, where both state their periods. `alternatives` are
-    the other options whose whole derives, and `rebind` the recipient option a
-    provider whole takes beside its own, where its dataset declares one."""
-
-    axis: WholeAxis
-    kind: Literal["option", "published_total", "sum_of_members"]
-    part: DerivedSide
-    whole: DerivedSide
-    years: tuple[YearSpan, ...] | None = None
-    members: tuple[str, ...] | None = None
-    alternatives: tuple[str, ...] = ()
-    rebind: str | None = None
-
-
 class PartScope(StrictModel):
     """Every scope choice of one part, the entries that settled them and the
-    identity they compile to. `id` is the spec_id of `base`. `derived` states the
-    part a whole was derived from, on a resolve-route whole's answer alone. It is kept
-    so stored records load, and no reader reads it: a whole is route 5's
-    (`harness.plan.state.plan_slots.AlignedPin.whole`)."""
+    identity they compile to. `id` is the spec_id of `base`. A whole is route 5's
+    (`harness.plan.state.plan_slots.AlignedPin.whole`), so a stored record's `derived`,
+    the whole a resolve-route answer derived, is dropped on reading (`_stored_derived`)."""
 
     id: str
     base: ScopeDefinition
@@ -509,7 +474,14 @@ class PartScope(StrictModel):
     choices: tuple[ScopeChoice, ...]
     compiled: CompiledScope
     ledger: tuple[LedgerStep, ...] = ()
-    derived: DerivedWhole | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _stored_derived(cls, data: object) -> object:
+        """`data` without `derived`, which a stored record holds, `null` or a whole."""
+        if isinstance(data, Mapping) and "derived" in data:
+            return {key: value for key, value in data.items() if key != "derived"}
+        return data
 
     @field_validator("entries", "ledger", mode="before")
     @classmethod
@@ -560,7 +532,7 @@ class PartScope(StrictModel):
 # (`harness.agents.planner.reads.source_reads.pin_by_search`). The block is the one source of truth.
 # `harness.pipeline.contracts.reading_facts` copies it to the stored reading
 # (`harness.plan.search.scope_choices.planner_axes`), which
-# `carried_entries`' callers read; `harness.agents.planner.submit.alignment.bases.input_bases` and
+# `harness.plan.search.alternatives.carried_entries`' callers read; `harness.agents.planner.submit.alignment.bases.input_bases` and
 # `harness.agents.planner.submit.chain.scope_choice_decisions` read it off the pin's block. A
 # block Search answers afresh carries none, so a switch on the plan card
 # drops the switched axis from it and keeps the others (`harness.graph.nodes.switch`).
@@ -597,47 +569,6 @@ def part_scope(spec_id: str, block: Mapping[str, Any] | None) -> PartScope | Non
     except ValidationError as exc:
         logger.warning("scope choices unreadable: spec_id=%s: %s", spec_id, exc)
         return None
-
-
-def carried_entries(
-    scopes: Iterable[PartScope], *, planner: Mapping[str, Collection[str]] | None = None
-) -> list[ScopeEntry]:
-    """The entries a later search carries from `scopes`, oldest first.
-
-    Every choice an explicit or carried entry settled becomes a `carried`
-    entry for its active option, with the concept of the entry that settled
-    it and a `choice` origin naming the choice. A choice a declared default
-    settled carries nothing, and neither does a choice on an axis `planner`
-    names for the scope's compiled spec_id (`PLANNER_AXES_BLOCK_KEY`): the
-    planner's words settled it, and the scope's other choices, the user's,
-    still carry. The newest choice per axis and concept wins.
-    """
-    planner = planner or {}
-    newest: dict[tuple[str, str | None], ScopeEntry] = {}
-    for scope in scopes:
-        for choice in scope.choices:
-            if choice.provenance == "default" or choice.axis in planner.get(
-                scope.compiled.spec_id, ()
-            ):
-                continue
-            concept = next(
-                (
-                    entry.concept
-                    for entry in scope.entries
-                    if entry.axis == choice.axis and entry.option_id == choice.active
-                ),
-                None,
-            )
-            key = (choice.axis, concept)
-            newest.pop(key, None)
-            newest[key] = ScopeEntry(
-                axis=choice.axis,
-                option_id=choice.active,
-                provenance="carried",
-                concept=concept,
-                origin=ChoiceOrigin(choice_id=choice.id),
-            )
-    return list(newest.values())
 
 
 def switch_entries(scope: PartScope, *, choice: ScopeChoice, option_id: str) -> list[ScopeEntry]:

@@ -45,7 +45,8 @@
       "members": {
         "count": 1,
         "digest": "a4109616b41e7c7e79dbc962c98e972d362e16ef0350b4ece8d7444a3ba75460",
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {
@@ -220,7 +221,8 @@
       "members": {
         "count": 1,
         "digest": "828d307245f321b0ee7633320ace59c51864d5d68d721cdbe8336751f05377c8",
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {

@@ -24,6 +24,12 @@
         "href": "/v2/datasets/spec_485defad979f64f563fec76b1e598b49",
         "id": "spec_485defad979f64f563fec76b1e598b49"
       },
+      "entity_axes": [
+        {
+          "members": 210,
+          "role": "place"
+        }
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -32,7 +38,8 @@
       "members": {
         "count": 1,
         "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {

@@ -309,6 +309,12 @@
         "href": "/v2/datasets/spec_b0aaab8a459bac00041b9681016cdbdc",
         "id": "spec_b0aaab8a459bac00041b9681016cdbdc"
       },
+      "entity_axes": [
+        {
+          "members": 36,
+          "role": "provider"
+        }
+      ],
       "guides": [
         "oda-crs"
       ],
@@ -320,7 +326,8 @@
       "members": {
         "count": 162,
         "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
-        "exact": true
+        "exact": true,
+        "served": 377
       },
       "names": [
         {
@@ -372,6 +379,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 4,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -395,6 +403,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 13,
+          "summable": true,
           "unstated": 22,
           "values": [
             {

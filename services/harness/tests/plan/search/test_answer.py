@@ -20,7 +20,7 @@ from harness.plan.search.answer import (
 )
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.terms.records import ResolvedSourceMention
-from harness.plan.terms.workflow import OpenEntityAxis, ResolvedEntity
+from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity
 
 _FIXTURES = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
 
@@ -273,3 +273,56 @@ def test_a_held_v2_block_reads_its_identity_open_roles_and_components_off_the_wi
     assert source.sums_components is (True if "sums_components" in warned else None)
     assert source.splices_components is (True if "splices_components" in warned else None)
     assert (bare.identity, bare.open_entity_axes) == (None, None)
+
+
+def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provider() -> None:
+    """A definite part's members state how many series the mint serves, its open axes
+    whether its members sum over each, its entity axes how many members each open role
+    counts, and its active provider alternative the provider option it counts. A role
+    the part's names bind is not open, and one its entity axes do not count states no
+    count."""
+    answer = _one_part("definite")
+    part = {
+        **answer["parts"][0],
+        "names": _UK_ODA_NAMES,
+        "members": {"count": 3, "exact": True, "served": 2},
+        "open_axes": [
+            {"axis": "crsCooperationModality", "summable": True},
+            {"axis": "aidType", "summable": False},
+        ],
+        "entity_axes": [{"role": "recipient", "members": 140}],
+        "alternatives": [
+            {
+                "relation": "scope",
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "Bilateral aid only",
+                "active": True,
+            },
+            {
+                "relation": "scope",
+                "axis": "provider",
+                "id": "provider:inclusive",
+                "label": "With imputed multilateral aid",
+            },
+        ],
+    }
+    (block,) = outcome_from_answer({**answer, "parts": [part]}).blocks
+    definition = {
+        "identity_version": 2,
+        "roles": {"origin": ["country/GBR"]},
+        "open_roles": ["destination", "observationAbout", "origin"],
+    }
+
+    source = block_source(block, definition=definition)
+
+    assert source.served_count == 2
+    assert source.open_axes == (
+        OpenAxis(property="crsCooperationModality", summable=True),
+        OpenAxis(property="aidType", summable=False),
+    )
+    assert source.open_entity_axes == (
+        OpenEntityAxis(column="destination", member_count=140),
+        OpenEntityAxis(column="observationAbout"),
+    )
+    assert source.provider_counted == "Bilateral aid only"

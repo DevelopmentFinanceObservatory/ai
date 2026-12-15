@@ -28,6 +28,7 @@ from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, FilterRequirement, inputs_of
 from harness.plan.model.text import cut_user_text
+from harness.plan.search.alternatives import PartAlternatives
 from harness.plan.search.envelope import PROVIDER_ACCOUNT, warning_code
 from harness.plan.search.groups import block_concept_label
 from harness.plan.search.scope_choices import PartScope, ScopeChoice, ServedScope, block_dataset
@@ -288,6 +289,9 @@ class SearchReading(StrictModel):
     )
     sibling_of: SiblingReading | None = Field(default=None, exclude_if=lambda link: link is None)
     scope: PartScope | None = Field(default=None, exclude_if=lambda scope: scope is None)
+    scope_options: PartAlternatives | None = Field(
+        default=None, exclude_if=lambda options: options is None
+    )
     planner_axes: tuple[ScopeAxis, ...] = Field(default=(), exclude_if=lambda axes: not axes)
     entity_groups: tuple[ResolvedGroup, ...] = Field(
         default=(), exclude_if=lambda groups: not groups
@@ -345,7 +349,7 @@ class SearchReading(StrictModel):
 
         Besides the keys `_part_summary` writes, reads the keys
         `harness.pipeline.contracts.reading_facts` writes and `asked_roles` and
-        `open_roles` (`harness.tools.search`) when present, `scope`
+        `open_roles` (`harness.tools.search`) when present, `scope` and `scope_options`
         among them, `planner_axes`, `entity_groups`,
         `entity_groups_unreadable` and `held_back` too. A `no_data` part's `reason` is the
         reading's `refusal_code` and its `category` the reading's own, and
@@ -414,6 +418,7 @@ class SearchReading(StrictModel):
             alternatives=_offers(part.get("alternatives")),
             other_prices=_offers(part.get("other_prices")),
             scope=part.get("scope"),
+            scope_options=part.get("scope_options"),
             planner_axes=tuple(part.get("planner_axes") or ()),
             entity_groups=tuple(part.get("entity_groups") or ()),
             entity_groups_unreadable=part.get("entity_groups_unreadable") is True,

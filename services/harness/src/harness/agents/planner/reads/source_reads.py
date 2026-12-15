@@ -78,11 +78,11 @@ from harness.pipeline.translation.discovery.resolution import (
 from harness.pipeline.translation.stated_drop import (
     STATED_DROP_STATUS,
     stated_drop_answer,
-    stated_drop_of_answer,
 )
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.alternatives import (
     answered_part,
+    held_scope,
     mark_searched_axes,
     mark_settled_axes,
     part_alternatives,
@@ -103,10 +103,8 @@ from harness.plan.search.groups import (
     text,
 )
 from harness.plan.search.scope_choices import (
-    ScopeChoice,
     mark_planner_axes,
     option_axis,
-    part_scope,
     planner_axes,
 )
 from harness.plan.state.plan_slots import (
@@ -404,10 +402,7 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
     source = held_sources(state).get(realignment.spec_id)
     block = source.spec_block(realignment.spec_id) if source is not None else None
     answered = (source.answer if source is not None else None) or answered_part(block)
-    scope = None if answered is not None else part_scope(realignment.spec_id, block)
-    choices: dict[str, ScopeChoice] = (
-        {choice.axis: choice for choice in scope.choices} if scope is not None else {}
-    )
+    held = held_scope(realignment.spec_id, block, answer=answered)
     axes = [option_axis(option_id) for option_id in realignment.option_ids]
 
     def unservable(reason: str, *, code: str) -> SourceRead:
@@ -431,13 +426,9 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
         (option_id,) = realignment.option_ids
         return _stated_refused(realignment.spec_id, option_id, cause)
 
-    if answered is not None:
-        alternatives = part_alternatives(answered)
-        missing = [axis for axis in axes if alternatives.axis(axis) is None]
-    else:
-        alternatives = None
-        missing = [axis for axis in axes if axis not in choices]
-    if (block is None and answered is None) or (scope is None and answered is None) or missing:
+    alternatives = held.alternatives if held is not None and answered is not None else None
+    missing = [axis for axis in axes if held is None or held.alternatives.axis(axis) is None]
+    if held is None or missing:
         return unservable(
             f"{realignment.requirement_id!r}'s dataset has no "
             f"{' or '.join(missing or axes)} choice on record",
@@ -799,16 +790,12 @@ def _active_ids(
     pin: str, source: PinSource | None, block: Mapping[str, Any] | None
 ) -> dict[str, str]:
     """The option `pin`'s part holds on each axis: its `/v2` part's active options,
-    else those of its block's scope record; empty where it states neither."""
-    answered = (source.answer if source is not None else None) or answered_part(block)
-    if answered is not None:
-        return {
-            held.axis: held.active.id
-            for held in part_alternatives(answered).axes
-            if held.active is not None
-        }
-    scope = part_scope(pin, block)
-    return {choice.axis: choice.active for choice in scope.choices} if scope is not None else {}
+    else those of its block's scope record (`held_scope`); empty where it states
+    neither."""
+    held = held_scope(pin, block, answer=source.answer if source is not None else None)
+    if held is None:
+        return {}
+    return {axis.axis: axis.active.id for axis in held.alternatives.axes if axis.active is not None}
 
 
 def _window_kind(source: PinSource | None, block: Mapping[str, Any] | None) -> str | None:
@@ -1044,7 +1031,7 @@ async def _held_answer(
     settled as the planner's (`mark_searched_axes`), and held as
     a `SearchedPin` holding the part and its digest
     (`harness.pipeline.answer_digest.answer_digest`). A part stating a
-    `stated_choice_not_applied` departure (`stated_drop_of_answer`) is held under that
+    `stated_choice_not_applied` departure (`stated_drop_answer`) is held under that
     status. Any other answer is held under its part's status, or `unreadable` for an
     answer holding no one part, and settles on nothing.
     """
@@ -1066,7 +1053,7 @@ async def _held_answer(
         return lambda into: save_searched_pin(
             into, searched.model_copy(update={"status": "refused"})
         )
-    if stated_drop_of_answer(spec_id, part) is not None:
+    if stated_drop_answer(spec_id, None, answer=part) is not None:
         searched = searched.model_copy(update={"status": STATED_DROP_STATUS})
     # The planner's words settled each axis they stated, so none reads as the user's.
     mark_searched_axes(digest, spec_id=spec_id)

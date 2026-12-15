@@ -52,6 +52,12 @@
         "href": "/v2/datasets/spec_f7831e4333b483146d7d646ff4d00e3c",
         "id": "spec_f7831e4333b483146d7d646ff4d00e3c"
       },
+      "entity_axes": [
+        {
+          "members": 20,
+          "role": "provider"
+        }
+      ],
       "guides": [
         "oda-crs"
       ],
@@ -63,7 +69,8 @@
       "members": {
         "count": 8,
         "digest": "5c289267fed3661ccd610320c32c6b5efd14696ed113e183887c7729610b0336",
-        "exact": true
+        "exact": true,
+        "served": 20
       },
       "names": [
         {
@@ -123,6 +130,7 @@
         {
           "axis": "crsTypeOfFlow",
           "distinct": 2,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -138,6 +146,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 5,
+          "summable": true,
           "unstated": 1,
           "values": [
             {

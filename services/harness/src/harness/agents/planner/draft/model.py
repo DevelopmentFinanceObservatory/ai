@@ -56,13 +56,9 @@ from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
-from harness.plan.search.alternatives import (
-    answered_part,
-    choice_alternatives,
-    part_alternatives,
-)
+from harness.plan.search.alternatives import held_scope
 from harness.plan.search.envelope import readable_source
-from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
+from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
     ASKS_ACROSS_YEARS_SLOT,
@@ -642,18 +638,10 @@ def _sector_labels(resolved: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def _provider_choice(spec_id: str, block: Mapping[str, Any]) -> ProviderChoice | None:
-    """The provider choice `block` carries, `None` where it carries none: its `/v2`
-    part's provider options (`harness.plan.search.alternatives.part_alternatives`),
-    else its scope record's provider choice."""
-    part = answered_part(block)
-    if part is not None:
-        held = part_alternatives(part).axis(PROVIDER_AXIS)
-    else:
-        scope = part_scope(spec_id, block)
-        choice = next(
-            (c for c in (scope.choices if scope else ()) if c.axis == PROVIDER_AXIS), None
-        )
-        held = choice_alternatives(choice) if choice is not None else None
+    """The provider choice `block` carries, `None` where it carries none: its provider
+    options (`harness.plan.search.alternatives.held_scope`)."""
+    scope = held_scope(spec_id, block)
+    held = scope.alternatives.axis(PROVIDER_AXIS) if scope is not None else None
     active = held.active if held is not None else None
     if held is None or active is None:
         return None

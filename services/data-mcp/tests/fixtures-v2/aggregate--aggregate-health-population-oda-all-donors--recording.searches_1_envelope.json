@@ -92,6 +92,16 @@
           "served": "OECD Creditor Reporting System (CRS)"
         }
       ],
+      "entity_axes": [
+        {
+          "members": 67,
+          "role": "provider"
+        },
+        {
+          "members": 167,
+          "role": "recipient"
+        }
+      ],
       "guides": [
         "oda-crs"
       ],
@@ -103,7 +113,8 @@
       "members": {
         "count": 75,
         "digest": "4fefb82bf2bc909c22b8fc143a0654811fbc7d6292694a8ee883e79685ee34d3",
-        "exact": true
+        "exact": true,
+        "served": 87
       },
       "names": [
         {
@@ -155,6 +166,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 14,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -202,6 +214,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 4,
+          "summable": true,
           "unstated": 0,
           "values": [
             {

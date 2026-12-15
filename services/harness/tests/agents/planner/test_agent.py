@@ -193,10 +193,11 @@ from harness.plan.model.requirements import (
     whole_side,
 )
 from harness.plan.model.text import MAX_PLAN_RECORD_CHARS, MAX_QUESTION_CHARS
+from harness.plan.search import alternatives as alternatives_
+from harness.plan.search import scope_choices as scope_choices_
 from harness.plan.search.alternatives import (
     DatasetWhole,
     answered_part,
-    choice_alternatives,
     part_alternatives,
 )
 from harness.plan.search.answer import block_source
@@ -9792,13 +9793,13 @@ def test_a_wholes_caveat_reads_each_blocks_scope_record_once(
     part = recorded["part"]
     whole_block = derived_answer(part, recorded["whole"], axis="donor", kind="published_total")
     read: list[str] = []
-    parse = submission_service.part_scope
+    parse = scope_choices_.part_scope
 
     def counted(spec_id: str, block: Mapping[str, Any] | None) -> Any:
         read.append(spec_id)
         return parse(spec_id, block)
 
-    for module in (submission_service, bases_, derivations):
+    for module in (alternatives_, bases_, derivations):
         monkeypatch.setattr(module, "part_scope", counted)
     whole = AlignedPin(
         origin=part["spec_id"],
@@ -10021,7 +10022,7 @@ def test_a_donor_sets_marker_speaks_for_its_donors_only_where_the_set_is_readabl
         block = _unreadable_recipient_set(block)
     elif whole_of is not None:
         block["resolved"]["entity_groups"]["origin"]["whole_of"] = whole_of
-    scope = submission_service.part_scope(block["spec_id"], block)
+    scope = scope_choices_.part_scope(block["spec_id"], block)
     assert scope is not None
 
     assert bases_._own_flows(scope, block) == money
@@ -10032,7 +10033,7 @@ def test_donors_a_part_binds_through_a_choice_alone_count_their_own_flows() -> N
     active, as a region option binds its donors: the part's flows lie with IDA, and
     its own flows count multilateral money, as IDA bound in the base identity does."""
     block = _bound_through_a_choice(_SUM_BLOCKS["ida_health_to_kenya"], "origin")
-    scope = submission_service.part_scope(block["spec_id"], block)
+    scope = scope_choices_.part_scope(block["spec_id"], block)
     assert scope is not None
 
     assert bases_._Flows.of(scope, block).donors == {"InternationalDevelopmentAssociation"}
@@ -10920,16 +10921,20 @@ def test_two_unpinned_leaves_read_one_series_only_when_they_are_one_leaf(
     )
 
     def basis(requirement_id: str, block: dict[str, Any]) -> Any:
-        scope = submission_service.part_scope(block["spec_id"], block)
-        assert scope is not None
-        (choice,) = [c for c in scope.choices if c.axis == "measure_basis"]
+        origin = bases_.held_origin(
+            block["spec_id"],
+            bases_.SourceReadings.of_shown({block["spec_id"]: PinSource(block=block)}),
+        )
+        assert origin is not None
+        choice = origin.axes["measure_basis"]
+        assert choice.active is not None
         return bases_.InputBasis(
             requirement_id=requirement_id,
             pin=block["spec_id"],
-            choice=choice_alternatives(choice),
-            active=choice.active,
+            choice=choice,
+            active=choice.active.id,
             stated=False,
-            held=bases_._Origin(block=block, scope=scope),
+            held=origin,
             reads=reads,
         )
 

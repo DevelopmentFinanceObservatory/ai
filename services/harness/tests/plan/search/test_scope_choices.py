@@ -201,3 +201,32 @@ def test_a_stated_drop_changes_the_measure_unless_it_changed_nothing(
     raw["dropped_entries"] = [{"entry": entry, "code": code, "cause": cause}]
 
     assert measure_changing_drops(PartScope.from_search(raw)) == ((drop,) if drop else ())
+
+
+@pytest.mark.parametrize(
+    "derived",
+    [
+        None,
+        {
+            "axis": "provider",
+            "kind": "option",
+            "part": {"spec_id": "spec_part", "option_id": "provider:bilateral", "populations": {}},
+            "whole": {
+                "spec_id": "spec_whole",
+                "option_id": "provider:inclusive",
+                "populations": {},
+            },
+        },
+    ],
+    ids=["none", "a-whole"],
+)
+def test_a_stored_scope_record_holding_a_derived_whole_still_loads(
+    derived: dict[str, Any] | None,
+) -> None:
+    """A stored reading's scope record keeps the `derived` key a resolve-route answer
+    wrote, `null` or a whole; it loads, the key dropped, and dumps as the record does."""
+    stored = {**PartScope.from_search(_CONSTANT_SCOPE).model_dump(mode="json"), "derived": derived}
+
+    scope = PartScope.model_validate(stored)
+
+    assert scope.model_dump(mode="json") == {k: v for k, v in stored.items() if k != "derived"}

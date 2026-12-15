@@ -153,7 +153,13 @@ from harness.pipeline.translation.stated_drop import (
 from harness.plan.model.plan import Plan, licensed_include, plan_revision, split_of
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement, Entity, aligned_entry
 from harness.plan.search.alternatives import mark_searched_axes
-from harness.plan.search.answer import block_source, outcome_from_answer, source_of_answer
+from harness.plan.search.answer import (
+    block_source,
+    dataset_id,
+    outcome_from_answer,
+    source_of_answer,
+)
+from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.search.envelope import (
     EXACT_COVERAGE,
     SOURCE_CODE_REFUSALS,
@@ -479,7 +485,8 @@ async def _recorded_source(
     counts are the ones Search states for that period. An identity has no
     words, so the source keeps the rows Search bound for the words of the
     search that found the dataset (`_named_on_record`, `named_by_part`),
-    which name its sets. `revision` is the `plan_revision` of the draft being
+    which name its sets, and the roles it leaves open from the definition dfo-apis
+    stores for the dataset (`read_dataset_definition`). `revision` is the `plan_revision` of the draft being
     translated, whose own searches `_named_on_record` passes over.
 
     `None` when no such identity is on record, or when Search does not
@@ -523,7 +530,9 @@ async def _recorded_source(
             ),
         )
         resolved_spec(part)
-        source = source_of_answer(part, part=part)
+        answered = dataset_id(part)
+        definition = await read_dataset_definition(answered) if answered is not None else None
+        source = source_of_answer(part, part=part, definition=definition)
         named = _named_on_record(
             _shown_block(records, spec_id),
             found=records.found.get(origin),

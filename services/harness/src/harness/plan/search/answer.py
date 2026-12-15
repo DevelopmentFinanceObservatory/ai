@@ -38,6 +38,7 @@ from harness.plan.terms.records import Period, ResolvedSourceMention
 from harness.plan.terms.workflow import (
     ElectedMeasure,
     MeasureAlternative,
+    OpenAxis,
     OpenEntityAxis,
     ResolvedEntity,
     SelectedSource,
@@ -48,6 +49,8 @@ ANSWER_ENTRY_KEY = "_answer_entry"
 
 # The `/v2` name kinds that name a party or a place, whose `about` names the column.
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place", "creditor", "debtor"})
+# The role column each public entity role of a part's `entity_axes` names.
+_ROLE_COLUMNS = {"provider": "origin", "recipient": "destination", "place": "observationAbout"}
 # The name roles of a source the part was asked for, and of one it was asked to leave out.
 _ASKED_SOURCE_ROLES = {"asked": "include", "excluded": "exclude"}
 
@@ -174,14 +177,15 @@ def source_of_answer(
     `exact` coverage), whether it has rows, its members' count, its parties and places,
     unit and source from its names, the publisher codes it is exactly
     (`answer_exact_codes`), the sources it was asked for or to leave out, and the
-    measure it serves with the other measures it offers (`elected_measure`). A
+    measure it serves with the other measures it offers (`elected_measure`), and the
+    label of the provider option its scope alternatives hold active (`provider_counted`). A
     candidate or alternative states only its dataset and sentence. Its warnings say
     where the mint sums or splices the series' components (`sums_components`,
     `splices_components`). The answer states no definition: `definition`, the one
     dfo-apis stores for the dataset
     (`harness.plan.search.dataset_definition.read_dataset_definition`), is the source's
     `identity` when given, and the roles it asks for member by member are the part's
-    open entity axes (`definition_open_axes`).
+    open entity axes, each with the members the part counts on it (`entity_axes`).
 
     Raises:
         ValueError: If `entry` names no dataset id a source takes.
@@ -192,10 +196,10 @@ def source_of_answer(
         fields.update(_own_source_fields(part))
     if definition is not None:
         fields["identity"] = dict(definition)
-        if entry is part:
-            fields["open_entity_axes"] = definition_open_axes(
-                definition, bound={entity.role for entity in fields["entities"]}
-            )
+    if entry is part and definition is not None:
+        fields["open_entity_axes"] = _open_entity_axes(
+            part, definition, bound={entity.role for entity in fields["entities"]}
+        )
     try:
         return SelectedSource(has_data=fields.pop("has_data", None), **fields)
     except ValidationError as exc:
@@ -220,6 +224,12 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
             Period(start=years[0], end=years[1]) if years and kind == EXACT_COVERAGE else None
         ),
         "stat_var_member_count": members.get("count") if whole(members.get("count")) else None,
+        "served_count": members.get("served") if whole(members.get("served")) else None,
+        "open_axes": tuple(
+            OpenAxis(property=prop, summable=axis.get("summable") is True)
+            for axis in sequence(part.get("open_axes"))
+            if (prop := text(axis.get("axis")))
+        ),
         "stat_var_member_count_exact": (
             members.get("exact") if isinstance(members.get("exact"), bool) else None
         ),
@@ -233,7 +243,35 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
             ResolvedSourceMention.model_validate(mention) for mention in source_mentions(part)
         ),
         "elected_measure": elected_measure_of(part),
+        "provider_counted": next(
+            (
+                text(alternative.get("label"))
+                for alternative in sequence(part.get("alternatives"))
+                if alternative.get("relation") == "scope"
+                and alternative.get("axis") == "provider"
+                and alternative.get("active") is True
+            ),
+            None,
+        ),
     }
+
+
+def _open_entity_axes(
+    part: Mapping[str, object], definition: Mapping[str, Any], *, bound: Collection[str]
+) -> tuple[OpenEntityAxis, ...]:
+    """The entity axes `part` leaves open: the roles `definition` asks for member by
+    member (`definition_open_axes`), each with the members the part's `entity_axes`
+    count on it, `None` where it counts none."""
+    counts = {
+        column: members
+        for axis in sequence(part.get("entity_axes"))
+        if (column := _ROLE_COLUMNS.get(str(axis.get("role"))))
+        and whole(members := axis.get("members"))
+    }
+    return tuple(
+        axis.model_copy(update={"member_count": counts.get(axis.column)})
+        for axis in definition_open_axes(definition, bound=bound)
+    )
 
 
 def definition_open_axes(

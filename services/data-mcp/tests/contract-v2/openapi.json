@@ -4523,6 +4523,13 @@
        "$ref": "#/components/schemas/OpenAxis"
       }
      },
+     "entity_axes": {
+      "type": "array",
+      "description": "Each role a definite part names no entity on, by role, with how many entities its dataset holds on it, such as 193 for every country or 1 for a worldwide total.",
+      "items": {
+       "$ref": "#/components/schemas/EntityAxis"
+      }
+     },
      "licence": {
       "$ref": "#/components/schemas/Licence"
      },
@@ -4889,6 +4896,32 @@
       "type": "integer",
       "minimum": 0,
       "description": "The number of variables that state nothing on this axis."
+     },
+     "summable": {
+      "type": "boolean",
+      "description": "true when a build sums the variables over this axis into one complete series, because the axis is a code system summed over and the dataset reads an observation it holds no row for as zero. false where a variable with no rows refuses the sum."
+     }
+    }
+   },
+   "EntityAxis": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "role",
+     "members"
+    ],
+    "properties": {
+     "role": {
+      "type": "string",
+      "description": "The role, such as provider, recipient or place."
+     },
+     "members": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "minimum": 0,
+      "description": "How many entities the dataset holds on the role. On provider and recipient it leaves out the group totals published beside their members and counts the residual members, such as unallocated by country, whose rows a download keeps. null when the answer could not count them."
      }
     }
    },
@@ -5236,6 +5269,11 @@
      },
      "exact": {
       "type": "boolean"
+     },
+     "served": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many variables a build of the dataset serves, 1 for a single series. Absent where the answer could not settle which variables the dataset holds. count is how many members carry observations at the part's places."
      },
      "digest": {
       "type": "string"

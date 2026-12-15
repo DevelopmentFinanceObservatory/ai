@@ -134,6 +134,12 @@
           "served": "OECD DAC2a"
         }
       ],
+      "entity_axes": [
+        {
+          "members": 72,
+          "role": "provider"
+        }
+      ],
       "guides": [
         "oda-dac2a"
       ],
@@ -145,7 +151,8 @@
       "members": {
         "count": 1,
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
-        "exact": true
+        "exact": true,
+        "served": 1
       },
       "names": [
         {

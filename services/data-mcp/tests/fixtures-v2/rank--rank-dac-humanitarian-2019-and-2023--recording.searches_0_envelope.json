@@ -185,6 +185,12 @@
           "detail": "You named DAC donors without a direction. Only the data with DAC donors as the provider holds values, so this reads it as the provider."
         }
       ],
+      "entity_axes": [
+        {
+          "members": 163,
+          "role": "recipient"
+        }
+      ],
       "guides": [
         "oda-crs"
       ],
@@ -196,7 +202,8 @@
       "members": {
         "count": 63,
         "digest": "0c4ee84db9d27efb2a5658e5e34582d802201e85354e7a5b6e717da26ea38a1d",
-        "exact": true
+        "exact": true,
+        "served": 87
       },
       "names": [
         {
@@ -439,6 +446,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 13,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -486,6 +494,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 3,
+          "summable": true,
           "unstated": 0,
           "values": [
             {

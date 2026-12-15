@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "b21047fbd2d3e3f48f2021d24b1ce0c012ef49d67deed087334b01f9e1711980",
+  "approved_list_sha256": "8233056b762723aca69aad125c66708b9fdd415a0c1ec89d97705af25b1ecc1a",
   "consumer": "ai",
-  "contract_sha256": "5213cddf7117c3b0313c66881fd1683dbeb189d4c8bd9b16058631cf30fb1441",
+  "contract_sha256": "a5b65cb54b61a51ba10f737bf2ffbf130e5ddf31c955b4f7acceaee6aa59ac2f",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -31,11 +31,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -99,11 +94,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-health-population-oda-all-donors--answers--65c5e3a47b5dc08b.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -115,11 +105,6 @@
       {
         "entry": "open_axis_values_at_the_cap",
         "name": "OpenAxisValueCount.value",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -138,11 +123,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-health-population-oda-all-donors--recording.searches_1_envelope.json": [
@@ -159,11 +139,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -201,11 +176,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-health-population-oda-germany-by-sector--recording.searches_0_envelope.json": [
@@ -230,11 +200,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-health-population-oda-germany-by-sector--recording.searches_2_envelope.json": [
@@ -246,11 +211,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -276,11 +236,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-health-population-oda-kenya-by-sector--recording.searches_0_envelope.json": [
@@ -297,11 +252,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -320,11 +270,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-malaria-oda-all-recipients--answers--678063069e26b166.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -337,11 +282,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-malaria-oda-all-recipients--recording.searches_0_envelope.json": [
@@ -353,11 +293,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -431,22 +366,12 @@
         "entry": "open_axis_values_at_the_cap",
         "name": "OpenAxisValueCount.value",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-total-education-oda-kenya-all-providers--recording.searches_0_envelope.json": [
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -460,22 +385,12 @@
         "entry": "open_axis_values_at_the_cap",
         "name": "OpenAxisValueCount.value",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-total-education-oda-kenya-coverage-brief--recording.searches_0_envelope.json": [
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -496,22 +411,12 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "aggregate--aggregate-two-donors-yearly--recording.searches_0_envelope.json": [
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -531,11 +436,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -558,11 +458,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 1
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 1
       },
       {
@@ -622,11 +517,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "comparison--comparison-us-uk-oda-kenya--answers--e8d375f446c11dc5.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -634,22 +524,12 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "comparison--comparison-us-uk-oda-kenya--recording.searches_0_envelope.json": [
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -662,11 +542,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -718,11 +593,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "dataset--series-oda-germany-kenya--answers--f550beed6ca0fc20.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -743,11 +613,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -777,11 +642,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "filter--filter-donors-above-10b-2021--recording.searches_0_envelope.json": [
@@ -789,22 +649,12 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "filter--filter-donors-above-200m-kenya--recording.searches_0_envelope.json": [
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -817,11 +667,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -866,11 +711,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "growth--growth-dac-countries-cut-oda-2020-2024--answers--e0e139f0fdbd78f5.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -882,11 +722,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -912,11 +747,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -932,11 +762,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "growth--growth-dac-countries-cut-oda-2024-2025--answers--4ab3a35ade676c47.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -948,11 +773,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -978,11 +798,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -992,11 +807,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -1032,11 +842,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -1166,11 +971,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "join--join-malaria-domestic-and-aid-kenya--recording.searches_0_envelope.json": [
@@ -1195,11 +995,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
@@ -1214,11 +1009,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -1331,11 +1121,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "quotient_of--quotient-external-debt-gdp-kenya-nigeria--answers--a837a7d5b7800231.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -1347,11 +1132,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -1384,11 +1164,6 @@
         "part": 1
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 2
-      },
-      {
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
@@ -1408,11 +1183,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 1
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 1
       },
       {
@@ -1450,16 +1220,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 1
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 1
       },
       {
@@ -1519,22 +1279,12 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "quotient_of--quotient-keyed-oda-per-person-three--answers--9d5ce22b84422b91.answer_meta_org_one_dfo_1search_envelope.json": [
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -1553,16 +1303,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 1
       },
       {
         "entry": "tokens_per_part",
@@ -1612,11 +1352,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "quotient_of--quotient-oda-per-person-every-recipient-2021--recording.searches_0_envelope.json": [
@@ -1663,16 +1398,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 1
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 1
       },
       {
@@ -1734,11 +1459,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "quotient_of--quotient-oda-per-person-malawi--recording.searches_0_envelope.json": [
@@ -1773,11 +1493,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-dac-humanitarian-2019-and-2023--answers--bc8ef263de393f97.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -1800,11 +1515,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-dac-humanitarian-2019-and-2023--recording.searches_0_envelope.json": [
@@ -1826,11 +1536,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -1869,11 +1574,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-dac-humanitarian-2023--recording.searches_0_envelope.json": [
@@ -1908,11 +1608,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -1923,22 +1618,12 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-donor-each-year-kenya--recording.searches_0_envelope.json": [
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -1952,11 +1637,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-fastest-gdp-growth--answers--ac7766dd11a3284c.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -1968,11 +1648,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2003,11 +1678,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-france-oda-by-sector-2024--recording.searches_1_envelope.json": [
@@ -2029,11 +1699,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -2064,11 +1729,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -2083,11 +1743,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2105,11 +1760,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2132,11 +1782,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2162,11 +1807,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -2176,11 +1816,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2206,11 +1841,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-top-donors-guatemala-since-2020--recording.searches_0_envelope.json": [
@@ -2235,22 +1865,12 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-top-donors-malawi--recording.searches_0_envelope.json": [
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2264,11 +1884,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-top-donors-malawi-latest-year-and-series--recording.searches_0_envelope.json": [
@@ -2276,22 +1891,12 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "rank--rank-top-five-donors-ethiopia--recording.searches_0_envelope.json": [
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -2309,11 +1914,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2346,11 +1946,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -2373,11 +1968,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -2394,11 +1984,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2432,11 +2017,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2476,11 +2056,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -2540,11 +2115,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -2641,26 +2211,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 3
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 1
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 2
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 3
       },
       {
@@ -2769,11 +2319,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 1
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 1
       },
       {
@@ -2924,11 +2469,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
@@ -2961,22 +2501,12 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "share_of--share-health-oda-kenya--answers--f68b56d3f2bfc3d9.answer_meta_org_one_dfo_1search_envelope.json": [
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -3002,11 +2532,6 @@
         "part": 1
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "tokens_per_part",
         "name": "SentenceToken.text",
         "part": null
@@ -3026,11 +2551,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -3053,11 +2573,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -3115,11 +2630,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -3129,11 +2639,6 @@
       {
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -3164,11 +2669,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -3188,11 +2688,6 @@
       {
         "entry": "concept_label_stated_where_v1_states",
         "name": "ResolvedSpec.concept_label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -3258,16 +2753,6 @@
         "part": 2
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 1
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -3295,11 +2780,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -3319,11 +2799,6 @@
       {
         "entry": "concept_label_stated_where_v1_states",
         "name": "ResolvedSpec.concept_label",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -3351,11 +2826,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -3400,11 +2870,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "share_of--share-saudi-arabia-of-all-donors-oda-2022--answers--830a7ad0f0a14bff.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -3416,11 +2881,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       }
     ],
@@ -3446,11 +2906,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "share_of--share-togo-education-health-of-total-aid--answers--31be992e76833448.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -3467,11 +2922,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -3544,11 +2994,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "share_of--share-togo-education-health-of-total-aid--recording.searches_0_envelope.json": [
@@ -3603,16 +3048,6 @@
         "part": 2
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 1
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -3638,11 +3073,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "share_of--share-two-donors-of-kenya-oda--answers--8dbd191f61c2a37a.answer_meta_org_one_dfo_1search_envelope.json": [
@@ -3664,11 +3094,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "share_of--share-two-donors-of-kenya-oda--recording.searches_0_envelope.json": [
@@ -3686,11 +3111,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 1
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       },
       {
         "entry": "tokens_per_part",
@@ -3893,11 +3313,6 @@
         "part": 0
       },
       {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
-      },
-      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -3922,11 +3337,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -4030,11 +3440,6 @@
       {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
-        "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
         "part": 0
       },
       {
@@ -4188,11 +3593,6 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 0
       }
     ],
     "sum_of--sum-oda-debt-disbursements-kenya--recording.searches_0_envelope.json": [
@@ -4210,11 +3610,6 @@
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 0
-      },
-      {
-        "entry": "series_are_the_download_series",
-        "name": "ResolvedStatVars.served_count",
-        "part": 1
       },
       {
         "entry": "tokens_per_part",
@@ -4277,7 +3672,6 @@
     "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",
     "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
     "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
-    "series_are_the_download_series": "coverage.series is the download's series count where the read states one, else the served count.",
     "served_years_without_window": "v1 states served years only for a window the question asks; v2 states the years of every exact coverage.",
     "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
     "sources_at_the_cap": "Source options stop at the contract's six per axis: v1's first six, in v1's order.",
@@ -7392,8 +6786,8 @@
       "member": "ResolvedStatVars.served_count",
       "read_by": "ai website",
       "v1_paths": "parts[].spec.resolved.stat_vars.served_count",
-      "v2_home": "coverage.series",
-      "v2_path": "parts[].coverage.series"
+      "v2_home": "members.served",
+      "v2_path": "parts[].members.served"
     },
     {
       "blocked": "",
@@ -7460,6 +6854,17 @@
       "v1_paths": "parts[].entry.variable_text",
       "v2_home": "parts[].dataset.id (edits take base)",
       "v2_path": ""
+    },
+    {
+      "blocked": "",
+      "class": "A",
+      "comparator": "value",
+      "map": "",
+      "member": "RoleAxisFact.member_count",
+      "read_by": "ai",
+      "v1_paths": "parts[].spec.resolved.role_axis_facts[].member_count",
+      "v2_home": "entity_axes[].members",
+      "v2_path": "parts[].entity_axes[].members"
     },
     {
       "blocked": "",
@@ -7815,14 +7220,14 @@
     },
     {
       "blocked": "",
-      "class": "R",
-      "comparator": "",
+      "class": "A",
+      "comparator": "value",
       "map": "",
       "member": "Slot.summable",
       "read_by": "ai",
       "v1_paths": "event:sentence:slots[].summable",
-      "v2_home": "route 5 POST /v2/datasets derive check: `rollup_not_summable` with ready alternatives",
-      "v2_path": ""
+      "v2_home": "open_axes[].summable, the summable of the slot on each open axis",
+      "v2_path": "parts[].open_axes[].summable"
     },
     {
       "blocked": "",

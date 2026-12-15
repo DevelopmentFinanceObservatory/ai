@@ -207,11 +207,11 @@ from harness.plan.search.alternatives import (
     SWITCHED,
     AxisAlternatives,
     DatasetWhole,
+    HeldScope,
     ScopeAlternative,
     answered_part,
+    held_scope,
     measure_named_by_words,
-    part_alternatives,
-    settled_axes,
 )
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
@@ -220,11 +220,8 @@ from harness.plan.search.groups import (
 from harness.plan.search.scope_choices import (
     PROVIDER_AXIS,
     PROVIDER_OPTION_LABELS,
-    PartScope,
-    ScopeChoice,
     block_dataset,
     option_axis,
-    part_scope,
     planner_axes,
 )
 from harness.plan.shapes.rules import PLACE_PHRASE
@@ -2383,43 +2380,24 @@ def scope_choice_decisions(shown: Mapping[str, PinSource]) -> dict[str, tuple[De
     it can only have from the compiled sources, reads the compile's rows, the
     axes the compile moved marked as the planner's.
 
-    Read from the source's spec block (`resolved.scope_choices`,
-    `PartScope`). A block carrying none, or one this
-    release cannot read, states none. Each choice is one decision
-    (`_scope_decision`), when it states one; a choice on an axis the block
-    marks as the planner's (`PLANNER_AXES_BLOCK_KEY`)
-    is the planner's decision.
-
-    A source holding a `/v2` part (`PinSource.answer`, or a block keeping one,
-    `answered_part`) states one decision per rule axis the part lists
-    (`harness.plan.search.alternatives.part_alternatives`, `_answer_scope_decision`).
+    Read from the source's `/v2` part or its block's scope record
+    (`harness.plan.search.alternatives.held_scope`); a source stating neither states
+    none. Each rule axis is one decision (`_scope_decision`), when it states one; an
+    axis the block marks as the planner's (`PLANNER_AXES_BLOCK_KEY`) is the planner's
+    decision.
     """
     decisions: dict[str, tuple[Decision, ...]] = {}
     for spec_id, source in shown.items():
         block = source.spec_block(spec_id)
-        planner = planner_axes(block)
-        part = source.answer or answered_part(block)
-        if part is not None:
-            settled = settled_axes(block)
-            written = tuple(
-                decision
-                for axis in part_alternatives(part).axes
-                if (
-                    decision := _answer_scope_decision(
-                        spec_id, axis, planner=planner, settled=settled
-                    )
-                )
-                is not None
-            )
-        elif (scope := part_scope(spec_id, block)) is not None:
-            written = tuple(
-                decision
-                for choice in scope.choices
-                if (decision := _scope_decision(spec_id, choice, scope=scope, planner=planner))
-                is not None
-            )
-        else:
+        held = held_scope(spec_id, block, answer=source.answer)
+        if held is None:
             continue
+        written = tuple(
+            decision
+            for axis in held.alternatives.axes
+            if (decision := _scope_decision(spec_id, axis, held, planner=planner_axes(block)))
+            is not None
+        )
         if written:
             decisions[spec_id] = written
     return decisions
@@ -2433,27 +2411,33 @@ _PROVENANCE_OF: Mapping[str, ChoiceProvenance] = {
 }
 
 
-def _answer_scope_decision(
+def _scope_decision(
     pin: str,
     axis: AxisAlternatives,
+    held: HeldScope,
     *,
     planner: Collection[str] = frozenset(),
-    settled: Mapping[str, str] = {},
 ) -> Decision | None:
-    """The decision a pin of `pin` states for `axis`, a rule axis its `/v2` part lists,
-    or `None` when it states none: as `_scope_decision` states one for a choice.
+    """The decision a pin of `pin` states for `axis`, a rule axis of `held`, or `None`
+    when it states none.
 
-    The active option's `settled_by` says what settled the axis, unless `settled`, the
-    harness's own record of the edit that stored the pin (`settled_axes`), names the
-    axis: a switch on the plan card records `switched` on the axis it moved and the
-    pin it moved from's `settled_by` on the others. An axis `planner` names, settled
-    other than by default, is the planner's, and one it moved to align a calculation's
-    inputs (`switched` with `planner`) says so.
+    It states one when another option than the active one can be served, whole or for
+    some years, or is blocked only by another choice (`conflicts_with`), which the user
+    can reach by changing that choice. Its options are the axis's labels, unavailable
+    ones included, so the card can say why each is out of reach. A choice a `Decision`
+    cannot state, its labels repeated or past a limit of the plan's, states none.
+
+    What settled the axis is `held`'s (`HeldScope.settled_by`): a switch on the plan
+    card is `switched`, else the active option's `settled_by`. An axis `planner` names,
+    the axes the planner's own words or alignment settled (`PLANNER_AXES_BLOCK_KEY`),
+    settled other than by default, is the planner's; one it moved to align a
+    calculation's inputs (`switched` with `planner`, `aligned_bases`) says so and is
+    stated whatever else the pin could be served on.
     """
     active = axis.active
     if active is None or axis.axis not in _SCOPE_QUESTIONS:
         return None
-    how = settled.get(axis.axis) or active.settled_by
+    how = held.settled_by(axis.axis)
     switched = how == SWITCHED
     provenance: ChoiceProvenance = (
         "explicit" if switched else _PROVENANCE_OF.get(str(how), "default")
@@ -2493,7 +2477,7 @@ def _answer_scope_decision(
             rationale=rationale,
             fixes=DecisionFixes(source_spec_id=pin),
             scope=DecisionScope(
-                choice_id=f"{pin}:{axis.axis}",
+                choice_id=held.choice_id(axis.axis, pin=pin),
                 axis=cast(ScopeAxis, axis.axis),
                 provenance=provenance,
                 options=tuple(
@@ -2509,85 +2493,6 @@ def _answer_scope_decision(
         )
     except ValidationError as exc:
         logger.warning("scope decision not stated: spec_id=%s axis=%s: %s", pin, axis.axis, exc)
-        return None
-
-
-def _scope_decision(
-    pin: str, choice: ScopeChoice, *, scope: PartScope, planner: Collection[str] = frozenset()
-) -> Decision | None:
-    """The decision a pin of `pin` states for `choice`, or `None` when it states none.
-
-    It states one when another option than the active one can be served,
-    whole or for some years (`available` or `partial`), or is blocked only
-    by another choice (`conflicts_with`), which the user can reach by
-    changing that choice. Its options are the
-    choice's labels, unavailable ones included, so the card can say why
-    each is out of reach. A choice a `Decision` cannot state, its labels
-    repeated or past a limit of the plan's, states none. The user settled it
-    when an explicit or carried entry of `scope` did: an explicit one from a
-    choice (`ChoiceOrigin`) is a switch on the plan card. Else Search's
-    default did. A choice on an axis of `planner`, the axes the planner's
-    own words or alignment settled (`PLANNER_AXES_BLOCK_KEY`),
-    is the planner's: a switch of the measure basis or provider scope there
-    compiled the pin on the option of a calculation's other inputs
-    (`aligned_bases`), and is stated whatever else the pin could be served on.
-    """
-    active = choice.active_option
-    switched = any(
-        entry.axis == choice.axis and entry.origin.kind == "choice" for entry in scope.entries
-    )
-    by_planner = choice.axis in planner and choice.provenance != "default"
-    aligned = by_planner and switched and choice.axis in _ALIGNED_REASONS
-    if active is None or not (
-        aligned
-        or any(
-            option.availability.status != "unavailable"
-            or option.availability.code == "conflicts_with"
-            for option in choice.options
-            if option.option_id != choice.active
-        )
-    ):
-        return None
-    if aligned:
-        rationale = f"Counted as {active.label} {_ALIGNED_REASONS[choice.axis]}."
-    elif by_planner:
-        rationale = f"The plan's wording of this input asked for {active.label}."
-    elif choice.provenance == "explicit" and switched:
-        rationale = f"The user chose {active.label} on the plan."
-    elif choice.provenance == "explicit":
-        rationale = f"The user's question asked for {active.label}."
-    elif choice.provenance == "carried":
-        rationale = f"The user chose {active.label} earlier in the conversation."
-    else:
-        rationale = SEARCH_DEFAULT_RATIONALE
-    try:
-        return Decision(
-            slot=scope_choice_slot(pin, choice.axis),
-            description=_SCOPE_QUESTIONS[choice.axis],
-            options=tuple(option.label for option in choice.options),
-            chosen=active.label,
-            resolved_by=ResolvedBy.PLANNER_DEFAULT
-            if by_planner or choice.provenance == "default"
-            else ResolvedBy.USER,
-            rationale=rationale,
-            fixes=DecisionFixes(source_spec_id=pin),
-            scope=DecisionScope(
-                choice_id=choice.id,
-                axis=choice.axis,
-                provenance=choice.provenance,
-                options=tuple(
-                    ScopeOptionState(
-                        option_id=option.option_id,
-                        status=option.availability.status,
-                        years=option.availability.years,
-                        code=option.availability.code,
-                    )
-                    for option in choice.options
-                ),
-            ),
-        )
-    except ValidationError as exc:
-        logger.warning("scope decision not stated: spec_id=%s axis=%s: %s", pin, choice.axis, exc)
         return None
 
 
@@ -2627,42 +2532,17 @@ def _moved_axis_decisions(
     for requirement_id, pin in moved.items():
         block = pin.block
         axes = {option_axis(option_id) for option_id in pin.option_ids}
-        if (part := answered_part(block)) is not None:
-            decisions[requirement_id] = tuple(
-                _worded(
-                    decision.model_copy(
-                        update={"slot": _moved_axis_slot(requirement_id, held.axis)}
-                    ),
-                    lines.get(requirement_id) if held.axis == PROVIDER_AXIS else None,
-                )
-                for held in part_alternatives(part).axes
-                if held.axis in axes
-                and (
-                    decision := _answer_scope_decision(
-                        pin.origin,
-                        held,
-                        planner=planner_axes(block),
-                        settled=settled_axes(block),
-                    )
-                )
-                is not None
-            )
-            continue
-        scope = part_scope(pin.spec_id, block)
-        if scope is None:
+        held = held_scope(pin.spec_id, block)
+        if held is None:
             continue
         decisions[requirement_id] = tuple(
             _worded(
-                decision.model_copy(update={"slot": _moved_axis_slot(requirement_id, choice.axis)}),
-                lines.get(requirement_id) if choice.axis == PROVIDER_AXIS else None,
+                decision.model_copy(update={"slot": _moved_axis_slot(requirement_id, axis.axis)}),
+                lines.get(requirement_id) if axis.axis == PROVIDER_AXIS else None,
             )
-            for choice in scope.choices
-            if choice.axis in axes
-            and (
-                decision := _scope_decision(
-                    pin.origin, choice, scope=scope, planner=planner_axes(block)
-                )
-            )
+            for axis in held.alternatives.axes
+            if axis.axis in axes
+            and (decision := _scope_decision(pin.origin, axis, held, planner=planner_axes(block)))
             is not None
         )
     return decisions

@@ -163,6 +163,12 @@
         "href": "/v2/datasets/spec_b1c621f1c99339fe9301f668844bc7ad",
         "id": "spec_b1c621f1c99339fe9301f668844bc7ad"
       },
+      "entity_axes": [
+        {
+          "members": 134,
+          "role": "recipient"
+        }
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -171,7 +177,8 @@
       "members": {
         "count": 113,
         "digest": "769b7fe44c1a9ab15a477d24c1c844335549f39826dc86428fa6274a50798849",
-        "exact": true
+        "exact": true,
+        "served": 375
       },
       "names": [
         {
@@ -224,6 +231,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 16,
+          "summable": true,
           "unstated": 34,
           "values": [
             {
@@ -271,6 +279,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 6,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
