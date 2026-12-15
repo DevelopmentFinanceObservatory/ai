@@ -88,18 +88,22 @@ class PlanPeriod(StrictModel):
 class AlignedBasis(StrictModel):
     """How a compile alignment moved inputs onto counts them, for the basis line.
 
-    `scope` is the compile's own scope (`SearchReading.scope` of its block),
-    and `name` the part's name in a basis line naming several parts
+    `scope` is the compile's own scope record (`SearchReading.scope` of its
+    block), and `scope_options` the scope alternatives of a compile holding a
+    `/v2` part (`SearchReading.scope_options`); a compile holds one of the two.
+    `name` is the part's name in a basis line naming several parts
     (`part_name`), read off the compile's block under the words of the
     stated input's reading (`aligned_basis`). `served` is how the plan's
     retrieval of the compile was counted, as a search reading's fetch keeps
-    it (`FetchReading.served`); `None` when no retrieval of it was recorded.
-    Only `basis_line` reads it: a later turn takes no block, pin or marks
-    from it.
+    it (`FetchReading.served`); `None` when no retrieval of it was recorded. Only `basis_line` reads it: a later turn takes no
+    block, pin or marks from it.
     """
 
     name: str
-    scope: PartScope
+    scope: PartScope | None = Field(default=None, exclude_if=lambda scope: scope is None)
+    scope_options: PartAlternatives | None = Field(
+        default=None, exclude_if=lambda options: options is None
+    )
     served: ServedScope | None = Field(default=None, exclude_if=lambda served: served is None)
 
 
@@ -506,9 +510,9 @@ class SearchReading(StrictModel):
         """This reading with `served`, a retrieval's
         `harness.plan.search.scope_choices.served_facts`, kept on its fetch. A reading
         no `fetch` reached gains a `plan_step` one. A reading with no scope
-        choices is returned as it is, since nothing reads the record without
-        them."""
-        if self.scope is None:
+        choices, neither a scope record nor a `/v2` part's scope alternatives, is
+        returned as it is, since nothing reads the record without them."""
+        if self.scope is None and self.scope_options is None:
             return self
         fetched = self.fetch or FetchReading(plan_step=True)
         record = ServedScope.of(served, scope=self.scope)
@@ -718,17 +722,19 @@ def aligned_basis(
 ) -> AlignedBasis | None:
     """How the compile `block` counts the inputs alignment moved onto it, as
     a reading of it under `words`, the stated input's, would read: its scope
-    and its name (`part_name`), with `served`, the plan's retrieval of it as
-    `harness.plan.search.scope_choices.served_facts` reads it, when one was recorded.
-    `None` when the block carries no scope choices."""
+    record or, for a compile holding a `/v2` part, its scope alternatives, and
+    its name (`part_name`), with `served`, the plan's retrieval of it as
+    `harness.plan.search.scope_choices.served_facts` reads it, when one was
+    recorded. `None` when the block carries neither."""
     reading = SearchReading.from_part(
         {"variable": words, "status": "definite", **reading_facts(block)}
     )
-    if reading.scope is None:
+    if reading.scope is None and reading.scope_options is None:
         return None
     return AlignedBasis(
         name=part_name(reading, block),
         scope=reading.scope,
+        scope_options=reading.scope_options if reading.scope is None else None,
         served=ServedScope.of(served, scope=reading.scope) if served is not None else None,
     )
 

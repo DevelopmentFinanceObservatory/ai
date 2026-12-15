@@ -630,20 +630,22 @@ class ServedScope(StrictModel):
     components: tuple[ServedComponent, ...]
 
     @classmethod
-    def of(cls, facts: Mapping[str, Any], *, scope: PartScope) -> ServedScope:
+    def of(cls, facts: Mapping[str, Any], *, scope: PartScope | None) -> ServedScope:
         """Compact `served_facts(...)` against the part's `scope`: a bound
         entity is a residual when one of the scope's options adds it beside
         the members (`EntitiesBinding.add`), and a member otherwise. A role
         is narrowed when it leaves out a member the scope's compiled
-        identity binds on it (`CompiledScope.identity["entities"]`)."""
+        identity binds on it (`CompiledScope.identity["entities"]`). A `/v2`
+        part holds no scope record (`scope` is `None`): every bound entity is a
+        member and no role is narrowed."""
         residual_refs = {
             ref
-            for choice in scope.choices
+            for choice in (scope.choices if scope is not None else ())
             for option in choice.options
             if isinstance(option.binding, EntitiesBinding)
             for ref in option.binding.add
         }
-        compiled = scope.compiled.identity.get("entities") or {}
+        compiled = (scope.compiled.identity.get("entities") if scope is not None else None) or {}
         roles = []
         for role, refs in facts["entities"].items():
             residuals = tuple(ref for ref in refs if ref in residual_refs)

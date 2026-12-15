@@ -46,8 +46,11 @@ from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
+    WINDOWED_PINS_SLOT,
     current_earlier_blocks,
     current_recorded_identity,
+    dataset_window,
+    period_window,
 )
 from harness.plan.terms.records import Period
 from harness.turn.conversation.state import ConversationState
@@ -79,6 +82,7 @@ from ..support.agents.planner_agent import (
 from ..support.agents.planner_aligned import _multilateral_compiles
 from ..support.agents.planner_host import PlannerHarness, plan_call, served_planner
 from ..support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from ..support.agents.route5_wholes import route5_wholes
 from ..support.graph.graph_runs import (
     ManifestSurface,
     output_of,
@@ -141,6 +145,17 @@ def _adapter(
         ]
     )
     return served_planner(scripted, surface=surface, translate=translate)
+
+
+def _through_route5(surface: Any, adapter: PlannerAdapter) -> Any:
+    """`adapter` run, as the `planner` node calls it, with route 5 served from
+    `surface` for the parts the turn's state holds (`route5_wholes`)."""
+
+    async def run(*, ctx: Any, **kwargs: Any) -> Any:
+        async with route5_wholes(surface, ctx.state):
+            return await adapter(ctx=ctx, **kwargs)
+
+    return run
 
 
 def _proposal(question: str, decision: DecisionFactory, *requirements: Any) -> dict[str, Any]:
@@ -401,25 +416,28 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
     plan on record, so the planner restates both inputs on the sources it reads: the
     total on its own pin, whose block turn 1 kept as the pin alignment moved. Alignment
     moves it onto the multilateral row again, and the card's provider row for it is
-    the planner's, keyed by the total's id. Both inputs pin windowed copies, which the
-    translator reads back from Search, so turn 2 makes one compile and one resolve of
-    each copy, and its translation completes."""
+    the planner's, keyed by the total's id. Both inputs pin the datasets route 5 stores
+    for the edits setting their windows to 2020, which the translator reads from route
+    5's describe of each, so turn 2 makes one call to Search, the compile, and its
+    translation completes."""
     conversation = await _turn_one_conversation(decision)
     prior = conversation.prior_ledger_state()
     assert prior is not None
     year = Period(start=2020, end=2020)
-    copies = {_over_period(block, year): block for block in (_US_MULTILATERAL, _FRANCE)}
-    surface = _multilateral_compiles(copies, translates=True)
+    surface = _multilateral_compiles(translates=True)
     question = "And in 2020?"
     turn_two = PlannerHarness(
         {ORCHESTRATOR_BRIEF_KEY: question, ORCHESTRATOR_PRIOR_LEDGER_KEY: prior}
     )
-    adapter = _adapter(
-        cast(ToolSurface, surface),
-        _read("second", _US_TOTAL, period=year),
-        _read("other", _FRANCE, period=year),
-        {"id": "gap", "op": "compare", "of": "second", "with": "other", "how": "difference"},
-        translate=build_translate(surface=cast(ToolSurface, surface)),
+    adapter = _through_route5(
+        surface,
+        _adapter(
+            cast(ToolSurface, surface),
+            _read("second", _US_TOTAL, period=year),
+            _read("other", _FRANCE, period=year),
+            {"id": "gap", "op": "compare", "of": "second", "with": "other", "how": "difference"},
+            translate=build_translate(surface=cast(ToolSurface, surface)),
+        ),
     )
     # The Studio runs each segment with the conversation's record of identities
     # (`harness.studio.routes.segment.set_turn_context`), which holds turn 1's compile.
@@ -433,20 +451,19 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
 
     plan = load_plan(state)
     assert plan is not None
-    assert {
+    pins = {
         r.id: r.source_spec_id
         for r in plan.evidence_requirements
         if isinstance(r, DatasetRequirement)
-    } == {
-        "second": _over_period(_US_MULTILATERAL, year),
-        "other": _over_period(_FRANCE, year),
     }
-    (compile_call,) = [call for call in surface.calls if call.get("scope_entries")]
-    assert compile_call["spec_id"] == _US_TOTAL["resolved"]["scope_choices"]["base"]["spec_id"]
-    assert [e["option_id"] for e in compile_call["scope_entries"]][-1:] == ["provider:multilateral"]
-    resolved = [call for call in surface.calls if not call.get("scope_entries")]
-    assert sorted(call["spec_id"] for call in resolved) == sorted(copies)
-    assert len(surface.calls) == 1 + len(copies)
+    assert pins["other"] == _over_period(_FRANCE, year)
+    copies = WINDOWED_PINS_SLOT.read(state)
+    moved = copies[pins["second"] or ""]
+    assert moved.windowed_from == _MULTILATERAL
+    assert moved.identity["window"] == dataset_window(period_window(year))
+    (compile_call,) = surface.calls
+    assert compile_call["spec_id"] == _TOTAL
+    assert list(compile_call["scope_options"])[-1:] == ["provider:multilateral"]
     assert plan.translation is not None and plan.workflow is not None
     assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
     provider = [
