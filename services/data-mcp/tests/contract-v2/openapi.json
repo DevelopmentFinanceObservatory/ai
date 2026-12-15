@@ -4811,7 +4811,7 @@
      },
      "node": {
       "$ref": "#/components/schemas/NodeId",
-      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property. A provider, recipient, place or source token with no node is a name DFO could not resolve."
+      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property. A provider, recipient, place, source or unit token with no node is a name DFO could not resolve."
      },
      "origin": {
       "type": "string",

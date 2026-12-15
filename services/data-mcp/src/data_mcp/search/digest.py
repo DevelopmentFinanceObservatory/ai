@@ -354,7 +354,8 @@ class SourceAsked:
 
 @dataclass(frozen=True, slots=True)
 class WarningEntry:
-    """A warning a model reads, with its code and the spec_id it names."""
+    """A warning a model reads, with its code and the spec_id it names: None for a warning
+    about the part it sits on, or about no one spec."""
 
     message: str
     code: str | None
@@ -517,12 +518,14 @@ def _collect_part(part: Mapping[str, Any]) -> PartEntry:
         if d.get("code") == _DIRECTION_DISCARDED and d.get("asked")
     )
     text = part.get("variable_text")
+    body = _collect_body(part)
+    own = body.spec.spec_id if isinstance(body, DefiniteEntry) else None
     return PartEntry(
         variable_text=str(text) if text else None,
-        body=_collect_body(part),
+        body=body,
         sources=_collect_sources(part),
         departures=departures,
-        warnings=_warning_entries(model_warnings),
+        warnings=_warning_entries(model_warnings, own=own),
         discarded_places=discarded,
     )
 
@@ -590,7 +593,11 @@ def _spec_ref_labels(spec: Mapping[str, Any]) -> dict[str, str]:
     return labels
 
 
-def _warning_entries(warnings: Sequence[Mapping[str, Any]]) -> tuple[WarningEntry, ...]:
+def _warning_entries(
+    warnings: Sequence[Mapping[str, Any]], *, own: str | None = None
+) -> tuple[WarningEntry, ...]:
+    """The warnings as entries. A warning naming `own`, the spec of the definite part it sits
+    on, concerns the part itself, as one naming no spec does, so it names none."""
     entries = []
     for warning in warnings:
         code = warning.get("code")
@@ -599,7 +606,7 @@ def _warning_entries(warnings: Sequence[Mapping[str, Any]]) -> tuple[WarningEntr
             WarningEntry(
                 message=str(warning.get("message", "")),
                 code=str(code) if code else None,
-                spec_id=None if spec_id is None else str(spec_id),
+                spec_id=None if spec_id is None or spec_id == own else str(spec_id),
             )
         )
     return tuple(entries)

@@ -30,7 +30,7 @@ register gives each v1 member the digest reads:
   position whose node differs across the alternatives is ambiguous: the alternatives echo
   an entity the caller pinned with the same node each time.
 - Departures print their `detail`; warnings their `detail`, filtered for a model as v1's
-  are. A part's warning names the part's dataset. The answer's own `warnings` are the trailer.
+  are. A warning concerns the part it sits on. The answer's own `warnings` are the trailer.
 - Skills are the answer's `guides`. Their descriptions come from the skills routes,
   which do not depend on the answer: pass them as `skill_descriptions`.
 
@@ -187,7 +187,7 @@ def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
             and d.get("detail")
             and not _DISCLOSED_BY.get(d["code"], frozenset()) & warned
         ),
-        warnings=_warnings(warnings, spec_id=(part.get("dataset") or {}).get("id")),
+        warnings=_warnings(warnings),
         discarded_places=tuple(
             str(d["asked"])
             for d in part.get("departures") or []
@@ -406,15 +406,14 @@ def _ambiguous_entities(refusal: Mapping[str, Any]) -> tuple[AmbiguousEntity, ..
     )
 
 
-def _warnings(
-    warnings: Sequence[Mapping[str, Any]], *, spec_id: object = None
-) -> tuple[WarningEntry, ...]:
-    """The warnings as entries, each on the dataset of the part it sits on."""
+def _warnings(warnings: Sequence[Mapping[str, Any]]) -> tuple[WarningEntry, ...]:
+    """The warnings as entries. A v2 warning sits on the part it concerns, so it names no
+    other spec."""
     return tuple(
         WarningEntry(
             message=str(w.get("detail") or ""),
             code=str(code) if (code := w.get("code")) else None,
-            spec_id=str(spec_id) if spec_id else None,
+            spec_id=None,
         )
         for w in warnings
     )

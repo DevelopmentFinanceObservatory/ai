@@ -31,6 +31,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Literal
 
 from data_mcp.search.digest import CandidatesEntry, DefiniteEntry, DigestEntries, NoDataEntry
+from data_mcp.search.digest_v2 import _NOT_LISTED
 
 ROUTE_7 = "route 7"
 """The `v2_path` of a row compared against route 7's option pages."""
@@ -311,6 +312,8 @@ def v1_holds(row: Mapping[str, str], v1: Mapping[str, Any]) -> bool:
 
 Key = tuple[str, str | None]
 SURFACES = ("measure_menu", "also_available", "no_data_callout", "why_panel", "ai_digest")
+DIGEST_NOT_LISTED = _NOT_LISTED
+"""The warning codes the v2 digest keeps off its warning list, printing their facts elsewhere."""
 
 
 def _spec_id(spec: Any) -> str | None:
@@ -382,13 +385,8 @@ def _v1_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
         for o in c.get("options") or []
         if o.get("option_id") == c.get("active")
     ]
+    # ai's v1 digest lists the part's warnings alone; it has no reader for the stat_vars flags.
     warnings = [("warning", w.get("code")) for w in part.get("warnings") or []]
-    stat_vars = res.get("stat_vars") or {}
-    warnings += [
-        ("warning", code)
-        for code in ("sums_components", "splices_components")
-        if stat_vars.get(code)
-    ]
     digest = sorted(
         {*datasets, *candidates, *measure, *related, *readings, *actives, *warnings}
         | set(departures)
@@ -435,7 +433,11 @@ def _v2_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
         for a in alternatives
         if a.get("relation") == "scope" and a.get("active") and a.get("axis") != "source"
     ]
-    warnings = [("warning", w.get("code")) for w in part.get("warnings") or []]
+    warnings = [
+        ("warning", code)
+        for w in part.get("warnings") or []
+        if (code := w.get("code")) not in DIGEST_NOT_LISTED
+    ]
     digest = sorted(
         {
             *datasets,
