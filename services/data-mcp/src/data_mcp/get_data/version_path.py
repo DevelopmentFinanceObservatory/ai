@@ -41,13 +41,20 @@ from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import RowBudgetExhausted, row_budget
-from dfo_frame_grammar import FrameError, frame_sha256, mint_content_version
+from dfo_frame_grammar import (
+    TIME_PERIOD_COLUMN,
+    Frame,
+    FrameError,
+    frame_sha256,
+    mint_content_version,
+)
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 
 from data_mcp.frames.fetch import parquet_footer
 from data_mcp.frames.parse import observed_shape
+from data_mcp.get_data.manifest import Manifest
 from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.settings import Settings
@@ -101,10 +108,17 @@ def serves(
     without_party_totals: bool,
     background: bool,
 ) -> bool:
-    """Whether a `get_data` call asks for the stored dataset as it stands, the one
-    request the `/v2` version routes answer: no scope, one series per StatVar, no
-    breakdown, no type or kind columns, no party-total cut, and a foreground call.
-    Every other call mints through `/api/datasets`."""
+    """Whether a `get_data` call goes to the `/v2` version routes: it asks for the
+    stored dataset as it stands, the one request a version's facts and canonical file
+    answer. That is no scope, one series per StatVar, no breakdown, no party-total cut,
+    a foreground call, and no `place_types`. Every other call mints through
+    `/api/datasets`.
+
+    A `/v2` version carries no enrichment, so a call asking for place types or party
+    kinds stays on `/api/datasets`. The combined server writes `place_types: true`
+    into every call (`data_mcp.server.PUBLIC_SHAPES`), so agents always take that
+    path. Studio's in-process calls send `place_types` only where a step reads the
+    kinds, and the rest reach `/v2` with the setting on."""
     return (
         scope is None
         and stat_vars == "separate"
@@ -402,9 +416,10 @@ async def _register(
     settings: Settings,
     writer: str,
     deadline: CallDeadline,
-) -> tuple[tuple[str, ...], int]:
-    """Register the canonical frame `data` holds under `ref` and return its role keys
-    and distinct StatVar count, once its rows hash to the facts' `rows_sha256`."""
+) -> tuple[tuple[str, ...], int, int, list[dict[str, Any]]]:
+    """Register the canonical frame `data` holds under `ref` once its rows hash to the
+    facts' `rows_sha256`, and return its role keys, distinct StatVar count, row count and
+    coverage dimensions (`_dimensions`)."""
     try:
         row_count, _ = parquet_footer(data)
     except pa.ArrowException as exc:
@@ -459,7 +474,107 @@ async def _register(
                     retry_after_s=DEADLINE_RETRY_AFTER_S,
                 )
             ) from exc
-        return observed_shape(frame)
+        role_keys, stat_var_count = observed_shape(frame)
+        return role_keys, stat_var_count, row_count, _dimensions(frame, role_keys)
+
+
+def _dimensions(frame: Frame, role_keys: tuple[str, ...]) -> list[dict[str, Any]]:
+    """The manifest's `coverage.dimensions` of `frame`: the distinct members of each
+    role column, labelled by the column as a v1 manifest labels them, then the distinct
+    calendar years as `years`. The facts' `coverage.places` counts every role's members
+    together, so the counts are read off the frame the call holds. A `/v2` version
+    names no flow axis or member noun, so neither is set."""
+    periods = frame.table.column(TIME_PERIOD_COLUMN).unique().to_pylist()
+    years = {str(period)[:4] for period in periods if period is not None}
+    return [
+        *(
+            {"label": key, "count": len(frame.table.column(key).drop_null().unique())}
+            for key in role_keys
+        ),
+        {"label": "years", "count": len(years)},
+    ]
+
+
+def _window(coverage: Mapping[str, Any]) -> dict[str, int] | None:
+    start, end = coverage.get("from"), coverage.get("to")
+    if type(start) is int and type(end) is int:
+        return {"start_year": start, "end_year": end}
+    return None
+
+
+def _citation(facts: Mapping[str, Any]) -> dict[str, Any]:
+    """The facts' `citation` list as a v1 manifest's `{text, sources}`. A `/v2` entry
+    names its source by label only, so the label stands as its `ref` too."""
+    sources = {
+        entry["source"]: {
+            "ref": entry["source"],
+            "label": entry["source"],
+            "processing_level": entry.get("level"),
+            "license": entry.get("licence"),
+        }
+        for entry in facts.get("citation") or ()
+        if isinstance(entry, Mapping) and isinstance(entry.get("source"), str)
+    }
+    return {"text": "; ".join(sources), "sources": list(sources.values())}
+
+
+def _warnings(facts: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The facts' warnings as a v1 manifest's: `code` and `severity` as they stand,
+    and `detail`, or the code when it names none, as `message`."""
+    return [
+        {
+            "code": warning["code"],
+            "severity": warning.get("severity"),
+            "message": warning.get("detail") or warning["code"],
+        }
+        for warning in facts.get("warnings") or ()
+        if isinstance(warning, Mapping) and isinstance(warning.get("code"), str)
+    ]
+
+
+def manifest_from_facts(
+    facts: Mapping[str, Any],
+    *,
+    ref: FrameRef,
+    frame_rows: int,
+    dimensions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """The `Manifest` a v1 `get_data` result states, built from a `/v2` version's
+    facts, so Studio's executor and scope attribution read a version as they read a
+    mint (`harness.studio.clients.executor.McpExecutor._get_data`).
+
+    `definition.spec_id` is the facts' `dataset` and `content_version` their `id`.
+    `coverage.rows` is the facts' `coverage.rows`, or the frame's row count when they
+    state none, `coverage.window` their `from` and
+    `to`, and `coverage.dimensions` the frame's (`_dimensions`). `citation` and
+    `warnings` map entry for entry (`_citation`, `_warnings`) and `trace` as it stands.
+    The facts carry no identity document, so `definition.identity` is empty, and no v1
+    artifacts, so `artifacts` is empty and `series_count` unset, which a v1 reader
+    takes as no series-statistics file to read.
+
+    Raises:
+        pydantic.ValidationError: When the mapped facts do not form a `Manifest`.
+    """
+    coverage = facts.get("coverage")
+    coverage = coverage if isinstance(coverage, Mapping) else {}
+    rows = coverage.get("rows")
+    trace = facts.get("trace")
+    manifest = Manifest.model_validate(
+        {
+            "definition": {"schema_version": 1, "spec_id": ref.spec_id, "identity": {}},
+            "content_version": ref.content_version,
+            "coverage": {
+                "rows": rows if type(rows) is int else frame_rows,
+                "dimensions": dimensions,
+                "window": _window(coverage),
+            },
+            "citation": _citation(facts),
+            "trace": dict(trace) if isinstance(trace, Mapping) else {},
+            "warnings": _warnings(facts),
+            "artifacts": [],
+        }
+    )
+    return manifest.model_dump(mode="json")
 
 
 def _digest(facts: Mapping[str, Any], *, ref: FrameRef) -> str:
@@ -504,10 +619,11 @@ async def read_stored_version(
 
     The version request and the job read wait until the call's post-mint reserve
     (`CallBudget.post_mint_reserve_s`), which the version read, the file read, the
-    parse and the store write share. The result's text is the digest (`_digest`), its
-    `_meta` names the frame's pair under `FRAME_REF_META_KEY`, and its structured
-    content holds the version's facts as `version`, the pair as `frame_ref`, the
-    frame's `role_keys` and `stat_var_count`, and an empty `entity_labels`.
+    parse and the store write share. The result's text is the digest (`_digest`) and
+    its `_meta` names the frame's pair under `FRAME_REF_META_KEY`. Its structured
+    content is a v1 result's: the version's facts as a `Manifest`
+    (`manifest_from_facts`), the pair as `frame_ref`, the frame's `role_keys` and
+    `stat_var_count`, no summed family, and an empty `entity_labels`.
     """
     waits_until = deadline.reserving(current_call_budget().post_mint_reserve_s)
     try:
@@ -521,9 +637,15 @@ async def read_stored_version(
         link = _parquet_link(facts, dataset=ref.spec_id, cv=ref.content_version)
         data = await _fetch_file(client, link, deadline=deadline)
         _checked_against_facts(data, facts)
-        role_keys, stat_var_count = await _register(
+        role_keys, stat_var_count, frame_rows, dimensions = await _register(
             data, ref=ref, facts=facts, settings=settings, writer=writer, deadline=deadline
         )
+        try:
+            manifest = manifest_from_facts(
+                facts, ref=ref, frame_rows=frame_rows, dimensions=dimensions
+            )
+        except ValidationError as exc:
+            raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
     except _Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
@@ -532,10 +654,12 @@ async def read_stored_version(
     return ToolResult(
         content=[TextContent(type="text", text=_digest(facts, ref=ref))],
         structured_content={
-            "version": dict(facts),
+            **manifest,
             "frame_ref": pair,
             "role_keys": list(role_keys),
             "stat_var_count": stat_var_count,
+            "summed_stat_var_count": None,
+            "summed_stat_var_label": None,
             "entity_labels": {},
         },
         is_error=False,

@@ -18,14 +18,19 @@ from common.materialisation.frame_codec import (
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from data_mcp.definitions.holder import set_store
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
+from data_mcp.get_data.manifest import Manifest
+from data_mcp.server import mcp
+from data_mcp.upstream import holder as client_holder
 from dfo_frame_grammar import Frame, frame_sha256
+from fastmcp import Client
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from ..support.get_data_tool import _call_get_data, _StubStore
-from ..support.upstream_client import text_of
+from ..support.upstream_client import _client, text_of
 
 _DATASET = "spec_" + "a" * 32
 _OLD_ID = "spec_" + "b" * 32
@@ -62,7 +67,11 @@ def _facts(**overrides: Any) -> dict[str, Any]:
         "coverage": {"places": 2, "from": 2023, "to": 2023, "series": 2, "rows": 2},
         "series": [],
         "series_total": 2,
-        "citation": [{"source": "OECD DAC2a"}],
+        "citation": [{"source": "OECD DAC2a", "level": "official", "licence": "CC-BY-4.0"}],
+        "warnings": [
+            {"code": "not_kept", "severity": "info", "detail": "This version is not kept."}
+        ],
+        "trace": {"release": "r1"},
         "files": {
             "parquet": {
                 "href": f"{_ROWS}?format=parquet",
@@ -178,6 +187,86 @@ async def test_a_stored_version_is_one_tool_call_and_two_api_calls(
     assert "Aid to Kenya and Uganda in 2023." in text_of(result)
     held = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
     assert held is not None
+
+
+async def test_the_registered_tool_reads_a_stored_version_in_two_api_calls_as_a_manifest(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    """The step 4 check through data-mcp's tool registry, the server Studio's executor
+    calls in process: one `get_data` call on a stored version makes two dfo-apis calls,
+    and its structured content is the v1 result shape with the version's facts mapped
+    into the manifest."""
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    async with _client(apis) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp) as client:
+            set_store(_StubStore(None))
+            assert "get_data" in {tool.name for tool in await client.list_tools()}
+            result = await client.call_tool("get_data", {"spec_id": _DATASET}, raise_on_error=False)
+
+    assert result.is_error is False, result.structured_content
+    assert len(apis.calls) == 2
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
+    structured = result.structured_content
+    assert structured is not None
+    Manifest.model_validate(structured)
+    assert structured["definition"]["spec_id"] == _DATASET
+    assert structured["content_version"] == _CV
+    assert structured["coverage"] == {
+        "rows": 2,
+        "dimensions": [
+            {"label": "observationAbout", "count": 2, "axis": None, "noun": None},
+            {"label": "years", "count": 1, "axis": None, "noun": None},
+        ],
+        "window": {"start_year": 2023, "end_year": 2023},
+    }
+    assert structured["citation"] == {
+        "text": "OECD DAC2a",
+        "sources": [
+            {
+                "ref": "OECD DAC2a",
+                "label": "OECD DAC2a",
+                "processing_level": "official",
+                "license": "CC-BY-4.0",
+            }
+        ],
+    }
+    assert [
+        (warning["code"], warning["severity"], warning["message"])
+        for warning in structured["warnings"]
+    ] == [("not_kept", "info", "This version is not kept.")]
+    assert structured["trace"] == {"release": "r1"}
+    assert structured["artifacts"] == []
+    assert structured["frame_ref"] == {"spec_id": _DATASET, "content_version": _CV}
+    assert structured["stat_var_count"] == 1
+    assert structured["summed_stat_var_count"] is None
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"place_types": True},
+        {"without_party_totals": True},
+        {"stat_vars": "sum"},
+    ],
+    ids=["place_types", "without_party_totals", "sum"],
+)
+async def test_a_call_the_version_facts_cannot_answer_stays_on_v1(
+    arguments: dict[str, object],
+) -> None:
+    """A call asking for what a `/v2` version does not carry, place types among them,
+    mints through `/api/datasets` with the setting on, so no `/v2` route is called."""
+    seen: list[str] = []
+
+    def v1_only(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.url.path)
+        return httpx2.Response(503, json={"code": "unavailable"})
+
+    await _call_get_data(v1_only, _StubStore(None), {"spec_id": _DATASET, **arguments})
+
+    assert seen
+    assert not [path for path in seen if path.startswith("/v2/")]
 
 
 async def test_a_version_built_by_a_job_is_followed_to_its_file(
