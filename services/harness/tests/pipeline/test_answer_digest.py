@@ -1,0 +1,156 @@
+"""Tests for `harness.pipeline.answer_digest`: the `search` tool's digest of a `/v2`
+answer, over the generated `/v2` answers data-mcp's tests hold."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.contracts import NO_DATA_WARNING, UNSUPPORTED_WARNING, ResolverError
+from harness.plan.search.answer import ANSWER_ENTRY_KEY
+
+_FIXTURES = Path(__file__).parents[3] / "data-mcp/tests/fixtures-v2"
+
+
+def _one_part(status: str, *, refusal: str | None = None) -> dict[str, Any]:
+    """The first generated single-part answer whose part has `status`, and the
+    `refusal` code when given, with a coverage window and a guide when it is definite."""
+    for path in sorted(_FIXTURES.glob("*envelope.json")):
+        answer = json.loads(path.read_text())
+        if answer.get("status") == "declined" or len(answer["parts"]) != 1:
+            continue
+        (part,) = answer["parts"]
+        if part["status"] != status:
+            continue
+        if refusal is not None and part["refusal"]["code"] != refusal:
+            continue
+        if status == "definite" and not (
+            "from" in part.get("coverage", {}) and answer.get("guides")
+        ):
+            continue
+        return answer
+    raise AssertionError(f"no generated single-part answer has status {status!r}")
+
+
+def test_a_definite_part_digests_as_its_dataset() -> None:
+    answer = _one_part("definite")
+    (part,) = answer["parts"]
+    guide = answer["guides"][0]
+
+    digest = answer_digest(answer, skill_descriptions={guide: "Core  ODA\nconcepts."})
+
+    assert (digest["status"], digest["spec_id"], digest["parts"]) == (
+        "definite",
+        part["dataset"]["id"],
+        1,
+    )
+    (summary,) = digest["part_digests"]
+    assert summary["variable"] == part.get("question")
+    assert summary["resolved"] == part["sentence"]
+    assert summary["window"] == {
+        "start": part["coverage"]["from"],
+        "end": part["coverage"]["to"],
+        "source": "coverage",
+    }
+    assert summary["spec_block"]["spec_id"] == part["dataset"]["id"]
+    assert summary["spec_block"][ANSWER_ENTRY_KEY] == part
+    assert digest["spec_block"] == summary["spec_block"]
+    assert summary["candidate_blocks"] == {}
+    assert {"id": guide, "description": "Core ODA concepts."} in digest["skills"]
+    assert [w["code"] for w in summary["warnings"]] == [
+        w["code"] for w in [*answer.get("warnings", []), *part.get("warnings", [])]
+    ]
+    assert [d["code"] for d in summary.get("departures", [])] == [
+        d["code"] for d in part.get("departures", []) if d.get("detail")
+    ]
+
+
+def test_a_candidates_part_offers_each_candidate_with_its_block() -> None:
+    candidates = [
+        {"dataset": {"id": "spec_a"}, "sentence": "Aid to the Republic of the Congo."},
+        {"dataset": {"id": "spec_b"}},
+    ]
+    answer = {
+        "status": "candidates",
+        "parts": [
+            {"index": 0, "status": "candidates", "question": "aid", "candidates": candidates}
+        ],
+    }
+
+    digest = answer_digest(answer, skill_descriptions={})
+
+    assert digest["status"] == "candidates"
+    assert digest["choice_points"] == 2
+    assert digest["candidates"] == [
+        {"spec_id": "spec_a", "label": "Aid to the Republic of the Congo."},
+        {"spec_id": "spec_b", "label": "spec_b"},
+    ]
+    (summary,) = digest["part_digests"]
+    assert summary["spec_block"] is None
+    assert [b[ANSWER_ENTRY_KEY] for b in summary["candidate_blocks"].values()] == candidates
+
+
+def test_a_no_data_part_for_an_ask_it_could_not_read_stays_no_data() -> None:
+    answer = _one_part("no_data", refusal="variable_not_resolved")
+
+    (summary,) = answer_digest(answer, skill_descriptions={})["part_digests"]
+
+    assert (summary["status"], summary["category"], summary["reason"]) == (
+        "no_data",
+        "unresolved",
+        "variable_not_resolved",
+    )
+    assert "departures" not in summary
+
+
+def test_a_no_data_part_it_read_reads_as_unsupported_with_its_reason() -> None:
+    answer = _one_part("no_data", refusal="qualifier_not_bound")
+
+    (summary,) = answer_digest(answer, skill_descriptions={})["part_digests"]
+
+    assert (summary["status"], summary["category"], summary["reason"]) == (
+        "unsupported",
+        "absent",
+        "qualifier_not_bound",
+    )
+    assert summary["warnings"][-1]["code"] == NO_DATA_WARNING
+
+
+def test_an_unsupported_part_warns_with_its_refusal_detail() -> None:
+    answer = {
+        "status": "unsupported",
+        "parts": [
+            {
+                "index": 0,
+                "status": "unsupported",
+                "refusal": {"code": "out_of_scope", "action": "stop", "detail": "Not data."},
+            }
+        ],
+    }
+
+    digest = answer_digest(answer, skill_descriptions={})
+
+    assert digest["status"] == "unsupported"
+    assert digest["warnings"] == [
+        {"code": UNSUPPORTED_WARNING, "severity": "warn", "message": "Not data."}
+    ]
+
+
+def test_a_declined_answer_refuses_with_its_code_and_retry_mode() -> None:
+    answer = {
+        "status": "declined",
+        "parts": [],
+        "refusal": {"code": "rate_limited", "action": "retry", "detail": "Too many asks."},
+    }
+
+    with pytest.raises(ResolverError) as raised:
+        answer_digest(answer, skill_descriptions={})
+
+    assert raised.value.refusal == {
+        "code": "rate_limited",
+        "message": "Too many asks.",
+        "retry_mode": "retry_after_delay",
+    }

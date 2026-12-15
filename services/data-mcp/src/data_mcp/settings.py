@@ -153,7 +153,7 @@ class Settings(FrameServiceSettings):
     the 16 slots for other calls while one mint is held.
 
     `search_sends_conversation_context` gates the parsed input's `user_message`
-    and `carried_entries`, and is on by default.
+    and `carried_entries`, and the `/v2` answer route's `context`, and is on by default.
 
     `get_data_reads_v2_versions` (`GET_DATA_READS_V2_VERSIONS`), off by default,
     sends a `get_data` call that asks for the stored dataset as it stands (no
@@ -206,7 +206,8 @@ class Settings(FrameServiceSettings):
             "(`search_tool.SearchContext`: the user's message and the carried scope "
             "entries) to the Search API as the parsed input's `user_message` and "
             "`carried_entries`, so a later search keeps the scope choices the "
-            "conversation settled. Off, the context is read and dropped, and each "
+            "conversation settled, and to the `/v2` answer route as its `context`. "
+            "Off, the context is read and dropped, and each "
             "search reads its parts alone."
         ),
     )

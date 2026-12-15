@@ -16,6 +16,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY
 from data_mcp.server import harness_search
 from data_mcp.server import mcp as data_mcp
+from data_mcp.settings import settings as data_mcp_settings
 from fastmcp import FastMCP
 
 from harness.cards.charts.limits import held_limits
@@ -26,11 +27,13 @@ from harness.settings import Settings
 
 
 def child_executor(server: FastMCP) -> VouchedExecutor:
-    """The harness's in-process executor over `server`. Over data-mcp, `search` runs
-    `data_mcp.server.harness_search`, the resolve route whatever data-mcp's
-    `search_reads_v2_answer` says, since the harness's readers read the search envelope."""
-    entries = {"search": harness_search} if server is data_mcp else None
-    return vouched_executor(server, entries=entries)
+    """The harness's in-process executor over `server`. Over data-mcp with data-mcp's
+    `search_reads_v2_answer` off, `search` runs `data_mcp.server.harness_search`, the
+    resolve route, whose envelope the harness's readers read. With it on, `search` is
+    data-mcp's own, which answers with the `/v2` answer under `SEARCH_ANSWER_META_KEY`
+    (`harness.pipeline.answer_digest`)."""
+    pinned = server is data_mcp and not data_mcp_settings().search_reads_v2_answer
+    return vouched_executor(server, entries={"search": harness_search} if pinned else None)
 
 
 def studio_deadlines(*, settings: Settings) -> CallDeadlines:

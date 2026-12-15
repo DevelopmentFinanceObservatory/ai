@@ -6,9 +6,9 @@ route's `parts` body, one v2 part per `SearchPart`, member by member (`PART_MEMB
 `ENTITY_MEMBERS`, `SOURCE_MEMBERS`). An entity's role word becomes the route's role
 (`ROLE_WORDS`); a word outside that table has no v2 role, so its row goes without one,
 as the v1 door reads it, and the digest carries v1's `role_text_not_recognised` warning on
-that part (`unrecognised_role_warnings`). The conversation context
-(`SearchContext`) has no v2 member: a call that carries one logs the drop and marks its
-span, and asks with the parts alone.
+that part (`unrecognised_role_warnings`). The conversation context (`SearchContext`) goes
+as the route's `context`: the user's message and the carried scope entries, within the
+limits the v1 door applies (`context_member`).
 
 `ask_answer` posts the body for the buffered JSON answer, with the upstream client's
 auth, timeouts and retries. A `/v2` problem is read off its body and refused as
@@ -43,12 +43,12 @@ from common.mcp.refusal import unparsed_detail
 from common.mcp.warning_audience import for_model
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
-from opentelemetry import trace
 
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.search.answer import CANDIDATE_CAP, NEAREST_REAL_CAP
 from data_mcp.search.digest import render
 from data_mcp.search.digest_v2 import collect_v2, part_refused
+from data_mcp.search.scope import MAX_CARRIED_ENTRIES, MAX_USER_MESSAGE_CHARS
 from data_mcp.skills.client import SkillReadRefused, fetch_skill_list
 from data_mcp.upstream.errors import UpstreamError, UpstreamTransportError
 from data_mcp.upstream.holder import get_client
@@ -56,7 +56,7 @@ from data_mcp.upstream.holder import get_client
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
-    from data_mcp.search.tool import SearchEntity, SearchPart, SearchSource
+    from data_mcp.search.tool import SearchContext, SearchEntity, SearchPart, SearchSource
 
 logger = logging.getLogger(__name__)
 
@@ -148,13 +148,35 @@ class UnstatableArgumentError(ValueError):
         self.pointer = pointer
 
 
-def to_answer_request(parts: Sequence[SearchPart]) -> dict[str, Any]:
-    """The route's `parts` body for `parts`, member by member (`PART_MEMBERS`).
+def to_answer_request(
+    parts: Sequence[SearchPart], *, context: SearchContext | None = None
+) -> dict[str, Any]:
+    """The route's `parts` body for `parts`, member by member (`PART_MEMBERS`), with
+    `context` as its `context` member when it states anything (`context_member`).
 
     Raises:
         UnstatableArgumentError: a field holds a value no v2 member states.
     """
-    return {"parts": [_part(part, index) for index, part in enumerate(parts)]}
+    body: dict[str, Any] = {"parts": [_part(part, index) for index, part in enumerate(parts)]}
+    if context is not None and (member := context_member(context)):
+        body["context"] = member
+    return body
+
+
+def context_member(context: SearchContext) -> dict[str, Any]:
+    """`context` as the route's `context` member: the user's message, its last
+    `MAX_USER_MESSAGE_CHARS` characters, since a turn's amendments and answers are
+    appended to it, and the `MAX_CARRIED_ENTRIES` newest carried entries, the list being
+    oldest first. Empty when `context` states neither."""
+    member: dict[str, Any] = {}
+    if context.user_message is not None:
+        member["user_message"] = context.user_message[-MAX_USER_MESSAGE_CHARS:]
+    if context.carried_entries:
+        member["carried_entries"] = [
+            entry.model_dump(mode="json", exclude_none=True)
+            for entry in context.carried_entries[-MAX_CARRIED_ENTRIES:]
+        ]
+    return member
 
 
 def _part(part: SearchPart, index: int) -> dict[str, Any]:
@@ -262,17 +284,6 @@ def _check_every_field_stated(
                 f"{field} has no member on dfo-apis' /v2 answer route",
                 pointer=f"{pointer}/{field}",
             )
-
-
-def drop_context(context: object) -> None:
-    """Log and mark the span for a call whose conversation context the route cannot state."""
-    if context is None:
-        return
-    logger.warning(
-        "search context dropped: the /v2 answer route has no member for the user's "
-        "message or carried scope entries"
-    )
-    trace.get_current_span().set_attribute("dfo.search.context_dropped", True)
 
 
 async def ask_answer(

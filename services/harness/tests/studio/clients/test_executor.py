@@ -34,6 +34,7 @@ from common.mcp.meta_keys import (
     COMPONENT_REPLY_META_KEY,
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
+    SEARCH_ANSWER_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SESSION_META_KEY,
     TAGS_META_KEY,
@@ -273,24 +274,34 @@ async def _in_process_search(caller: str) -> Mapping[str, Any] | None:
     return (await surface.call_tool(op="search", arguments=arguments)).meta
 
 
-@pytest.mark.parametrize("caller", ["in_process_calls", "studio_surface"])
-async def test_an_in_process_search_reads_the_resolve_route_with_the_v2_answer_on(
-    monkeypatch: pytest.MonkeyPatch, caller: str
-) -> None:
-    """With data-mcp's `search` reading the `/v2` answer route, the harness's own calls of
-    it still post the resolve route and carry its envelope, which their readers read."""
+_V2_ANSWER = (
+    Path(__file__).parents[4]
+    / "data-mcp/tests/fixtures-v2/share_of--share-uk-of-dac-total-oda-over-time--recording"
+    ".searches_0_envelope.json"
+)
+
+
+def _serving_v2_answer(
+    monkeypatch: pytest.MonkeyPatch, answer: Mapping[str, Any]
+) -> list[httpx2.Request]:
+    """Turn data-mcp's `search_reads_v2_answer` on and answer route 4 with `answer`, the
+    resolve route with an envelope, and every other route with a 404; the requests
+    made, in order."""
     monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "true")
     monkeypatch.setenv("GET_DATA_READS_V2_VERSIONS", "true")
+    monkeypatch.setenv("SEARCH_SENDS_CONVERSATION_CONTEXT", "true")
     envelope = json.loads(
         (
             Path(__file__).parents[4]
             / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
         ).read_text()
     )
-    paths: list[str] = []
+    seen: list[httpx2.Request] = []
 
     def dfo_apis(request: httpx2.Request) -> httpx2.Response:
-        paths.append(request.url.path)
+        seen.append(request)
+        if request.url.path == "/v2/search/resolve":
+            return httpx2.Response(200, json=answer)
         if request.url.path == "/api/search/resolve":
             return httpx2.Response(200, json=envelope)
         return httpx2.Response(404, json={})
@@ -299,13 +310,64 @@ async def test_an_in_process_search_reads_the_resolve_route_with_the_v2_answer_o
         UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(dfo_apis))
     )
     _serve(monkeypatch, data_mcp)
+    return seen
+
+
+@pytest.mark.parametrize("caller", ["in_process_calls", "studio_surface"])
+async def test_an_in_process_search_reads_the_answer_route_with_the_v2_answer_on(
+    monkeypatch: pytest.MonkeyPatch, caller: str
+) -> None:
+    """With data-mcp's `search` reading the `/v2` answer route, the harness's own calls of
+    it, the Studio resolver's and the surface discovery calls on, post route 4 and carry
+    its answer."""
+    answer = json.loads(_V2_ANSWER.read_text())
+    seen = _serving_v2_answer(monkeypatch, answer)
     try:
         meta = await _in_process_search(caller)
     finally:
         client_holder.set_client(None)
 
-    assert paths == ["/api/search/resolve"]
-    assert (meta or {}).get(SEARCH_ENVELOPE_META_KEY) == envelope
+    assert [r.url.path for r in seen if "search" in r.url.path] == ["/v2/search/resolve"]
+    assert (meta or {}).get(SEARCH_ANSWER_META_KEY) == answer
+    assert SEARCH_ENVELOPE_META_KEY not in (meta or {})
+
+
+async def test_the_resolver_digests_the_v2_answer_and_sends_the_context_as_its_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the `/v2` answer on, the Studio resolver posts its context as route 4's
+    `context` and digests the answer: the part's dataset id, sentence and served years."""
+    answer = json.loads(_V2_ANSWER.read_text())
+    seen = _serving_v2_answer(monkeypatch, answer)
+    carried = {
+        "axis": "region",
+        "option_id": "region:members_only",
+        "provenance": "carried",
+        "origin": {"kind": "choice", "choice_id": "spec_0123:region"},
+    }
+    context = SearchContext(user_message="UK aid\n(then: over time)", carried_entries=[carried])
+    resolver = McpResolver(settings=Settings())
+    try:
+        digest = await resolver(parts=[{"variable": "ODA"}], context=context)
+    finally:
+        client_holder.set_client(None)
+
+    (post,) = [r for r in seen if r.url.path == "/v2/search/resolve"]
+    assert json.loads(post.content)["context"] == {
+        "user_message": "UK aid\n(then: over time)",
+        "carried_entries": [carried],
+    }
+    (part,) = answer["parts"]
+    (summary,) = digest["part_digests"]
+    assert (digest["status"], digest["spec_id"]) == ("definite", part["dataset"]["id"])
+    assert summary["resolved"] == part["sentence"]
+    assert summary["spec_block"]["spec_id"] == part["dataset"]["id"]
+    assert digest["window"] == {
+        "start": part["coverage"]["from"],
+        "end": part["coverage"]["to"],
+        "source": "coverage",
+    }
+    assert [skill["id"] for skill in digest["skills"]] == answer["guides"]
 
 
 async def test_the_executor_refuses_an_analysis_tool_as_unknown(

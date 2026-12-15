@@ -101,7 +101,7 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import IdentityUnusable, windowed_identity
 from pydantic import JsonValue
 
@@ -153,6 +153,7 @@ from harness.pipeline.translation.stated_drop import (
 )
 from harness.plan.model.plan import Plan, licensed_include, plan_revision, split_of
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement, Entity, aligned_entry
+from harness.plan.search.answer import outcome_from_answer
 from harness.plan.search.envelope import (
     EXACT_COVERAGE,
     SOURCE_CODE_REFUSALS,
@@ -1378,6 +1379,30 @@ def _stated_choice_dropped(
     )
 
 
+def _searched_outcome(
+    meta: Mapping[str, object], *, entities: Sequence[EntityKey]
+) -> DiscoveryOutcome:
+    """What discovery's `search` answered, from the result's `_meta`: the `/v2` answer
+    under `SEARCH_ANSWER_META_KEY` (`outcome_from_answer`) with data-mcp's
+    `search_reads_v2_answer` on, else the envelope under `SEARCH_ENVELOPE_META_KEY`
+    (`outcome_from_envelope`).
+
+    Raises:
+        ValueError: If the result carries neither, or the one it carries is not
+            readable as an outcome.
+    """
+    answer = meta.get(SEARCH_ANSWER_META_KEY)
+    if isinstance(answer, Mapping):
+        return outcome_from_answer(cast("Mapping[str, object]", answer))
+    envelope = meta.get(SEARCH_ENVELOPE_META_KEY)
+    if not isinstance(envelope, Mapping):
+        raise ValueError(
+            f"the search result carries no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}] "
+            f"and no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
+        )
+    return outcome_from_envelope(cast("Mapping[str, object]", envelope), entities=entities)
+
+
 def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
     """The block of each source `outcome`, an answer to discovery's search, names,
     by spec_id, held so a pin of one a referral offers reads its block as a
@@ -1575,12 +1600,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         read: DiscoveryOutcome | None = None
         dropped: StatedDropAnswer | None = None
         try:
-            envelope = (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
-            if not isinstance(envelope, dict):
-                raise ValueError(
-                    f"the search result carries no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}]"
-                )
-            read = outcome_from_envelope(cast("Mapping[str, object]", envelope), entities=entities)
+            read = _searched_outcome(answer.meta or {}, entities=entities)
             # Read off the search's own blocks: a block resolved again over the
             # licensed window answers a resubmit, which reads no words, so it states
             # no drop of what the words asked for.

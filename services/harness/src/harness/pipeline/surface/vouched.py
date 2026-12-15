@@ -6,9 +6,9 @@ Studio calls data-mcp, analysis-mcp and presentation-mcp in process through a
 `harness.studio.clients`), which sends its arguments as the child takes them and answers
 with the child's whole result. It implements `harness.pipeline.surface.parent.ChildCaller`.
 A tool the application names in `entries` runs on the server it is given: the composition
-root hands data-mcp's `search` the resolve route (`data_mcp.server.harness_search`) whatever
-data-mcp's `search_reads_v2_answer` says, since the harness's readers read the search
-envelope; outside clients reach the `search` data-mcp lists.
+root hands data-mcp's `search` the resolve route (`data_mcp.server.harness_search`) while
+data-mcp's `search_reads_v2_answer` is off (`harness.agents.host.surface.child_executor`);
+outside clients reach the `search` data-mcp lists.
 The public `/mcp` surface runs its ops through its own executor
 (`harness.public_mcp.ops.executor.ChildExecutor`), which applies the public call helpers.
 """

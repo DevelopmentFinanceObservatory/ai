@@ -36,7 +36,13 @@ from data_mcp.search.answer_route import (
 )
 from data_mcp.search.digest import render
 from data_mcp.search.digest_v2 import collect_v2
-from data_mcp.search.tool import SearchEntity, SearchPart, SearchSource, search_description
+from data_mcp.search.tool import (
+    SearchContext,
+    SearchEntity,
+    SearchPart,
+    SearchSource,
+    search_description,
+)
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
@@ -337,22 +343,69 @@ def test_the_listed_description_is_the_docstring_with_the_setting_off(
     assert search_description() is None
 
 
-async def test_a_conversation_context_is_dropped_with_a_warning(
-    caplog: pytest.LogCaptureFixture,
+_CARRIED_SECTOR = {
+    "axis": "sector",
+    "option_id": "sector:120",
+    "provenance": "carried",
+    "concept": "health",
+    "origin": {"kind": "choice", "choice_id": "spec_6176d83382fca6c596e00cb242a06803:sector"},
+}
+
+
+@pytest.mark.parametrize(("setting", "sent"), [(None, True), ("false", False)])
+async def test_the_conversation_context_goes_as_the_context_member(
+    monkeypatch: pytest.MonkeyPatch, setting: str | None, sent: bool
 ) -> None:
+    """Unset, `search_sends_conversation_context` posts the context the call's `_meta`
+    carries as the route's `context`; off, the body carries the parts alone."""
+    if setting is None:
+        monkeypatch.delenv("SEARCH_SENDS_CONVERSATION_CONTEXT", raising=False)
+    else:
+        monkeypatch.setenv("SEARCH_SENDS_CONVERSATION_CONTEXT", setting)
     answer = json.loads((_FIXTURES / _valid_answer_names()[0]).read_text())
     seen, handler = _answering(answer)
+    context = {"user_message": "now Ghana", "carried_entries": [_CARRIED_SECTOR]}
+
+    result = await _call(handler, [{"variable": "aid"}], meta={SEARCH_CONTEXT_META_KEY: context})
+
+    assert result.is_error is False
+    body = json.loads(next(r for r in seen if r.url.path == "/v2/search/resolve").content)
+    assert body == {"parts": [{"text": "aid"}], **({"context": context} if sent else {})}
+
+
+def test_the_context_member_keeps_the_newest_entries_and_the_end_of_the_message() -> None:
+    entries = [
+        {**_CARRIED_SECTOR, "origin": {"kind": "choice", "choice_id": f"choice-{n}"}}
+        for n in range(20)
+    ]
+    context = SearchContext.model_validate(
+        {"user_message": "a" * 10 + "b" * 4000, "carried_entries": entries}
+    )
+
+    body = to_answer_request([SearchPart(variable="aid")], context=context)
+
+    assert body["context"] == {"user_message": "b" * 4000, "carried_entries": entries[-16:]}
+
+
+def test_an_empty_context_sends_no_context_member() -> None:
+    body = to_answer_request([SearchPart(variable="aid")], context=SearchContext())
+
+    assert body == {"parts": [{"text": "aid"}]}
+
+
+async def test_a_context_that_is_not_a_search_context_refuses_without_asking() -> None:
+    seen, handler = _answering({"parts": []})
 
     result = await _call(
         handler,
         [{"variable": "aid"}],
-        meta={SEARCH_CONTEXT_META_KEY: {"user_message": "aid to Kenya"}},
+        meta={SEARCH_CONTEXT_META_KEY: {"carried_entries": ["sector:120"]}},
     )
 
-    assert result.is_error is False
-    body = json.loads(next(r for r in seen if r.url.path == "/v2/search/resolve").content)
-    assert body == {"parts": [{"text": "aid"}]}
-    assert "search context dropped" in caplog.text
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "request_invalid"
+    assert not any(r.url.path == "/v2/search/resolve" for r in seen)
 
 
 @pytest.mark.parametrize(

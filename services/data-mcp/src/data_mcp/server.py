@@ -163,13 +163,13 @@ _add_declared(sources, title="List data sources")
 _add_declared(export_data, title="Export data as a file")
 mcp.tool(resolve_definition, version="1")
 
-# The server the harness's own in-process `search` runs on
-# (`harness.agents.host.surface.child_executor`): `search_tool.search_v1` under the
-# name `search`, behind `mcp`'s own middleware list, so a middleware added to `mcp` runs
-# on it too. The harness's readers read the search envelope, which `search` leaves out
-# with `Settings.search_reads_v2_answer` on. No client lists it, and it needs no lifespan
-# of its own: the harness runs `mcp`'s, which installs the stores and the upstream client
-# this tool reads.
+# The server the harness's own in-process `search` runs on while
+# `Settings.search_reads_v2_answer` is off (`harness.agents.host.surface.child_executor`):
+# `search_tool.search_v1` under the name `search`, behind `mcp`'s own middleware list, so
+# a middleware added to `mcp` runs on it too. With the setting on, the harness calls
+# `mcp`'s `search` and reads the `/v2` answer. No client lists it, and it needs no
+# lifespan of its own: the harness runs `mcp`'s, which installs the stores and the
+# upstream client this tool reads.
 harness_search = FastMCP(name=mcp.name)
 harness_search.middleware = mcp.middleware
 harness_search.add_tool(

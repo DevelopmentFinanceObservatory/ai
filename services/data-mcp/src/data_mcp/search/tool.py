@@ -8,10 +8,10 @@ flag versus the wire's `polarity`), so `to_wire_request` translates. A success
 result puts the digest in `content`, a small model-facing answer in
 `structuredContent`, and the upstream envelope in `_meta` (see
 `data_mcp.search.result`). A caller in a conversation sends a `SearchContext`
-in the request's `_meta`, which a parsed request carries to Search when
-`Settings.search_sends_conversation_context` is on. Rendering the digest and
-the answer lives in `data_mcp.search.digest`; the shared upstream client lives in
-`data_mcp.upstream.holder`. With `Settings.search_reads_v2_answer` on, the parts go
+in the request's `_meta`, which a parsed request, and a `/v2` answer request as its
+`context`, carries to Search when `Settings.search_sends_conversation_context` is on.
+Rendering the digest and the answer lives in `data_mcp.search.digest`; the shared
+upstream client lives in `data_mcp.upstream.holder`. With `Settings.search_reads_v2_answer` on, the parts go
 to dfo-apis' `/v2` answer route instead (`data_mcp.search.answer_route`), and the
 result carries the `/v2` answer in `_meta` under `SEARCH_ANSWER_META_KEY` in place of
 the envelope. `search_v1` takes the resolve route under either setting.
@@ -47,7 +47,7 @@ from data_mcp.search import answer_route
 from data_mcp.search.answer import render_answer, withheld_warning_codes
 from data_mcp.search.digest import render, render_digest
 from data_mcp.search.digest_v2 import collect_v2
-from data_mcp.search.scope import MAX_USER_MESSAGE_CHARS, ScopeEntry
+from data_mcp.search.scope import MAX_CARRIED_ENTRIES, MAX_USER_MESSAGE_CHARS, ScopeEntry
 from data_mcp.settings import settings
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.holder import get_client
@@ -66,7 +66,6 @@ _MAX_SOURCE_CODE_CHARS = 64
 _MAX_PART_SOURCES = 8
 _MAX_SOURCE_TEXT_CHARS = 120
 _MAX_SOURCE_REF_CHARS = 200
-_MAX_CARRIED_ENTRIES = 16
 
 # The wall-clock budget for one call to the Search API's resolve route, retries
 # included. It sits above `Settings.upstream_read_timeout_s` (50 s, itself above
@@ -309,7 +308,7 @@ def to_wire_request(
     if context is not None and context.carried_entries:
         input_block["carried_entries"] = [
             entry.model_dump(mode="json", exclude_none=True)
-            for entry in context.carried_entries[-_MAX_CARRIED_ENTRIES:]
+            for entry in context.carried_entries[-MAX_CARRIED_ENTRIES:]
         ]
     return {
         "schema_version": 1,
@@ -727,22 +726,10 @@ async def search_v1(
     """`search` through the Search API's resolve route, whatever
     `Settings.search_reads_v2_answer` says: the result carries the envelope in `_meta`
     under `SEARCH_ENVELOPE_META_KEY`. The harness's own in-process calls of `search` run
-    this (`data_mcp.server.harness_search`), since its readers read the envelope."""
-    sent = _request_context()
-    if sent is not None and not settings().search_sends_conversation_context:
-        logger.debug("search context dropped: search_sends_conversation_context is off")
-        trace.get_current_span().set_attribute("dfo.search.context_dropped", True)
-        sent = None
-    try:
-        context = None if sent is None else SearchContext.model_validate(sent)
-    except ValidationError as exc:
-        return to_tool_result(
-            ToolRefusal.request_invalid(
-                tool="search",
-                pointer=f"/_meta/{SEARCH_CONTEXT_META_KEY}",
-                detail=f"the search context is not a SearchContext: {exc}",
-            )
-        )
+    this with `Settings.search_reads_v2_answer` off (`data_mcp.server.harness_search`)."""
+    context = _search_context()
+    if isinstance(context, ToolResult):
+        return context
     wire = to_wire_request(parts, context=context)
     envelope = await resolve_and_register(wire)
     if isinstance(envelope, ToolResult):
@@ -762,15 +749,40 @@ async def search_v1(
     )
 
 
-async def _search_v2(parts: Sequence[SearchPart]) -> ToolResult:
-    """`search` through dfo-apis' `/v2` answer route (`data_mcp.search.answer_route`)."""
+def _search_context() -> SearchContext | ToolResult | None:
+    """The conversation context the current call sends (`_request_context`), read as a
+    `SearchContext`; `None` when it sends none or `Settings.search_sends_conversation_context`
+    is off, which logs the drop and marks the span; or the refusal of a context that is
+    not a `SearchContext`."""
+    sent = _request_context()
+    if sent is not None and not settings().search_sends_conversation_context:
+        logger.debug("search context dropped: search_sends_conversation_context is off")
+        trace.get_current_span().set_attribute("dfo.search.context_dropped", True)
+        sent = None
     try:
-        body = answer_route.to_answer_request(parts)
+        return None if sent is None else SearchContext.model_validate(sent)
+    except ValidationError as exc:
+        return to_tool_result(
+            ToolRefusal.request_invalid(
+                tool="search",
+                pointer=f"/_meta/{SEARCH_CONTEXT_META_KEY}",
+                detail=f"the search context is not a SearchContext: {exc}",
+            )
+        )
+
+
+async def _search_v2(parts: Sequence[SearchPart]) -> ToolResult:
+    """`search` through dfo-apis' `/v2` answer route (`data_mcp.search.answer_route`),
+    with the conversation context the call sends (`_search_context`)."""
+    context = _search_context()
+    if isinstance(context, ToolResult):
+        return context
+    try:
+        body = answer_route.to_answer_request(parts, context=context)
     except answer_route.UnstatableArgumentError as exc:
         return to_tool_result(
             ToolRefusal.request_invalid(tool="search", pointer=exc.pointer, detail=str(exc))
         )
-    answer_route.drop_context(_request_context())
     answer = await answer_route.ask_answer(body, budget_s=SEARCH_CALL_BUDGET_S)
     if isinstance(answer, ToolResult):
         return answer

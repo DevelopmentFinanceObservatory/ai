@@ -8,7 +8,12 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any, Literal, NoReturn
 
-from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import (
+    SEARCH_ANSWER_META_KEY,
+    SEARCH_CONTEXT_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_SKILL_DESCRIPTIONS_META_KEY,
+)
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from common.telemetry.tracing import root_if_span_ended, start_telemetry_flush, turn_call_meta
 from data_mcp.search.tool import SearchContext
@@ -19,6 +24,7 @@ from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.server import mcp as presentation_mcp
 
 from harness.agents.host.surface import child_executor, studio_deadlines
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import HarnessCode, ResolverError, resolver_digest
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ChildCaller, ChildCallError, call_child
@@ -201,7 +207,9 @@ class McpResolver:
         parts: list[dict[str, Any]],
         context: SearchContext | None = None,
     ) -> dict[str, Any]:
-        """Call data-mcp `search` and digest the envelope it returns.
+        """Call data-mcp `search` and digest what it returns: the `/v2` answer
+        (`harness.pipeline.answer_digest.answer_digest`), else the envelope
+        (`resolver_digest`).
 
         `context` rides in the request's `_meta` under
         `SEARCH_CONTEXT_META_KEY`, where data-mcp reads it and the tool's
@@ -229,11 +237,20 @@ class McpResolver:
         if result.is_error:
             refusal = result.structured_content or {}
             raise ResolverError(f"search refused: {refusal}", refusal=refusal)
-        # `structuredContent` is the small answer a host may show a model.
-        # The upstream envelope this reads rides in `_meta`.
-        envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
+        # `structuredContent` is the small answer a host may show a model. What
+        # this reads rides in `_meta`: the `/v2` answer with data-mcp's
+        # `search_reads_v2_answer` on, else the resolve envelope.
+        meta = result.meta or {}
+        answer = meta.get(SEARCH_ANSWER_META_KEY)
+        if isinstance(answer, dict):
+            descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
+            return answer_digest(
+                answer, skill_descriptions=descriptions if isinstance(descriptions, dict) else {}
+            )
+        envelope = meta.get(SEARCH_ENVELOPE_META_KEY)
         if not isinstance(envelope, dict):
             raise ResolverError(
-                f"search succeeded but carried no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}]"
+                f"search succeeded but carried no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}] "
+                f"and no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
             )
         return resolver_digest(envelope)

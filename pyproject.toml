@@ -252,6 +252,7 @@ ignore_imports = [
     "harness.** -> data_mcp.refusals.refusal",
     "harness.** -> data_mcp.search.answer",
     "harness.** -> data_mcp.search.digest",
+    "harness.** -> data_mcp.search.digest_v2",
     "harness.** -> data_mcp.search.scope",
     "harness.** -> data_mcp.search.tool",
     "harness.** -> data_mcp.server",

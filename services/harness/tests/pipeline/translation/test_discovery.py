@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable
@@ -1595,6 +1595,52 @@ class _SearchAnswering(_SearchAndResolve):
             return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         self.searched += 1
         return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: self._envelope})
+
+
+class _AnswerRouteAnswering(_SearchAnswering):
+    """`_SearchAnswering` whose `search` answers as data-mcp's does with
+    `search_reads_v2_answer` on: the `/v2` answer under `SEARCH_ANSWER_META_KEY`."""
+
+    async def call_tool(
+        self,
+        *,
+        op: str,
+        arguments: Any,
+        on_progress: ProgressCallback | None = None,
+    ) -> ToolCallResult:
+        if op != "search":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        self.searched += 1
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: self._envelope})
+
+
+async def test_discovery_reads_a_v2_answer_as_the_dataset_it_names(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+) -> None:
+    """With data-mcp's `search` answering from route 4, discovery reads the answer's
+    definite part as the source its dataset id names."""
+    answer = json.loads(
+        (
+            Path(__file__).parents[4]
+            / "data-mcp/tests/fixtures-v2/share_of--share-uk-of-dac-total-oda-over-time"
+            "--recording.searches_0_envelope.json"
+        ).read_text()
+    )
+    context = context_holding(draft(evidence_requirements=[requirement(), derived_requirement()]))
+    surface = _AnswerRouteAnswering(
+        answer, DataMcpDefinitions(InMemoryDefinitionStore(), served=[])
+    )
+
+    result = await _discover(surface, context)
+
+    assert surface.searched == 1
+    assert result["status"] == "definite"
+    assert [found["spec_id"] for found in result["sources"]] == [
+        answer["parts"][0]["dataset"]["id"]
+    ]
 
 
 def _over(window: dict[str, Any], *held_back: dict[str, Any]) -> dict[str, Any]:
