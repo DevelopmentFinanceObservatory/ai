@@ -70,7 +70,6 @@ from harness.plan.terms.workflow import ResolvedGroup
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
 from testkit.harness.scripted_genai import ScriptedGenai
 
-from ...support.agents import route5_wholes as route5_module
 from ...support.agents.basis_alignment import (
     HEALTH,
     TOTAL,
@@ -104,64 +103,9 @@ from ...support.agents.route5_wholes import (
     compiled_answer,
     definition_of,
     minted_id,
-    stored_definition,
 )
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
-
-
-def _with_edits(part: dict[str, Any]) -> dict[str, Any]:
-    """`part`, a route 4 part, with the ready route 5 edit dfo-apis gives each scope
-    alternative it can move the dataset to: `{base, options}` on every available
-    option that is not active."""
-    for alternative in part.get("alternatives") or ():
-        if (
-            alternative.get("relation") == "scope"
-            and not alternative.get("active")
-            and alternative.get("available")
-        ):
-            alternative["edit"] = {"base": part["dataset"]["id"], "options": [alternative["id"]]}
-    return part
-
-
-def _served_definition(
-    served: Route5Wholes, spec_id: str, block: Mapping[str, Any]
-) -> dict[str, Any]:
-    """The definition route 6 serves for `spec_id`, which route 5's window edit of it
-    keeps: one `served` stored, one its surface's compile stored, a whole's stored
-    definition, else the block's own (`definition_of`)."""
-    compiled = getattr(served.surface, "definitions", None)
-    for stored in (served.definitions, compiled if isinstance(compiled, Mapping) else {}):
-        if spec_id in stored:
-            return dict(stored[spec_id])
-    if spec_id in served.wholes:
-        return stored_definition(served.wholes[spec_id])
-    return definition_of(block)
-
-
-def _stored_definitions(served: Route5Wholes) -> dict[str, dict[str, Any]]:
-    """The version 2 definition of each dataset `served` knows as one: each block it
-    knows whose identity is a version 2 definition, a malformed identity none, and
-    the copies it stored."""
-    stored: dict[str, dict[str, Any]] = {}
-    for spec_id, block in served._known().items():
-        identity = (block.get("definition") or {}).get("identity")
-        if isinstance(identity, Mapping) and identity.get("identity_version") == 2:
-            stored[spec_id] = dict(identity)
-    return {**stored, **served.definitions}
-
-
-@pytest.fixture(autouse=True)
-def _route5_as_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The route 5 doubles answer as dfo-apis does: every route 4 part they describe
-    carries its ready edits (`_with_edits`), so a switch can post one; a window edit
-    keeps the definition route 6 serves for its base (`_served_definition`); and a
-    held block whose identity is malformed names no stored dataset
-    (`_stored_definitions`)."""
-    plain = route5_module.described
-    monkeypatch.setattr(route5_module, "described", lambda block: _with_edits(plain(block)))
-    monkeypatch.setattr(Route5Wholes, "_definition_of", _served_definition)
-    monkeypatch.setattr(Route5Wholes, "_stored", _stored_definitions)
 
 
 # What a route 5 options edit stores: the block of the dataset the edit of `base`

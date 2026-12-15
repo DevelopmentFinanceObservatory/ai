@@ -382,6 +382,34 @@ def named_by_part(
     )
 
 
+def with_sets_of(copy: SelectedSource, base: SelectedSource) -> SelectedSource:
+    """`copy`, the source of a dataset dfo-apis copied from `base`'s over another window
+    or scope option, with each named set `base` states on a role column `copy` states
+    no set on, where `copy` binds that set: an entity of `copy` on the column is the
+    set's ref, published total or registry id, or `copy`'s entities on the column are
+    exactly the set's members, so a copy binding one member keeps no set.
+
+    A copy keeps its base's parties, but its describe answers no words: dfo-apis names
+    a published total by the total's own label ("DAC countries, total") and states its
+    group only where the graph holds a node for it. The set `base` was read with
+    ("DAC countries") names the same parties on the copy.
+    """
+    stated = {group.role for group in copy.groups}
+    kept = [group for group in base.groups if group.role not in stated and _binds_set(copy, group)]
+    if not kept:
+        return copy
+    return copy.model_copy(update={"groups": (*copy.groups, *kept)})
+
+
+def _binds_set(source: SelectedSource, group: ResolvedGroup) -> bool:
+    """Whether `source`'s entities on `group`'s column are `group`, by its ref, published
+    total or registry id, or as its members (`with_sets_of`)."""
+    refs = {entity.ref for entity in source.entities if entity.role == group.role}
+    if refs & {key for key in (group.ref, group.total, group.group_id) if key}:
+        return True
+    return bool(refs) and refs == set(group.members)
+
+
 class Containment(NamedTuple):
     """The parties a part names on a role column that a whole shows are outside it
     (`outside`), and those nothing shows are inside or outside (`unshown`)
