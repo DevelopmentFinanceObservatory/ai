@@ -10,15 +10,20 @@ from typing import Any, cast
 import pytest
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.agents.planner.reads import source_reads
+from harness.agents.planner.submit import chain
 from harness.agents.planner.submit.alignment.bases import (
     SourceReadings,
     pin_exact_codes,
     stated_drop_held,
 )
 from harness.agents.planner.submit.alignment.pins import Unpinned, searched_pins
+from harness.agents.planner.submit.chain import measure_choices, scope_choice_decisions
 from harness.pipeline.prices import answer_measure_key
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.stated_drop import ACCEPTED_DROPS_SLOT, STATED_DROP_STATUS
+from harness.plan.model.decisions import ResolvedBy
+from harness.plan.search.alternatives import SETTLED_AXES_BLOCK_KEY, SWITCHED
+from harness.plan.search.answer import spec_block_view
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     FullHistory,
@@ -28,6 +33,7 @@ from harness.plan.state.plan_slots import (
 )
 
 _FIXTURES = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
+_SCENARIOS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
 
 
 def _definite(*, stated_drop: bool) -> dict[str, Any]:
@@ -96,23 +102,84 @@ async def test_a_definite_answer_is_shown_and_held_as_its_part() -> None:
     assert stated_drop_held(held, state=state) is None
 
 
-async def test_a_part_that_left_out_a_stated_choice_is_held_until_the_drop_is_accepted() -> None:
-    answer = _definite(stated_drop=True)
-    (part,) = answer["parts"]
-    (departure,) = [d for d in part["departures"] if d["code"] == "stated_choice_not_applied"]
-    axis = departure["about"].partition(":")[0]
+def _scenario_part(name: str, index: int = 0) -> dict[str, Any]:
+    """Part `index` of the route 4 answer dfo-apis' client scenario `name` records
+    (`tests/fixtures/answers_v2`)."""
+    answer = json.loads((_SCENARIOS / f"{name}_response_json.json").read_text())
+    return answer["parts"][index]
 
-    state = await _held(answer)
+
+async def test_a_part_that_left_out_a_stated_choice_is_held_until_the_drop_is_accepted() -> None:
+    part = _scenario_part("answer-several-readings-folded.exchanges_0")
+    (departure,) = [d for d in part["departures"] if d["code"] == "stated_choice_not_applied"]
+    requested, served = departure["asked"]["id"], departure["served"]["id"]
+    axis = requested.partition(":")[0]
+
+    state = await _held({"status": "complete", "parts": [part]})
 
     (held,) = searched_pins(state)
     assert held.status == STATED_DROP_STATUS
     dropped = stated_drop_held(held, state=state)
     assert dropped is not None
-    assert [(d.axis, d.requested, d.served) for d in dropped.drops] == [
-        (axis, departure["asked"], None)
-    ]
-    ACCEPTED_DROPS_SLOT.write(state, [[axis, departure["asked"], None]])
+    assert [(d.axis, d.requested, d.served) for d in dropped.drops] == [(axis, requested, served)]
+    assert dropped.labels[served] == departure["served"]["label"]
+    ACCEPTED_DROPS_SLOT.write(state, [[axis, requested, served]])
     assert stated_drop_held(held, state=state) is None
+
+
+def test_a_v2_pin_states_a_scope_decision_per_rule_axis_with_other_options() -> None:
+    part = _scenario_part("choose-part-by-mention.exchanges_1")
+    spec_id = part["dataset"]["id"]
+
+    decisions = scope_choice_decisions({spec_id: PinSource(answer=part, settled=True)})
+
+    by_axis = {d.scope.axis: d for d in decisions[spec_id] if d.scope is not None}
+    assert set(by_axis) == {"measure_basis", "provider"}
+    provider = by_axis["provider"]
+    listed = [a for a in part["alternatives"] if a.get("axis") == "provider"]
+    assert provider.scope is not None
+    assert [o.option_id for o in provider.scope.options] == [a["id"] for a in listed]
+    assert [o.status for o in provider.scope.options] == ["available", "available", "unavailable"]
+    assert (provider.chosen, provider.resolved_by) == (
+        listed[0]["label"],
+        ResolvedBy.PLANNER_DEFAULT,
+    )
+
+
+def test_an_axis_a_switch_moved_is_the_users_choice_on_the_plan() -> None:
+    part = _scenario_part("choose-part-by-mention.exchanges_1")
+    spec_id = part["dataset"]["id"]
+    block = {**spec_block_view(part, part=part), SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
+
+    decisions = scope_choice_decisions({spec_id: PinSource(block=block, settled=True)})
+
+    (provider,) = [d for d in decisions[spec_id] if d.scope and d.scope.axis == "provider"]
+    assert provider.resolved_by is ResolvedBy.USER
+    assert provider.rationale.endswith("on the plan.")
+
+
+class _NoPicks:
+    """A session in which the user picked no spec_id answering an ask."""
+
+    def elected_spec_ids(self) -> frozenset[str]:
+        return frozenset()
+
+
+@pytest.mark.parametrize(
+    ("name", "named"),
+    [("fetch-spec-narrowed.exchanges_1", True), ("search-sources-offered.exchanges_1", False)],
+    ids=["asked", "assumed"],
+)
+def test_the_measure_the_words_named_is_the_users(name: str, named: bool) -> None:
+    part = _scenario_part(name)
+    spec_id = part["dataset"]["id"]
+    shown = {spec_id: PinSource(answer=part, settled=True)}
+    measures = measure_choices(shown)
+    assert spec_id in measures
+
+    settled = chain._user_settled_measures(measures, cast(Any, _NoPicks()), shown)
+
+    assert settled == ({spec_id: chain.UserChoice.NAMED} if named else {})
 
 
 async def test_a_no_data_answer_settles_on_nothing() -> None:

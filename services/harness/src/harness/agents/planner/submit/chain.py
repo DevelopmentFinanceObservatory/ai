@@ -53,6 +53,7 @@ from typing import Annotated, Any, NamedTuple, cast
 
 from common.reading.lists import joined
 from data_mcp.definitions.writes import IdentityUnusable
+from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
 from data_mcp.settings import settings as data_mcp_settings
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
@@ -196,7 +197,15 @@ from harness.plan.model.requirements import (
     with_whole_sums,
 )
 from harness.plan.model.text import cut_user_text
-from harness.plan.search.families import measure_named_by_query, open_entity_axes_of
+from harness.plan.search.alternatives import (
+    SWITCHED,
+    AxisAlternatives,
+    answered_part,
+    measure_named_by_words,
+    part_alternatives,
+    settled_axes,
+)
+from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
     block_concept_label,
@@ -2202,7 +2211,8 @@ def _measure_decisions(
 
 class UserChoice(StrEnum):
     """How the user chose a measure: `PICKED` answering an ask that offered
-    it, `NAMED` in the words of their question (`measure_named_by_query`)."""
+    it, `NAMED` in the words of their question
+    (`harness.plan.search.alternatives.measure_named_by_words`)."""
 
     PICKED = "picked"
     NAMED = "named"
@@ -2244,18 +2254,18 @@ def _user_settled_measures(
     a pick names it (`SessionView.elected_spec_ids`). A typed answer or an
     amendment at approval names no spec_id, so the measure it leads to
     stays the planner's. The user's question named the measure of a
-    settled source in `shown` whose block says so
-    (`measure_named_by_query`); a source settled as
-    another count of one (`PinSource.other_count_of`) names its own measure
-    in its block, so its block says nothing of the question."""
+    settled source in `shown` whose `/v2` part says so (`measure_named_by_words`):
+    its measure name is `asked` among the other measures it offers. A source settled
+    as another count of one (`PinSource.other_count_of`) names its own measure in
+    its part, so its part says nothing of the question."""
     chosen = dict.fromkeys(view.elected_spec_ids() & measures.keys(), UserChoice.PICKED)
     for spec_id, source in shown.items():
         if spec_id in chosen or spec_id not in measures:
             continue
         if not source.settled or source.other_count_of is not None:
             continue
-        block = source.spec_block(spec_id)
-        if block is not None and measure_named_by_query(block):
+        part = source.answer or answered_part(source.spec_block(spec_id))
+        if part is not None and measure_named_by_words(part):
             chosen[spec_id] = UserChoice.NAMED
     return chosen
 
@@ -2332,23 +2342,127 @@ def scope_choice_decisions(shown: Mapping[str, PinSource]) -> dict[str, tuple[De
     (`_scope_decision`), when it states one; a choice on an axis the block
     marks as the planner's (`PLANNER_AXES_BLOCK_KEY`)
     is the planner's decision.
+
+    A source holding a `/v2` part (`PinSource.answer`, or a block keeping one,
+    `answered_part`) states one decision per rule axis the part lists
+    (`harness.plan.search.alternatives.part_alternatives`, `_answer_scope_decision`).
     """
     decisions: dict[str, tuple[Decision, ...]] = {}
     for spec_id, source in shown.items():
         block = source.spec_block(spec_id)
-        scope = part_scope(spec_id, block)
-        if scope is None:
-            continue
         planner = planner_axes(block)
-        written = tuple(
-            decision
-            for choice in scope.choices
-            if (decision := _scope_decision(spec_id, choice, scope=scope, planner=planner))
-            is not None
-        )
+        part = source.answer or answered_part(block)
+        if part is not None:
+            settled = settled_axes(block)
+            written = tuple(
+                decision
+                for axis in part_alternatives(part).axes
+                if (
+                    decision := _answer_scope_decision(
+                        spec_id, axis, planner=planner, settled=settled
+                    )
+                )
+                is not None
+            )
+        elif (scope := part_scope(spec_id, block)) is not None:
+            written = tuple(
+                decision
+                for choice in scope.choices
+                if (decision := _scope_decision(spec_id, choice, scope=scope, planner=planner))
+                is not None
+            )
+        else:
+            continue
         if written:
             decisions[spec_id] = written
     return decisions
+
+
+# What settled an axis on a `/v2` part, as a scope decision's provenance.
+_PROVENANCE_OF: Mapping[str, ChoiceProvenance] = {
+    "asked": "explicit",
+    "carried": "carried",
+    "assumed": "default",
+}
+
+
+def _answer_scope_decision(
+    pin: str,
+    axis: AxisAlternatives,
+    *,
+    planner: Collection[str] = frozenset(),
+    settled: Mapping[str, str] = {},
+) -> Decision | None:
+    """The decision a pin of `pin` states for `axis`, a rule axis its `/v2` part lists,
+    or `None` when it states none: as `_scope_decision` states one for a choice.
+
+    The active option's `settled_by` says what settled the axis, unless `settled`, the
+    harness's own record of the edit that stored the pin (`settled_axes`), names the
+    axis: a switch on the plan card records `switched` on the axis it moved and the
+    pin it moved from's `settled_by` on the others. An axis `planner` names, settled
+    other than by default, is the planner's, and one it moved to align a calculation's
+    inputs (`switched` with `planner`) says so.
+    """
+    active = axis.active
+    if active is None or axis.axis not in _SCOPE_QUESTIONS:
+        return None
+    how = settled.get(axis.axis) or active.settled_by
+    switched = how == SWITCHED
+    provenance: ChoiceProvenance = (
+        "explicit" if switched else _PROVENANCE_OF.get(str(how), "default")
+    )
+    by_planner = axis.axis in planner and provenance != "default"
+    aligned = by_planner and switched and axis.axis in _ALIGNED_REASONS
+    if not (
+        aligned
+        or any(
+            option.status != "unavailable" or option.reason == "conflicts_with"
+            for option in axis.options
+            if not option.active
+        )
+    ):
+        return None
+    if aligned:
+        rationale = f"Counted as {active.label} {_ALIGNED_REASONS[axis.axis]}."
+    elif by_planner:
+        rationale = f"The plan's wording of this input asked for {active.label}."
+    elif switched:
+        rationale = f"The user chose {active.label} on the plan."
+    elif provenance == "explicit":
+        rationale = f"The user's question asked for {active.label}."
+    elif provenance == "carried":
+        rationale = f"The user chose {active.label} earlier in the conversation."
+    else:
+        rationale = SEARCH_DEFAULT_RATIONALE
+    try:
+        return Decision(
+            slot=scope_choice_slot(pin, cast(ScopeAxis, axis.axis)),
+            description=_SCOPE_QUESTIONS[axis.axis],
+            options=tuple(option.label for option in axis.options),
+            chosen=active.label,
+            resolved_by=ResolvedBy.PLANNER_DEFAULT
+            if by_planner or provenance == "default"
+            else ResolvedBy.USER,
+            rationale=rationale,
+            fixes=DecisionFixes(source_spec_id=pin),
+            scope=DecisionScope(
+                choice_id=f"{pin}:{axis.axis}",
+                axis=cast(ScopeAxis, axis.axis),
+                provenance=provenance,
+                options=tuple(
+                    ScopeOptionState(
+                        option_id=option.id,
+                        status=option.status,
+                        years=option.years,
+                        code=option.reason,
+                    )
+                    for option in axis.options
+                ),
+            ),
+        )
+    except ValidationError as exc:
+        logger.warning("scope decision not stated: spec_id=%s axis=%s: %s", pin, axis.axis, exc)
+        return None
 
 
 def _scope_decision(
@@ -2465,10 +2579,31 @@ def _moved_axis_decisions(
     decisions: dict[str, tuple[Decision, ...]] = {}
     for requirement_id, pin in moved.items():
         block = pin.block
+        axes = {option_axis(option_id) for option_id in pin.option_ids}
+        if (part := answered_part(block)) is not None:
+            decisions[requirement_id] = tuple(
+                _worded(
+                    decision.model_copy(
+                        update={"slot": _moved_axis_slot(requirement_id, held.axis)}
+                    ),
+                    lines.get(requirement_id) if held.axis == PROVIDER_AXIS else None,
+                )
+                for held in part_alternatives(part).axes
+                if held.axis in axes
+                and (
+                    decision := _answer_scope_decision(
+                        pin.origin,
+                        held,
+                        planner=planner_axes(block),
+                        settled=settled_axes(block),
+                    )
+                )
+                is not None
+            )
+            continue
         scope = part_scope(pin.spec_id, block)
         if scope is None:
             continue
-        axes = {option_axis(option_id) for option_id in pin.option_ids}
         decisions[requirement_id] = tuple(
             _worded(
                 decision.model_copy(update={"slot": _moved_axis_slot(requirement_id, choice.axis)}),

@@ -3605,68 +3605,6 @@ def test_a_pin_of_an_aid_measure_states_how_the_flow_is_counted(
     assert measure in shown_decisions(plan)
 
 
-# Search's answers to "gross ODA disbursements" and "ODA disbursements" from
-# Japan to Kenya: the same gross disbursements source offering net, the
-# netting basis named by the first query and elected by the engine for the second.
-_MEASURE_NAMED = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "agents" / "search_measure_named.json").read_text()
-)["blocks"]
-
-
-@pytest.mark.parametrize(
-    ("variable", "resolved_by", "rationale"),
-    [
-        (
-            "gross ODA disbursements",
-            ResolvedBy.USER,
-            "The user's question named gross disbursements.",
-        ),
-        (
-            "ODA disbursements",
-            ResolvedBy.PLANNER_DEFAULT,
-            "Search elected gross disbursements for this source.",
-        ),
-    ],
-    ids=["named", "elected"],
-)
-def test_a_measure_the_question_named_is_the_users_decision(
-    decision: DecisionFactory,
-    requirements: RequirementPair,
-    variable: str,
-    resolved_by: ResolvedBy,
-    rationale: str,
-) -> None:
-    """A pin of the measure the words of the user's question named, as
-    search's trace records them, is the user's measure decision."""
-    tools = planner_tools()
-    ctx = _FakeToolContext()
-    block = _MEASURE_NAMED[variable]
-    _show_block(ctx, block)
-    dataset, derived = requirements
-
-    result = _propose_one(
-        tools,
-        ctx,
-        decision(),
-        [
-            dataset.model_copy(update={"source_spec_id": block["spec_id"]}),
-            derived,
-        ],
-    )
-
-    assert result["outcome"] == Outcome.OK.value, result
-    plan = load_plan(ctx.state)
-    assert plan is not None
-    (measure,) = [
-        d for d in plan.decisions if d.fixes and d.fixes.source_spec_id == block["spec_id"]
-    ]
-    assert (measure.chosen, measure.resolved_by, measure.rationale) == (
-        "gross disbursements",
-        resolved_by,
-        rationale,
-    )
-
-
 def test_a_pick_after_the_plan_pinned_the_measure_makes_its_decision_the_users(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:

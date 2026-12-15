@@ -5,8 +5,10 @@ presentation-mcp's rebuild of a lost summed or cut frame, the planner's read of
 the provider scope the user's words state (`read_stated_scopes`), and the harness's
 reads of a dataset version's definition its own store misses
 (`read_version_definition`) and of a `/v2` dataset's stored definition
-(`read_dataset_definition`). Each call is one apis
-route and returns a small typed result or raises `LiveApisError`.
+(`read_dataset_definition`), and the planner's and plan card's scope switches, which
+post an answer's ready edit (`post_dataset_edit`) and describe the dataset it stores
+(`describe_dataset`). Each call is one apis route and returns a small typed result or
+raises `LiveApisError`.
 
 Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 
@@ -17,7 +19,7 @@ Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
   `render` and `stream_render_data`.
 
 `read_component`, `read_version_definition`, `read_dataset_definition`,
-`list_versions`, `read_rendering_name`, `analysis_execution_identity`,
+`post_dataset_edit`, `describe_dataset`, `list_versions`, `read_rendering_name`, `analysis_execution_identity`,
 `read_stated_scopes` (unless `first_party`) and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
@@ -106,6 +108,8 @@ _REPLAY_PATH = "/api/datasets/recipes/replays/{replay_key}"
 _VERSION_DEFINITION_PATH = "/api/datasets/{spec_id}/{content_version}/definition"
 _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
 _DATASET_PATH = "/v2/datasets/{dataset_id}"
+_DATASETS_PATH = "/v2/datasets"
+_ANSWER_PATH = "/v2/search/resolve"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
 _COMPONENT_PATH = "/api/presentation/components/{component_id}"
@@ -371,6 +375,41 @@ class LiveApisClient:
         if not isinstance(definition, dict) or definition.get("identity_version") != 2:
             raise invalid(response, "dataset")
         return definition
+
+    async def post_dataset_edit(self, *, edit: Mapping[str, Any]) -> dict[str, Any]:
+        """The dataset `edit` stores, posted as it is to `/v2` route 5
+        (`POST /v2/datasets`), which answers the dataset with its `id`: 201 when stored
+        now, 200 when already stored. `edit` is the ready `edit` a route 4 answer's
+        alternative carries (`{base, options}` or `{base, set, clear}`), sent unchanged.
+        An edit of scope options makes no model call on apis.
+
+        Raises:
+            LiveApisError: apis refused the edit, `requested_option_unavailable` or
+                `conflicting_requested_options` for options it cannot apply included,
+                or answered a body outside the contract (`response_invalid`).
+        """
+        response = await self._send("POST", _DATASETS_PATH, json=dict(edit))
+        dataset = json_object(response, "dataset")
+        if text(dataset.get("id")) is None:
+            raise invalid(response, "dataset")
+        return dataset
+
+    async def describe_dataset(self, *, dataset_id: str) -> dict[str, Any]:
+        """The one-part answer describing the dataset `dataset_id`, read from `/v2`
+        route 4 with a base body (`POST /v2/search/resolve`, `{"base": dataset_id}`),
+        which makes no model call. A base the engine cannot serve answers 200 with
+        one `unsupported` part.
+
+        Raises:
+            LiveApisError: apis refused the call, `dataset_unknown` for an id it holds no
+                dataset under included, or answered a body outside the contract
+                (`response_invalid`): one holding no `parts` list.
+        """
+        response = await self._send("POST", _ANSWER_PATH, json={"base": dataset_id})
+        answer = json_object(response, "answer")
+        if not isinstance(answer.get("parts"), list):
+            raise invalid(response, "answer")
+        return answer
 
     async def list_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
         """Every stored version of the dataset, newest first, each with its own

@@ -7,8 +7,8 @@ its own `status`, a `definite` part naming its `dataset`, a `candidates` part it
 reads a part, or one entry it offers, as a `SelectedSource` from the answer's own
 members and the dataset's stored definition, and `outcome_from_answer` reads the one
 part discovery asks into a `DiscoveryOutcome`, as `outcome_from_envelope` reads a
-resolve envelope. `words_unread`,
-`served_years` and `stated_drops` read a part's refusal, coverage and departures.
+resolve envelope. `words_unread`
+and `served_years` read a part's refusal and coverage.
 
 `spec_block_view` puts a `/v2` part or candidate in the resolve envelope's block shape
 for the readers of stored blocks (the orchestrator's searches, fetch, pins and cards)
@@ -33,7 +33,6 @@ from harness.plan.search.envelope import (
     warning_code,
 )
 from harness.plan.search.groups import mapping, sequence, text
-from harness.plan.search.scope_choices import StatedDrop
 from harness.plan.terms.records import Period, ResolvedSourceMention
 from harness.plan.terms.workflow import (
     ElectedMeasure,
@@ -74,9 +73,6 @@ a read cut off by its deadline. The contract's problem registry gives each `in_a
 with action `fix`, or `retry` for `timed_out`. Every other `no_data` refusal read the
 words and found no data for them."""
 
-# The departure a part states for a scope entry its words stated and it did not apply.
-_STATED_DROP_DEPARTURE = "stated_choice_not_applied"
-
 
 def words_unread(part: Mapping[str, object]) -> bool:
     """Whether `part` refused an ask it could not read: `unsupported`, or `no_data` with
@@ -92,31 +88,6 @@ def served_years(part: Mapping[str, object]) -> tuple[int, int] | None:
     coverage = mapping(part.get("coverage"))
     start, end = coverage.get("from"), coverage.get("to")
     return (start, end) if whole(start) and whole(end) else None
-
-
-def stated_drops(part: Mapping[str, object]) -> tuple[StatedDrop, ...]:
-    """The scope entries `part`'s words stated that it did not apply, one per
-    `stated_choice_not_applied` departure: its axis from `about`, the option stated from
-    `asked`. The answer names the option it serves on the axis by label alone, so
-    `served` is `None`, and the stated option counts as not available, since no option
-    id says the part offers it."""
-    drops = []
-    for departure in sequence(part.get("departures")):
-        asked = text(departure.get("asked"))
-        axis = (text(departure.get("about")) or "").partition(":")[0]
-        if departure.get("code") != _STATED_DROP_DEPARTURE or asked is None or not axis:
-            continue
-        drops.append(
-            StatedDrop(
-                axis=axis,
-                requested=asked,
-                served=None,
-                cause=_STATED_DROP_DEPARTURE,
-                why=None,
-                available=False,
-            )
-        )
-    return tuple(drops)
 
 
 def dataset_id(entry: Mapping[str, object]) -> str | None:

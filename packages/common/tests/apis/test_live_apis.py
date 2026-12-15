@@ -232,6 +232,72 @@ async def test_read_version_definition_answer_outside_the_contract_is_invalid(
     assert raised.value.code == RESPONSE_INVALID
 
 
+# post_dataset_edit and describe_dataset
+
+# A route 4 answer dfo-apis' client scenarios record (`answer-definite-fetch`), whose
+# part offers each available scope option it does not count on with its ready edit.
+V2_ANSWER: dict[str, Any] = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "dfo_apis_v2_answer.json").read_text()
+)
+V2_PART = V2_ANSWER["parts"][0]
+V2_EDIT = next(
+    alternative["edit"]
+    for alternative in V2_PART["alternatives"]
+    if alternative.get("id") == "provider:inclusive"
+)
+
+
+async def test_post_dataset_edit_posts_the_answers_edit_as_it_is() -> None:
+    stored = {"id": V2_PART["dataset"]["id"], "kind": "base"}
+    calls = Calls(ok(stored, status=201))
+
+    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
+        dataset = await client.post_dataset_edit(edit=V2_EDIT)
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == ("POST", "/v2/datasets")
+    assert body_of(request) == V2_EDIT
+    assert PRINCIPAL_HEADER not in request.headers
+    assert dataset == stored
+
+
+@pytest.mark.parametrize("answer", [{"kind": "base"}, []], ids=["no-id", "not-an-object"])
+async def test_post_dataset_edit_answer_outside_the_contract_is_invalid(answer: object) -> None:
+    async with make_client(Calls(ok(answer))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_edit(edit=V2_EDIT)
+
+    assert raised.value.code == RESPONSE_INVALID
+
+
+async def test_post_dataset_edit_raises_an_option_apis_cannot_apply() -> None:
+    async with make_client(Calls(problem(422, "requested_option_unavailable"))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_edit(edit=V2_EDIT)
+
+    assert (raised.value.status, raised.value.code) == (422, "requested_option_unavailable")
+
+
+async def test_describe_dataset_posts_the_base_and_returns_the_answer() -> None:
+    calls = Calls(ok(V2_ANSWER))
+
+    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
+        answer = await client.describe_dataset(dataset_id=V2_PART["dataset"]["id"])
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == ("POST", "/v2/search/resolve")
+    assert body_of(request) == {"base": V2_PART["dataset"]["id"]}
+    assert answer == V2_ANSWER
+
+
+async def test_describe_dataset_answer_with_no_parts_is_invalid() -> None:
+    async with make_client(Calls(ok({"status": "complete"}))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.describe_dataset(dataset_id=SPEC)
+
+    assert raised.value.code == RESPONSE_INVALID
+
+
 # find_replay
 
 

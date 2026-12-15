@@ -20,7 +20,6 @@ from harness.plan.search.envelope import (
 )
 from harness.plan.search.families import (
     is_family,
-    measure_named_by_query,
     pinned_stat_var,
     stat_var_count,
 )
@@ -49,11 +48,6 @@ _PLACE_SCOPE_BLOCK = (
 
 _ROLE_OPEN_BLOCK = (
     Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "search_spec_role_open.json"
-)
-
-
-_MEASURE_NAMED_BLOCKS = (
-    Path(__file__).parent.parent.parent / "fixtures" / "agents" / "search_measure_named.json"
 )
 
 
@@ -1557,31 +1551,6 @@ def test_a_block_stating_no_measure_label_elects_no_measure() -> None:
     )
 
     assert source_from_spec_block(block).elected_measure is None
-
-
-def _measure_block(variable: str) -> dict[str, Any]:
-    """dev `search`'s own block for `variable` from Japan to Kenya, gross disbursements elected."""
-    return json.loads(_MEASURE_NAMED_BLOCKS.read_text())["blocks"][variable]
-
-
-def _untraced(block: dict[str, Any]) -> dict[str, Any]:
-    return {**block, "resolved": {k: v for k, v in block["resolved"].items() if k != "trace"}}
-
-
-@pytest.mark.parametrize(
-    ("block", "named"),
-    [
-        (_measure_block("gross ODA disbursements"), True),
-        (_measure_block("ODA disbursements"), False),
-        (_measure_block("gross ODA"), True),
-        (_untraced(_measure_block("gross ODA disbursements")), False),
-    ],
-    ids=["gross-disbursements", "disbursements", "gross-oda", "no-trace"],
-)
-def test_the_query_names_the_measure_only_where_its_words_set_every_differing_slot(
-    block: dict[str, Any], named: bool
-) -> None:
-    assert measure_named_by_query(block) is named
 
 
 def test_ignored_source_constraints_are_not_saved_as_applied():

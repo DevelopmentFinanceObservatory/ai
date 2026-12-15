@@ -137,6 +137,7 @@ from harness.cards.units.offer import (
 from harness.cards.units.switch import UnitRefused, UnitResubmitted
 from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes.orchestrate import reread_in_unit, turn_id
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import HarnessCode, resolver_digest
 from harness.pipeline.prices import (
     PRICES_SLOT_PREFIX,
@@ -156,6 +157,21 @@ from harness.plan.model.decisions import Decision, is_scope_choice
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import exact_codes, repinned
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement
+from harness.plan.search.alternatives import (
+    answered_part,
+    mark_settled_axes,
+    moved_alternatives,
+    part_alternatives,
+    settled_after_edit,
+)
+from harness.plan.search.answer import answer_exact_codes, dataset_id
+from harness.plan.search.dataset_definition import read_dataset_definition
+from harness.plan.search.dataset_edit import (
+    APIS_UNAVAILABLE,
+    UPSTREAM_UNAVAILABLE,
+    EditNotAppliedError,
+    edited_answer,
+)
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import readable_wire_groups
 from harness.plan.search.scope_choices import (
@@ -506,6 +522,32 @@ async def _switched_plan(
     sources = PIN_SOURCES_SLOT.read(state)
     on_record = held_sources(state)
     stated = statement_of(plan, state)
+    together = listed_together(plan, clicked.slot)
+    edit_targets = [
+        _edit_target(
+            plan,
+            decision,
+            state=state,
+            on_record=on_record,
+            stated=stated,
+            held=held,
+            to_origin=to_origin,
+            readings=readings,
+        )
+        for decision in together
+    ]
+    if any(target is not None for target in edit_targets):
+        if any(target is None for target in edit_targets):
+            raise _record_gone()
+        return await _switched_by_edit(
+            ctx,
+            plan,
+            [target for target in edit_targets if target is not None],
+            axis=axis,
+            choice_id=choice_id,
+            option_id=option_id,
+            planner=planner,
+        )
     targets = [
         _target(
             plan,
@@ -517,7 +559,7 @@ async def _switched_plan(
             to_origin=to_origin,
             readings=readings,
         )
-        for decision in listed_together(plan, clicked.slot)
+        for decision in together
     ]
     label = next(
         (option.label for option in targets[0].choice.options if option.option_id == option_id),
@@ -611,6 +653,265 @@ async def _switched_plan(
             stated=statement_of(revised_plan, state),
         ),
     )
+
+
+@dataclass(frozen=True)
+class _EditTarget:
+    """What one decision of the switched row moves when its source holds a `/v2` part:
+    the pin the planner states for it, the reading the switch stores it under, the part
+    the switch reads its alternatives from, and the block holding that part, `None`
+    for a source held as its part alone. `moved_for` is as `_Target`'s."""
+
+    pin: str
+    reading: SearchReading
+    part: Mapping[str, Any]
+    block: Mapping[str, Any] | None = None
+    moved_for: str | None = None
+
+
+def _edit_target(
+    plan: PlannerPlan,
+    decision: Decision,
+    *,
+    state: SessionState,
+    on_record: Mapping[str, PinSource],
+    stated: PlannerPlan,
+    held: Mapping[str, AlignedInput],
+    to_origin: Mapping[str, str],
+    readings: Sequence[SearchReading],
+) -> _EditTarget | None:
+    """`decision`'s target as `_target` reads it, where its source holds a `/v2` part
+    (`PinSource.answer`, or a block keeping one); `None` for a source of the resolve
+    route, which `_target` reads."""
+    if decision.fixes is None or decision.scope is None:
+        raise _choice_gone()
+    pinned = decision.fixes.source_spec_id or ""
+    pin = to_origin.get(pinned, pinned)
+    if is_scope_choice(decision):
+        source = on_record.get(pin)
+        block = source.spec_block(pin) if source is not None else None
+        part = (source.answer if source is not None else None) or answered_part(block)
+        if part is None:
+            return None
+        reading = next((r for r in readings if r.spec_id == pin), None)
+        return _EditTarget(
+            pin=pin,
+            reading=reading or _stated_reading(stated, pin=pin),
+            part=part,
+            block=block,
+        )
+    if decision.caveat is not None:
+        raise _choice_gone()
+    moved = next(
+        (
+            entry
+            for requirement in plan.evidence_requirements
+            if decision.slot in requirement.decision_ids
+            and (entry := held.get(requirement.id)) is not None
+        ),
+        None,
+    )
+    compiled = compiled_pin(state, moved) if moved is not None else None
+    part = answered_part(compiled.block) if compiled is not None else None
+    if moved is None or compiled is None or part is None:
+        return None
+    reading = next((r for r in readings if r.spec_id == moved.stated_pin), None)
+    if moved.stated_pin is None or reading is None:
+        raise _record_gone()
+    return _EditTarget(
+        pin=moved.stated_pin,
+        reading=reading,
+        part=part,
+        block=compiled.block,
+        moved_for=moved.requirement_id,
+    )
+
+
+@dataclass(frozen=True)
+class _Edited:
+    """One source an edit moved: its target, the answer describing the dataset the
+    edit stored, that dataset's id, and the digest the switch stores for it."""
+
+    target: _EditTarget
+    answer: Mapping[str, Any]
+    spec_id: str
+    digest: dict[str, Any]
+
+
+async def _edited(target: _EditTarget, *, axis: str, option_id: str, label: str) -> _Edited:
+    """`target` moved to `option_id` on `axis`: the ready edit its part's alternative
+    carries, posted as it is to route 5, and the answer describing the dataset it
+    stored (`harness.plan.search.dataset_edit.edited_answer`).
+
+    The digest keeps the words of the reading it replaces, records the switched axis as
+    `SWITCHED` and every other as the part held it (`settled_after_edit`), and keeps the
+    planner's axes less the switched one.
+
+    Raises:
+        SwitchFailedError: If the part offers no edit to the option, or dfo-apis did
+            not apply or describe it.
+    """
+    before = part_alternatives(target.part)
+    option = before.option(option_id)
+    if option is None or option.edit is None:
+        raise SwitchFailedError(
+            f"Search does not offer {label} for this source.", code=_OPTION_UNAVAILABLE
+        )
+    try:
+        answer = await edited_answer(option.edit)
+    except EditNotAppliedError as exc:
+        logger.info("plan switch not applied: pin=%s code=%s: %s", target.pin, exc.code, exc)
+        if exc.retryable or exc.code in (APIS_UNAVAILABLE, UPSTREAM_UNAVAILABLE):
+            failure = "unanswered"
+        elif exc.code in _SCOPE_REFUSALS:
+            failure = "refused"
+        else:
+            failure = "empty"
+        raise _compile_failed(failure, label=label, code=exc.code) from exc
+    (part,) = answer["parts"]
+    spec_id = dataset_id(part)
+    if spec_id is None:
+        raise _compile_failed("empty", label=label, code=SCOPE_CHOICE_NOT_APPLIED)
+    digest = answer_digest(answer, skill_descriptions={})
+    (summary,) = digest.get("part_digests") or [{}]
+    summary["variable"] = target.reading.text
+    mark_settled_axes(digest, settled_after_edit(before, moved=(axis,)))
+    settled = target.reading.planner_axes if target.block is None else planner_axes(target.block)
+    mark_planner_axes(digest, set(settled) - {axis})
+    return _Edited(target=target, answer=answer, spec_id=spec_id, digest=digest)
+
+
+async def _switched_by_edit(
+    ctx: NodeCtx[GraphEvent],
+    plan: PlannerPlan,
+    targets: Sequence[_EditTarget],
+    *,
+    axis: str,
+    choice_id: str,
+    option_id: str,
+    planner: PlannerModel,
+) -> dict[str, Any]:
+    """The `approve` payload of `plan` revised for a switch of sources holding `/v2`
+    parts: each target's part's alternative for `option_id` carries its ready edit,
+    which the switch posts and then describes (`_edited`); the harness builds no
+    identity, entry or group. The plan is then revised as `_switched_plan` revises it,
+    each switched source held as its described part with its stored definition.
+
+    Raises:
+        SwitchFailedError: If the switch cannot be applied, with the note to show.
+    """
+    state = cast(SessionState, ctx.state)
+    first = part_alternatives(targets[0].part).option(option_id)
+    label = first.label if first is not None else option_id
+    switched = await run_together(
+        _edited(target, axis=axis, option_id=option_id, label=label) for target in targets
+    )
+    sources = PIN_SOURCES_SLOT.read(state)
+    definitions = await run_together(read_dataset_definition(item.spec_id) for item in switched)
+    PIN_SOURCES_SLOT.write(
+        state,
+        {
+            **sources,
+            **{
+                item.spec_id: _pin_source(
+                    sources.get(item.target.pin), item.digest, item.target.reading
+                ).model_copy(
+                    update={"answer": dict(item.answer["parts"][0]), "definition": definition}
+                )
+                for item, definition in zip(switched, definitions, strict=True)
+            },
+        },
+    )
+    codes = {
+        item.spec_id: frozenset(answer_exact_codes(item.answer["parts"][0])) for item in switched
+    }
+    stated = statement_of(plan, state)
+    moved_to = {item.target.pin: item.spec_id for item in switched if item.target.moved_for is None}
+    taken_over = {
+        item.target.moved_for: item.spec_id
+        for item in switched
+        if item.target.moved_for is not None
+    }
+    requirements = [
+        repinned(requirement, new, codes[new]).model_dump(mode="json")
+        for requirement in stated.evidence_requirements
+        if isinstance(requirement, DatasetRequirement)
+        and (
+            new := taken_over.get(requirement.id) or moved_to.get(requirement.source_spec_id or "")
+        )
+        is not None
+    ]
+    revised = await planner.revise(
+        ctx=ctx,
+        prior_plan=plan.model_dump(mode="json"),
+        evidence_requirements=requirements,
+        inherits={item.spec_id: item.target.pin for item in switched},
+    )
+    if "plan" not in revised:
+        refused = revised.get("refused") or {}
+        logger.warning("plan switch not revised: %s", refused)
+        code = str(refused.get("code") or SCOPE_CHOICE_NOT_APPLIED)
+        raise SwitchFailedError(
+            str(refused.get("reason") or f"The plan could not be revised to count {label}."),
+            code=code,
+            retryable=code in RETRYABLE_REVISION_CODES,
+        )
+    revised_plan = PlannerPlan.model_validate(revised["plan"])
+    ctx.state["plan"] = revised_plan.model_dump_json()
+    repinned_program(ctx.state, plan, revised_plan, requirements)
+    for item in switched:
+        store_search(
+            ctx.state,
+            item.digest,
+            asked=[item.target.reading.asked_roles],
+            held_open=[item.target.reading.open_roles],
+        )
+    logger.info(
+        "plan switched by edit: choice_id=%s option_id=%s sources=%d version=%d",
+        choice_id,
+        option_id,
+        len(switched),
+        revised_plan.version,
+    )
+    restated = statement_of(revised_plan, state)
+    pins = {item.spec_id for item in switched}
+    moved: dict[str, dict[str, str]] = {}
+    for item in switched:
+        after = part_alternatives(item.answer["parts"][0])
+        for entry in moved_alternatives(part_alternatives(item.target.part), after, switched=axis):
+            row = _row_on(revised_plan, item.spec_id, entry["axis"], switched=pins, stated=restated)
+            moved.setdefault(
+                row,
+                {
+                    "choice_id": row,
+                    "from_label": entry["from_label"],
+                    "to_label": entry["to_label"],
+                    "reason": entry["reason"],
+                },
+            )
+    return plan_card(revised_plan, summary=revised["summary"], moved=list(moved.values()))
+
+
+def _row_on(
+    plan: PlannerPlan, spec_id: str, axis: str, *, switched: Collection[str], stated: PlannerPlan
+) -> str:
+    """The card's id for the row of `axis` on the switched dataset `spec_id`, as
+    `_moved_row` names it: `plan`'s row for it, else the id such a row would have over
+    every switched source, else the axis's own id on the dataset."""
+    decision = next(
+        (
+            decision
+            for decision in plan.decisions
+            if decision.scope is not None
+            and decision.scope.axis == axis
+            and decision.fixes is not None
+            and decision.fixes.source_spec_id == spec_id
+        ),
+        None,
+    )
+    if decision is not None:
+        return row_choice_id(plan, decision)
+    return pinned_choice_id(stated, switched, axis) or f"{spec_id}:{axis}"
 
 
 async def _switched_count(

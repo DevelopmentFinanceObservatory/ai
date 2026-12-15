@@ -84,8 +84,20 @@ from harness.pipeline.translation.stated_drop import (
     stated_drop_of_answer,
 )
 from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.search.alternatives import (
+    answered_part,
+    mark_settled_axes,
+    part_alternatives,
+    settled_after_edit,
+)
 from harness.plan.search.answer import dataset_id
 from harness.plan.search.dataset_definition import read_dataset_definition
+from harness.plan.search.dataset_edit import (
+    APIS_UNAVAILABLE,
+    OPTION_UNAVAILABLE,
+    EditNotAppliedError,
+    edited_answer,
+)
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import WHOLE_COLUMNS, open_side_column, readable_wire_groups
 from harness.plan.search.scope_choices import (
@@ -224,11 +236,12 @@ def _refusing(refused: dict[str, object]) -> SourceRead:
 
 class _Compiled(NamedTuple):
     """Search's compile of a pin (`compile_on_basis`): its part, spec_id and when it
-    was resolved."""
+    was resolved, and the `/v2` answer describing it when an edit stored it."""
 
     part: Mapping[str, Any]
     spec_id: str
     resolved_at: datetime | None
+    answer: Mapping[str, Any] | None = None
 
 
 # The codes under which Search refuses a scope request, a whole included
@@ -258,6 +271,59 @@ class _Uncompiled(NamedTuple):
     retryable: bool
     reason: str
     unreachable: bool = False
+
+
+async def _edited_on(
+    part: Mapping[str, Any], option_ids: tuple[str, ...], realignment: Realignment
+) -> _Compiled | _Uncompiled:
+    """The compile of `part`, a `/v2` part, on `option_ids`, or why dfo-apis stored none.
+
+    Each option the part does not count on is applied by posting the ready edit its
+    alternative carries (`harness.plan.search.dataset_edit.edited_answer`), one option
+    at a time, each from the part describing the dataset the last edit stored. An
+    option the part lists with no edit cannot serve it, and is refused as dfo-apis
+    refuses one (`requested_option_unavailable`).
+    """
+    answer: Mapping[str, Any] | None = None
+    for option_id in option_ids:
+        option = part_alternatives(part).option(option_id)
+        if option is not None and option.active:
+            continue
+        if option is None or option.edit is None:
+            return _Uncompiled(
+                cause=f"{option_id} is not offered",
+                code=OPTION_UNAVAILABLE,
+                retryable=False,
+                reason=(
+                    f"Search does not count {realignment.requirement_id!r}'s dataset the way "
+                    f"its calculation's other inputs share ({OPTION_UNAVAILABLE})"
+                ),
+            )
+        try:
+            answer = await edited_answer(option.edit)
+        except EditNotAppliedError as exc:
+            code = exc.code if not exc.retryable else _UNANSWERED
+            return _Uncompiled(
+                cause=str(exc),
+                code=code,
+                retryable=exc.retryable,
+                reason=(
+                    f"Search does not count {realignment.requirement_id!r}'s dataset the way "
+                    f"its calculation's other inputs share ({code})"
+                ),
+                unreachable=exc.code == APIS_UNAVAILABLE,
+            )
+        (part,) = answer["parts"]
+    if answer is None:
+        return _Uncompiled(
+            cause="no option moves",
+            code=_NO_ONE_DATASET,
+            retryable=False,
+            reason=f"{realignment.requirement_id!r}'s dataset already counts those options",
+        )
+    spec_id = dataset_id(part)
+    assert spec_id is not None, "a described part names its dataset"
+    return _Compiled(part=part, spec_id=spec_id, resolved_at=None, answer=answer)
 
 
 def _alone_unanswered(realignment: Realignment, option_id: str, cause: str) -> SourceRead:
@@ -347,7 +413,8 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
         return await compile_whole(surface, realignment, state=state)
     source = held_sources(state).get(realignment.spec_id)
     block = source.spec_block(realignment.spec_id) if source is not None else None
-    scope = part_scope(realignment.spec_id, block)
+    answered = (source.answer if source is not None else None) or answered_part(block)
+    scope = None if answered is not None else part_scope(realignment.spec_id, block)
     choices: dict[str, ScopeChoice] = (
         {choice.axis: choice for choice in scope.choices} if scope is not None else {}
     )
@@ -374,14 +441,19 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
         (option_id,) = realignment.option_ids
         return _stated_refused(realignment.spec_id, option_id, cause)
 
-    missing = [axis for axis in axes if axis not in choices]
-    if block is None or scope is None or missing:
+    if answered is not None:
+        alternatives = part_alternatives(answered)
+        missing = [axis for axis in axes if alternatives.axis(axis) is None]
+    else:
+        alternatives = None
+        missing = [axis for axis in axes if axis not in choices]
+    if (block is None and answered is None) or (scope is None and answered is None) or missing:
         return unservable(
             f"{realignment.requirement_id!r}'s dataset has no "
             f"{' or '.join(missing or axes)} choice on record",
             code=_NO_CHOICE,
         )
-    groups = readable_wire_groups(block)
+    groups = readable_wire_groups(block) if answered is None and block is not None else []
     if groups is None:
         return unservable(
             f"Search's named sets for {realignment.requirement_id!r}'s dataset are not readable",
@@ -391,6 +463,9 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
 
     async def attempt(option_ids: tuple[str, ...]) -> _Compiled | _Uncompiled:
         """Search's compile of the pin on `option_ids`, or why it answered none."""
+        if answered is not None:
+            return await _edited_on(answered, option_ids, realignment)
+        assert scope is not None
         switched = scope.entries
         for option_id in option_ids:
             switched = tuple(
@@ -499,7 +574,11 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
 
         return holding_refused
     part, spec_id, resolved_at = compiled.part, compiled.spec_id, compiled.resolved_at
-    digest = resolver_digest({"parts": [dict(part)]})
+    if compiled.answer is not None and alternatives is not None:
+        digest = answer_digest(compiled.answer, skill_descriptions={})
+        mark_settled_axes(digest, settled_after_edit(alternatives, moved=axes))
+    else:
+        digest = resolver_digest({"parts": [dict(part)]})
     mark_planner_axes(digest, planner_axes(block) | set(axes))
 
     def hold(into: SessionState) -> None:

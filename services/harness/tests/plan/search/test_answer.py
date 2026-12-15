@@ -15,7 +15,6 @@ from harness.plan.search.answer import (
     served_years,
     source_of_answer,
     spec_block_view,
-    stated_drops,
     words_unread,
 )
 from harness.plan.search.envelope import DiscoveryStatus
@@ -217,28 +216,6 @@ def test_served_years_are_the_coverage_years_when_both_are_whole() -> None:
     assert served_years({"coverage": {"from": 1990, "to": 2023}}) == (1990, 2023)
     assert served_years({"coverage": {"from": 1990, "to": None}}) is None
     assert served_years({"coverage": {"from": True, "to": 2023}}) is None
-
-
-def test_a_stated_choice_departure_is_a_drop_on_its_axis() -> None:
-    part = {
-        "departures": [
-            {"about": "unit:", "code": "year_unavailable", "detail": "d"},
-            {
-                "about": "measure_basis:",
-                "asked": "measure_basis:grant_equivalent",
-                "code": "stated_choice_not_applied",
-            },
-        ]
-    }
-
-    (drop,) = stated_drops(part)
-
-    assert (drop.axis, drop.requested, drop.served, drop.available) == (
-        "measure_basis",
-        "measure_basis:grant_equivalent",
-        None,
-        False,
-    )
 
 
 def test_a_part_s_measure_is_its_measure_name_with_the_measures_it_offers() -> None:
