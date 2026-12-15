@@ -52,6 +52,9 @@
         "href": "/v2/datasets/spec_ddb07f2ce5559f45fd3a9a7f3c1c7d81",
         "id": "spec_ddb07f2ce5559f45fd3a9a7f3c1c7d81"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -62,6 +65,53 @@
         "digest": "a7115fa9b30afef48979db31549005a0cd84c73758f339a615ef3ff98aa37930",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "86 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2020 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "asked"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsPurpose",
@@ -198,13 +248,13 @@
         }
       ],
       "question": "gross ODA disbursements",
-      "sentence": "Gross ODA disbursements to Kenya from 86 providers, 2020 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to Kenya from 86 providers, 2020 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -280,6 +330,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every provider."
         }
       ],
       "warnings": [

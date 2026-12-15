@@ -161,6 +161,9 @@
         "href": "/v2/datasets/spec_4e9e1fef08a720958e2f73e5d088c409",
         "id": "spec_4e9e1fef08a720958e2f73e5d088c409"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -171,6 +174,51 @@
         "digest": "769b7fe44c1a9ab15a477d24c1c844335549f39826dc86428fa6274a50798849",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "171 recipients",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "86 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health and population policy, programme, and reproductive health",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsTypeOfFinance",
@@ -254,7 +302,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },

@@ -10,13 +10,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_37a5407f7d8434be976859753597979c",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
           "relation": "scope"
         },
@@ -24,7 +33,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -32,7 +45,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -40,13 +57,22 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:bilateral",
           "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_37a5407f7d8434be976859753597979c",
+            "options": [
+              "provider:inclusive"
+            ]
+          },
+          "id": "provider:inclusive",
           "label": "net bilateral plus imputed multilateral as published, by convention",
           "relation": "scope"
         },
@@ -54,6 +80,13 @@
           "active": false,
           "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_37a5407f7d8434be976859753597979c",
+            "options": [
+              "provider:contributions"
+            ]
+          },
+          "id": "provider:contributions",
           "label": "total ODA, including core contributions to multilateral agencies",
           "relation": "scope"
         },
@@ -118,6 +151,9 @@
         "href": "/v2/datasets/spec_37a5407f7d8434be976859753597979c",
         "id": "spec_37a5407f7d8434be976859753597979c"
       },
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -128,6 +164,53 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "United States",
+          "node": "country/USA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "132 recipients and 20 unallocated amounts",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2023",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        }
+      ],
       "question": "ODA",
       "sentence": "United States' net disbursements (bilateral flows) to 132 recipients and 20 unallocated amounts for official development assistance in 2023. Current US dollars · OECD DAC2a.",
       "status": "definite",
@@ -236,6 +319,10 @@
         },
         {
           "code": "whole_total_available",
+          "dataset": {
+            "href": "/v2/datasets/spec_37a5407f7d8434be976859753597979c",
+            "id": "spec_37a5407f7d8434be976859753597979c"
+          },
           "detail": "The source also publishes a total for developing countries, \"developing countries (DAC)\".",
           "params": {
             "total": "DACDevelopingCountries",

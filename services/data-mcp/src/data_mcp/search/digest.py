@@ -152,10 +152,12 @@ class MeasureAlternative:
 
 @dataclass(frozen=True, slots=True)
 class MeasureChoiceEntry:
-    """The measure Search elected and the siblings it could answer with instead."""
+    """The measure Search elected, with the measured property it names, and the siblings it
+    could answer with instead."""
 
     counted_as: str
     alternatives: tuple[MeasureAlternative, ...]
+    measured_property: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,6 +365,14 @@ class WarningEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class DepartureEntry:
+    """A departure the part prints: its code and Search's sentence."""
+
+    code: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class PartEntry:
     """One part of the answer: the variable it asked, its body, the sources it named,
     the departures it prints, the warnings a model reads, and the places Search
@@ -371,7 +381,7 @@ class PartEntry:
     variable_text: str | None
     body: PartBody
     sources: tuple[SourceAsked, ...] = ()
-    departures: tuple[str, ...] = ()
+    departures: tuple[DepartureEntry, ...] = ()
     warnings: tuple[WarningEntry, ...] = ()
     discarded_places: tuple[str, ...] = ()
 
@@ -508,7 +518,7 @@ def _collect_part(part: Mapping[str, Any]) -> PartEntry:
     model_warnings = model_part_warnings(part)
     warned = {code for warning in model_warnings if (code := warning.get("code"))}
     departures = tuple(
-        str(d["text"])
+        DepartureEntry(str(d["code"]), str(d["text"]))
         for d in part_departures(part)
         if not _DISCLOSED_BY.get(d["code"], frozenset()) & warned
     )
@@ -664,6 +674,13 @@ def _served_span(spec: Mapping[str, Any]) -> YearSpan | None:
     return served.get("start_year"), served.get("end_year")
 
 
+def _measured_property(spec: Mapping[str, Any]) -> str | None:
+    """The measured property of the spec's shape (`definition.identity.shape`)."""
+    shape = ((spec.get("definition") or {}).get("identity") or {}).get("shape") or {}
+    found = shape.get("measured_property")
+    return str(found) if found else None
+
+
 def _requested_window(spec: Mapping[str, Any]) -> object:
     """The identity's record of the years asked (`definition.identity.requested_window`)."""
     return ((spec.get("definition") or {}).get("identity") or {}).get("requested_window")
@@ -682,6 +699,7 @@ def _collect_definite(spec: Mapping[str, Any]) -> DefiniteEntry:
                 MeasureAlternative(a["spec_id"], a["label"], a["axis"])
                 for a in choice["alternatives"]
             ),
+            measured_property=_measured_property(spec),
         )
         if choice
         else None,
@@ -880,7 +898,7 @@ def _render_part(index: int, part: PartEntry, *, multi: bool, sources_pointer: s
     if multi:
         text = f"{_part_label(index, part.variable_text)}\n{text}"
     warnings = _warning_lines(part.warnings, own=own, discarded_places=part.discarded_places)
-    notes = [*part.departures, *warnings]
+    notes = [*(d.text for d in part.departures), *warnings]
     return "\n\n".join([text, *notes]) if notes else text
 
 

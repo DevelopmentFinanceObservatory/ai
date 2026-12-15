@@ -104,8 +104,49 @@
         "digest": "d536c3f6265b1284e5a849244295c0e9f725c37c3da66ce8a8164cba71d9c61b",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "United Kingdom",
+          "node": "country/GBR",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "OECD headline ODA",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2010 to 2025",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/ONEOECDHeadlineODA",
+          "role": "provider_reported"
+        }
+      ],
       "question": "spec_44d2731dfa1ad4ae57968d262d63761a",
-      "sentence": "United Kingdom's OECD headline ODA for official development assistance, 2010 to 2025. Current US dollars · OECD DAC1.",
+      "sentence": "United Kingdom's OECD headline ODA for official development assistance, 2010 to 2025. Current US dollars · OECD DAC1. This shows OECD headline ODA, the closest measure the data holds.",
       "status": "definite",
       "tokens": [
         {
@@ -187,6 +228,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " This shows OECD headline ODA, the closest measure the data holds."
         }
       ],
       "warnings": [

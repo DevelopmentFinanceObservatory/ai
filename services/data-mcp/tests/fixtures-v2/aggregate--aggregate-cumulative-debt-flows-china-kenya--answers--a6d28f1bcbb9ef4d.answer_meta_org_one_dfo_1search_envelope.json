@@ -20,6 +20,11 @@
         "href": "/v2/datasets/spec_b0ea396b4324064b23455a3c10054ecd",
         "id": "spec_b0ea396b4324064b23455a3c10054ecd"
       },
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -30,6 +35,52 @@
         "digest": "832cac8e2db888386ffa37400835c935f553568dd5b8c155f7951a8ebb3bbb3e",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "net flows on external debt",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "China",
+          "node": "country/CHN",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2020 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.NFL.DECT.CD"
+        }
+      ],
       "question": "net flows on external debt",
       "sentence": "Kenya's net flows on external debt from China, 2020 to 2024. Current US dollars · World Bank International Debt Statistics (IDS).",
       "status": "definite",
@@ -113,10 +164,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "code",
-          "text": "DT.NFL.DECT.CD"
         }
       ]
     }

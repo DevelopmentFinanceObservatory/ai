@@ -18,6 +18,50 @@
         "digest": "a4109616b41e7c7e79dbc962c98e972d362e16ef0350b4ece8d7444a3ba75460",
         "exact": false
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Stock value as a percentage of nominal GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya and Nigeria",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1993 to 2025",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "place",
+          "label": "Nigeria",
+          "node": "country/NGA",
+          "role": "asked"
+        },
+        {
+          "kind": "unit",
+          "label": "Percent",
+          "node": "Percent",
+          "role": "assumed"
+        }
+      ],
       "question": "external debt as a share of GDP",
       "refusal": {
         "action": "stop",
@@ -82,24 +126,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/KEN",
-          "origin": "asked",
-          "text": "Kenya"
-        },
-        {
-          "kind": "place",
-          "node": "country/NGA",
-          "origin": "asked",
-          "text": "Nigeria"
-        },
-        {
-          "kind": "unit",
-          "node": "Percent",
-          "origin": "assumed",
-          "text": "Percent"
         }
       ],
       "warnings": [

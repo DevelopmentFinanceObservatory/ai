@@ -41,6 +41,9 @@
         "href": "/v2/datasets/spec_6d9bab4a9969ec00852be157db22c342",
         "id": "spec_6d9bab4a9969ec00852be157db22c342"
       },
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -51,8 +54,62 @@
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "France",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Africa (DAC)",
+          "node": "DACAfrica",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "recipient",
+          "label": "Africa",
+          "node": "africa",
+          "role": "asked"
+        }
+      ],
       "question": "aid",
-      "sentence": "France's gross disbursements to Africa (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+      "sentence": "France's gross disbursements to Africa (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. Assumed: official development assistance.",
       "status": "definite",
       "tokens": [
         {
@@ -71,7 +128,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "gross disbursements"
         },
@@ -149,10 +206,9 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "africa",
-          "origin": "asked",
-          "text": "Africa"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: official development assistance."
         }
       ],
       "warnings": [

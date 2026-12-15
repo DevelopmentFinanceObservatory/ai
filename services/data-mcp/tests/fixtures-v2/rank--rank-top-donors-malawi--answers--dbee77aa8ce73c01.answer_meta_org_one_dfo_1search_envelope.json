@@ -22,6 +22,15 @@
         "held_back": [
           "2025 (partial)"
         ],
+        "held_back_runs": [
+          {
+            "end_year": 2025,
+            "partial": true,
+            "served": false,
+            "source": "provenance/OECDDAC2A",
+            "start_year": 2025
+          }
+        ],
         "kind": "exact",
         "places": 85,
         "rows": 2976,
@@ -50,14 +59,61 @@
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Malawi",
+          "node": "country/MWI",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "105 providers and 1 unspecified provider",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        }
+      ],
       "question": "spec_186163be852a64d8da0369902c5db1b4",
-      "sentence": "Gross disbursements to Malawi from 105 providers and 1 unspecified provider for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+      "sentence": "Gross disbursements to Malawi from 105 providers and 1 unspecified provider for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. This shows gross disbursements, the closest measure the data holds.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross disbursements"
         },
@@ -145,6 +201,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " This shows gross disbursements, the closest measure the data holds."
         }
       ],
       "warnings": [
@@ -158,6 +219,10 @@
         },
         {
           "code": "whole_total_available",
+          "dataset": {
+            "href": "/v2/datasets/spec_186163be852a64d8da0369902c5db1b4",
+            "id": "spec_186163be852a64d8da0369902c5db1b4"
+          },
           "detail": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
           "params": {
             "total": "DACOfficialDonors",

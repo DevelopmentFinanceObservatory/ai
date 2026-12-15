@@ -146,6 +146,9 @@
         "href": "/v2/datasets/spec_7e419691212b92686629f06bdf00ef3f",
         "id": "spec_7e419691212b92686629f06bdf00ef3f"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -156,6 +159,60 @@
         "digest": "08f9a23be08b0fa02003c22bc0707f2c9b263a5cfdeeaf09f6342c15a77cf62f",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Germany",
+          "node": "country/DEU",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "133 recipients",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health",
+          "node": "CRSPurposeCode120",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2018 to 2023",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "asked"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -221,7 +278,7 @@
         }
       ],
       "question": "gross ODA disbursements for health",
-      "sentence": "Germany's gross ODA disbursements to 133 recipients for health, 2018 to 2023. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Germany's gross ODA disbursements to 133 recipients for health, 2018 to 2023. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every recipient.",
       "status": "definite",
       "tokens": [
         {
@@ -240,7 +297,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "gross ODA disbursements"
         },
@@ -316,6 +373,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every recipient."
         }
       ],
       "warnings": [

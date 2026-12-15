@@ -33,6 +33,9 @@
         "href": "/v2/datasets/spec_e9ba5c64bec800a4b5a5e97fb84532ab",
         "id": "spec_e9ba5c64bec800a4b5a5e97fb84532ab"
       },
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -43,6 +46,53 @@
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Uganda",
+          "node": "country/UGA",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "128 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2023",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        }
+      ],
       "question": "official development assistance",
       "sentence": "Gross disbursements to Uganda from 128 providers for official development assistance, 2015 to 2023. Current US dollars · OECD DAC2a.",
       "status": "definite",
@@ -50,7 +100,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross disbursements"
         },
@@ -153,6 +203,10 @@
         },
         {
           "code": "whole_total_available",
+          "dataset": {
+            "href": "/v2/datasets/spec_e9ba5c64bec800a4b5a5e97fb84532ab",
+            "id": "spec_e9ba5c64bec800a4b5a5e97fb84532ab"
+          },
           "detail": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
           "params": {
             "total": "DACOfficialDonors",

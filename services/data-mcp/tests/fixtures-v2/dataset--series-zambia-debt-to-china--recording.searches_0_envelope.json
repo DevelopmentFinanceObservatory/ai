@@ -20,6 +20,11 @@
         "href": "/v2/datasets/spec_98f659e6031e065a70822f69c1f6a4be",
         "id": "spec_98f659e6031e065a70822f69c1f6a4be"
       },
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -30,6 +35,52 @@
         "digest": "c995ad73fc0f8bf3ea131396fc3246c8d282da9b0d2f03921cc0c5eac03329ad",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Zambia",
+          "node": "country/ZMB",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "outstanding external debt",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "China",
+          "node": "country/CHN",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2010 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.DOD.DECT.CD"
+        }
+      ],
       "question": "external debt stock",
       "sentence": "Zambia's outstanding external debt owed to China, 2010 to 2022. Current US dollars · World Bank International Debt Statistics (IDS).",
       "status": "definite",
@@ -113,10 +164,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "code",
-          "text": "DT.DOD.DECT.CD"
         }
       ],
       "warnings": [

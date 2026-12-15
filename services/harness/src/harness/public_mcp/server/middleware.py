@@ -101,7 +101,8 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     data-mcp in process, and the digest is rendered again from it. Read through the `/v2`
     answer route, `search` puts the answer there under `SEARCH_ANSWER_META_KEY` in its
     place, with its guides' descriptions under `SEARCH_SKILL_DESCRIPTIONS_META_KEY` and,
-    per part, whether the request gave a `time` under `SEARCH_YEARS_ASKED_META_KEY`, and
+    per part, whether the request named a closed range of years under
+    `SEARCH_YEARS_ASKED_META_KEY`, and
     the digest is rendered again from those. `get_data`
     names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
     pair from is written here, last in the digest, before the `Next:` line

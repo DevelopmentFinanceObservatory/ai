@@ -10,13 +10,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_f1f1964a62b29af0bdbe63543ff3ed21",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
           "relation": "scope"
         },
@@ -24,7 +33,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -32,7 +45,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -123,6 +140,9 @@
           "served": "OECD DAC2a"
         }
       ],
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -133,8 +153,56 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Nigeria",
+          "node": "country/NGA",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "official donors (DAC)",
+          "node": "DACOfficialDonors",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2020",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        }
+      ],
       "question": "ODA",
-      "sentence": "Net disbursements (bilateral flows) to Nigeria from official donors (DAC) for official development assistance in 2020. Current US dollars · OECD DAC2a.",
+      "sentence": "Net disbursements (bilateral flows) to Nigeria from official donors (DAC) for official development assistance in 2020. Current US dollars · OECD DAC2a. You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC). This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
       "status": "definite",
       "tokens": [
         {
@@ -229,6 +297,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC). This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
         }
       ],
       "warnings": [

@@ -49,6 +49,9 @@
           }
         }
       ],
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -59,14 +62,62 @@
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "official donors (DAC)",
+          "node": "DACOfficialDonors",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        }
+      ],
       "question": "official development assistance",
-      "sentence": "Gross disbursements to Kenya from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a.",
+      "sentence": "Gross disbursements to Kenya from official donors (DAC) for official development assistance, 2015 to 2022. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross disbursements"
         },
@@ -155,6 +206,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']."
         }
       ],
       "warnings": [
@@ -179,6 +235,11 @@
         "href": "/v2/datasets/spec_4256dc4098cfbfde4f19ba4554c4c6f1",
         "id": "spec_4256dc4098cfbfde4f19ba4554c4c6f1"
       },
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 1,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -189,6 +250,138 @@
         "digest": "8b7e2e33ecff30c973463a193902868f4358ebd2c784783bf994960d2cf20b54",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "financial flow",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "51 creditors",
+          "role": "asked"
+        },
+        {
+          "about": "how:financialFlowType",
+          "kind": "slot",
+          "label": "disbursement",
+          "node": "Disbursement",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.BLAT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DEGG.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DEPS.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DIMF.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DLTF.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DLXF.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DOPS.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.DPPG.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.IDAG.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.MLAT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.OFFT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.PBND.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.PCBK.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.PROP.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.DIS.PRVT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.NFL.DECT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.NTR.DECT.CD"
+        }
+      ],
       "open_axes": [
         {
           "axis": "financingResource",
@@ -418,74 +611,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.BLAT.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.DEGG.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.DEPS.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.DIMF.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.DLTF.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.DLXF.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.DOPS.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.DPPG.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.IDAG.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.MLAT.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.OFFT.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.PBND.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.PCBK.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.PROP.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.PRVT.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.NFL.DECT.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.NTR.DECT.CD"
         }
       ],
       "warnings": [

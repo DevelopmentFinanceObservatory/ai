@@ -53,6 +53,11 @@
           }
         }
       ],
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -63,8 +68,431 @@
         "digest": "fb9237eac1f5cea5823f3e2361e4bad0ad648877dad3b04a002fc9d55a17d30f",
         "exact": false
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Outstanding external debt",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "the 54 countries in Africa",
+          "node": "africa",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "all creditors",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2020 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "kind": "recipient",
+          "label": "Angola",
+          "member_of": "africa",
+          "node": "country/AGO",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Burundi",
+          "member_of": "africa",
+          "node": "country/BDI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Benin",
+          "member_of": "africa",
+          "node": "country/BEN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Burkina Faso",
+          "member_of": "africa",
+          "node": "country/BFA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Botswana",
+          "member_of": "africa",
+          "node": "country/BWA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Central African Republic",
+          "member_of": "africa",
+          "node": "country/CAF",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Ivory Coast",
+          "member_of": "africa",
+          "node": "country/CIV",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Cameroon",
+          "member_of": "africa",
+          "node": "country/CMR",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Democratic Republic of the Congo",
+          "member_of": "africa",
+          "node": "country/COD",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Republic of the Congo",
+          "member_of": "africa",
+          "node": "country/COG",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Comoros",
+          "member_of": "africa",
+          "node": "country/COM",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Cape Verde",
+          "member_of": "africa",
+          "node": "country/CPV",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Djibouti",
+          "member_of": "africa",
+          "node": "country/DJI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Algeria",
+          "member_of": "africa",
+          "node": "country/DZA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Egypt",
+          "member_of": "africa",
+          "node": "country/EGY",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Eritrea",
+          "member_of": "africa",
+          "node": "country/ERI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Ethiopia",
+          "member_of": "africa",
+          "node": "country/ETH",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Gabon",
+          "member_of": "africa",
+          "node": "country/GAB",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Ghana",
+          "member_of": "africa",
+          "node": "country/GHA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Guinea",
+          "member_of": "africa",
+          "node": "country/GIN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "The Gambia",
+          "member_of": "africa",
+          "node": "country/GMB",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Guinea-Bissau",
+          "member_of": "africa",
+          "node": "country/GNB",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Equatorial Guinea",
+          "member_of": "africa",
+          "node": "country/GNQ",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Kenya",
+          "member_of": "africa",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Liberia",
+          "member_of": "africa",
+          "node": "country/LBR",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Libya",
+          "member_of": "africa",
+          "node": "country/LBY",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Lesotho",
+          "member_of": "africa",
+          "node": "country/LSO",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Morocco",
+          "member_of": "africa",
+          "node": "country/MAR",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Madagascar",
+          "member_of": "africa",
+          "node": "country/MDG",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Mali",
+          "member_of": "africa",
+          "node": "country/MLI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Mozambique",
+          "member_of": "africa",
+          "node": "country/MOZ",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Mauritania",
+          "member_of": "africa",
+          "node": "country/MRT",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Mauritius",
+          "member_of": "africa",
+          "node": "country/MUS",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Malawi",
+          "member_of": "africa",
+          "node": "country/MWI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Namibia",
+          "member_of": "africa",
+          "node": "country/NAM",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Niger",
+          "member_of": "africa",
+          "node": "country/NER",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Nigeria",
+          "member_of": "africa",
+          "node": "country/NGA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Rwanda",
+          "member_of": "africa",
+          "node": "country/RWA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Sudan",
+          "member_of": "africa",
+          "node": "country/SDN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Senegal",
+          "member_of": "africa",
+          "node": "country/SEN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Sierra Leone",
+          "member_of": "africa",
+          "node": "country/SLE",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Somalia",
+          "member_of": "africa",
+          "node": "country/SOM",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "South Sudan",
+          "member_of": "africa",
+          "node": "country/SSD",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "São Tomé and Príncipe",
+          "member_of": "africa",
+          "node": "country/STP",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Swaziland",
+          "member_of": "africa",
+          "node": "country/SWZ",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Seychelles",
+          "member_of": "africa",
+          "node": "country/SYC",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Chad",
+          "member_of": "africa",
+          "node": "country/TCD",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Togo",
+          "member_of": "africa",
+          "node": "country/TGO",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Tunisia",
+          "member_of": "africa",
+          "node": "country/TUN",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Tanzania",
+          "member_of": "africa",
+          "node": "country/TZA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Uganda",
+          "member_of": "africa",
+          "node": "country/UGA",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "South Africa",
+          "member_of": "africa",
+          "node": "country/ZAF",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Zambia",
+          "member_of": "africa",
+          "node": "country/ZMB",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Zimbabwe",
+          "member_of": "africa",
+          "node": "country/ZWE",
+          "role": "asked"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.DOD.DECT.CD"
+        }
+      ],
       "question": "external debt",
-      "sentence": "Outstanding external debt of the 54 countries in Africa owed to all creditors, 2020 to 2024. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "sentence": "Outstanding external debt of the 54 countries in Africa owed to all creditors, 2020 to 2024. Current US dollars · World Bank International Debt Statistics (IDS). The data holds no values for 4 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own. Assumed: every creditor.",
       "status": "definite",
       "tokens": [
         {
@@ -147,332 +575,14 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "country/AGO",
-          "origin": "asked",
-          "text": "Angola"
+          "kind": "text",
+          "segment": "departure",
+          "text": " The data holds no values for 4 of the 54 countries in Africa. You asked for Africa. This shows the countries in it, each on its own."
         },
         {
-          "kind": "recipient",
-          "node": "country/BDI",
-          "origin": "asked",
-          "text": "Burundi"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/BEN",
-          "origin": "asked",
-          "text": "Benin"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/BFA",
-          "origin": "asked",
-          "text": "Burkina Faso"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/BWA",
-          "origin": "asked",
-          "text": "Botswana"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/CAF",
-          "origin": "asked",
-          "text": "Central African Republic"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/CIV",
-          "origin": "asked",
-          "text": "Ivory Coast"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/CMR",
-          "origin": "asked",
-          "text": "Cameroon"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/COD",
-          "origin": "asked",
-          "text": "Democratic Republic of the Congo"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/COG",
-          "origin": "asked",
-          "text": "Republic of the Congo"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/COM",
-          "origin": "asked",
-          "text": "Comoros"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/CPV",
-          "origin": "asked",
-          "text": "Cape Verde"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/DJI",
-          "origin": "asked",
-          "text": "Djibouti"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/DZA",
-          "origin": "asked",
-          "text": "Algeria"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/EGY",
-          "origin": "asked",
-          "text": "Egypt"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/ERI",
-          "origin": "asked",
-          "text": "Eritrea"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/ETH",
-          "origin": "asked",
-          "text": "Ethiopia"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/GAB",
-          "origin": "asked",
-          "text": "Gabon"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/GHA",
-          "origin": "asked",
-          "text": "Ghana"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/GIN",
-          "origin": "asked",
-          "text": "Guinea"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/GMB",
-          "origin": "asked",
-          "text": "The Gambia"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/GNB",
-          "origin": "asked",
-          "text": "Guinea-Bissau"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/GNQ",
-          "origin": "asked",
-          "text": "Equatorial Guinea"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/KEN",
-          "origin": "asked",
-          "text": "Kenya"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/LBR",
-          "origin": "asked",
-          "text": "Liberia"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/LBY",
-          "origin": "asked",
-          "text": "Libya"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/LSO",
-          "origin": "asked",
-          "text": "Lesotho"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/MAR",
-          "origin": "asked",
-          "text": "Morocco"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/MDG",
-          "origin": "asked",
-          "text": "Madagascar"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/MLI",
-          "origin": "asked",
-          "text": "Mali"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/MOZ",
-          "origin": "asked",
-          "text": "Mozambique"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/MRT",
-          "origin": "asked",
-          "text": "Mauritania"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/MUS",
-          "origin": "asked",
-          "text": "Mauritius"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/MWI",
-          "origin": "asked",
-          "text": "Malawi"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/NAM",
-          "origin": "asked",
-          "text": "Namibia"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/NER",
-          "origin": "asked",
-          "text": "Niger"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/NGA",
-          "origin": "asked",
-          "text": "Nigeria"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/RWA",
-          "origin": "asked",
-          "text": "Rwanda"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/SDN",
-          "origin": "asked",
-          "text": "Sudan"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/SEN",
-          "origin": "asked",
-          "text": "Senegal"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/SLE",
-          "origin": "asked",
-          "text": "Sierra Leone"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/SOM",
-          "origin": "asked",
-          "text": "Somalia"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/SSD",
-          "origin": "asked",
-          "text": "South Sudan"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/STP",
-          "origin": "asked",
-          "text": "São Tomé and Príncipe"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/SWZ",
-          "origin": "asked",
-          "text": "Swaziland"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/SYC",
-          "origin": "asked",
-          "text": "Seychelles"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/TCD",
-          "origin": "asked",
-          "text": "Chad"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/TGO",
-          "origin": "asked",
-          "text": "Togo"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/TUN",
-          "origin": "asked",
-          "text": "Tunisia"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/TZA",
-          "origin": "asked",
-          "text": "Tanzania"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/UGA",
-          "origin": "asked",
-          "text": "Uganda"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/ZAF",
-          "origin": "asked",
-          "text": "South Africa"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/ZMB",
-          "origin": "asked",
-          "text": "Zambia"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/ZWE",
-          "origin": "asked",
-          "text": "Zimbabwe"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DOD.DECT.CD"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every creditor."
         }
       ]
     }

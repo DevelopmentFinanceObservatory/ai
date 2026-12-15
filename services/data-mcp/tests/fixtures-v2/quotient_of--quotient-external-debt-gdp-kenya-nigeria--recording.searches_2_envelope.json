@@ -47,6 +47,50 @@
         "digest": "a4109616b41e7c7e79dbc962c98e972d362e16ef0350b4ece8d7444a3ba75460",
         "exact": false
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Stock value as a percentage of nominal GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya and Nigeria",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1993 to 2025",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "place",
+          "label": "Nigeria",
+          "node": "country/NGA",
+          "role": "asked"
+        },
+        {
+          "kind": "unit",
+          "label": "Percent",
+          "node": "Percent",
+          "role": "assumed"
+        }
+      ],
       "question": "external debt stocks as a share of GDP",
       "refusal": {
         "action": "stop",
@@ -111,24 +155,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/KEN",
-          "origin": "asked",
-          "text": "Kenya"
-        },
-        {
-          "kind": "place",
-          "node": "country/NGA",
-          "origin": "asked",
-          "text": "Nigeria"
-        },
-        {
-          "kind": "unit",
-          "node": "Percent",
-          "origin": "assumed",
-          "text": "Percent"
         }
       ],
       "warnings": [
@@ -181,6 +207,11 @@
         "href": "/v2/datasets/spec_f4e114277b9cfbd5505e334cb870856f",
         "id": "spec_f4e114277b9cfbd5505e334cb870856f"
       },
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 1,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -191,8 +222,59 @@
         "digest": "828d307245f321b0ee7633320ace59c51864d5d68d721cdbe8336751f05377c8",
         "exact": false
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Outstanding external debt",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya and Nigeria",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "all creditors",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1970 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "kind": "recipient",
+          "label": "Nigeria",
+          "node": "country/NGA",
+          "role": "asked"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.DOD.DECT.CD"
+        }
+      ],
       "question": "external debt",
-      "sentence": "Outstanding external debt of Kenya and Nigeria owed to all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "sentence": "Outstanding external debt of Kenya and Nigeria owed to all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: amount outstanding; every creditor.",
       "status": "definite",
       "tokens": [
         {
@@ -275,14 +357,9 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "country/NGA",
-          "origin": "asked",
-          "text": "Nigeria"
-        },
-        {
-          "kind": "code",
-          "text": "DT.DOD.DECT.CD"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: amount outstanding; every creditor."
         }
       ],
       "warnings": [

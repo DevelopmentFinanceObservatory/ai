@@ -10,20 +10,31 @@
           "active": true,
           "available": true,
           "axis": "sector",
+          "id": "sector:110",
           "label": "education (CRS 110)",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "asked"
         },
         {
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_d79b5fbd1a5bc87c8378d34cf4a456b4",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
           "relation": "scope"
         },
@@ -31,6 +42,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_d79b5fbd1a5bc87c8378d34cf4a456b4",
+            "options": [
+              "measure_basis:grant_equivalent"
+            ]
+          },
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
           "relation": "scope"
         },
@@ -38,6 +56,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_d79b5fbd1a5bc87c8378d34cf4a456b4",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
           "relation": "scope"
         },
@@ -45,14 +70,20 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:bilateral",
           "label": "bilateral flows only",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": false,
           "axis": "provider",
+          "id": "provider:inclusive",
           "label": "bilateral plus imputed multilateral",
+          "params": {
+            "why": "all_providers"
+          },
           "reason": "provider_not_offered",
           "relation": "scope"
         },
@@ -202,6 +233,15 @@
         "held_back": [
           "2025 (partial)"
         ],
+        "held_back_runs": [
+          {
+            "end_year": 2025,
+            "partial": true,
+            "served": false,
+            "source": "provenance/OECDCreditorReportingSystem",
+            "start_year": 2025
+          }
+        ],
         "kind": "exact",
         "places": 34,
         "rows": 1212,
@@ -213,6 +253,9 @@
         "href": "/v2/datasets/spec_d79b5fbd1a5bc87c8378d34cf4a456b4",
         "id": "spec_d79b5fbd1a5bc87c8378d34cf4a456b4"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -223,6 +266,53 @@
         "digest": "a0ca4074c375020a45dd0a572174b89f53f2282f3e9dfa93d88eb7a793cd3cd3",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Nigeria",
+          "node": "country/NGA",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "45 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "education",
+          "node": "CRSPurposeCode110",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2016 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",

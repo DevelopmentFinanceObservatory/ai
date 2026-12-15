@@ -146,6 +146,9 @@
         "href": "/v2/datasets/spec_ed70bdc12219cce9e0b278222bffa4e2",
         "id": "spec_ed70bdc12219cce9e0b278222bffa4e2"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -156,6 +159,66 @@
         "digest": "08f9a23be08b0fa02003c22bc0707f2c9b263a5cfdeeaf09f6342c15a77cf62f",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Ghana and Kenya",
+          "node": "country/GHA",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "53 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "health",
+          "node": "CRSPurposeCode120",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2020 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Constant 2023 US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "asked"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -229,13 +292,13 @@
         }
       ],
       "question": "gross ODA disbursements for health",
-      "sentence": "Gross ODA disbursements to Ghana and Kenya from 53 providers for health, 2020 to 2024. Constant 2023 US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to Ghana and Kenya from 53 providers for health, 2020 to 2024. Constant 2023 US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -326,10 +389,9 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "country/KEN",
-          "origin": "asked",
-          "text": "Kenya"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every provider."
         }
       ],
       "warnings": [

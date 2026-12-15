@@ -12,13 +12,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_856888809da766c19ebd844dfd9a654a",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
           "relation": "scope"
         },
@@ -26,6 +35,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_856888809da766c19ebd844dfd9a654a",
+            "options": [
+              "measure_basis:net"
+            ]
+          },
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
           "relation": "scope"
         },
@@ -33,6 +49,13 @@
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_856888809da766c19ebd844dfd9a654a",
+            "options": [
+              "measure_basis:commitments"
+            ]
+          },
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
           "relation": "scope"
         },
@@ -112,6 +135,11 @@
           }
         }
       ],
+      "guides": [
+        "oda-dataset-selection",
+        "oda-measures",
+        "oda-dac1"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -122,8 +150,61 @@
         "digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Grant equivalents",
+          "node": "grantEquivalent",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "official donors (DAC), private donors (DAC), and Saudi Arabia",
+          "node": "DACOfficialDonors",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "provider",
+          "label": "private donors (DAC)",
+          "node": "DACPrivateDonors",
+          "role": "asked"
+        },
+        {
+          "kind": "provider",
+          "label": "Saudi Arabia",
+          "node": "country/SAU",
+          "role": "asked"
+        }
+      ],
       "question": "ODA",
-      "sentence": "Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance in 2022. Current US dollars · OECD DAC1.",
+      "sentence": "Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance in 2022. Current US dollars · OECD DAC1. You asked for official donors (DAC) and private donors (DAC). The data holds no values for them.",
       "status": "definite",
       "tokens": [
         {
@@ -207,16 +288,9 @@
           "text": "."
         },
         {
-          "kind": "provider",
-          "node": "DACPrivateDonors",
-          "origin": "asked",
-          "text": "private donors (DAC)"
-        },
-        {
-          "kind": "provider",
-          "node": "country/SAU",
-          "origin": "asked",
-          "text": "Saudi Arabia"
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for official donors (DAC) and private donors (DAC). The data holds no values for them."
         }
       ],
       "warnings": [

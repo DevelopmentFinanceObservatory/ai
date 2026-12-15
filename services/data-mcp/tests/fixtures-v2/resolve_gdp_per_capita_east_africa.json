@@ -66,6 +66,63 @@
         "digest": "6c0b653809d17dbd8c8a11608bb1e6d30368cb0602de6aa4cc64d4accec58f07",
         "exact": false
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "kind": "unit",
+          "label": "per capita",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya, Tanzania, and Uganda",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2010 to 2023",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "place",
+          "label": "Tanzania",
+          "node": "country/TZA",
+          "role": "asked"
+        },
+        {
+          "kind": "place",
+          "label": "Uganda",
+          "node": "country/UGA",
+          "role": "asked"
+        }
+      ],
       "question": "GDP per capita",
       "sentence": "GDP per capita in Kenya, Tanzania, and Uganda, 2010 to 2023. Current US dollars · World Development Indicators.",
       "status": "definite",
@@ -147,24 +204,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/KEN",
-          "origin": "asked",
-          "text": "Kenya"
-        },
-        {
-          "kind": "place",
-          "node": "country/TZA",
-          "origin": "asked",
-          "text": "Tanzania"
-        },
-        {
-          "kind": "place",
-          "node": "country/UGA",
-          "origin": "asked",
-          "text": "Uganda"
         }
       ]
     }

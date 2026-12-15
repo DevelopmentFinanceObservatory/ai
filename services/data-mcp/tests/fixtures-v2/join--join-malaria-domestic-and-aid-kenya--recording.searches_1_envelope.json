@@ -52,6 +52,9 @@
         "href": "/v2/datasets/spec_f7831e4333b483146d7d646ff4d00e3c",
         "id": "spec_f7831e4333b483146d7d646ff4d00e3c"
       },
+      "guides": [
+        "oda-crs"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -62,6 +65,60 @@
         "digest": "5c289267fed3661ccd610320c32c6b5efd14696ed113e183887c7729610b0336",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "20 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "malaria control",
+          "node": "CRSPurposeCode12262",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2003 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "asked"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsTypeOfFlow",
@@ -107,13 +164,13 @@
         }
       ],
       "question": "malaria control",
-      "sentence": "Gross disbursements to Kenya from 20 providers for malaria control, 2003 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross disbursements to Kenya from 20 providers for malaria control, 2003 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every provider.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross disbursements"
         },
@@ -202,6 +259,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every provider."
         }
       ],
       "warnings": [

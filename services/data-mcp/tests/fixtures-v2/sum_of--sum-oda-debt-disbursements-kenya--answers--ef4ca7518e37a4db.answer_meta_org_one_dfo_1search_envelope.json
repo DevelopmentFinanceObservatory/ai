@@ -20,6 +20,11 @@
         "href": "/v2/datasets/spec_f91a2e850b72cb2e56b58bc3efe09379",
         "id": "spec_f91a2e850b72cb2e56b58bc3efe09379"
       },
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -30,6 +35,51 @@
         "digest": "c4d8d52017d37ee7be8152eb10d070cd93fe5bb219d67a0e7a0cfc9adb4a9704",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "disbursements on long-term external debt with IMF credit",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "49 creditors",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.DIS.DLTF.CD"
+        }
+      ],
       "question": "external debt disbursements",
       "sentence": "Kenya's disbursements on long-term external debt with IMF credit from 49 creditors, 2015 to 2022. Current US dollars · World Bank International Debt Statistics (IDS).",
       "status": "definite",
@@ -112,10 +162,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "code",
-          "text": "DT.DIS.DLTF.CD"
         }
       ],
       "warnings": [

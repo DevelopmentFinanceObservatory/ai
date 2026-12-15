@@ -12,13 +12,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "asked"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_4ee950c87d05910e69f21d002f98c349",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
           "relation": "scope"
         },
@@ -26,7 +35,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -34,7 +47,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -42,13 +59,22 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:bilateral",
           "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_4ee950c87d05910e69f21d002f98c349",
+            "options": [
+              "provider:inclusive"
+            ]
+          },
+          "id": "provider:inclusive",
           "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024",
           "reason": "imputed_coverage",
           "relation": "scope",
@@ -63,6 +89,13 @@
           "active": false,
           "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_4ee950c87d05910e69f21d002f98c349",
+            "options": [
+              "provider:contributions"
+            ]
+          },
+          "id": "provider:contributions",
           "label": "total ODA, including core contributions to multilateral agencies",
           "relation": "scope"
         },
@@ -129,10 +162,19 @@
       "departures": [
         {
           "about": "provider:",
-          "asked": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024",
+          "asked": {
+            "id": "provider:inclusive",
+            "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024"
+          },
           "code": "carried_choice_not_applied",
-          "served": "bilateral flows to countries and regions, without core contributions to multilateral agencies"
+          "served": {
+            "id": "provider:bilateral",
+            "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies"
+          }
         }
+      ],
+      "guides": [
+        "oda-dac2a"
       ],
       "index": 0,
       "licence": {
@@ -144,6 +186,61 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "developing countries (DAC)",
+          "node": "DACDevelopingCountries",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Group of Seven",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1970 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "source",
+          "label": "DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "asked"
+        }
+      ],
       "question": "net ODA",
       "sentence": "Net disbursements (bilateral flows) to developing countries (DAC) from Group of Seven for official development assistance, 1970 to 2024. Current US dollars · OECD DAC2a.",
       "status": "definite",
@@ -310,6 +407,11 @@
           "served": "modelled"
         }
       ],
+      "guides": [
+        "oda-dataset-selection",
+        "oda-channels",
+        "oda-dac2a"
+      ],
       "index": 1,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -320,8 +422,61 @@
         "digest": "842cf54e9b2262ec6c455fc1f1d269ae518e052e52b84f91206dcace3376b719",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Imputed multilateral ODA",
+          "node": "attributedAmount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "181 recipients and 25 unallocated amounts",
+          "role": "assumed"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Group of Seven",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1975 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "method",
+          "label": "modelled",
+          "node": "Modelled",
+          "role": "assumed"
+        },
+        {
+          "kind": "source",
+          "label": "DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "asked"
+        }
+      ],
       "question": "imputed multilateral ODA",
-      "sentence": "Imputed multilateral ODA to 181 recipients and 25 unallocated amounts from Group of Seven, 1975 to 2024. Current US dollars · OECD DAC2a.",
+      "sentence": "Imputed multilateral ODA to 181 recipients and 25 unallocated amounts from Group of Seven, 1975 to 2024. Current US dollars · OECD DAC2a. You asked for 1970 to 2024. The data starts in 1975, so this shows 1975 to 2024. These values are modelled estimates. Assumed: every recipient.",
       "status": "definite",
       "tokens": [
         {
@@ -405,10 +560,14 @@
           "text": "."
         },
         {
-          "kind": "method",
-          "node": "Modelled",
-          "origin": "assumed",
-          "text": "modelled"
+          "kind": "text",
+          "segment": "departure",
+          "text": " You asked for 1970 to 2024. The data starts in 1975, so this shows 1975 to 2024. These values are modelled estimates."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every recipient."
         }
       ],
       "warnings": [

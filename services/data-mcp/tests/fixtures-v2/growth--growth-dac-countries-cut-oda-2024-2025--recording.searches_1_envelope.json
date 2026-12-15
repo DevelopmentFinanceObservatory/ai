@@ -70,6 +70,11 @@
         "href": "/v2/datasets/spec_944230c267a55531ff7f3881fd56b379",
         "id": "spec_944230c267a55531ff7f3881fd56b379"
       },
+      "guides": [
+        "oda-dataset-selection",
+        "oda-measures",
+        "oda-dac1"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -80,6 +85,46 @@
         "digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Grant equivalents",
+          "node": "grantEquivalent",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "50 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2024 to 2025",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Constant 2024 US dollars, donor prices",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "role": "provider_reported"
+        }
+      ],
       "question": "ODA",
       "sentence": "Grant equivalents from 50 providers for official development assistance, 2024 to 2025. Constant 2024 US dollars, donor prices · OECD DAC1.",
       "status": "definite",

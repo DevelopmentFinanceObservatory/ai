@@ -68,6 +68,15 @@
         "held_back": [
           "2025 (partial)"
         ],
+        "held_back_runs": [
+          {
+            "end_year": 2025,
+            "partial": true,
+            "served": false,
+            "source": "provenance/OECDDAC2A",
+            "start_year": 2025
+          }
+        ],
         "kind": "exact",
         "places": 89,
         "rows": 204,
@@ -108,8 +117,67 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Afghanistan, Haiti, and Somalia",
+          "node": "country/AFG",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "74 providers",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2020",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "recipient",
+          "label": "Haiti",
+          "node": "country/HTI",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Somalia",
+          "node": "country/SOM",
+          "role": "asked"
+        }
+      ],
       "question": "spec_7c3168c2ab0de66325025c37b3c0e924",
-      "sentence": "Net disbursements (bilateral flows) to Afghanistan, Haiti, and Somalia from 74 providers for official development assistance in 2020. Current US dollars · OECD DAC2a.",
+      "sentence": "Net disbursements (bilateral flows) to Afghanistan, Haiti, and Somalia from 74 providers for official development assistance in 2020. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
       "status": "definite",
       "tokens": [
         {
@@ -205,16 +273,9 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "country/HTI",
-          "origin": "asked",
-          "text": "Haiti"
-        },
-        {
-          "kind": "recipient",
-          "node": "country/SOM",
-          "origin": "asked",
-          "text": "Somalia"
+          "kind": "text",
+          "segment": "departure",
+          "text": " This shows net disbursements (bilateral flows), the closest measure the data holds. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
         }
       ],
       "warnings": [
@@ -228,6 +289,10 @@
         },
         {
           "code": "whole_total_available",
+          "dataset": {
+            "href": "/v2/datasets/spec_7c3168c2ab0de66325025c37b3c0e924",
+            "id": "spec_7c3168c2ab0de66325025c37b3c0e924"
+          },
           "detail": "The source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.",
           "params": {
             "total": "DACOfficialDonors",

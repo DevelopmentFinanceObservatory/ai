@@ -33,6 +33,9 @@
         "href": "/v2/datasets/spec_845c457b3bab756a9a3e765e3cf8e8be",
         "id": "spec_845c457b3bab756a9a3e765e3cf8e8be"
       },
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -43,6 +46,60 @@
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Africa (DAC)",
+          "node": "DACAfrica",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Group of Seven",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1965 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Constant 2024 US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "recipient",
+          "label": "Africa",
+          "node": "africa",
+          "role": "asked"
+        }
+      ],
       "question": "Gross disbursements of official development assistance",
       "sentence": "Gross disbursements to Africa (DAC) from Group of Seven for official development assistance, 1965 to 2024. Constant 2024 US dollars · OECD DAC2a.",
       "status": "definite",
@@ -50,7 +107,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross disbursements"
         },
@@ -139,12 +196,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "recipient",
-          "node": "africa",
-          "origin": "asked",
-          "text": "Africa"
         }
       ]
     }

@@ -22,6 +22,32 @@
         "digest": "377d206a9dd44b96b41e1e6701d594ceef898f8737bb81c1afcb8616fd9d7570",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "France",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "all recipients",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "aid per person",
+          "role": "asked"
+        }
+      ],
       "question": "aid per person",
       "refusal": {
         "action": "stop",
@@ -123,6 +149,9 @@
         "href": "/v2/datasets/spec_2fa11782dfd10d6b92b84e403ae94205",
         "id": "spec_2fa11782dfd10d6b92b84e403ae94205"
       },
+      "guides": [
+        "oda-dac1"
+      ],
       "index": 1,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -133,6 +162,47 @@
         "digest": "9a2c6c88a5c7db0a4c0a4c5ead745192971375fdca1fc6961c78a7097c05a801",
         "exact": true
       },
+      "names": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "France",
+          "node": "country/FRA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC1AidType1010",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2025",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "role": "provider_reported"
+        }
+      ],
       "question": "official development assistance",
       "sentence": "France's gross disbursements for official development assistance, 1960 to 2025. Current US dollars · OECD DAC1.",
       "status": "definite",
@@ -153,7 +223,7 @@
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "gross disbursements"
         },
@@ -292,6 +362,9 @@
         "href": "/v2/datasets/spec_7d60591d2d2ee2d4e4a20049f42d1211",
         "id": "spec_7d60591d2d2ee2d4e4a20049f42d1211"
       },
+      "guides": [
+        "oda-dac1"
+      ],
       "index": 2,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -301,6 +374,38 @@
         "count": 58,
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "France",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2025",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "place",
+          "label": "France",
+          "node": "country/FRA",
+          "role": "asked"
+        }
+      ],
       "question": "population",
       "sentence": "France's total population, 1960 to 2025. OECD DAC1.",
       "status": "definite",
@@ -357,12 +462,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/FRA",
-          "origin": "asked",
-          "text": "France"
         }
       ],
       "warnings": [

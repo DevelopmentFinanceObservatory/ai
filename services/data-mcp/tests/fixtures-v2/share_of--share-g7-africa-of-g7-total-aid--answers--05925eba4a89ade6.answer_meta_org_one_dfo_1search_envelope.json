@@ -94,8 +94,56 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "developing countries (DAC)",
+          "node": "DACDevelopingCountries",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Group of Seven",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        }
+      ],
       "question": "spec_39ed9e4e43cac5bf1fc156ef783093f0",
-      "sentence": "Net disbursements (bilateral flows) to developing countries (DAC) from Group of Seven for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+      "sentence": "Net disbursements (bilateral flows) to developing countries (DAC) from Group of Seven for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. This shows net disbursements (bilateral flows), the closest measure the data holds.",
       "status": "definite",
       "tokens": [
         {
@@ -190,6 +238,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "departure",
+          "text": " This shows net disbursements (bilateral flows), the closest measure the data holds."
         }
       ],
       "warnings": [

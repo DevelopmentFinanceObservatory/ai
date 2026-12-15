@@ -3,6 +3,18 @@
   "parts": [
     {
       "index": 0,
+      "names": [
+        {
+          "kind": "provider",
+          "label": "Congo",
+          "role": "asked"
+        },
+        {
+          "kind": "recipient",
+          "label": "Congo",
+          "role": "asked"
+        }
+      ],
       "question": "aid",
       "refusal": {
         "action": "fix",

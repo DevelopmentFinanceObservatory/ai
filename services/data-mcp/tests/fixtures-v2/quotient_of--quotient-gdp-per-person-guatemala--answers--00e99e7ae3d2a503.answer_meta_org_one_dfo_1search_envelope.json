@@ -44,6 +44,38 @@
         "count": 1,
         "exact": true
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Guatemala",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2024",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Guatemala",
+          "node": "country/GTM",
+          "role": "asked"
+        }
+      ],
       "question": "spec_ed2ac8b98a69e9ff5bef7774cf2f82ea",
       "sentence": "Guatemala's total population, 1960 to 2024. World Development Indicators.",
       "status": "definite",
@@ -100,12 +132,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/GTM",
-          "origin": "asked",
-          "text": "Guatemala"
         }
       ]
     }

@@ -22,15 +22,17 @@ answer names, so nothing is registered in data-mcp's definition store, and `get_
 reads those ids through the `/v2` version routes (`Settings.get_data_reads_v2_versions`).
 
 The coverage line prints the served years ("data for 2000 to 2023") for a part whose
-request gave no `time` (`years_asked`), as the v1 digest does, and for a part whose answer
-states a `year_unavailable` departure about the years. A `time` that is an open range or
-`latest` counts as asked, so its part prints no years where the v1 digest printed them.
+request named no closed range of years (`years_asked`), as the v1 digest does, and for a
+part whose answer states a `year_unavailable` departure about the years. A closed range is
+a `time` of the form `YYYY` or `YYYY to YYYY`; an open range, `latest`, or no `time` names
+the served years, as v1's digest names them beside any ask but a closed range.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -132,6 +134,8 @@ _ARGUMENT_OF_ROW_MEMBER = {
 
 # The flow side a debt party sits on.
 _FLOW_SIDE = {"creditor": "provider", "debtor": "recipient"}
+# The `time` forms that name a closed range of years.
+_CLOSED_YEARS = re.compile(r"\d{4}(?: to \d{4})?")
 # A `/v2` problem's `action`: retry the same request, fix it, or stop.
 _ACTIONS = frozenset({"retry", "fix", "stop"})
 # The members of a `/v2` problem `UpstreamError` names itself; the rest are extensions.
@@ -169,10 +173,13 @@ def _part(part: SearchPart, index: int) -> dict[str, Any]:
     if part.unit is not None:
         body["unit"] = part.unit
     if part.open_roles is not None:
-        body["open_roles"] = [
-            _open_role(word, f"/parts/{index}/open_roles/{row}")
-            for row, word in enumerate(part.open_roles)
-        ]
+        # Two words for one flow side ask for it once: the route's roles are unique.
+        body["open_roles"] = list(
+            dict.fromkeys(
+                _open_role(word, f"/parts/{index}/open_roles/{row}")
+                for row, word in enumerate(part.open_roles)
+            )
+        )
     if part.sources is not None:
         body["sources"] = [
             _source(source, f"/parts/{index}/sources/{row}")
@@ -237,8 +244,12 @@ def unrecognised_role_warnings(parts: Sequence[SearchPart]) -> list[list[dict[st
 
 
 def years_asked(parts: Sequence[SearchPart]) -> list[bool]:
-    """Per part, whether the request gave a `time`."""
-    return [part.time is not None for part in parts]
+    """Per part, whether the request's `time` names a closed range of years (`YYYY` or
+    `YYYY to YYYY`, of `TIME_FORMS`), the one ask v1's digest reads served years against."""
+    return [
+        part.time is not None and _CLOSED_YEARS.fullmatch(part.time.strip()) is not None
+        for part in parts
+    ]
 
 
 def _source(source: SearchSource, pointer: str) -> dict[str, Any]:

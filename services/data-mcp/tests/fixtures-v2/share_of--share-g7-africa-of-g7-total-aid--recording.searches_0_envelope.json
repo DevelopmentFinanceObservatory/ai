@@ -10,13 +10,22 @@
           "active": true,
           "available": true,
           "axis": "measure_basis",
+          "id": "measure_basis:net",
           "label": "net disbursements, current USD",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "measure_basis",
+          "edit": {
+            "base": "spec_2a634c06dc3937cc8692b41d25268397",
+            "options": [
+              "measure_basis:gross"
+            ]
+          },
+          "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
           "relation": "scope"
         },
@@ -24,7 +33,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:grant_equivalent",
           "label": "grant equivalents, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -32,7 +45,11 @@
           "active": false,
           "available": false,
           "axis": "measure_basis",
+          "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "params": {
+            "dataset": "provenance/OECDDAC2A"
+          },
           "reason": "basis_not_published",
           "relation": "scope"
         },
@@ -40,13 +57,22 @@
           "active": true,
           "available": true,
           "axis": "provider",
+          "id": "provider:bilateral",
           "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
           "available": true,
           "axis": "provider",
+          "edit": {
+            "base": "spec_2a634c06dc3937cc8692b41d25268397",
+            "options": [
+              "provider:inclusive"
+            ]
+          },
+          "id": "provider:inclusive",
           "label": "net bilateral plus imputed multilateral as published, by convention, 1975 to 2024",
           "reason": "imputed_coverage",
           "relation": "scope",
@@ -61,7 +87,11 @@
           "active": false,
           "available": false,
           "axis": "provider",
+          "id": "provider:contributions",
           "label": "total ODA, including core contributions to multilateral agencies",
+          "params": {
+            "why": "destination_bilateral"
+          },
           "reason": "provider_not_offered",
           "relation": "scope"
         },
@@ -134,6 +164,9 @@
         "href": "/v2/datasets/spec_2a634c06dc3937cc8692b41d25268397",
         "id": "spec_2a634c06dc3937cc8692b41d25268397"
       },
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -144,8 +177,62 @@
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Net disbursements (bilateral flows)",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Africa (DAC)",
+          "node": "DACAfrica",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Group of Seven",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/ONEDAC2aBilateral",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "recipient",
+          "label": "Africa (DAC)",
+          "node": "africa",
+          "role": "asked"
+        }
+      ],
       "question": "aid",
-      "sentence": "Net disbursements (bilateral flows) to Africa (DAC) from Group of Seven for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+      "sentence": "Net disbursements (bilateral flows) to Africa (DAC) from Group of Seven for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. Assumed: official development assistance.",
       "status": "definite",
       "tokens": [
         {
@@ -242,10 +329,9 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "africa",
-          "origin": "asked",
-          "text": "Africa (DAC)"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: official development assistance."
         }
       ],
       "warnings": [

@@ -71,6 +71,38 @@
         "count": 47,
         "exact": true
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "France",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2025",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "place",
+          "label": "France",
+          "node": "country/FRA",
+          "role": "asked"
+        }
+      ],
       "question": "spec_3ef983d97d873161a306be4fd48aab87",
       "sentence": "France's total population, 1960 to 2025. OECD DAC1.",
       "status": "definite",
@@ -127,12 +159,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/FRA",
-          "origin": "asked",
-          "text": "France"
         }
       ]
     }

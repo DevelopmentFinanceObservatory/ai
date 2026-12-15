@@ -41,6 +41,9 @@
         "href": "/v2/datasets/spec_a66eb2c1a205baa4d09539ef5f6c134b",
         "id": "spec_a66eb2c1a205baa4d09539ef5f6c134b"
       },
+      "guides": [
+        "oda-dac2a"
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -51,14 +54,68 @@
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Africa (DAC)",
+          "node": "DACAfrica",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "Group of Seven",
+          "node": "GroupOfSeven",
+          "role": "asked"
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "label": "official development assistance",
+          "node": "DAC2aAidType206",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1965 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "role": "provider_reported"
+        },
+        {
+          "kind": "recipient",
+          "label": "Africa",
+          "node": "africa",
+          "role": "asked"
+        }
+      ],
       "question": "Total aid",
-      "sentence": "Gross disbursements to Africa (DAC) from Group of Seven for official development assistance, 1965 to 2024. Current US dollars · OECD DAC2a.",
+      "sentence": "Gross disbursements to Africa (DAC) from Group of Seven for official development assistance, 1965 to 2024. Current US dollars · OECD DAC2a. Assumed: official development assistance.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross disbursements"
         },
@@ -149,10 +206,9 @@
           "text": "."
         },
         {
-          "kind": "recipient",
-          "node": "africa",
-          "origin": "asked",
-          "text": "Africa"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: official development assistance."
         }
       ],
       "warnings": [

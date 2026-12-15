@@ -15,14 +15,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "provenance/OECDDAC1"
-              }
-            }
-          },
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
           "relation": "scope"
@@ -31,14 +23,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "dc/base/OECDRegionalDemography_Population"
-              }
-            }
-          },
           "label": "OECD Regional Demography Statistics Population",
           "node": "dc/base/OECDRegionalDemography_Population",
           "relation": "scope"
@@ -47,14 +31,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "dc/base/EurostatData_Demographic_Balance_Crude_Rates"
-              }
-            }
-          },
           "label": "Regional Statistics by NUTS Classification",
           "node": "dc/base/EurostatData_Demographic_Balance_Crude_Rates",
           "relation": "scope"
@@ -63,14 +39,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "dc/base/Denmark_Demographics"
-              }
-            }
-          },
           "label": "Denmark Demographics",
           "node": "dc/base/Denmark_Demographics",
           "relation": "scope"
@@ -79,14 +47,6 @@
           "active": false,
           "available": true,
           "axis": "source",
-          "edit": {
-            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
-            "set": {
-              "facets": {
-                "provenance": "dc/base/Rwanda_Census"
-              }
-            }
-          },
           "label": "Rwanda Census",
           "node": "dc/base/Rwanda_Census",
           "relation": "scope"
@@ -121,8 +81,34 @@
         "count": 52,
         "exact": false
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Total population",
+          "node": "count",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "across 216 countries",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2021",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        }
+      ],
       "question": "population",
-      "sentence": "Total population across 216 countries in 2021. World Development Indicators.",
+      "sentence": "Total population across 216 countries in 2021. World Development Indicators. Assumed: every place.",
       "status": "definite",
       "tokens": [
         {
@@ -177,6 +163,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every place."
         }
       ],
       "warnings": [

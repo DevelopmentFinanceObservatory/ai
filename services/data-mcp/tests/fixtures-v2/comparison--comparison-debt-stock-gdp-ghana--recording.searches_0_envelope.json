@@ -28,6 +28,11 @@
         "href": "/v2/datasets/spec_cc34c1cb567ce34e1e378b144378f9a2",
         "id": "spec_cc34c1cb567ce34e1e378b144378f9a2"
       },
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -38,8 +43,53 @@
         "digest": "828d307245f321b0ee7633320ace59c51864d5d68d721cdbe8336751f05377c8",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Ghana",
+          "node": "country/GHA",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "outstanding external debt",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "all creditors",
+          "role": "assumed"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": true,
+          "kind": "code",
+          "text": "DT.DOD.DECT.CD"
+        }
+      ],
       "question": "external debt stock",
-      "sentence": "Ghana's outstanding external debt owed to all creditors, 2015 to 2022. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "sentence": "Ghana's outstanding external debt owed to all creditors, 2015 to 2022. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
       "status": "definite",
       "tokens": [
         {
@@ -122,8 +172,9 @@
           "text": "."
         },
         {
-          "kind": "code",
-          "text": "DT.DOD.DECT.CD"
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every creditor."
         }
       ],
       "warnings": [
@@ -176,6 +227,45 @@
         "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Ghana",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2015 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Ghana",
+          "node": "country/GHA",
+          "role": "asked"
+        }
+      ],
       "question": "GDP",
       "sentence": "Ghana's GDP, 2015 to 2022. Current US dollars · World Development Indicators.",
       "status": "definite",
@@ -245,12 +335,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/GHA",
-          "origin": "asked",
-          "text": "Ghana"
         }
       ]
     }

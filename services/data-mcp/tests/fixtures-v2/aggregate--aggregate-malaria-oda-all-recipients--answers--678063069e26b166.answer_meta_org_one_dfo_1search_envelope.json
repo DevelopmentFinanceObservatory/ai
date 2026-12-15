@@ -64,6 +64,52 @@
         "digest": "9892890a8558746402d43c476cf6dc0620aca678081897eb4e49cf648a20e65a",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "Gross ODA disbursements",
+          "node": "amount",
+          "role": "assumed"
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "157 recipients",
+          "role": "assumed"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "39 providers",
+          "role": "assumed"
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "label": "malaria control",
+          "node": "CRSPurposeCode12262",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2000 to 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "role": "provider_reported"
+        }
+      ],
       "open_axes": [
         {
           "axis": "crsCooperationModality",
@@ -129,13 +175,13 @@
         }
       ],
       "question": "spec_475c7e52b3180251ab8d2104521452da",
-      "sentence": "Gross ODA disbursements to 157 recipients from 39 providers for malaria control, 2000 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "sentence": "Gross ODA disbursements to 157 recipients from 39 providers for malaria control, 2000 to 2024. Current US dollars · OECD Creditor Reporting System (CRS). Assumed: every recipient; every provider.",
       "status": "definite",
       "tokens": [
         {
           "kind": "measure",
           "node": "amount",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "Gross ODA disbursements"
         },
@@ -222,6 +268,11 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "assumption",
+          "text": " Assumed: every recipient; every provider."
         }
       ],
       "warnings": [

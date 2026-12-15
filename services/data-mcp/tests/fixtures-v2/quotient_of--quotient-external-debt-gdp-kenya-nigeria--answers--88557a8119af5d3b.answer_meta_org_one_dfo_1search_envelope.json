@@ -36,6 +36,51 @@
         "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
         "exact": true
       },
+      "names": [
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Kenya and Nigeria",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "1960 to 2025",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "USDollar",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "place",
+          "label": "Nigeria",
+          "node": "country/NGA",
+          "role": "asked"
+        }
+      ],
       "question": "spec_104b3986b41c12dab4a5eec7ed5821f9",
       "sentence": "GDP in Kenya and Nigeria, 1960 to 2025. Current US dollars · World Development Indicators.",
       "status": "definite",
@@ -105,18 +150,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/KEN",
-          "origin": "asked",
-          "text": "Kenya"
-        },
-        {
-          "kind": "place",
-          "node": "country/NGA",
-          "origin": "asked",
-          "text": "Nigeria"
         }
       ]
     }

@@ -17,6 +17,9 @@
         "href": "/v2/datasets/spec_46e43909a72fd4c5910fdb6b7fa4e9e2",
         "id": "spec_46e43909a72fd4c5910fdb6b7fa4e9e2"
       },
+      "guides": [
+        "imf-weo"
+      ],
       "index": 0,
       "licence": {
         "label": "IMF Copyright and Usage",
@@ -27,6 +30,45 @@
         "digest": "ef9c4356618ed98aab762248e68799d78c74ad249a6041dad0e8a345c85ee02f",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "label": "Ghana",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "GDP",
+          "node": "valueAdded",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "2010 to 2022",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Constant 2015 US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "IMF World Economic Outlook (WEO)",
+          "node": "provenance/IMFWorldEconomicOutlook",
+          "role": "served"
+        },
+        {
+          "kind": "place",
+          "label": "Ghana",
+          "node": "country/GHA",
+          "role": "asked"
+        }
+      ],
       "question": "GDP",
       "sentence": "Ghana's GDP, 2010 to 2022. Constant 2015 US dollars · IMF World Economic Outlook (WEO).",
       "status": "definite",
@@ -96,12 +138,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "place",
-          "node": "country/GHA",
-          "origin": "asked",
-          "text": "Ghana"
         }
       ]
     }

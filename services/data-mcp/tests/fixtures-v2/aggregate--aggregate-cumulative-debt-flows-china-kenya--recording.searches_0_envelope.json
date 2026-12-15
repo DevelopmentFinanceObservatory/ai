@@ -17,12 +17,82 @@
           "code": "measure_not_recognised"
         }
       ],
+      "guides": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
       "index": 0,
       "members": {
         "count": 2,
         "digest": "972e9c0a8e89f6bcbedaf9c6380b2bdbf017ec602040839b79a019b73680ea53",
         "exact": false
       },
+      "names": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "label": "Kenya",
+          "node": "country/KEN",
+          "role": "asked"
+        },
+        {
+          "kind": "measure",
+          "label": "financial flow",
+          "node": "amount",
+          "role": "asked"
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "label": "China",
+          "node": "country/CHN",
+          "role": "asked"
+        },
+        {
+          "about": "how:financialFlowType",
+          "kind": "slot",
+          "label": "disbursement",
+          "node": "Disbursement",
+          "role": "asked"
+        },
+        {
+          "about": "how:nettingBasis",
+          "kind": "slot",
+          "label": "net",
+          "node": "Net",
+          "role": "asked"
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "label": "in 2024",
+          "role": "asked"
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "label": "Current US dollars",
+          "node": "CurrencyUSD",
+          "role": "asked"
+        },
+        {
+          "kind": "source",
+          "label": "World Bank International Debt Statistics (IDS)",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "role": "served"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.NFL.DECT.CD"
+        },
+        {
+          "exact": false,
+          "kind": "code",
+          "text": "DT.NTR.DECT.CD"
+        }
+      ],
       "question": "cumulative net flow of external debt",
       "refusal": {
         "action": "stop",
@@ -140,14 +210,6 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
-        },
-        {
-          "kind": "code",
-          "text": "DT.NFL.DECT.CD"
-        },
-        {
-          "kind": "code",
-          "text": "DT.NTR.DECT.CD"
         }
       ],
       "warnings": [
