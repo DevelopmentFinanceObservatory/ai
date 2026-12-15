@@ -43,7 +43,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from common.canonical import canonical_digest
 from dfo_analysis_engine.spec.hashed_fields import HASHED_WHEN_SET, revision_content
@@ -70,6 +70,8 @@ from harness.plan.model.decisions import (
     content_digest,
     is_code_written,
     is_scope_choice,
+    is_search_pin,
+    pin_slot_moves,
 )
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
@@ -860,6 +862,65 @@ def repinned(
     if requirement.source_code not in exact_codes:
         update["source_code"] = None
     return requirement.model_copy(update=update)
+
+
+def pins_moved(plan: Plan, pins: Mapping[str, str]) -> Plan:
+    """`plan` with each dataset requirement `pins` names, by id, pinned to
+    the series it maps to, as the price gate moves a read to a priced series
+    (`harness.turn.price_gate`) and discovery moves a stored copy to route 5's
+    (`harness.pipeline.translation.discovery.discover_source.move_stored_copies`): a decision fixing a moved
+    requirement's old pin moves with it when every requirement citing it
+    pins that one series, and one code wrote for the pin
+    (`harness.plan.model.decisions.is_search_pin`, `harness.plan.model.decisions.is_scope_choice`)
+    takes the series' slot (`harness.plan.model.decisions.pin_slot_moves`), cited under it. A
+    decision whose new slot another decision holds keeps its pin and slot."""
+    datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
+    moved_from = {r.source_spec_id for r in datasets if r.id in pins}
+    targets: dict[str, set[str | None]] = {}
+    for requirement in datasets:
+        pin = pins.get(requirement.id, requirement.source_spec_id)
+        for slot in requirement.decision_ids:
+            targets.setdefault(slot, set()).add(pin)
+    held_slots = {decision.slot for decision in plan.decisions}
+    slots: dict[str, str] = {}
+    decisions = []
+    for decision in plan.decisions:
+        fixes = decision.fixes
+        pin = fixes.source_spec_id if fixes is not None else None
+        target = targets.get(decision.slot, set())
+        if (
+            fixes is None
+            or pin not in moved_from
+            or len(target) != 1
+            or None in target
+            or target == {pin}
+            or (decision.scope is not None and not is_scope_choice(decision))
+        ):
+            decisions.append(decision)
+            continue
+        (series,) = cast("set[str]", target)
+        update: dict[str, Any] = {"fixes": fixes.model_copy(update={"source_spec_id": series})}
+        if is_search_pin(decision) or is_scope_choice(decision):
+            slot = pin_slot_moves(cast("str", pin), series)[decision.slot]
+            if slot in held_slots or slot in slots.values():
+                decisions.append(decision)
+                continue
+            slots[decision.slot] = update["slot"] = slot
+        decisions.append(decision.model_copy(update=update))
+    requirements = []
+    for requirement in plan.evidence_requirements:
+        update = {}
+        if isinstance(requirement, DatasetRequirement) and requirement.id in pins:
+            update["source_spec_id"] = pins[requirement.id]
+        if slots.keys() & set(requirement.decision_ids):
+            update["decision_ids"] = tuple(
+                slots.get(slot, slot) for slot in requirement.decision_ids
+            )
+        requirements.append(requirement.model_copy(update=update) if update else requirement)
+    moved = plan.model_copy(
+        update={"decisions": tuple(decisions), "evidence_requirements": tuple(requirements)}
+    )
+    return Plan.model_validate(moved.model_dump())
 
 
 def exact_codes(block: Mapping[str, Any] | None) -> frozenset[str]:

@@ -12,6 +12,7 @@ import copy
 import json
 import logging
 from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -50,10 +51,12 @@ from harness.pipeline.translation.discovery.describe import (
 from harness.pipeline.translation.discovery.discover_source import (
     DISCOVERY_CALL_BUDGET,
     DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
+    StoredCopyUnaskedError,
     _licensed_outcome,
     _named_on_record,
     build_discover_source,
     found_blocks,
+    move_stored_copies,
 )
 from harness.pipeline.translation.discovery.log import (
     DISCOVERY_STATE_KEY,
@@ -101,7 +104,7 @@ from harness.plan.search.envelope import (
 )
 from harness.plan.search.families import pinned_stat_var
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
-from harness.plan.state.held_plan import keep_found_sources
+from harness.plan.state.held_plan import keep_found_sources, load_plan
 from harness.plan.state.plan_slots import (
     FOUND_SOURCES_SLOT,
     PIN_SOURCES_SLOT,
@@ -1360,8 +1363,12 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
     # (a scope choice switched on the plan card, an input compiled on its
     # calculation's basis), whose breadth coverage states no window.
     # Search's answer for that identity is the source, with no `search`
-    # call and nothing referred back. With nothing on record the pin is
-    # searched for, and a search that does not return it refers it back.
+    # call and nothing referred back. A copy a conversation stored before
+    # route 5 copied windows names no dataset dfo-apis answers: before
+    # discovery the requirement and its decision move to the copy route 5
+    # stores for the same window, which discovery honours under dfo-apis' id.
+    # With nothing on record the pin is searched for, and a search that does
+    # not return it refers it back.
     answered = _KENYA_OVER["2010-2023"]
     spec_id = answered["spec_id"]
     identity = answered["definition"]["identity"]
@@ -1395,8 +1402,16 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
         ]
     )
 
+    both = _SearchAndResolve(surface, resolving)
+    # Route 6 stores each dataset route 4 describes; with nothing on record the pin
+    # names no dataset dfo-apis stores.
+    serving: AbstractAsyncContextManager[object] = (
+        serving_apis(resolving.search) if on_record is not None else nullcontext()
+    )
     try:
-        result = await _discover(_SearchAndResolve(surface, resolving), context)
+        async with serving:
+            moved = await move_stored_copies(context.state, surface=both)
+            result = await _discover(both, context)
     finally:
         current_recorded_identity.reset(token)
 
@@ -1416,11 +1431,19 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
         if on_record == "copy"
         else {"spec_id": spec_id}
     ]
+    pinned = minted_id(stored_definition(answered)) if on_record == "copy" else spec_id
+    assert moved == ({"annual_debt_service": pinned} if on_record == "copy" else {})
+    plan = load_plan(context.state)
+    assert plan is not None
+    assert plan.requirement("annual_debt_service").source_spec_id == pinned
+    assert [decision.fixes.source_spec_id for decision in plan.decisions if decision.fixes] == [
+        pinned
+    ]
     assert result["status"] == "definite"
     assert "action" not in result
     log = load_log(context.state)
     assert log.records[0].tool == "pin"
-    assert log.sources["annual_debt_service"][spec_id].coverage_window == Period(
+    assert log.sources["annual_debt_service"][pinned].coverage_window == Period(
         start=2010, end=2023
     )
 
@@ -1516,8 +1539,11 @@ async def test_admissions_verdict_on_a_copied_pin_is_the_one_the_translator_read
             _stub_dataset(answered, edited_from=earlier),
         ]
     )
+    both = _SearchAndResolve(surface, resolving)
 
-    await _discover(_SearchAndResolve(surface, resolving), context)
+    async with serving_apis(resolving.search):
+        await move_stored_copies(context.state, surface=both)
+        await _discover(both, context)
 
     assert (search_calls == []) is honoured
 
@@ -1536,8 +1562,10 @@ async def test_a_copy_with_no_end_year_is_read_from_the_year_the_plan_retrieves_
     # `propose_plan` pinned the dataset over a range from 2010 with no end
     # year, for a requirement stating 2015-2023 with `period_end_open`. The
     # copy is the requirement's source when the plan reads that dataset from
-    # its first year, 2010, for a reader that rolls from its start; read from
-    # its stated 2015 instead, a fresh `search` finds the definition.
+    # its first year, 2010, for a reader that rolls from its start: the
+    # requirement moves to the copy route 5 stores over that window, which
+    # discovery honours. Read from its stated 2015 instead, the copy is left
+    # and a fresh `search` finds the definition.
     answered = copy.deepcopy(_KENYA_OVER["2010-2023"])
     spec_id, identity = windowed_identity(
         answered["definition"]["identity"], {"kind": "range", "start_year": 2010}
@@ -1584,18 +1612,24 @@ async def test_a_copy_with_no_end_year_is_read_from_the_year_the_plan_retrieves_
         ]
     )
 
-    result = await _discover(_SearchAndResolve(surface, resolving), context)
+    both = _SearchAndResolve(surface, resolving)
+    async with serving_apis(resolving.search):
+        moved = await move_stored_copies(context.state, surface=both)
+        result = await _discover(both, context)
 
     if not whole_history:
+        assert moved == {}
         assert resolving.calls == []
         assert len(search_calls) == 1
         return
+    pinned = minted_id(stored_definition(answered))
+    assert moved == {"annual_debt_service": pinned}
     assert search_calls == []
     assert resolving.calls == [
         {"spec_id": earlier, "set": {"window": {"kind": "range", "from": 2010}}}
     ]
     assert result["status"] == "definite"
-    assert spec_id in load_log(context.state).sources["annual_debt_service"]
+    assert pinned in load_log(context.state).sources["annual_debt_service"]
 
 
 @pytest.mark.parametrize("held_in", ["shown", "found"])
@@ -1646,9 +1680,13 @@ async def test_a_copy_opting_into_a_partial_year_is_honoured_wherever_its_origin
     resolving = DataMcpDefinitions(
         served=[_stub_dataset(origin), _stub_dataset(answered, edited_from=earlier)]
     )
+    both = _SearchAndResolve(surface, resolving)
 
-    result = await _discover(_SearchAndResolve(surface, resolving), context)
+    async with serving_apis(resolving.search):
+        moved = await move_stored_copies(context.state, surface=both)
+        result = await _discover(both, context)
 
+    assert moved == {"annual_debt_service": minted_id(stored_definition(answered))}
     assert search_calls == []
     assert resolving.calls == [
         {
@@ -2272,15 +2310,19 @@ async def test_a_windowed_pin_search_could_not_be_asked_about_is_retryable(
     )
     WINDOWED_PINS_SLOT.write(context.state, [copied])
 
-    result = await _discover(surface_down(), context)
+    with pytest.raises(StoredCopyUnaskedError) as raised:
+        await move_stored_copies(context.state, surface=surface_down())
 
-    assert result["outcome"] == "refused"
-    assert result["code"] == ProblemCode.SURFACE_UNAVAILABLE.value
-    assert result["message"].startswith(
+    assert raised.value.requirement_id == "annual_debt_service"
+    assert raised.value.not_issued is False
+    assert str(raised.value).startswith(
         f"Search could not be asked for {spec_id!r} over 2010 to 2023: "
     )
-    assert said in result["message"]
-    assert "annual_debt_service" not in load_log(context.state).sources
+    assert said in str(raised.value)
+    plan = load_plan(context.state)
+    assert plan is not None
+    assert plan.requirement("annual_debt_service").source_spec_id == spec_id
+    assert set(WINDOWED_PINS_SLOT.read(context.state)) == {spec_id}
 
 
 @pytest.mark.parametrize("retryable", [True, False])

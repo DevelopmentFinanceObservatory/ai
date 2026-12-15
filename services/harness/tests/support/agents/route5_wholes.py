@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import AsyncIterator, Awaitable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -32,7 +32,8 @@ from common.materialisation.records.record_lookup import (
     reset_record_lookup,
     set_record_lookup,
 )
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
+from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.log import load_log
 from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.envelope import source_from_spec_block
@@ -63,7 +64,8 @@ RELEASE = "a" * 64
 
 class Route5Wholes:
     """Route 5 and route 4, served from `surface`, a double of Search's resolve-route
-    `whole` request, for the parts `state` holds.
+    `whole` request, for the parts `state` holds. Route 6 also answers each dataset
+    the surface compiled (`compiled_answer`) from the surface's `definitions`.
 
     `posts` holds each route 5 body as posted, and `wholes` each whole block
     `surface` answered, by spec_id."""
@@ -95,6 +97,9 @@ class Route5Wholes:
         if request.method == "GET" and dataset in self.wholes:
             definition = self.definitions.get(dataset) or stored_definition(self.wholes[dataset])
             return httpx2.Response(200, json={"id": dataset, "definition": definition})
+        compiled = getattr(self.surface, "definitions", None)
+        if request.method == "GET" and isinstance(compiled, Mapping) and dataset in compiled:
+            return httpx2.Response(200, json={"id": dataset, "definition": compiled[dataset]})
         return _problem(404, "dataset_unknown", "fix")
 
     def _windowed(self, base: str, window: Mapping[str, Any]) -> httpx2.Response:
@@ -385,6 +390,26 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
         "names": names,
         "alternatives": alternatives,
     }
+
+
+def compiled_answer(
+    block: Mapping[str, Any],
+    definitions: dict[str, dict[str, Any]],
+    *,
+    options: Sequence[str] = (),
+) -> ToolCallResult:
+    """data-mcp's `resolve_definition` answer to a route 5 edit dfo-apis stored as the
+    dataset of `block`, a spec block: the route 4 answer describing it (`described`).
+    The definition route 6 stores for it (`definition_of`), with the scope `options`
+    the edit set, is held in `definitions` by its id, which `Route5Wholes` serves."""
+    definition = definition_of(block)
+    if options:
+        definition["options"] = sorted(options)
+    definitions[block["spec_id"]] = definition
+    return ToolCallResult(
+        is_error=False,
+        meta={SEARCH_ANSWER_META_KEY: {"release": RELEASE, "parts": [described(block)]}},
+    )
 
 
 def minted_id(definition: Mapping[str, Any]) -> str:

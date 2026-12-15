@@ -207,7 +207,7 @@ from harness.plan.search.envelope import (
     source_from_spec_block,
 )
 from harness.plan.search.groups import named_by_part
-from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, option_axis
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
@@ -4203,6 +4203,13 @@ def _refuse_then_search(
     ]
 
 
+def _read_from(ctx: _FakeToolContext, pin: str | None) -> str | None:
+    """The dataset `pin` is read from: the pin a copy over a requirement's period
+    copies (`WINDOWED_PINS_SLOT`), else `pin` itself."""
+    copy = WINDOWED_PINS_SLOT.read(ctx.state).get(pin or "")
+    return copy.windowed_from if copy is not None else pin
+
+
 def _share_of_health(
     propose: Callable[..., Any],
     ctx: _FakeToolContext,
@@ -4247,36 +4254,18 @@ def _share_of_health(
     )
 
 
-@pytest.mark.parametrize(
-    "named_set",
-    [
-        pytest.param(None, id="no-set"),
-        pytest.param({"label": "DAC countries", "group_id": 7}, id="set-unreadable"),
-        pytest.param({"whole_of": ["official"]}, id="set-unlabelled"),
-        pytest.param(
-            {"label": "DAC countries", "whole_of": ["sovereign_fund"]}, id="set-of-an-unknown-class"
-        ),
-    ],
-)
 async def test_a_share_of_a_donor_total_counts_the_total_on_the_narrower_parts_basis(
-    decision: DecisionFactory, named_set: dict[str, Any] | None
+    decision: DecisionFactory,
 ) -> None:
     """US health aid counted gross on the CRS over the US total counted in grant
-    equivalents on DAC1: the total is compiled gross through the resubmit a switch
-    posts, the share reads both inputs gross, and the planner's decision says the
-    inputs were put on one basis. The compiled total drops the source the planner
-    wrote, which discovery would otherwise search back to the grant-equivalent
-    total. A named set on the total's block whose posted identity is not readable,
-    as one stating a registry id that is not text, refuses the compile and posts
-    nothing, since a resubmit without it can bind another population. One stating
-    no label names nothing a resubmit can post, so the total is posted without it.
-    One naming a class of party this release does not know is posted by its label,
-    all the resubmit sends of it."""
+    equivalents on DAC1: the total is compiled gross through route 5's edit of the
+    total on the gross option, the share reads both inputs gross, and the planner's
+    decision says the inputs were put on one basis. The compiled total drops the
+    source the planner wrote, which discovery would otherwise search back to the
+    grant-equivalent total."""
     surface = BasisCompiles()
     ctx = _FakeToolContext()
     total_block = basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent")
-    if named_set is not None:
-        total_block["resolved"]["entity_groups"] = {"origin": named_set}
     _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"), total_block)
 
     result = await _share_of_health(
@@ -4286,36 +4275,12 @@ async def test_a_share_of_a_donor_total_counts_the_total_on_the_narrower_parts_b
         source="OECD DAC1",
     )
 
-    if named_set is not None and "group_id" in named_set:
-        assert result.get("code") == ProblemCode.OPERATION_UNSUPPORTED.value, result
-        assert surface.calls == []
-        return
-    if named_set is not None and "label" in named_set:
-        (call,) = surface.calls
-        assert call["entity_groups"] == {"origin": {"label": "DAC countries"}}
-        return
     assert result["outcome"] == Outcome.OK.value, result
-    (call,) = surface.calls
-    total_scope = basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent")[
-        "resolved"
-    ]["scope_choices"]
-    assert (call["spec_id"], call["identity"]) == (
-        total_scope["base"]["spec_id"],
-        total_scope["base"]["identity"],
-    )
-    assert "entity_groups" not in call
-    assert call["scope_entries"] == [
-        {
-            "axis": "measure_basis",
-            "option_id": "measure_basis:gross",
-            "provenance": "explicit",
-            "origin": {"kind": "choice", "choice_id": f"{TOTAL}_base:measure_basis"},
-        }
-    ]
+    assert surface.calls == [{"spec_id": TOTAL, "scope_options": ["measure_basis:gross"]}]
     plan = load_plan(ctx.state)
     assert plan is not None
     assert [
-        (r.id, r.source_spec_id)
+        (r.id, _read_from(ctx, r.source_spec_id))
         for r in plan.evidence_requirements
         if isinstance(r, DatasetRequirement)
     ] == [("health", HEALTH), ("total", TOTAL_GROSS)]
@@ -4347,7 +4312,7 @@ async def test_a_share_of_a_donor_total_counts_the_total_on_the_narrower_parts_b
     assert again["outcome"] == Outcome.OK.value, again
     amended = load_plan(ctx.state)
     assert amended is not None
-    assert amended.requirement("total").source_spec_id == TOTAL_GROSS  # type: ignore[union-attr]
+    assert _read_from(ctx, amended.requirement("total").source_spec_id) == TOTAL_GROSS  # type: ignore[union-attr]
     assert len(surface.calls) == 1
 
 
@@ -5358,25 +5323,13 @@ async def test_an_input_moving_on_basis_and_provider_scope_is_compiled_once_on_b
     )
 
     assert result["outcome"] == Outcome.OK.value, result
-    (call,) = surface.calls
-    assert call["scope_entries"] == [
-        {
-            "axis": "measure_basis",
-            "option_id": "measure_basis:gross",
-            "provenance": "explicit",
-            "origin": {"kind": "choice", "choice_id": f"{TOTAL}_base:measure_basis"},
-        },
-        {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
-            "provenance": "explicit",
-            "origin": {"kind": "choice", "choice_id": f"{TOTAL}_base:provider"},
-        },
+    assert surface.calls == [
+        {"spec_id": TOTAL, "scope_options": ["measure_basis:gross", "provider:bilateral"]}
     ]
     plan = load_plan(ctx.state)
     assert plan is not None
     assert [
-        (r.id, r.source_spec_id)
+        (r.id, _read_from(ctx, r.source_spec_id))
         for r in plan.evidence_requirements
         if isinstance(r, DatasetRequirement)
     ] == [
@@ -5408,15 +5361,10 @@ async def test_a_total_compiled_on_the_bilateral_scope_is_pinned_with_the_planne
 
     assert result["outcome"] == Outcome.OK.value, result
     (call,) = surface.calls
-    assert call["scope_entries"][-1] == {
-        "axis": "provider",
-        "option_id": "provider:bilateral",
-        "provenance": "explicit",
-        "origin": {"kind": "choice", "choice_id": f"{TOTAL}_base:provider"},
-    }
+    assert call["scope_options"][-1] == "provider:bilateral"
     plan = load_plan(ctx.state)
     assert plan is not None
-    assert plan.requirement("total").source_spec_id == TOTAL_BILATERAL  # type: ignore[union-attr]
+    assert _read_from(ctx, plan.requirement("total").source_spec_id) == TOTAL_BILATERAL  # type: ignore[union-attr]
     (aligned,) = [d for d in plan.decisions if d.slot == "scope_provider_of_total"]
     assert aligned.resolved_by is ResolvedBy.PLANNER_DEFAULT
     assert aligned.active_option_id == "provider:bilateral"
@@ -5452,7 +5400,7 @@ async def test_a_basis_search_read_in_the_planners_words_is_never_the_users(
     plan = load_plan(ctx.state)
     assert plan is not None
     assert [
-        (r.id, r.source_spec_id)
+        (r.id, _read_from(ctx, r.source_spec_id))
         for r in plan.evidence_requirements
         if isinstance(r, DatasetRequirement)
     ] == [("health", HEALTH), ("total", TOTAL_GROSS)]
@@ -5569,7 +5517,11 @@ async def test_a_share_whose_unpinned_input_search_does_not_settle_is_refused(
 _BASE_SEARCHED_PIN_FIELDS = frozenset(
     {"requirement_key", "status", "spec_id", "digest", "asked_roles", "open_roles"}
 )
-_BASE_ALIGNED_PIN_FIELDS = frozenset({"origin", "option_ids", "spec_id", "digest", "whole_axis"})
+# A compile is a dataset dfo-apis stores, so its pin also holds the definition route 6
+# stores for it.
+_BASE_ALIGNED_PIN_FIELDS = frozenset(
+    {"origin", "option_ids", "spec_id", "digest", "whole_axis", "definition"}
+)
 
 
 @pytest.mark.parametrize(
@@ -19586,11 +19538,11 @@ async def test_comparing_two_shares_keeps_each_shares_declared_options(
     # The DAC1 total, compiled, is counted on bilateral flows, as the declared whole's
     # part is (`WholeCompiles` answers the health part on that option).
     assert [
-        entry["option_id"]
+        option
         for call in surface.calls
         if "whole" not in call
-        for entry in call["scope_entries"]
-        if entry["axis"] == "provider"
+        for option in call["scope_options"]
+        if option_axis(option) == "provider"
     ] == (["provider:bilateral"] if compiled else [])
     plan = load_plan(ctx.state)
     assert plan is not None

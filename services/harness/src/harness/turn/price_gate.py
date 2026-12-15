@@ -57,8 +57,7 @@ from harness.pipeline.prices import source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
-from harness.plan.model.decisions import is_scope_choice, is_search_pin, pin_slot_moves
-from harness.plan.model.plan import Plan
+from harness.plan.model.plan import Plan, pins_moved
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import block_source
@@ -1114,64 +1113,6 @@ async def _series_source(
     return source, Served(source.spec_id, kept, None, link), on_record
 
 
-def _repinned(plan: Plan, pins: Mapping[str, str]) -> Plan:
-    """`plan` with each dataset requirement `pins` names, by id, pinned to
-    the series it maps to, as admission moves a pin to a windowed copy
-    (`harness.agents.planner.submit.chain._window_pins`): a decision fixing a moved
-    requirement's old pin moves with it when every requirement citing it
-    pins that one series, and one code wrote for the pin
-    (`harness.plan.model.decisions.is_search_pin`, `harness.plan.model.decisions.is_scope_choice`)
-    takes the series' slot (`harness.plan.model.decisions.pin_slot_moves`), cited under it. A
-    decision whose new slot another decision holds keeps its pin and slot."""
-    datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
-    moved_from = {r.source_spec_id for r in datasets if r.id in pins}
-    targets: dict[str, set[str | None]] = {}
-    for requirement in datasets:
-        pin = pins.get(requirement.id, requirement.source_spec_id)
-        for slot in requirement.decision_ids:
-            targets.setdefault(slot, set()).add(pin)
-    held_slots = {decision.slot for decision in plan.decisions}
-    slots: dict[str, str] = {}
-    decisions = []
-    for decision in plan.decisions:
-        fixes = decision.fixes
-        pin = fixes.source_spec_id if fixes is not None else None
-        target = targets.get(decision.slot, set())
-        if (
-            fixes is None
-            or pin not in moved_from
-            or len(target) != 1
-            or None in target
-            or target == {pin}
-            or (decision.scope is not None and not is_scope_choice(decision))
-        ):
-            decisions.append(decision)
-            continue
-        (series,) = cast("set[str]", target)
-        update: dict[str, Any] = {"fixes": fixes.model_copy(update={"source_spec_id": series})}
-        if is_search_pin(decision) or is_scope_choice(decision):
-            slot = pin_slot_moves(cast("str", pin), series)[decision.slot]
-            if slot in held_slots or slot in slots.values():
-                decisions.append(decision)
-                continue
-            slots[decision.slot] = update["slot"] = slot
-        decisions.append(decision.model_copy(update=update))
-    requirements = []
-    for requirement in plan.evidence_requirements:
-        update = {}
-        if isinstance(requirement, DatasetRequirement) and requirement.id in pins:
-            update["source_spec_id"] = pins[requirement.id]
-        if slots.keys() & set(requirement.decision_ids):
-            update["decision_ids"] = tuple(
-                slots.get(slot, slot) for slot in requirement.decision_ids
-            )
-        requirements.append(requirement.model_copy(update=update) if update else requirement)
-    moved = plan.model_copy(
-        update={"decisions": tuple(decisions), "evidence_requirements": tuple(requirements)}
-    )
-    return Plan.model_validate(moved.model_dump())
-
-
 def _by_request(source: SelectedSource) -> bool:
     """Whether `source` states its unit by request, the form its frame's
     `unit` cells take (`harness.pipeline.compilation.readings.frame_unit`), rather than by ref."""
@@ -1505,7 +1446,7 @@ async def price_plan_reads(
                 record = decided(unit, source="default", sibling=_route_sibling(entry, unit))
             decisions[key] = record
     moved, pins = moves.moved, moves.pins
-    priced_plan = _repinned(plan, pins) if pins else plan
+    priced_plan = pins_moved(plan, pins) if pins else plan
     operations = tuple(
         operation.model_copy(update={"spec_id": moved[operation.requirement_id].spec_id})
         if isinstance(operation, RetrieveOperation) and operation.requirement_id in moved
