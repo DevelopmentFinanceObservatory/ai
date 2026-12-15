@@ -32,6 +32,7 @@ from harness.pipeline.translation.referral import Referral, ReferralKind, save_r
 from harness.plan.model.decisions import DecisionFixes, ResolvedBy
 from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search.alternatives import answered_part
 from harness.plan.search.envelope import outcome_from_envelope
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
@@ -61,6 +62,7 @@ from ...support.agents.planner_agent import (
     _option,
 )
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
+from ...support.agents.route5_wholes import compiled_answer, described, route5_wholes
 from ...support.agents.session_events import response_event
 
 _FIXTURE = Path(__file__).parents[2] / "fixtures" / "agents" / "prices_decision_uk_oda.json"
@@ -93,14 +95,19 @@ _AFRICA = "spec_8e4d7752bce78dd20af5e103a074db50"
 
 
 class RecordedSearch:
-    """A tool surface answering each `resolve_definition` call with the envelope
-    dev Search answered it with in `resolves`, matched on its arguments, and
+    """A tool surface answering each `resolve_definition` call with the answer dev
+    Search gave it in `resolves`, as the `/v2` part describing the recorded spec block.
+    A call `{spec_id, scope_options}` matches the recorded compile of `spec_id` on the
+    options its `scope_entries` named (the recording holds the version 1 request), and
+    a call `{spec_id}` alone the recorded read of it, which posted no entries. It
+    answers
     answering every call as `answer` says when given: `refused`, as data-mcp
     refuses one Search rejects, `unavailable`, as data-mcp refuses one it
     could not get to Search, or `candidates`, an answer that is not
-    definite. A read of a spec_id in `definite`, posting no scope entries,
+    definite. A read of a spec_id in `definite`, posting no scope options,
     is answered with the definite part it maps to. `calls` holds each call's
-    arguments."""
+    arguments, and `definitions` the stored definition of each dataset it
+    described."""
 
     def __init__(
         self,
@@ -113,6 +120,7 @@ class RecordedSearch:
         self.answer = answer
         self.definite = definite or {}
         self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -138,12 +146,22 @@ class RecordedSearch:
             )
         if self.answer == "candidates":
             envelope = as_candidates()
-        elif arguments["spec_id"] in self.definite and not arguments.get("scope_entries"):
+        elif arguments["spec_id"] in self.definite and not arguments.get("scope_options"):
             envelope = {"parts": [self.definite[arguments["spec_id"]]]}
         else:
+            options = list(arguments.get("scope_options") or ())
             (envelope,) = [
-                one["envelope"] for one in self.resolves if one["arguments"] == arguments
+                one["envelope"]
+                for one in self.resolves
+                if one["arguments"]["spec_id"] == arguments["spec_id"]
+                and [e["option_id"] for e in one["arguments"]["scope_entries"]] == options
             ]
+        parts = envelope.get("parts") or []
+        if envelope.get("status") != "candidates" and all(p["status"] == "definite" for p in parts):
+            (part,) = parts
+            return compiled_answer(
+                part["spec"], self.definitions, options=arguments.get("scope_options") or ()
+            )
         return ToolCallResult(
             is_error=False,
             structured_content={"spec_id": arguments["spec_id"], "status": envelope.get("status")},
@@ -251,7 +269,8 @@ def after_hand_back(
     the offered series' block is on record, and `envelope` is what
     translation's search answered, the recorded one by default (`_handed_back`).
     `search` answers the re-pins' calls, the recorded answers by default."""
-    tools = planner_tools(surface=RecordedSearch(RECORDED["resolves"]))
+    surface = RecordedSearch(RECORDED["resolves"])
+    tools = planner_tools(surface=surface)
     ctx = _FakeToolContext()
     _turn_so_far(ctx)
     for call in RECORDED["calls"][:2]:
@@ -265,15 +284,26 @@ def after_hand_back(
         ctx.records = [*ctx.records, response_event("propose_plan", answer)]
     _handed_back(ctx, held=held, envelope=envelope or RECORDED["translator"])
     if search is not None:
+        surface = search
         tools = planner_tools(surface=search)
+    ctx.surface = surface  # type: ignore[attr-defined] -- the surface `_propose` serves dfo-apis from
     return tools, ctx
 
 
 def _propose(
     tools: dict[str, Any], ctx: _FakeToolContext, arguments: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """The answer of one `propose_plan` call stating `arguments`."""
-    return asyncio.run(call_planner_tool(tools["propose_plan"], **arguments, tool_context=ctx))
+    """The answer of one `propose_plan` call stating `arguments`, with dfo-apis serving
+    the edits and definitions of the surface `after_hand_back` gave `ctx`, where it did."""
+
+    async def call() -> dict[str, Any]:
+        surface = getattr(ctx, "surface", None)
+        if surface is None:
+            return await call_planner_tool(tools["propose_plan"], **arguments, tool_context=ctx)
+        async with route5_wholes(surface, ctx.state):
+            return await call_planner_tool(tools["propose_plan"], **arguments, tool_context=ctx)
+
+    return asyncio.run(call())
 
 
 _PRICES_SLOT = f"user_prices_{PART}"
@@ -438,9 +468,9 @@ def test_recording_a_re_pin_drops_the_blocks_it_can_no_longer_pin() -> None:
     assert list(FOUND_SOURCES_SLOT.read(ctx.state)) == [FOUND]
 
 
-def test_reading_a_candidates_scope_resolves_its_identity_once() -> None:
-    """A candidate's scope choices are read by resolving its identity with no
-    scope entries posted, which Search answers with the choices it states on
+def test_reading_a_candidates_scope_describes_its_dataset_once() -> None:
+    """A candidate's scope choices are read by describing its dataset, `{spec_id}`
+    with no scope option posted, which Search answers with the choices it states on
     a definite part: `FOUND` is counted on the OECD headline basis, with a
     net choice the share can compile it on."""
     search = RecordedSearch(RECORDED["resolves"])
@@ -450,17 +480,22 @@ def test_reading_a_candidates_scope_resolves_its_identity_once() -> None:
     read = asyncio.run(read_found_scope(search, FOUND, held=held_sources(state), state=state))
 
     (call,) = search.calls
-    assert call["scope_entries"] == []
+    assert call == {"spec_id": FOUND}
     block = read[FOUND]
     assert SCOPE_UNREAD_BLOCK_KEY not in block
-    choices = {c["axis"]: c for c in block["resolved"]["scope_choices"]["choices"]}
-    assert choices["measure_basis"]["active"] == "measure_basis:oecd_headline"
+    basis = [
+        a
+        for a in (answered_part(block) or {})["alternatives"]
+        if a["relation"] == "scope" and a["axis"] == "measure_basis"
+    ]
+    assert [a["id"] for a in basis if a["active"]] == ["measure_basis:oecd_headline"]
+    assert {"base": FOUND, "options": ["measure_basis:net"]} in [a.get("edit") for a in basis]
 
 
 def test_a_re_pin_to_a_candidate_lands_on_net_once_its_scope_is_read() -> None:
     """Search offered `FOUND` as a candidate, whose block states no scope
     choices. Admission has its scope read before it aligns the share, by one
-    resolve of `FOUND`'s identity, then compiles it on net disbursements, as
+    describe of `FOUND`, then compiles it on net disbursements, as
     the share's numerator is counted: two Search calls, and the plan pins the
     compile under the measure-basis decision, with the user's prices cited."""
     search = RecordedSearch(RECORDED["resolves"])
@@ -470,10 +505,10 @@ def test_a_re_pin_to_a_candidate_lands_on_net_once_its_scope_is_read() -> None:
     answer = _propose(tools, ctx, call["arguments"])
 
     assert answer["outcome"] == "ok", answer
-    assert [
-        (one["spec_id"], [entry["option_id"] for entry in one["scope_entries"]])
-        for one in search.calls
-    ] == [(FOUND, []), (FOUND, ["measure_basis:net"])]
+    assert [(one["spec_id"], list(one.get("scope_options") or ())) for one in search.calls] == [
+        (FOUND, []),
+        (FOUND, ["measure_basis:net"]),
+    ]
     plan = load_plan(ctx.state)
     assert plan is not None
     aligned = ALIGNMENTS_SLOT.read(ctx.state)["uk_total_oda"]
@@ -577,7 +612,7 @@ def test_a_share_whose_every_input_is_an_unread_candidate_has_each_read_first() 
     answer = _propose(tools, ctx, call["arguments"])
 
     assert answer["outcome"] == "ok", answer
-    assert sorted(one["spec_id"] for one in search.calls if not one["scope_entries"]) == sorted(
+    assert sorted(one["spec_id"] for one in search.calls if not one.get("scope_options")) == sorted(
         [FOUND, _AFRICA]
     )
     aligned = ALIGNMENTS_SLOT.read(ctx.state)["uk_total_oda"]
@@ -632,7 +667,7 @@ def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate() -
 def test_two_inputs_pinning_one_candidate_have_it_read_once() -> None:
     """`FOUND` is pinned by the share's denominator and by a second total over
     later years, compared with the UK's in-donor refugee costs. Both inputs
-    want `FOUND`'s scope read, and Search resolves its identity once."""
+    want `FOUND`'s scope read, and Search describes its dataset once."""
     search = RecordedSearch(RECORDED["resolves"])
     tools, ctx = after_hand_back(envelope=as_candidates(), search=search)
     (total,) = _re_pin()["evidence_requirements"]
@@ -647,7 +682,7 @@ def test_two_inputs_pinning_one_candidate_have_it_read_once() -> None:
 
     _propose(tools, ctx, _re_pin(recent=recent, gap=gap))
 
-    assert [one["spec_id"] for one in search.calls if not one["scope_entries"]] == [FOUND]
+    assert [one["spec_id"] for one in search.calls if not one.get("scope_options")] == [FOUND]
 
 
 def test_a_candidate_with_no_search_to_read_it_asks_for_another_pin() -> None:
@@ -869,7 +904,7 @@ def test_a_scope_read_marks_no_axis_as_the_planners() -> None:
     found = asyncio.run(read_found_scope(search, FOUND, held=held_sources(state), state=state))
     read = found[FOUND]
 
-    assert read["resolved"] == part["spec"]["resolved"]
+    assert answered_part(read) == described(part["spec"])
     assert PLANNER_AXES_BLOCK_KEY not in read
     assert read["_bound_refs"] == []
 
@@ -899,7 +934,7 @@ def test_a_scope_read_reads_the_block_on_record_before_it_waits() -> None:
 def test_a_scope_read_resolves_the_definition_discovery_recorded(held_definition: str) -> None:
     """The block held for `FOUND` carries no definition, or one that does not
     hash to `FOUND`. The read resolves the definition discovery recorded for
-    `FOUND`, the same call a block carrying its own makes."""
+    `FOUND`, the same describe a block carrying its own makes."""
     search = RecordedSearch(RECORDED["resolves"])
     state = _FakeToolContext().state
     _discovered_as_candidates(state)
@@ -913,8 +948,8 @@ def test_a_scope_read_resolves_the_definition_discovery_recorded(held_definition
     read = asyncio.run(read_found_scope(search, FOUND, held=held_sources(state), state=state))
 
     (call,) = search.calls
-    assert call["identity"] == _definite_found()["definition"]["identity"]
-    assert "scope_choices" in read[FOUND]["resolved"]
+    assert call == {"spec_id": FOUND}
+    assert any(a["relation"] == "scope" for a in (answered_part(read[FOUND]) or {})["alternatives"])
 
 
 def _discovered_as_candidates(state: Any) -> None:

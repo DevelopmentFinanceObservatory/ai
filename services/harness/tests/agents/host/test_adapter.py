@@ -203,7 +203,7 @@ from ...support.agents.planner_tools import (
     planner_tools,
     serve_planner_tool,
 )
-from ...support.agents.route5_wholes import route5_wholes
+from ...support.agents.route5_wholes import compiled_answer, route5_wholes, window_copy_id
 from ...support.agents.session_events import (
     model_response,
     one_answer,
@@ -3153,23 +3153,28 @@ class _DefinitionReads:
 
     @property
     def first_year_reads(self) -> list[Mapping[str, object]]:
-        """The calls resolving a dataset over no window, the read `propose_plan` takes."""
+        """The calls setting a dataset's window to every year, the read `propose_plan` takes."""
         return [
             call
             for call in self.calls
-            if cast(dict[str, Any], call["identity"])["requested_window"] == {"kind": "all"}
+            if cast(dict[str, Any], call.get("set") or {}).get("window") == {"kind": "all"}
         ]
 
 
 def _held_since_1995() -> ToolCallResult:
-    """data-mcp's answer for the dataset over no window: held from 1995, 870 rows."""
+    """data-mcp's answer for the dataset over every year: held from 1995, 870 rows."""
     block = {
         "spec_id": _AID_EVERY_YEAR_SPEC,
         "definition": {"identity": _AID_EVERY_YEAR},
-        "resolved": {"download": {"rows": 870, "window": {"start_year": 1995, "end_year": 2030}}},
+        "resolved": {
+            "coverage": {
+                "kind": "exact",
+                "observation_count": 870,
+                "window": {"start_year": 1995, "end_year": 2030},
+            }
+        },
     }
-    part = {"status": "definite", "spec": block}
-    return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+    return compiled_answer(block, {})
 
 
 def _unreachable() -> ToolCallResult:
@@ -3257,25 +3262,24 @@ def _the_last_three_years(version: int) -> dict[str, Any]:
 async def test_a_last_five_years_plan_reads_the_first_year_once_and_pins_from_it() -> None:
     """Search answered over 2020-2024, which states no earlier year. The model's
     `propose_plan` call is recorded all the same: the dataset is resolved once
-    over no window for its first year, 1995, and the pin moves to the dataset
-    from 1995 with no end year. The growth and the latest-year filter both
+    over every year for its first year, 1995, and the pin moves to the dataset
+    route 5 stores for the window from 1995 with no end year. The growth and the latest-year filter both
     roll from their start on that one source, and one read serves both, as it
     does the second proposal of the turn."""
     reads = _DefinitionReads(_held_since_1995)
     ctx = await _opened_on_the_reading()
 
-    first = await _propose(ctx, _last_five_years_plan(), surface=reads)
-    await _propose(ctx, _the_last_three_years(first["version"]), surface=reads)
+    async with route5_wholes(reads, cast(SessionState, ctx.state)):
+        first = await _propose(ctx, _last_five_years_plan(), surface=reads)
+        await _propose(ctx, _the_last_three_years(first["version"]), surface=reads)
     state = ctx.state
 
-    assert reads.first_year_reads == [
-        {"spec_id": _AID_EVERY_YEAR_SPEC, "identity": _AID_EVERY_YEAR}
-    ]
+    assert reads.first_year_reads == [{"spec_id": _AID_SPEC, "set": {"window": {"kind": "all"}}}]
     assert FULL_HISTORIES_SLOT.read(state) == {_AID_SPEC: FullHistory(first_year=1995, rows=870)}
     plan = load_plan(state)
     assert plan is not None
     assert plan.version == 2
-    opened, _ = windowed_identity(_AID_2020_2024, {"kind": "range", "start_year": 1995})
+    opened = window_copy_id(_AID_BLOCK, {"kind": "range", "from": 1995})
     dataset, growth, newest = plan.evidence_requirements
     assert isinstance(dataset, DatasetRequirement)
     assert (dataset.source_spec_id, dataset.period_end_open) == (opened, True)
@@ -3308,14 +3312,13 @@ async def test_a_plan_of_fixed_years_over_a_windowed_reading_reads_nothing() -> 
 
 
 def _no_first_year() -> ToolCallResult:
-    """data-mcp's answer for the dataset over no window, stating no coverage."""
+    """data-mcp's answer for the dataset over every year, stating no coverage."""
     block = {
         "spec_id": _AID_EVERY_YEAR_SPEC,
         "definition": {"identity": _AID_EVERY_YEAR},
         "resolved": {},
     }
-    part = {"status": "definite", "spec": block}
-    return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+    return compiled_answer(block, {})
 
 
 @pytest.mark.parametrize(
@@ -3842,8 +3845,8 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
     gross disbursements. The compile joins no reading: the turn's readings are the
     search's alone. The total's basis row is its own (`scope_measure_basis_of_total`),
     and the `switch` node resolves its target from the compile, under the words
-    and asked roles of the total's own reading, so the switch moves the total
-    alone; a later search carries no basis from it."""
+    and asked roles of the total's own reading, and names the compile as the dataset
+    to describe and edit from, so the switch moves the total alone; a later search carries no basis from it."""
     blocks = (
         basis_block(HEALTH, narrow=True, active="measure_basis:gross"),
         basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
@@ -3901,7 +3904,7 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
         state = cast(SessionState, ctx.state)
         (row,) = [d for d in revised.decisions if d.slot == "scope_measure_basis_of_total"]
         readings = switch._readings(ctx)
-        target = switch._target(
+        target = switch._edit_target(
             revised,
             row,
             state=state,
@@ -3918,8 +3921,12 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
                 target.moved_for,
                 target.reading.text,
                 list(target.reading.asked_roles),
-                target.scope.id,
-                target.choice.active,
+                target.dataset,
+                [
+                    a["id"]
+                    for a in (target.part or {})["alternatives"]
+                    if a["relation"] == "scope" and a["axis"] == "measure_basis" and a["active"]
+                ],
             ],
             "carried": _search_context(cast(SessionState, ctx.state)).carried_entries,
         }
@@ -3933,8 +3940,8 @@ async def test_a_pin_compiled_onto_a_shared_basis_is_no_reading_and_its_row_swit
         "total",
         "US total ODA",
         ["donor"],
-        f"{TOTAL}_base",
-        "measure_basis:gross",
+        TOTAL_GROSS,
+        ["measure_basis:gross"],
     ]
     # A later "US total ODA" search carries no basis: the planner chose it.
     assert result["carried"] == []
@@ -4121,14 +4128,18 @@ _DONOR_WHOLES = {
 
 
 class _PartAndWholeCompiles:
-    """A tool surface for the US health part in 2023. A resubmit of the part answers it
-    as dev Search recorded it on the provider posted. A whole request over every donor
-    (`whole`) answers the part on that provider with its donor left open, under
-    `_DONOR_WHOLES`' spec_id, its scope stating the pair (`derived_answer`). Each
-    call's arguments are recorded in `calls`."""
+    """A tool surface for the US health part in 2023. A describe of a part
+    (`{spec_id}`) answers it as it stands. A compile of the part on a scope option
+    (`{spec_id, scope_options}`) answers the part counted on that provider, as dev
+    Search recorded it, with the dataset id Search gives it. A whole request over every
+    donor (`whole`, as route 5's double posts it) answers the part on that provider with
+    its donor left open, under `_DONOR_WHOLES`' spec_id, its scope stating the pair
+    (`derived_answer`). Each call's arguments are recorded in `calls`; the stored
+    definitions of the datasets it compiled are held in `definitions`."""
 
     def __init__(self) -> None:
         self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -4138,37 +4149,50 @@ class _PartAndWholeCompiles:
     ) -> ToolCallResult:
         del op, on_progress
         self.calls.append(arguments)
+        if "whole" in arguments:
+            return self._whole(arguments)
+        posted = list(arguments.get("scope_options") or ())
+        option = posted[-1] if posted else self._option_of(arguments["spec_id"])
+        part = US_2023["health_inclusive" if option == "provider:inclusive" else "health"]
+        return compiled_answer(
+            self.answered(copy.deepcopy(part["spec"])), self.definitions, options=posted
+        )
+
+    @staticmethod
+    def _option_of(spec_id: str) -> str:
+        """The provider option of the US health part Search answers under `spec_id`."""
+        inclusive = US_2023["health_inclusive"]["spec"]["spec_id"] == spec_id
+        return "provider:inclusive" if inclusive else "provider:bilateral"
+
+    def _whole(self, arguments: Mapping[str, Any]) -> ToolCallResult:
+        assert arguments["whole"] == {"axis": "donor"}, arguments
         provider = [e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"]
         option = provider[0] if provider else "provider:bilateral"
         part = US_2023["health_inclusive" if option == "provider:inclusive" else "health"]
-        if "whole" not in arguments:
-            answered = self.answered(part)
-        else:
-            assert arguments["whole"] == {"axis": "donor"}, arguments
-            whole = copy.deepcopy(part["spec"])
-            spec_id = _DONOR_WHOLES[option]
-            identity = whole["definition"]["identity"]
-            identity["entities"] = {
-                role: refs for role, refs in identity["entities"].items() if role != "origin"
-            }
-            # Search leaves the donors open: it binds none and states the side open.
-            resolved = whole["resolved"]
-            resolved["entities"] = [e for e in resolved["entities"] if e["role"] != "origin"]
-            resolved["role_axis_facts"] = [{"role": "origin", "member_count": 35}]
-            whole["spec_id"] = whole["definition"]["spec_id"] = spec_id
-            scope = whole["resolved"]["scope_choices"]
-            scope["id"] = scope["base"]["spec_id"] = scope["compiled"]["spec_id"] = spec_id
-            answered = {
-                "status": "definite",
-                "spec": derived_answer(part["spec"], whole, axis="donor", kind="sum_of_members"),
-            }
+        whole = copy.deepcopy(part["spec"])
+        spec_id = _DONOR_WHOLES[option]
+        identity = whole["definition"]["identity"]
+        identity["entities"] = {
+            role: refs for role, refs in identity["entities"].items() if role != "origin"
+        }
+        # Search leaves the donors open: it binds none and states the side open.
+        resolved = whole["resolved"]
+        resolved["entities"] = [e for e in resolved["entities"] if e["role"] != "origin"]
+        resolved["role_axis_facts"] = [{"role": "origin", "member_count": 35}]
+        whole["spec_id"] = whole["definition"]["spec_id"] = spec_id
+        scope = whole["resolved"]["scope_choices"]
+        scope["id"] = scope["base"]["spec_id"] = scope["compiled"]["spec_id"] = spec_id
+        answered = {
+            "status": "definite",
+            "spec": derived_answer(part["spec"], whole, axis="donor", kind="sum_of_members"),
+        }
         return ToolCallResult(
             is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [answered]}}
         )
 
-    def answered(self, part: dict[str, Any]) -> dict[str, Any]:
-        """The part Search answers for the resubmit of `part`: `part` itself."""
-        return part
+    def answered(self, block: dict[str, Any]) -> dict[str, Any]:
+        """The spec block Search answers for a compile of the part `block`: `block` itself."""
+        return block
 
 
 class _PartMovedCompiles(_PartAndWholeCompiles):
@@ -4176,14 +4200,13 @@ class _PartMovedCompiles(_PartAndWholeCompiles):
     the one posted: its provider entry carries the concept "health"."""
 
     @override
-    def answered(self, part: dict[str, Any]) -> dict[str, Any]:
-        moved = copy.deepcopy(part)
-        scope = moved["spec"]["resolved"]["scope_choices"]
+    def answered(self, block: dict[str, Any]) -> dict[str, Any]:
+        scope = block["resolved"]["scope_choices"]
         scope["entries"] = [
             {**entry, "concept": "health"} if entry["axis"] == "provider" else entry
             for entry in scope["entries"]
         ]
-        return moved
+        return block
 
 
 @pytest.mark.parametrize(

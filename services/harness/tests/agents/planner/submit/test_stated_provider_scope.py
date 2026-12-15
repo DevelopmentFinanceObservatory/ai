@@ -97,6 +97,7 @@ from harness.plan.state.plan_slots import (
     PinSource,
     aligned_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.licence import Licence
 from harness.studio.routes import approvals as approvals_module
 from harness.turn.slots.searches import readable_plan
@@ -115,7 +116,7 @@ from ....support.agents.minimal_planner import _Turn
 from ....support.agents.planner_entry import MALAWI, MALAWI_PROGRAM
 from ....support.agents.planner_host import node_ctx, served_planner
 from ....support.agents.planner_tools import call_planner_tool, planner_tools
-from ....support.agents.route5_wholes import minted
+from ....support.agents.route5_wholes import compiled_answer, minted, route5_wholes
 
 _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _RECORDED: dict[str, Any] = json.loads(
@@ -237,9 +238,9 @@ class _Reader:
 _RECORDED_COMPILES = {"africa_bilateral": "africa_inclusive", "g7_bilateral": "g7_inclusive"}
 
 
-def _switched(origin: Mapping[str, Any], option_id: str, entries: Any) -> dict[str, Any]:
-    """`origin` compiled on `option_id`, as Search answers a resubmit posting
-    `entries`: a spec_id of its own, its provider choice explicit on the option and
+def _switched(origin: Mapping[str, Any], option_id: str, options: Sequence[str]) -> dict[str, Any]:
+    """`origin` compiled on `option_id`, as Search answers a compile on the scope
+    `options`: a spec_id of its own, its provider choice explicit on the option and
     its compiled identity binding it, so it reads another series."""
     block = copy.deepcopy(dict(origin))
     digest = hashlib.sha256(f"{origin['spec_id']}:{option_id}".encode()).hexdigest()
@@ -254,7 +255,10 @@ def _switched(origin: Mapping[str, Any], option_id: str, entries: Any) -> dict[s
         *identity.get("slots", []),
         {"property": "providerScope", "binding": {"state": "value", "ref": option_id}},
     ]
-    scope["entries"] = entries
+    scope["entries"] = [
+        {"axis": option.partition(":")[0], "option_id": option, "provenance": "explicit"}
+        for option in options
+    ]
     for choice in scope["choices"]:
         if choice["axis"] == "provider":
             choice["active"], choice["provenance"] = option_id, "explicit"
@@ -263,7 +267,8 @@ def _switched(origin: Mapping[str, Any], option_id: str, entries: Any) -> dict[s
 
 class _Search:
     """A tool surface whose `resolve_definition` compiles a pin of `blocks` on the
-    provider option posted: a recorded DAC2a part on provider:inclusive as dev Search
+    scope options posted (`{spec_id, scope_options}`, route 5's edit), its provider
+    option the one the compile counts: a recorded DAC2a part on provider:inclusive as dev Search
     did (`_RECORDED_COMPILES`), any other as `_switched` makes it. With `refusal`, it
     refuses every compile, or, with `refusing` too, each compile posting that option.
     With `then`, every compile after the first answers that refusal instead, with
@@ -287,6 +292,7 @@ class _Search:
         self.empty = empty
         self.unreachable_after = unreachable_after
         self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
 
     async def list_tools(self) -> list[Any]:
         return []
@@ -303,26 +309,22 @@ class _Search:
             raise ToolSurfaceUnavailableError("data-mcp is not covered", retryable=False)
         if self.empty:
             return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": []}})
-        posted = {entry["option_id"] for entry in arguments["scope_entries"]}
+        posted = list(arguments.get("scope_options") or ())
+        if not posted:
+            # A describe of a dataset as it stands.
+            (held,) = [block for block in self.blocks if block["spec_id"] == arguments["spec_id"]]
+            return compiled_answer(copy.deepcopy(held), self.definitions)
         if self.refusal is not None and (self.refusing is None or self.refusing in posted):
             return ToolCallResult(is_error=True, structured_content=dict(self.refusal))
-        (option_id,) = [
-            e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"
-        ]
-        (origin,) = [
-            block
-            for block in self.blocks
-            if (block["resolved"].get("scope_choices") or {}).get("base", {}).get("spec_id")
-            == arguments["spec_id"]
-        ]
+        (option_id,) = [option for option in posted if option.startswith("provider:")]
+        (origin,) = [block for block in self.blocks if block["spec_id"] == arguments["spec_id"]]
         name = next((n for n in _RECORDED_COMPILES if _spec(n) == origin["spec_id"]), None)
         compiled = (
             _block(_RECORDED_COMPILES[name])
             if name is not None and option_id == _INCLUSIVE
-            else _switched(origin, option_id, arguments["scope_entries"])
+            else _switched(origin, option_id, posted)
         )
-        part = {"status": "definite", "spec": compiled}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return compiled_answer(compiled, self.definitions, options=posted)
 
 
 def _show(ctx: _Context, *blocks: Mapping[str, Any]) -> None:
@@ -353,15 +355,17 @@ async def _propose(
     amends = {} if amends_version is None else {"amends_version": amends_version}
     token = current_user_message.set(words)
     try:
-        return await call_planner_tool(
-            tools["propose_plan"],
-            question=question or words or _G7,
-            answer_mode=answer_mode,
-            decisions=list(decisions),
-            evidence_requirements=requirements,
-            tool_context=ctx,
-            **amends,
-        )
+        # dfo-apis serves the definition each compile stored (`surface.definitions`).
+        async with route5_wholes(surface, cast(SessionState, ctx.state)):
+            return await call_planner_tool(
+                tools["propose_plan"],
+                question=question or words or _G7,
+                answer_mode=answer_mode,
+                decisions=list(decisions),
+                evidence_requirements=requirements,
+                tool_context=ctx,
+                **amends,
+            )
     finally:
         current_user_message.reset(token)
 
@@ -1232,8 +1236,8 @@ async def test_a_compile_moving_more_than_the_stated_scope_is_refused_for_what_s
 
     assert result["code"] == code.value, result
     both, alone = surface.calls
-    assert {e["option_id"] for e in both["scope_entries"]} >= {_INCLUSIVE, "measure_basis:net"}
-    assert "measure_basis:net" not in {e["option_id"] for e in alone["scope_entries"]}
+    assert set(both["scope_options"]) >= {_INCLUSIVE, "measure_basis:net"}
+    assert "measure_basis:net" not in set(alone["scope_options"])
     if code is ProblemCode.STATED_COMPILE_UNREACHABLE:
         assert result["detail"] == {
             "compile": "stated_scope",
@@ -1303,8 +1307,8 @@ async def test_a_combined_compile_refused_for_good_is_not_posted_again_in_the_tu
         "share",
     )
     (alone,) = again_surface.calls
-    assert {e["option_id"] for e in alone["scope_entries"]} >= {_INCLUSIVE}
-    assert "measure_basis:net" not in {e["option_id"] for e in alone["scope_entries"]}
+    assert set(alone["scope_options"]) >= {_INCLUSIVE}
+    assert "measure_basis:net" not in set(alone["scope_options"])
 
 
 async def test_the_words_are_read_once_a_turn_and_no_measure_is_read() -> None:
@@ -1459,8 +1463,9 @@ class _NoRevision:
 
 async def test_a_row_reading_a_line_switches_on_the_plan_card() -> None:
     """The G7 share planned with no declaration reads a line on Africa's provider row.
-    Switching that row to the inclusive count the words name posts Africa's pin to
-    Search on it, as a switch of any pin's own row does."""
+    Switching that row to the inclusive count the words name describes Africa's pin,
+    then posts the edit counting it on that option, as a switch of any pin's own row
+    does."""
     ctx = _Context()
     blocks = _g7_blocks()
     _show(ctx, *blocks)
@@ -1481,17 +1486,19 @@ async def test_a_row_reading_a_line_switches_on_the_plan_card() -> None:
     surface = _Search(*blocks)
 
     with suppress(SwitchFailedError):
-        await switch_module._switched_plan(
-            node_ctx(state=ctx.state),
-            plan,
-            choice_id=choice_id(plan, row),
-            option_id=_INCLUSIVE,
-            planner=cast(Any, _NoRevision()),
-            surface=cast(Any, surface),
-        )
+        async with route5_wholes(surface, cast(SessionState, ctx.state)):
+            await switch_module._switched_plan(
+                node_ctx(state=ctx.state),
+                plan,
+                choice_id=choice_id(plan, row),
+                option_id=_INCLUSIVE,
+                planner=cast(Any, _NoRevision()),
+                surface=cast(Any, surface),
+            )
 
-    assert [call["spec_id"] for call in surface.calls] == [
-        _block("africa_bilateral")["resolved"]["scope_choices"]["base"]["spec_id"]
+    assert [(call["spec_id"], list(call.get("scope_options") or ())) for call in surface.calls] == [
+        (_spec("africa_bilateral"), []),
+        (_spec("africa_bilateral"), [_INCLUSIVE]),
     ]
 
 
