@@ -22,7 +22,6 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.search.alternatives import DatasetWhole, answered_part
 from harness.plan.search.answer import served_years, source_mentions, whole
-from harness.plan.search.dataset_definition import CurrencyOption
 from harness.plan.search.envelope import source_from_spec_block, warning_code
 from harness.plan.state.slot import (
     SessionState,
@@ -861,9 +860,8 @@ class PinSource(StrictModel):
     `/v2` answer, held in place of `block`; `None` for a source of the resolve route.
     `definition` is the definition dfo-apis stores for that part's dataset
     (`harness.plan.search.dataset_definition.read_dataset_definition`), `None` when
-    none was read. `currencies` are the currencies dfo-apis converts that dataset to,
-    read beside its definition (`harness.plan.search.dataset_definition.read_currency_offer`),
-    `None` when none were read.
+    none was read. The currencies dfo-apis converts that dataset to are held once per
+    dataset in the conversation's state (`harness.turn.slots.units.held_currency_offers`).
     """
 
     provenance_ref: str | None = None
@@ -872,9 +870,6 @@ class PinSource(StrictModel):
     answer: dict[str, Any] | None = Field(default=None, exclude_if=lambda answer: answer is None)
     definition: dict[str, Any] | None = Field(
         default=None, exclude_if=lambda definition: definition is None
-    )
-    currencies: tuple[CurrencyOption, ...] | None = Field(
-        default=None, exclude_if=lambda currencies: currencies is None
     )
     warnings: tuple[str, ...] = ()
     settled: bool = False

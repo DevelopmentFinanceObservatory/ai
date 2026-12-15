@@ -131,6 +131,7 @@ from harness.plan.state.standing import compile_warnings, held_sources, standing
 from harness.plan.terms.records import (
     OpenPeriodFault,
 )
+from harness.turn.slots.units import hold_currencies
 
 logger = logging.getLogger(__name__)
 
@@ -1034,8 +1035,9 @@ async def _held_answer(
 
     A `definite` part is shown to the planner as a source of its own holding the part
     (`PinSource.answer`) and the definition dfo-apis stores for its dataset
-    (`PinSource.definition`, `PinSource.currencies`, `read_part_records`), with the codes of its warnings
-    and the answer's, and its digest's spec block marking the axes the planner's words
+    (`PinSource.definition`, `read_part_records`), the currencies route 7 lists for it
+    held once in the conversation's state (`ORCHESTRATOR_CURRENCIES_KEY`), with the
+    codes of its warnings and the answer's, and its digest's spec block marking the axes the planner's words
     settled as the planner's (`mark_searched_axes`), and held as
     a `SearchedPin` holding the part and its digest
     (`harness.pipeline.answer_digest.answer_digest`). A part stating a
@@ -1070,7 +1072,6 @@ async def _held_answer(
         answer=dict(part),
         block=digest["spec_block"],
         definition=records.definitions.get(spec_id),
-        currencies=records.currencies.get(spec_id),
         warnings=warning_codes(digest["warnings"]),
         settled=True,
         asked_roles=unpinned.asked_roles,
@@ -1079,6 +1080,7 @@ async def _held_answer(
 
     def hold(into: SessionState) -> None:
         PIN_SOURCES_SLOT.write(into, {**PIN_SOURCES_SLOT.read(into), spec_id: shown})
+        hold_currencies(into, records.currencies_json())
         save_searched_pin(into, held)
         record_spec_searched(into, spec_id, searched_at)
 

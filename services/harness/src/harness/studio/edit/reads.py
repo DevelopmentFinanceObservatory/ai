@@ -151,7 +151,9 @@ def _defaulted_part(conversation: ConversationState, spec_id: str) -> DefaultedP
     link, part_block, unit = held
     facets = link.get("facets")
     return DefaultedPart(
-        link["part"], default_entry(part_block, unit), dict(facets) if facets else None
+        link["part"],
+        default_entry(part_block, unit, currencies=conversation.held_currencies()),
+        dict(facets) if facets else None,
     )
 
 
@@ -539,7 +541,9 @@ def swapped(
         block = blocks.get(card.spec_id)
         if not unencoded:
             card = encoded(card, block, intent=intent, cut=cut, component=component)
-        created.unit_change = card_unit_change(card, block)
+        created.unit_change = card_unit_change(
+            card, block, currencies=conversation.held_currencies()
+        )
         created.card_changes = card_changes(
             card, block, fact_summary=component.get("fact_summary"), places=places
         )
@@ -549,7 +553,12 @@ def swapped(
     kept = (
         card.as_json()
         if card is not None
-        and kept_card(card, blocks.get(card.spec_id), fact_summary=component.get("fact_summary"))
+        and kept_card(
+            card,
+            blocks.get(card.spec_id),
+            fact_summary=component.get("fact_summary"),
+            currencies=conversation.held_currencies(),
+        )
         else None
     )
     runs = card_runs(component, lineage)

@@ -95,7 +95,9 @@ def _stored_card(
     unit_change = card_changes = None
     if _on_canvas(state, component_id):
         try:
-            unit_change = stored_unit_change(entry, state.turn.specs, state.turns)
+            unit_change = stored_unit_change(
+                entry, state.turn.specs, state.turns, currencies=state.held_currencies()
+            )
             card_changes = stored_card_changes(entry, state.turn.specs, state.turns, places=places)
         except Exception:
             logger.warning(

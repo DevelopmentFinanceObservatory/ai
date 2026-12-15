@@ -34,6 +34,7 @@ from harness.cards.units.place_options import (
     RolePlaces,
     read_role_places,
 )
+from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
 from harness.wire.cards import CompositionManifest
 from harness.wire.units import (
     ApplyChange,
@@ -116,6 +117,8 @@ def unit_move(
     turns: list[dict[str, Any]],
     turn_readings: list[dict[str, Any]],
     pick: ApplyUnit,
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> UnitMove | tuple[str, str]:
     """The change `pick` asks of the conversation whose canvas
     (`composition`), digest entries (`components`), `turn_specs`, `turns` and
@@ -123,8 +126,9 @@ def unit_move(
     and detail: `scope_choice_stale` when the card is off the canvas or its
     `provenance.inputs[0]` names a spec other than `pick.spec_id`;
     `unit_not_offered` for a card that offers no unit change, a unit the
-    card's offer does not hold or the one it already shows. `pick.turn` plays
-    no part."""
+    card's offer does not hold or the one it already shows. The offer reads
+    `currencies`, the conversation's held route 7 currencies by dataset. `pick.turn`
+    plays no part."""
     held = _admitted(
         composition,
         components,
@@ -138,7 +142,7 @@ def unit_move(
     if len(held) == 2:
         return held
     card, block, _, title = held
-    change = card_unit_change(card, block)
+    change = card_unit_change(card, block, currencies=currencies)
     if change is None:
         return UNIT_UNOFFERED
     offer, served = change.offer, change.offer.start

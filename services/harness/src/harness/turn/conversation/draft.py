@@ -77,6 +77,13 @@ class TurnDraft:
     # which a later turn reads in its prior ledger, so the conversation imports each
     # dataset once.
     imported: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # The currencies dfo-apis converts each dataset the turn read route 7 for to, route
+    # 7's `role=currency` items as JSON by dataset id
+    # (`harness.turn.slots.keys.ORCHESTRATOR_CURRENCIES_KEY`), set by `keep_turn_records`.
+    # `ConversationState.close_turn` keeps them with the turn's record as `currencies`,
+    # which a later turn reads in its prior ledger, so the conversation holds one copy
+    # of each dataset's currencies and reads route 7 for it once.
+    currencies: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     # The chip the turn was asked to apply, `{"choice_id", "option_id"}`, set
     # by `harness.studio.routes.turn`; once the graph's `seed` node applied it, as that
     # node wrote it, with `from_option_id` and `spec_id`

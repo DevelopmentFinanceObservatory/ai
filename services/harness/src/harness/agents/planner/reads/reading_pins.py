@@ -28,7 +28,6 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import SessionState
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
@@ -110,7 +109,6 @@ def pin_sources(
             **ORCHESTRATOR_SPEC_WARNINGS_SLOT.read(state),
         },
         definitions=ORCHESTRATOR_DEFINITIONS_SLOT.read(state),
-        currencies=ORCHESTRATOR_CURRENCIES_SLOT.read(state),
     )
     return {spec_id: source for spec_id, source in sources.items() if spec_id not in excluded}
 
@@ -128,7 +126,6 @@ def _pin_sources(
     earlier: Collection[str],
     warnings: Mapping[str, Any],
     definitions: Mapping[str, Any] | None = None,
-    currencies: Mapping[str, Any] | None = None,
 ) -> dict[str, PinSource]:
     """A `PinSource` for each of `shown`, from the block and warnings `search` stored for it.
 
@@ -145,11 +142,10 @@ def _pin_sources(
     `unit`) settles as its own source, since its block elects the count
     search elected for the source that offered it. A block keeping a `/v2` part
     (`ANSWER_ENTRY_KEY`), as a dataset described on route 4 is held, holds it as
-    the source's `answer`, with the definition and currencies a search this turn
-    read for its dataset (`definitions`, `currencies`, by dataset id).
+    the source's `answer`, with the definition a search this turn read for its
+    dataset (`definitions`, by dataset id).
     """
     definitions = definitions or {}
-    currencies = currencies or {}
     settled = [reading for reading in readings if reading.status in SETTLED_STATUSES]
     elected = {reading.spec_id for reading in settled if reading.other_count_of is None}
     counts_of = {
@@ -171,7 +167,6 @@ def _pin_sources(
             block=block,
             answer=dict(part) if isinstance(part, Mapping) else None,
             definition=dict(definitions[spec_id]) if spec_id in definitions else None,
-            currencies=currencies.get(spec_id),
             warnings=warning_codes(warnings.get(spec_id)),
             settled=spec_id in elected or spec_id in counts_of,
             earlier_turn=from_earlier,

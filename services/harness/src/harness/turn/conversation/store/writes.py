@@ -46,6 +46,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_APPLIED_SLOT,
     ORCHESTRATOR_CARRIES_SLOT,
     ORCHESTRATOR_CHAIN_RESET_SLOT,
+    ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_IMPORTED_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
@@ -407,7 +408,8 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     the turn's lasting decisions on prices, the series its fetches
     defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
     as `turn.identities`), the links of the version 1 datasets it imported
-    (`ORCHESTRATOR_IMPORTED_KEY`, as `turn.imported`), and applied chip `state`, a turn's state, holds, for
+    (`ORCHESTRATOR_IMPORTED_KEY`, as `turn.imported`), the currencies route 7 lists for
+    the datasets it read (`ORCHESTRATOR_CURRENCIES_KEY`, as `turn.currencies`), and applied chip `state`, a turn's state, holds, for
     `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
     projections (`TurnDraft.projection_asked`), the
@@ -461,6 +463,13 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn.imported = {
             **conversation.turn.imported,
             **{spec_id: dict(link) for spec_id, link in imported.items()},
+        }
+    # The currencies of the datasets the turn read route 7 for only grow: each
+    # dataset's are read once a conversation.
+    if currencies := ORCHESTRATOR_CURRENCIES_SLOT.read(state):
+        conversation.turn.currencies = {
+            **conversation.turn.currencies,
+            **{key: [dict(item) for item in items] for key, items in currencies.items()},
         }
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn.applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))

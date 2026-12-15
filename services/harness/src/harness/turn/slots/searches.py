@@ -18,7 +18,6 @@ from harness.plan.state.plan_slots import scope_unread
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import with_blocks
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
@@ -26,7 +25,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPEC_WARNINGS_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
-from harness.turn.slots.units import unit_settled
+from harness.turn.slots.units import held_currency_offers, hold_currencies, unit_settled
 
 if TYPE_CHECKING:
     from harness.turn.node import NodeCtx
@@ -56,7 +55,9 @@ def store_search(
     first and joined to the store once, which copies it once. The definitions and
     currencies dfo-apis stores for the parts' datasets, which the digest holds where its
     reader read them (`harness.pipeline.answer_digest.answer_digest`), go under
-    `ORCHESTRATOR_DEFINITIONS_KEY` and `ORCHESTRATOR_CURRENCIES_KEY`, by dataset id. Each part joins
+    `ORCHESTRATOR_DEFINITIONS_KEY` and, for each dataset the conversation holds none
+    for, `ORCHESTRATOR_CURRENCIES_KEY` (`hold_currencies`), by dataset id: the
+    conversation's one copy of each dataset's currencies, which no block holds. Each part joins
     `ORCHESTRATOR_SEARCHES_KEY` as a `SearchReading` from `origin`. `asked`
     holds each part's asked flow parties by position, and `held_open` those it
     asked to hold open. Each is empty when no part's are known. A `definite`
@@ -77,6 +78,12 @@ def store_search(
     observed_at = datetime.now(UTC)
     readings = []
     found: dict[str, Mapping[str, Any]] = {}
+    if definitions := digest.get("definitions"):
+        ORCHESTRATOR_DEFINITIONS_SLOT.write(
+            state, {**ORCHESTRATOR_DEFINITIONS_SLOT.read(state), **definitions}
+        )
+    hold_currencies(state, digest.get("currencies"))
+    currencies = held_currency_offers(state)
     for index, part in enumerate(digest.get("part_digests") or []):
         reading = {
             key: value
@@ -98,6 +105,7 @@ def store_search(
                     part["spec_block"],
                     window=part.get("window"),
                     other_prices=part.get("other_prices") or (),
+                    currencies=currencies,
                 )
             ):
                 reading["open_prices"] = prices
@@ -118,12 +126,6 @@ def store_search(
         searches.append(stored.model_dump(mode="json"))
         readings.append(reading)
     ORCHESTRATOR_SPECS_SLOT.write(state, with_blocks(specs, found))
-    for slot, held in (
-        (ORCHESTRATOR_DEFINITIONS_SLOT, digest.get("definitions")),
-        (ORCHESTRATOR_CURRENCIES_SLOT, digest.get("currencies")),
-    ):
-        if held:
-            slot.write(state, {**slot.read(state), **held})
     ORCHESTRATOR_SPEC_WARNINGS_SLOT.write(state, spec_warnings)
     ORCHESTRATOR_SEARCHES_SLOT.write(state, searches)
     if described := {

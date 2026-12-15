@@ -31,6 +31,7 @@ from harness.cards.units.series import edited_part, read_unit_edit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.plan.search.dataset_definition import HeldCurrencies
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,7 @@ async def resubmit_unit(
     block: Mapping[str, Any],
     unit: Mapping[str, Any],
     label: str,
+    currencies: HeldCurrencies,
     facets: Mapping[str, str] | None = None,
 ) -> UnitResubmitted | UnitRefused:
     """Resolve the part `block` and `reading` stand for in `unit`, named `label` in a refusal.
@@ -71,7 +73,8 @@ async def resubmit_unit(
 
     `unit` is `{"currency": "EUR", "prices": "constant", "base_year": 2024}`. The edit
     is `read_unit_edit` of `block`, the part's spec block, or of the reading's dataset where
-    no block is on record, and the new spec_id the one route 5 stored.
+    no block is on record, with `currencies`, the conversation's held route 7 currencies
+    by dataset, and the new spec_id the one route 5 stored.
 
     Returns:
         `UnitResubmitted` for a definite part, else `UnitRefused`.
@@ -81,7 +84,7 @@ async def resubmit_unit(
         logger.info("unit read has no origin block, so it edits the reading's dataset: %s", label)
         held["spec_id"] = reading.spec_id
     try:
-        edit = await read_unit_edit(held, unit, facets=facets)
+        edit = await read_unit_edit(held, unit, currencies=currencies, facets=facets)
     except ValueError as exc:
         return UnitRefused(
             code=None, reason=f"That unit is not one Search states: {exc}.", retryable=False

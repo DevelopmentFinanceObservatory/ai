@@ -1108,12 +1108,14 @@ class Translator:
             cut=str(component.get("component_id")) in self._cut,
             component=component,
         )
-        created.unit_change = card_unit_change(card, block)
+        currencies = c.held_currencies()
+        created.unit_change = card_unit_change(card, block, currencies=currencies)
         fact_summary = component.get("fact_summary")
         created.card_changes = card_changes(
             card, block, fact_summary=fact_summary, places=self._places
         )
-        return card if kept_card(card, block, fact_summary=fact_summary) else None
+        kept = kept_card(card, block, fact_summary=fact_summary, currencies=currencies)
+        return card if kept else None
 
     async def _component_frames(
         self,

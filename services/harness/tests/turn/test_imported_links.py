@@ -7,10 +7,15 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from harness.cards.units.offer import unit_offer
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY, ORCHESTRATOR_SPECS_KEY
-from harness.turn.slots.units import definitions_on_record, record_imported_definitions
+from harness.turn.slots.units import (
+    definitions_on_record,
+    held_currency_offers,
+    record_imported_definitions,
+)
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
@@ -112,3 +117,50 @@ async def test_a_refused_import_is_kept_and_a_retryable_one_asked_again(
     if kept:
         assert conversation.turns[0]["imported"] == {FK_GROSS: {"refused": refusal["code"]}}
     assert definitions_on_record(_turn_state(conversation))(FK_GROSS) is None
+
+
+async def test_an_import_reads_its_dataset_s_currencies_once_into_the_conversation() -> None:
+    """The turn that imports a version 1 dataset reads route 7's currencies of the
+    dataset it imports to, once a conversation; the turn's record holds them once, and a
+    later turn offers the version 1 part's units from them, not from its
+    `unit_conversion`."""
+    imported = StubDataset(
+        part=described_part(_IMPORTED, "Aid from France to Kenya"),
+        definition=_DEFINITION,
+        currencies=(_FRANCS,),
+    )
+    search = SearchStub(imports={FK_GROSS: imported})
+
+    conversation, asked = await _two_turns(search)
+
+    assert asked == [1, 0]
+    assert search.options == [(_IMPORTED, "currency")]
+    kept = conversation.turns[0]["currencies"]
+    assert {key: [item["id"] for item in items] for key, items in kept.items()} == {
+        _IMPORTED: ["XAF"]
+    }
+    held = held_currency_offers(_turn_state(conversation))
+    offer = unit_offer([FRANCE_KENYA], currencies=held)
+    assert offer is not None
+    assert [currency.code for currency in offer.currencies] == ["XAF"]
+    assert held[FK_GROSS] is held[_IMPORTED]
+
+
+# Route 7's `role=currency` item for CFA francs, current and constant prices.
+_FRANCS: dict[str, Any] = {
+    "id": "XAF",
+    "label": "CFA francs",
+    "current": {
+        "coverage": {"from": 2010, "to": 2022},
+        "edit": {"base": _IMPORTED, "set": {"unit": {"currency": "XAF", "prices": "current"}}},
+    },
+    "constant": {
+        "coverage": {"from": 2010, "to": 2022},
+        "base_years": {"from": 2015, "to": 2022},
+        "base_year": 2022,
+        "edit": {
+            "base": _IMPORTED,
+            "set": {"unit": {"currency": "XAF", "prices": "constant", "base_year": 2022}},
+        },
+    },
+}

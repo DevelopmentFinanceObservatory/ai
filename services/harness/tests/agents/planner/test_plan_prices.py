@@ -1217,6 +1217,7 @@ async def test_a_series_of_a_resolve_route_part_sets_the_unit_on_its_dataset() -
         part_block=origin,
         unit=_CONSTANT_USD,
         scope=None,
+        currencies={},
     )
 
     assert surface.posted == [{"spec_id": origin["spec_id"], "set": {"unit": _CONSTANT_2024}}]

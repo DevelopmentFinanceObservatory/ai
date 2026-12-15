@@ -29,13 +29,21 @@ from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import dataset_id, spec_block_view
-from harness.plan.search.dataset_definition import import_definition
+from harness.plan.search.dataset_definition import (
+    HeldCurrencies,
+    currency_items,
+    held_currency_map,
+    import_definition,
+    read_currency_offer,
+    with_imports,
+)
 from harness.plan.state.plan_slots import earlier_block, earlier_blocks, recorded_identity
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.events import APPROVE_UNIT_OFFERS_SLOT
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_IMPORTED_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
@@ -469,6 +477,32 @@ def imported_links(state: SessionState) -> dict[str, Mapping[str, Any]]:
     }
 
 
+def held_currency_offers(state: SessionState) -> HeldCurrencies:
+    """The conversation's one copy of route 7's currencies of each dataset it read
+    them for (`harness.plan.search.dataset_definition.read_currency_offer`), by dataset
+    id: the earlier turns' (the prior ledger's `currencies`), then this turn's
+    (`ORCHESTRATOR_CURRENCIES_KEY`). Each import link's version 1 spec_id holds its
+    import's (`with_imports`, `imported_links`). The unit offers read it beside the
+    blocks (`harness.cards.units.offer.unit_offer`); no block holds it."""
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("currencies") or {}
+    return with_imports(
+        held_currency_map({**earlier, **ORCHESTRATOR_CURRENCIES_SLOT.read(state)}),
+        imported_links(state),
+    )
+
+
+def hold_currencies(state: SessionState, read: Mapping[str, Any] | None) -> None:
+    """Hold `read`, route 7's currency items as JSON by dataset id, in this turn's
+    `ORCHESTRATOR_CURRENCIES_KEY`, each dataset the conversation holds none for
+    (`held_currency_offers`), so the conversation keeps one copy of each."""
+    if not read:
+        return
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("currencies") or {}
+    turn = ORCHESTRATOR_CURRENCIES_SLOT.read(state)
+    if new := {key: items for key, items in read.items() if key not in earlier and key not in turn}:
+        ORCHESTRATOR_CURRENCIES_SLOT.write(state, {**turn, **new})
+
+
 def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, Any] | None]:
     """A lookup of the identity version 2 definition on record for a dataset, which a
     part's decisions on prices are keyed by (`part_key`): the one dfo-apis stores for
@@ -540,7 +574,9 @@ async def record_imported_definitions(
     identity on record (`_version_1_identity`) is not asked; the rest are asked all at
     once. A refusal is kept as its link, and its part keyed by its spec_id; an import
     that failed in a way a later ask may mend is kept as nothing, so the next call asks
-    again. Returns the number of datasets asked."""
+    again. Route 7's currencies of each dataset an import answered with are read then,
+    all at once, into the conversation's holder (`held_currency_offers`), unless it
+    holds them already. Returns the number of datasets asked."""
     if spec_ids is None:
         spec_ids = [
             *_blocks_on_record(state),
@@ -563,7 +599,33 @@ async def record_imported_definitions(
         spec_id: link for spec_id, link in zip(asked, answers, strict=True) if link is not None
     }:
         ORCHESTRATOR_IMPORTED_SLOT.write(state, {**ORCHESTRATOR_IMPORTED_SLOT.read(state), **links})
+        await _read_import_currencies(state, links.values())
     return len(asked)
+
+
+async def _read_import_currencies(state: SessionState, links: Iterable[Mapping[str, Any]]) -> None:
+    """Read route 7's currencies of each dataset `links` import to that the
+    conversation's holder holds none for, all at once, into this turn's
+    (`ORCHESTRATOR_CURRENCIES_KEY`). A dataset whose read failed holds none."""
+    held = held_currency_offers(state)
+    unread = list(
+        dict.fromkeys(
+            dataset_id
+            for link in links
+            if isinstance(dataset_id := link.get("dataset_id"), str) and dataset_id not in held
+        )
+    )
+    if not unread:
+        return
+    offers = await asyncio.gather(*(read_currency_offer(one) for one in unread))
+    hold_currencies(
+        state,
+        {
+            one: currency_items(offer)
+            for one, offer in zip(unread, offers, strict=True)
+            if offer is not None
+        },
+    )
 
 
 def counted_from(state: SessionState, pin: str) -> str | None:
@@ -649,7 +711,10 @@ def unit_row_offers(state: SessionState, plan: PlannerPlan) -> dict[str, UnitOff
         unit = plan_unit(plan, slot)
         if not blocks or unit is None:
             continue
-        offer = unit_offer([block for block in blocks if block is not None])
+        offer = unit_offer(
+            [block for block in blocks if block is not None],
+            currencies=held_currency_offers(state),
+        )
         if offer is None or None in blocks:
             continue
         start = UnitChoice.model_validate(unit.model_dump(mode="json"))
@@ -714,11 +779,12 @@ def open_parts(state: SessionState) -> dict[str, list[dict[str, Any]]]:
     """
     parts: dict[str, list[dict[str, Any]]] = {}
     settled = unit_settled(state)
+    currencies = held_currency_offers(state)
     for reading, block in _turn_readings(state):
         assert reading.spec_id is not None
         if reading.spec_id in settled:
             continue
-        if entries := open_prices(block, **_reading_prices(reading)):
+        if entries := open_prices(block, **_reading_prices(reading), currencies=currencies):
             parts[reading.spec_id] = [
                 {**entry, "prices": "current" if index == 0 else "constant"}
                 for index, entry in enumerate(entries)
@@ -731,10 +797,12 @@ def prices_forms(state: SessionState) -> dict[str, PricesForm]:
     asked, by its spec_id (`harness.cards.units.prices.prices_form`): "unit" or "options"."""
     forms: dict[str, PricesForm] = {}
     settled = unit_settled(state)
+    currencies = held_currency_offers(state)
     for reading, block in _turn_readings(state):
         assert reading.spec_id is not None
         if reading.spec_id in settled:
             continue
-        if (form := prices_form(block, **_reading_prices(reading))) != "closed":
+        form = prices_form(block, **_reading_prices(reading), currencies=currencies)
+        if form != "closed":
             forms[reading.spec_id] = form
     return forms

@@ -15,13 +15,18 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Final
 
 from common.apis.errors import LiveApisError
 from common.materialisation.records.record_lookup import record_lookup_client
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 logger = logging.getLogger(__name__)
+
+# The code a failed route 7 read of a dataset's currencies is logged under: the read
+# goes on with no conversion offer for that dataset.
+CURRENCY_OFFER_UNREAD: Final = "currency_offer_unread"
 
 
 async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:
@@ -134,9 +139,9 @@ async def read_currency_offer(dataset_id: str) -> tuple[CurrencyOption, ...] | N
     """Each currency dfo-apis converts the `/v2` dataset `dataset_id` to, read from
     route 7 (`LiveApisClient.read_currency_options`), in its order.
 
-    `None` when the process holds no dfo-apis client, or dfo-apis refused the read or
-    answered outside the contract, each logged as a warning: the dataset then has no
-    conversion offer on record.
+    `None` when the process holds no dfo-apis client, or dfo-apis refused the read,
+    failed to answer or answered outside the contract, each logged as a warning under
+    `CURRENCY_OFFER_UNREAD`: the dataset then has no conversion offer on record.
     """
     client = record_lookup_client()
     if client is None:
@@ -145,10 +150,67 @@ async def read_currency_offer(dataset_id: str) -> tuple[CurrencyOption, ...] | N
         items = await client.read_currency_options(dataset_id=dataset_id)
         return tuple(CurrencyOption.model_validate(item) for item in items)
     except LiveApisError as exc:
-        logger.warning("dfo-apis did not list the currencies of %s: %r", dataset_id, exc)
+        logger.warning(
+            "%s: dfo-apis did not list the currencies of %s: %r",
+            CURRENCY_OFFER_UNREAD,
+            dataset_id,
+            exc,
+            extra={"code": CURRENCY_OFFER_UNREAD, "dataset_id": dataset_id},
+        )
     except ValidationError as exc:
-        logger.warning("dfo-apis listed the currencies of %s unreadably: %s", dataset_id, exc)
+        logger.warning(
+            "%s: dfo-apis listed the currencies of %s unreadably: %s",
+            CURRENCY_OFFER_UNREAD,
+            dataset_id,
+            exc,
+            extra={"code": CURRENCY_OFFER_UNREAD, "dataset_id": dataset_id},
+        )
     return None
+
+
+type HeldCurrencies = Mapping[str, Mapping[str, CurrencyOption]]
+"""The currencies dfo-apis converts each dataset of a conversation to, route 7's
+`role=currency` items, by the dataset's spec_id and then by currency code in route 7's
+order (`held_currency_map`)."""
+
+NO_HELD_CURRENCIES: Final[HeldCurrencies] = MappingProxyType({})
+
+
+def held_currency_map(held: Mapping[str, Any]) -> dict[str, dict[str, CurrencyOption]]:
+    """`held`, route 7's currency items as JSON by dataset id, as a `HeldCurrencies`. An
+    item that does not read as a `CurrencyOption`, or a dataset holding no list, is
+    left out and logged."""
+    currencies: dict[str, dict[str, CurrencyOption]] = {}
+    for dataset_id, items in held.items():
+        if not isinstance(items, Sequence) or isinstance(items, str):
+            logger.warning("held currencies of %s are no list", dataset_id)
+            continue
+        options: dict[str, CurrencyOption] = {}
+        for item in items:
+            try:
+                option = CurrencyOption.model_validate(item)
+            except ValidationError as error:
+                logger.warning("held currency %r of %s left out: %s", item, dataset_id, error)
+                continue
+            options[option.id] = option
+        currencies[str(dataset_id)] = options
+    return currencies
+
+
+def with_imports(
+    held: Mapping[str, Mapping[str, CurrencyOption]], links: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Mapping[str, CurrencyOption]]:
+    """`held` with each version 1 spec_id of `links`, import links by version 1 spec_id
+    (`import_definition`), holding the currencies `held` holds for its import's dataset,
+    so a version 1 part's unit offer reads route 7's currencies of the dataset dfo-apis
+    imports it to. A refused link, or one whose dataset `held` holds none for, adds
+    nothing."""
+    aliased = dict(held)
+    for spec_id, link in links.items():
+        dataset_id = link.get("dataset_id")
+        if isinstance(dataset_id, str) and (options := held.get(dataset_id)) is not None:
+            aliased.setdefault(spec_id, options)
+    return aliased
 
 
 async def read_base_year_edit(

@@ -171,7 +171,6 @@ from harness.plan.search.answer import (
     block_source,
     dataset_id,
 )
-from harness.plan.search.dataset_definition import CurrencyOption
 from harness.plan.search.dataset_edit import (
     APIS_UNAVAILABLE,
     UPSTREAM_UNAVAILABLE,
@@ -202,6 +201,7 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import conversation_readings, readable_plan, store_search
 from harness.turn.slots.units import (
     counted_from,
+    hold_currencies,
     own_block,
     pin_block,
     record_units_reread,
@@ -1242,6 +1242,8 @@ async def _hold_read_sources(
     }
     if held:
         PIN_SOURCES_SLOT.write(state, {**sources, **held})
+    for digest in digests:
+        hold_currencies(state, digest.get("currencies"))
 
 
 def _picked_unit(offer: UnitOffer, *, option_id: str, unit: object) -> UnitChoice:
@@ -1435,22 +1437,17 @@ def _pin_source(
     the one route 5 stores for that dataset on the option the user picked, which
     posts no text for Search to drop, and the run retrieves the dataset the card
     shows (`harness.pipeline.translation.discovery.pins.narrowed_pin`). A reading of
-    it in a later turn carries no warnings either. It holds the definition and the
-    currencies dfo-apis stores for the dataset where the digest read them
-    (`recorded_answer_digest`).
+    it in a later turn carries no warnings either. It holds the definition dfo-apis
+    stores for the dataset where the digest read it (`recorded_answer_digest`); the
+    digest's currencies are the conversation's to hold once
+    (`harness.turn.slots.units.held_currency_offers`).
     """
     (part,) = digest["part_digests"]
     block = part["spec_block"]
     dataset = dataset_id(answered_part(block) or {})
     definition = (digest.get("definitions") or {}).get(dataset)
-    offer = (digest.get("currencies") or {}).get(dataset)
     records: dict[str, Any] = {
         "definition": dict(definition) if definition is not None else None,
-        "currencies": (
-            tuple(CurrencyOption.model_validate(item) for item in offer)
-            if offer is not None
-            else None
-        ),
     }
     if replaced is None:
         return PinSource(block=block, settled=True, asked_roles=reading.asked_roles, **records)

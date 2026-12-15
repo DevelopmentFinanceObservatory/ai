@@ -10,9 +10,9 @@ its spec_id alone, and resolved again only on a `RESOLVE_AGAIN` refusal.
 a card change alike.
 
 The series is a dataset dfo-apis stores for a route 5 edit of the part's dataset
-(`read_unit_edit`): the ready edit route 7 states for that unit, held on the part's
-block or listed among its currency's base years, else the ready edit of the unit
-alternative the part's `/v2` answer lists in that unit
+(`read_unit_edit`): the ready edit route 7 states for that unit, held once per
+dataset in the conversation's state or listed among its currency's base years, else
+the ready edit of the unit alternative the part's `/v2` answer lists in that unit
 (`harness.plan.search.alternatives.unit_alternatives`), else `{base, set: {unit}}`
 stating the unit, with a scope's facets set beside it. On the
 `sibling` route it is the constant reading Search offered beside the part, a dataset
@@ -50,7 +50,11 @@ from harness.pipeline.translation.discovery.pins import (
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.alternatives import answered_part, unit_alternatives
-from harness.plan.search.dataset_definition import read_base_year_edit
+from harness.plan.search.dataset_definition import (
+    NO_HELD_CURRENCIES,
+    HeldCurrencies,
+    read_base_year_edit,
+)
 from harness.plan.search.groups import mapping
 from harness.plan.state.plan_slots import scope_unread
 from harness.wire.units import UnitChoice
@@ -176,12 +180,14 @@ def unit_edit(
     block: Mapping[str, Any],
     unit: UnitChoice | Mapping[str, Any],
     *,
+    currencies: HeldCurrencies,
     facets: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The route 5 edit that stores the dataset of `block`, a part's spec block, in
     `unit`, with `facets`, a scope's facets by axis, bound beside it (`facet_set`).
 
-    It is the ready edit `block`'s held currencies state for `unit`
+    It is the ready edit route 7's currencies of `block`'s dataset, as `currencies`, the
+    conversation's held map, holds them, state for `unit`
     (`harness.cards.units.offer.held_edit`), else the ready edit of the unit alternative
     in `unit` that the `/v2` part `block` keeps lists
     (`harness.plan.search.alternatives.unit_alternatives`, `offered_unit`), each posted as
@@ -194,7 +200,8 @@ def unit_edit(
     """
     request = unit_request(unit)
     return _with_facets(
-        held_edit(block, UnitChoice.model_validate(request)) or _listed_edit(block, request),
+        held_edit(block, UnitChoice.model_validate(request), currencies=currencies)
+        or _listed_edit(block, request),
         facets,
     )
 
@@ -203,10 +210,11 @@ async def read_unit_edit(
     block: Mapping[str, Any],
     unit: UnitChoice | Mapping[str, Any],
     *,
+    currencies: HeldCurrencies,
     facets: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """`unit_edit`, with constant prices at a base year other than the one `block`'s held
-    currency completes an unnamed one to read from route 7's base years of that
+    currency (`currencies`) completes an unnamed one to read from route 7's base years of that
     currency (`harness.plan.search.dataset_definition.read_base_year_edit`), one call,
     posted as dfo-apis lists it. Where `block` holds no such currency or route 7 lists
     no edit at that year, `unit_edit`'s.
@@ -216,17 +224,17 @@ async def read_unit_edit(
     """
     request = unit_request(unit)
     choice = UnitChoice.model_validate(request)
-    held = (held_currencies(block) or {}).get(choice.currency)
+    held = (held_currencies(block, currencies) or {}).get(choice.currency)
     base = block.get("spec_id")
     if (
-        held_edit(block, choice) is None
+        held_edit(block, choice, currencies=currencies) is None
         and held is not None
         and choice.base_year is not None
         and isinstance(base, str)
         and (edit := await read_base_year_edit(base, choice.currency, choice.base_year))
     ):
         return _with_facets(edit, facets)
-    return unit_edit(block, choice, facets=facets)
+    return unit_edit(block, choice, currencies=currencies, facets=facets)
 
 
 def _listed_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> dict[str, Any]:
@@ -288,6 +296,7 @@ async def resolve_series(
     part_block: Mapping[str, Any],
     unit: UnitChoice,
     scope: Mapping[str, Any] | None,
+    currencies: HeldCurrencies,
     sibling: str | None = None,
 ) -> Served | Refused:
     """The series that serves `part`, whose block is `part_block`, in `unit`,
@@ -295,7 +304,7 @@ async def resolve_series(
     `part` (`Served.link`).
 
     The series is the dataset route 5 stores for `read_unit_edit` of `part_block` in
-    `unit`, the scope's facets set beside it, or with `sibling` the dataset of that
+    `unit` (`currencies` the conversation's held map), the scope's facets set beside it, or with `sibling` the dataset of that
     constant reading among the part's `resolved.alternative_measures`, with the
     scope's facets set on it where it names any. Its block is the route 4 part
     describing that dataset (`edited_part`), marked `scope_unread` as any block a
@@ -312,7 +321,7 @@ async def resolve_series(
         edit: dict[str, Any] = {"base": sibling, **({"set": {"facets": bound}} if bound else {})}
     else:
         try:
-            edit = await read_unit_edit(part_block, unit, facets=facets)
+            edit = await read_unit_edit(part_block, unit, currencies=currencies, facets=facets)
         except ValueError as exc:
             return Refused(f"That unit is not one Search states: {exc}.", retryable=False)
     try:
@@ -347,33 +356,53 @@ def series_args(served: Served, args: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def default_entry(block: Mapping[str, Any], unit: UnitChoice) -> dict[str, Any]:
+def default_entry(
+    block: Mapping[str, Any],
+    unit: UnitChoice,
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
+) -> dict[str, Any]:
     """The `unit_served` entry of a series serving the part `block` reads in
-    `unit` by default. It leaves the series' spec_id out, as every surface
+    `unit` by default, the currency named as its offer (`unit_offer` with
+    `currencies`) names it. It leaves the series' spec_id out, as every surface
     the model reads does."""
     return {
         "unit": unit.model_dump(mode="json", exclude_none=True),
-        "label": unit_words(unit, unit_offer([block])),
+        "label": unit_words(unit, unit_offer([block], currencies=currencies)),
         "source": "default",
     }
 
 
-def refused_entry(block: Mapping[str, Any], unit: UnitChoice, reason: str) -> dict[str, Any]:
+def refused_entry(
+    block: Mapping[str, Any],
+    unit: UnitChoice,
+    reason: str,
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
+) -> dict[str, Any]:
     """The `unit_served` entry of a part served as searched because no series
     served it in `unit`, the default, for `reason` (`searched_entry`)."""
+    offer = unit_offer([block], currencies=currencies)
     return searched_entry(
-        block, f"Search did not serve {unit_phrase(unit, unit_offer([block]))}: {reason}"
+        block,
+        f"Search did not serve {unit_phrase(unit, offer)}: {reason}",
+        currencies=currencies,
     )
 
 
-def searched_entry(block: Mapping[str, Any], reason: str) -> dict[str, Any]:
+def searched_entry(
+    block: Mapping[str, Any],
+    reason: str,
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
+) -> dict[str, Any]:
     """The `unit_served` entry of a part served as searched where the default
     would serve another unit: the unit `block` is served in, the source
     `default_refused`, and `reason`, a sentence."""
     served = served_unit(block)
     return {
         "unit": served.model_dump(mode="json", exclude_none=True) if served else None,
-        "label": unit_words(served, unit_offer([block])) if served else None,
+        "label": unit_words(served, unit_offer([block], currencies=currencies)) if served else None,
         "source": "default_refused",
         "reason": reason,
     }

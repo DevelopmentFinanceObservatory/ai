@@ -423,6 +423,7 @@ async def card_move(
             conversation.turns,
             conversation.turn.readings,
             body.apply_unit,
+            currencies=conversation.held_currencies(),
         )
     elif body.apply_change is not None:
         if places_gated and isinstance(body.apply_change.change, PlacesChange):

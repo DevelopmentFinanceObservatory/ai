@@ -15,7 +15,7 @@ from harness.cards.units.series import Refused, Served, resolve_series, unit_edi
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.answer import spec_block_view
-from harness.plan.search.envelope import CURRENCY_OPTIONS_KEY
+from harness.plan.search.dataset_definition import held_currency_map
 from harness.wire.units import UnitChoice
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
@@ -102,6 +102,7 @@ async def test_a_unit_the_part_offers_posts_its_ready_edit_as_it_is() -> None:
 
     result = await resubmit_unit(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
         reading=None,
         block=_block(_offering(*_UNIT_ALTERNATIVES)),
         unit=_CONSTANT,
@@ -125,6 +126,7 @@ async def test_a_unit_no_alternative_offers_sets_the_unit_and_the_cards_facets()
 
     result = await resubmit_unit(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
         reading=None,
         block=_block(_offering(*_UNIT_ALTERNATIVES)),
         unit=_EUROS,
@@ -156,6 +158,7 @@ async def test_a_search_refusal_is_a_value_not_a_raise(
 ) -> None:
     result = await resubmit_unit(
         _Search(refusal=refusal),  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
         reading=None,
         block=_block(_PART),
         unit=_EUROS,
@@ -180,6 +183,7 @@ async def test_a_unit_outside_the_definition_form_is_refused_before_search_is_as
 
     result = await resubmit_unit(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
         reading=None,
         block=_block(_PART),
         unit=unit,
@@ -195,6 +199,7 @@ async def test_a_series_is_the_dataset_its_unit_edit_stores() -> None:
 
     result = await resolve_series(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
         part=_DATASET,
         part_block=_block(_offering(*_UNIT_ALTERNATIVES)),
         unit=UnitChoice.model_validate(_CONSTANT),
@@ -221,6 +226,7 @@ async def test_a_sibling_series_is_that_reading_with_the_scopes_facets_set() -> 
 
     result = await resolve_series(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
         part=_DATASET,
         part_block=_block(_PART),
         unit=UnitChoice.model_validate(_CONSTANT),
@@ -237,6 +243,7 @@ async def test_a_sibling_series_is_that_reading_with_the_scopes_facets_set() -> 
 async def test_a_series_search_does_not_reach_is_refused_to_be_asked_again() -> None:
     result = await resolve_series(
         _Search(refusal={"code": "upstream_error", "retry_mode": "retry_after_delay"}),  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        currencies={},
         part=_DATASET,
         part_block=_block(_PART),
         unit=UnitChoice.model_validate(_EUROS),
@@ -253,10 +260,10 @@ def test_a_unit_alternative_naming_its_unit_by_ref_is_the_offered_edit() -> None
         _offering({"relation": "scope", "axis": "unit", "label": "US dollars", "edit": edit})
     )
 
-    assert unit_edit(current, {"currency": "USD", "prices": "current"}) == edit
+    assert unit_edit(current, {"currency": "USD", "prices": "current"}, currencies={}) == edit
 
 
-# Route 7's `role=currency` item for euros of `_DATASET`, as its block holds it: each
+# Route 7's `role=currency` item for euros of `_DATASET`, as the conversation holds it: each
 # price basis with the ready edit stating it, constant prices completing an unnamed base
 # year to 2021 and an edit route 5 builds, clearing a facet the unit set leaves stale.
 _HELD_EUROS_CONSTANT = {
@@ -299,7 +306,8 @@ _HELD_EUROS = {
 async def test_a_held_currency_posts_the_edit_route_7_states_for_the_unit(
     unit: dict[str, Any], posted: dict[str, Any], listed: list[tuple[str, str]]
 ) -> None:
-    """A pick in a currency the part's block holds posts route 7's ready edit verbatim:
+    """A pick in a currency the conversation holds for the part's dataset posts route 7's
+    ready edit verbatim:
     the held one at current prices and at the base year an unnamed one completes to, and
     at any other base year the one route 7 lists among that currency's base years, read
     then, with the card's facets set beside it."""
@@ -311,11 +319,13 @@ async def test_a_held_currency_posts_the_edit_route_7_states_for_the_unit(
             ),
         )
     )
-    block = {**_block(_offering(*_UNIT_ALTERNATIVES)), CURRENCY_OPTIONS_KEY: [_HELD_EUROS]}
+    block = _block(_offering(*_UNIT_ALTERNATIVES))
+    held = held_currency_map({_DATASET: [_HELD_EUROS]})
 
     async with serving_apis(apis):
         result = await resubmit_unit(
             search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+            currencies=held,
             reading=None,
             block=block,
             unit=unit,

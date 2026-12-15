@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from harness.cards.units.offer import served_unit, unit_offer, unit_phrase, unit_words, whole_units
 from harness.plan.search.answer import spec_block_view
-from harness.plan.search.envelope import CURRENCY_OPTIONS_KEY
+from harness.plan.search.dataset_definition import HeldCurrencies, held_currency_map
 from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 
 from ...support.cards.v2_units import constant_usd, v2_block
@@ -105,10 +105,14 @@ def _held(
     }
 
 
-def _holding(*items: dict[str, Any]) -> dict[str, Any]:
-    """`v2_block`, listing constant 2015 US dollars on its unit axis, holding `items` as
-    the currencies dfo-apis converts its dataset to."""
-    return {**v2_block(constant_usd(2015)), CURRENCY_OPTIONS_KEY: list(items)}
+def _holding(
+    *items: dict[str, Any], spec_id: str = "spec_a"
+) -> tuple[dict[str, Any], HeldCurrencies]:
+    """`v2_block` of the dataset `spec_id`, listing constant 2015 US dollars on its unit
+    axis, and the conversation's held map holding `items` as the currencies dfo-apis
+    converts that dataset to."""
+    block = {**v2_block(constant_usd(2015)), "spec_id": spec_id}
+    return block, held_currency_map({spec_id: list(items)})
 
 
 def test_a_v2_part_offers_the_currencies_its_block_holds_over_its_unit_axis() -> None:
@@ -117,13 +121,13 @@ def test_a_v2_part_offers_the_currencies_its_block_holds_over_its_unit_axis() ->
     offered at constant prices alone, US dollars then each role's currency as presets,
     and the start on the base year US dollars complete an unnamed one to. The unit axis,
     listing constant 2015 US dollars alone, is not read."""
-    block = _holding(
+    block, held = _holding(
         _held("EUR", "euros", roles=("provider",), current=False),
         _held("USD", "US dollars", years=(1990, 2023), base_year=2021),
         _held("KES", "Kenyan shillings", roles=("recipient",)),
     )
 
-    offer = unit_offer([block])
+    offer = unit_offer([block], currencies=held)
 
     both = [UnitPrices.CURRENT, UnitPrices.CONSTANT]
     assert offer == UnitOffer(
@@ -154,18 +158,21 @@ def test_a_v2_part_offers_the_currencies_its_block_holds_over_its_unit_axis() ->
 @pytest.mark.parametrize(
     ("other", "shared"),
     [
-        (_holding(_held("USD", "US dollars", years=(2010, 2020))), (2010, 2020)),
-        (_holding(), None),
-        (v2_block(constant_usd(2015)), (2015, 2015)),
+        (_holding(_held("USD", "US dollars", years=(2010, 2020)), spec_id="spec_b"), (2010, 2020)),
+        (_holding(spec_id="spec_b"), None),
+        (({**v2_block(constant_usd(2015)), "spec_id": "spec_b"}, {}), (2015, 2015)),
     ],
     ids=["held-narrower", "held-none", "unit-axis"],
 )
 def test_parts_holding_currencies_offer_what_every_part_serves(
-    other: dict[str, Any], shared: tuple[int, int] | None
+    other: tuple[dict[str, Any], HeldCurrencies], shared: tuple[int, int] | None
 ) -> None:
-    """Held currencies intersect across parts as any others do; a part whose block holds
-    an empty list converts to nothing, so the parts share no offer."""
-    offer = unit_offer([_holding(_held("USD", "US dollars")), other])
+    """Held currencies intersect across parts as any others do; a dataset whose held list
+    is empty converts to nothing, so the parts share no offer, and one with none held
+    offers its unit axis."""
+    first, held = _holding(_held("USD", "US dollars"))
+    second, theirs = other
+    offer = unit_offer([first, second], currencies={**held, **theirs})
 
     if shared is None:
         assert offer is None

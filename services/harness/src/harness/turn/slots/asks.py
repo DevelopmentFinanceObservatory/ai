@@ -15,7 +15,12 @@ from harness.plan.model.asks import AskBreakdown
 from harness.plan.state.slot import SessionState
 from harness.settings import StudioHistory
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
-from harness.turn.slots.units import definitions_on_record, open_parts, prices_forms
+from harness.turn.slots.units import (
+    definitions_on_record,
+    held_currency_offers,
+    open_parts,
+    prices_forms,
+)
 from harness.wire.units import UnitOffer
 
 
@@ -192,6 +197,7 @@ def unit_asks(questions: Sequence[AskQuestion], state: SessionState) -> list[Uni
     """
     forms = prices_forms(state)
     specs = ORCHESTRATOR_SPECS_SLOT.read(state)
+    currencies = held_currency_offers(state)
     definitions = definitions_on_record(state)
     measures = {
         part: part_key(part, block=specs[part], definition_of=definitions)
@@ -217,7 +223,7 @@ def unit_asks(questions: Sequence[AskQuestion], state: SessionState) -> list[Uni
                 and measures.get(other) == key
             ),
         )
-        offer = unit_offer([specs[p] for p in parts], prefer=question.prices)
+        offer = unit_offer([specs[p] for p in parts], currencies=currencies, prefer=question.prices)
         asks.append(UnitAsk(parts, offer) if offer is not None else None)
     return asks
 

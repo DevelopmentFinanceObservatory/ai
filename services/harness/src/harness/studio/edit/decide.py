@@ -1145,7 +1145,8 @@ def revised_card(
     if card.roles is not None or held is None:
         card = encoded(card, block, intent=intent, cut=cut, component=component)
     fact_summary = component.get("fact_summary")
-    if not kept_card(card, block, fact_summary=fact_summary):
+    currencies = conversation.held_currencies()
+    if not kept_card(card, block, fact_summary=fact_summary, currencies=currencies):
         return _RevisedOffers(card=None, changes=None)
     changes = card_changes(card, block, fact_summary=fact_summary, places=places)
     return _RevisedOffers(card=card.as_json(), changes=changes)

@@ -5,10 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, NamedTuple
 
-from harness.cards.units.offer import constant_unit, converts_both_bases, served_unit
+from harness.cards.units.offer import (
+    constant_unit,
+    converts_both_bases,
+    held_currencies,
+    served_unit,
+)
 from harness.pipeline.evidence.units import read_unit_dcid
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.search.alternatives import answered_part
+from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
 from harness.wire.units import UnitChoice, UnitPrices
 
 type PricesForm = Literal["unit", "options", "closed"]
@@ -24,7 +30,7 @@ def _bases_listed(block: Mapping[str, Any]) -> bool:
     return isinstance(routes, Sequence) and not isinstance(routes, str)
 
 
-def _lists_both_bases(block: Mapping[str, Any]) -> bool:
+def _lists_both_bases(block: Mapping[str, Any], currencies: HeldCurrencies) -> bool:
     """True when `block` serves its series in current and in constant prices: a `/v2`
     part lists units in both on its unit axis (`converts_both_bases`); a resolve block's
     `resolved.price_bases` lists a current and a constant route.
@@ -33,7 +39,7 @@ def _lists_both_bases(block: Mapping[str, Any]) -> bool:
     (not money) both read as False, so prices are offered only on a listed route.
     """
     if answered_part(block) is not None:
-        return converts_both_bases(block)
+        return converts_both_bases(block, currencies=currencies)
     routes = (block.get("resolved") or {}).get("price_bases")
     if not isinstance(routes, Sequence) or isinstance(routes, str):
         return False
@@ -41,22 +47,24 @@ def _lists_both_bases(block: Mapping[str, Any]) -> bool:
     return {"current", "constant"} <= bases
 
 
-def _converts_both_bases(block: Mapping[str, Any]) -> bool:
+def _converts_both_bases(block: Mapping[str, Any], currencies: HeldCurrencies) -> bool:
     """True when some currency `block` converts into serves current years and constant
-    years with a base-year range: on a `/v2` part's unit axis (`converts_both_bases`),
-    else on `resolved.unit_conversion`."""
-    if answered_part(block) is not None:
-        return converts_both_bases(block)
+    years with a base-year range: as route 7's currencies `currencies` holds for its
+    dataset state it, else on a `/v2` part's unit axis (`converts_both_bases`), else on
+    `resolved.unit_conversion`, read for a version 1 reading with no import link that
+    holds route 7's currencies."""
+    if answered_part(block) is not None or held_currencies(block, currencies) is not None:
+        return converts_both_bases(block, currencies=currencies)
     resolved = block.get("resolved") or {}
     conversion = resolved.get("unit_conversion")
-    currencies = conversion.get("currencies") if isinstance(conversion, Mapping) else None
+    listed = conversion.get("currencies") if isinstance(conversion, Mapping) else None
     return any(
         isinstance(currency, Mapping)
         and currency.get("current_years") is not None
         and currency.get("constant_years") is not None
         and currency.get("base_year_min") is not None
         and currency.get("base_year_max") is not None
-        for currency in currencies or ()
+        for currency in listed or ()
     )
 
 
@@ -118,8 +126,11 @@ def prices_form(
     *,
     window: Mapping[str, Any] | None,
     other_prices: Sequence[Mapping[str, Any]],
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> PricesForm:
     """How a `definite` part's prices question is asked: "unit", "options" or "closed".
+    `currencies` is the conversation's held map of route 7's currencies by dataset
+    (`harness.cards.units.offer.held_currencies`).
 
     Prices are open when the part's `window` (`harness.pipeline.contracts.settled_window`)
     spans more than one year, its spec block's unit is money in current
@@ -144,9 +155,9 @@ def prices_form(
     """
     if not _prices_open(block, window):
         return "closed"
-    if not _lists_both_bases(block):
+    if not _lists_both_bases(block, currencies):
         return "closed"
-    if _converts_both_bases(block):
+    if _converts_both_bases(block, currencies):
         return "unit"
     if any(offer.get("spec_id") for offer in other_prices):
         return "options"
@@ -176,6 +187,7 @@ def price_default(
     *,
     window: Mapping[str, Any] | None,
     other_prices: Sequence[Mapping[str, Any]],
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> PriceDefault | NoPriceDefault:
     """The unit the parts `blocks`, which must share one unit, are read in when
     the user left their prices open, DFO's house basis for figures read over
@@ -188,9 +200,10 @@ def price_default(
     out, since a choice the user made replaces the default.
 
     - "unit" form: constant prices in the currency the parts are served in
-      (`harness.cards.units.offer.served_unit`), at the first part's
-      `unit_conversion.default_base_year` clamped into the base years every
-      part serves (`harness.cards.units.offer.constant_unit`), read by `unit_request`.
+      (`harness.cards.units.offer.served_unit`), at the base year the first part
+      completes an unnamed one to, clamped into the base years every part serves
+      (`harness.cards.units.offer.constant_unit`, with `currencies`, the held map),
+      read by `unit_request`.
     - "options" form, for one part: the first reading of `other_prices` whose
       unit id (`harness.pipeline.evidence.units.read_unit_dcid` on its identity's unit
       facet) names constant prices, at that base year, read as that `sibling`.
@@ -205,15 +218,20 @@ def price_default(
         if not _bases_listed(block):
             return NoPriceDefault("bases_not_listed")
     offered = other_prices if len(blocks) == 1 else ()
-    forms = [prices_form(block, window=window, other_prices=offered) for block in blocks]
+    forms = [
+        prices_form(block, window=window, other_prices=offered, currencies=currencies)
+        for block in blocks
+    ]
     if not forms or "closed" in forms:
         return NoPriceDefault("constant_not_served")
     if forms == ["options"]:
         return _sibling_default(blocks[0], other_prices)
     served = [served_unit(block) for block in blocks]
-    currencies = {unit.currency for unit in served if unit is not None}
-    shared = None not in served and len(currencies) == 1
-    unit = constant_unit(blocks, currency=currencies.pop()) if shared else None
+    served_in = {unit.currency for unit in served if unit is not None}
+    shared = None not in served and len(served_in) == 1
+    unit = (
+        constant_unit(blocks, currency=served_in.pop(), currencies=currencies) if shared else None
+    )
     if unit is None:
         return NoPriceDefault("no_shared_unit")
     return PriceDefault(unit, "unit_request")
@@ -252,6 +270,7 @@ def open_prices(
     *,
     window: Mapping[str, Any] | None,
     other_prices: Sequence[Mapping[str, Any]],
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> list[dict[str, str]]:
     """The options of the prices choice a `definite` part leaves open, empty when its prices are closed (`prices_form`).
 
@@ -259,7 +278,8 @@ def open_prices(
     the part's `other_prices` follows with its spec_id, or constant prices
     with none when search offers no other prices.
     """
-    if prices_form(block, window=window, other_prices=other_prices) == "closed":
+    form = prices_form(block, window=window, other_prices=other_prices, currencies=currencies)
+    if form == "closed":
         return []
     others = [dict(offer) for offer in other_prices] or [{"label": CONSTANT_PRICES}]
     return [{"label": CURRENT_PRICES}, *others]

@@ -71,6 +71,7 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import PRICE_AXIS, block_picks, offers, paired, store_search
 from harness.turn.slots.units import (
     count_block,
+    held_currency_offers,
     record_imported_definitions,
     record_unit_read,
     record_unit_served,
@@ -609,6 +610,7 @@ async def reread_in_unit(
         block=block,
         unit=unit.model_dump(mode="json", exclude_none=True),
         label=label,
+        currencies=held_currency_offers(state),
     )
     if isinstance(result, UnitRefused):
         return result
@@ -742,6 +744,7 @@ def _prices_picked(
     (`harness.cards.units.offer.priced_unit`). A pick whose unit cannot be read is
     left out, so it decides nothing."""
     specs = ORCHESTRATOR_SPECS_SLOT.read(state)
+    currencies = held_currency_offers(state)
     picked: list[tuple[list[str], UnitChoice]] = []
     for index, (question, priced) in enumerate(
         zip(questions, priced_options(questions, state), strict=True)
@@ -752,7 +755,9 @@ def _prices_picked(
         if place is None or offer is None or not block:
             continue
         reading = question.options[place].spec_id
-        unit = priced_unit(block, offer.prices, spec_id=reading, block_of=specs.get)
+        unit = priced_unit(
+            block, offer.prices, spec_id=reading, block_of=specs.get, currencies=currencies
+        )
         if unit is not None:
             picked.append(
                 ([offer.part, *([reading] if reading not in (None, offer.part) else [])], unit)
@@ -773,6 +778,7 @@ def _prices_left(
     the agent acts on the user's words; nor does one whose first option is
     not a prices option or whose unit cannot be read."""
     specs = ORCHESTRATOR_SPECS_SLOT.read(state)
+    currencies = held_currency_offers(state)
     left: list[tuple[list[str], UnitChoice]] = []
     for index, (question, priced) in enumerate(
         zip(questions, priced_options(questions, state), strict=True)
@@ -785,7 +791,11 @@ def _prices_left(
         block = specs.get(offer.part)
         reading = question.options[place].spec_id
         unit = (
-            priced_unit(block, offer.prices, spec_id=reading, block_of=specs.get) if block else None
+            priced_unit(
+                block, offer.prices, spec_id=reading, block_of=specs.get, currencies=currencies
+            )
+            if block
+            else None
         )
         if unit is not None:
             left.append(

@@ -50,6 +50,11 @@ from harness.cards.units.price_decisions import (
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import SpecUse
 from harness.plan.model.decisions import PlanStatus
+from harness.plan.search.dataset_definition import (
+    HeldCurrencies,
+    held_currency_map,
+    with_imports,
+)
 from harness.settings import DIGEST_HISTORY, HistorySettings
 from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.approval import ApprovalRecord
@@ -911,6 +916,8 @@ class ConversationState:
             record["unit_defaults"] = dict(self.turn.unit_defaults)
         if self.turn.imported:
             record["imported"] = dict(self.turn.imported)
+        if self.turn.currencies:
+            record["currencies"] = dict(self.turn.currencies)
         if new_question:
             record["ended_by"] = NEW_QUESTION
             record["new_question"] = new_question
@@ -1125,7 +1132,9 @@ class ConversationState:
         turns' lasting decisions on prices and `unit_defaults` the links of
         each series a fetch or a card change served by default
         (`earlier_decisions`), and `imported` the link of each version 1 dataset
-        those turns imported (`earlier_imports`), each left out when empty.
+        those turns imported (`earlier_imports`), and `currencies` route 7's currencies
+        of each dataset those turns read them for (`earlier_currencies`), each left out
+        when empty.
         `prices_before_decisions` is `True` in a conversation holding a turn
         recorded before then (`prices_before_decisions`), left out otherwise.
         `skills`, present when any is stored, holds the description of each
@@ -1135,7 +1144,8 @@ class ConversationState:
         decisions, defaults = self.earlier_decisions()
         before = self.prices_before_decisions()
         imported = self.earlier_imports()
-        if not readings and not decisions and not defaults and not before and not imported:
+        currencies = self.earlier_currencies()
+        if not (readings or decisions or defaults or before or imported or currencies):
             return None
         kept = newest_per_spec_id(readings)
         named = {skill for reading in kept for skill in reading.skills}
@@ -1149,6 +1159,7 @@ class ConversationState:
             **({"price_decisions": decisions} if decisions else {}),
             **({"unit_defaults": defaults} if defaults else {}),
             **({"imported": imported} if imported else {}),
+            **({"currencies": currencies} if currencies else {}),
             **({PRICES_BEFORE_DECISIONS: True} if before else {}),
         }
         if skills := {s: d for s, d in described.items() if s in named}:
@@ -1184,6 +1195,26 @@ class ConversationState:
                     {str(k): dict(v) for k, v in held.items() if isinstance(v, Mapping)}
                 )
         return imported
+
+    def earlier_currencies(self) -> dict[str, list[dict[str, Any]]]:
+        """Route 7's currencies of each dataset the earlier turns read them for, by
+        dataset id (`TurnDraft.currencies`), the newest turn's deciding."""
+        currencies: dict[str, list[dict[str, Any]]] = {}
+        for turn in self.turns:
+            held = turn.get("currencies")
+            if isinstance(held, Mapping):
+                currencies.update({str(k): list(v) for k, v in held.items() if isinstance(v, list)})
+        return currencies
+
+    def held_currencies(self) -> HeldCurrencies:
+        """Route 7's currencies of each dataset the conversation read them for, the
+        earlier turns' and the open turn's (`earlier_currencies`, `turn.currencies`), as
+        `harness.turn.slots.units.held_currency_offers` reads them in a turn: each import
+        link's version 1 spec_id holds its import's."""
+        return with_imports(
+            held_currency_map({**self.earlier_currencies(), **self.turn.currencies}),
+            {**self.earlier_imports(), **self.turn.imported},
+        )
 
     def prices_before_decisions(self) -> bool:
         """Whether the conversation holds a turn record with no

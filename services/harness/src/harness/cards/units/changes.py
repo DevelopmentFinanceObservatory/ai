@@ -21,6 +21,7 @@ from harness.cards.units.card import (
 )
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
 from harness.cards.units.place_options import peers_listable
+from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
 from harness.wire.units import (
     CardChanges,
     PlaceOption,
@@ -31,15 +32,21 @@ from harness.wire.units import (
 )
 
 
-def card_unit_change(card: UnitCard, block: Mapping[str, Any] | None) -> UnitChange | None:
+def card_unit_change(
+    card: UnitCard,
+    block: Mapping[str, Any] | None,
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
+) -> UnitChange | None:
     """The `unit_change` of a card reading `card`'s spec, whose Search block is
-    `block`: the units the block converts into, starting on the one it is
+    `block`: the units the block converts into (`unit_offer` over `currencies`, the
+    conversation's held route 7 currencies by dataset), starting on the one it is
     served in; `None` when it converts into none or its served unit lies
     outside them, and for a card on a sum (`UnitCard.total`), whose unit
     change would redraw the card on the retrieval and not on its sum."""
     if block is None or card.total is not None:
         return None
-    offer = unit_offer([block])
+    offer = unit_offer([block], currencies=currencies)
     served = served_unit(block)
     if offer is None or served is None or offered_unit_refusal(offer, served) is not None:
         return None
@@ -47,7 +54,11 @@ def card_unit_change(card: UnitCard, block: Mapping[str, Any] | None) -> UnitCha
 
 
 def stored_unit_change(
-    entry: Mapping[str, Any], turn_specs: Mapping[str, Any], turns: list[dict[str, Any]]
+    entry: Mapping[str, Any],
+    turn_specs: Mapping[str, Any],
+    turns: list[dict[str, Any]],
+    *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> UnitChange | None:
     """The `unit_change` of the card whose stored entry is `entry`: its
     `UnitCard` with the Search block a turn kept for its spec, read as
@@ -56,7 +67,8 @@ def stored_unit_change(
     card = UnitCard.from_json(entry.get(CARD_UNIT_KEY))
     if card is None:
         return None
-    return card_unit_change(card, stored_block(turn_specs, turns, card.spec_id))
+    block = stored_block(turn_specs, turns, card.spec_id)
+    return card_unit_change(card, block, currencies=currencies)
 
 
 def card_changes(
@@ -97,7 +109,11 @@ def card_changes(
 
 
 def kept_card(
-    card: UnitCard, block: Mapping[str, Any] | None, *, fact_summary: Mapping[str, Any] | None
+    card: UnitCard,
+    block: Mapping[str, Any] | None,
+    *,
+    fact_summary: Mapping[str, Any] | None,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> bool:
     """Whether a written card's entry keeps `card`: when the card converts
     its unit, offers years or places with Search's places door on, or is cut
@@ -107,7 +123,7 @@ def kept_card(
     keeps what it offers once Places answers again."""
     return (
         card.cut
-        or card_unit_change(card, block) is not None
+        or card_unit_change(card, block, currencies=currencies) is not None
         or card_changes(card, block, fact_summary=fact_summary, places=True) is not None
     )
 

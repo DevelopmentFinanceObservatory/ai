@@ -3,7 +3,9 @@ the `/v2` contract copy data-mcp's tests hold takes."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -13,6 +15,7 @@ import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from harness.plan.search.dataset_definition import (
+    CURRENCY_OFFER_UNREAD,
     PartRecords,
     read_dataset_definition,
     read_part_records,
@@ -39,6 +42,14 @@ _BODY: dict[str, Any] = {
     "sentence": "Official development assistance from the United Kingdom.",
     "definition": _DEFINITION,
     "latest_version": None,
+}
+
+
+# Route 7's `role=currency` item for euros, current prices alone.
+_EUROS: dict[str, Any] = {
+    "id": "EUR",
+    "label": "euros",
+    "current": {"coverage": {"from": 2010, "to": 2022}, "active": True},
 }
 
 
@@ -132,3 +143,48 @@ async def test_a_held_definition_is_not_read_again_and_its_currencies_are(
 
     assert records == PartRecords(definitions={_V2_ID: _DEFINITION}, currencies={_V2_ID: ()})
     assert [(r.method, r.url.path) for r in requests] == [("GET", f"/v2/datasets/{_V2_ID}/options")]
+
+
+async def test_route_6_and_7_reads_run_at_once_and_a_failed_route_7_read_leaves_no_offer(
+    served: Callable[..., list[httpx2.Request]], caplog: pytest.LogCaptureFixture
+) -> None:
+    """`read_part_records` has every route 6 and route 7 read of every dataset in flight
+    at once: no answer comes before all four are asked. A route 7 read refused 503
+    leaves that dataset with no currencies, logged under `CURRENCY_OFFER_UNREAD`, and the
+    rest of the read goes on."""
+    other = "spec_" + "3" * 32
+    arrived: list[str] = []
+    everyone = asyncio.Event()
+
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        arrived.append(request.url.path)
+        if len(arrived) == 4:
+            everyone.set()
+        await asyncio.wait_for(everyone.wait(), timeout=5)
+        if request.url.path == f"/v2/datasets/{other}/options":
+            return httpx2.Response(
+                503,
+                json={"code": "service_unavailable", "action": "stop", "detail": "down"},
+                headers={"content-type": "application/problem+json"},
+            )
+        if request.url.path.endswith("/options"):
+            return httpx2.Response(200, json={"items": [_EUROS]})
+        dataset = request.url.path.rsplit("/", 1)[-1]
+        return httpx2.Response(200, json={**_BODY, "id": dataset})
+
+    served(answer)
+    parts = [
+        {"status": "definite", "dataset": {"id": _V2_ID}},
+        {"status": "definite", "dataset": {"id": other}},
+    ]
+
+    with caplog.at_level(logging.WARNING):
+        records = await read_part_records(parts)
+
+    assert sorted(arrived) == sorted(
+        f"/v2/datasets/{one}{tail}" for one in (_V2_ID, other) for tail in ("", "/options")
+    )
+    assert set(records.definitions) == {_V2_ID, other}
+    assert list(records.currencies) == [_V2_ID]
+    unread = [r for r in caplog.records if getattr(r, "code", None) == CURRENCY_OFFER_UNREAD]
+    assert [getattr(r, "dataset_id", None) for r in unread] == [other]

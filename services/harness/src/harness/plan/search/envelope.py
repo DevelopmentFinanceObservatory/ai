@@ -61,12 +61,6 @@ ANSWER_ENTRY_KEY = "_answer_entry"
 """The block key `harness.plan.search.answer.spec_block_view` keeps the `/v2` part or
 candidate under, whole."""
 
-CURRENCY_OPTIONS_KEY = "_currency_options"
-"""The block key a definite `/v2` part's block keeps the currencies dfo-apis converts its
-dataset to under, route 7's `role=currency` items as JSON
-(`harness.pipeline.answer_digest.answer_digest`), so every reader of the block, a card
-drawn from it in a later turn among them, reads them with no call."""
-
 # The `coverage.kind` under which `search` reports a real series window.
 EXACT_COVERAGE = "exact"
 

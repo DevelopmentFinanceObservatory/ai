@@ -1,19 +1,21 @@
 """The units a question or a card offers for money DFO converts, read off Search's spec blocks.
 
-A block keeping a definite `/v2` part (`harness.plan.search.alternatives.answered_part`)
-holds the currencies dfo-apis converts its dataset to, route 7's `role=currency` items
-(`harness.plan.search.envelope.CURRENCY_OPTIONS_KEY`): each currency's code and noun,
-the roles whose one place has it as national currency, and its conversion at current
-and at constant prices, with the base-year range and the base year an unnamed one
-completes to, each with the ready route 5 edit stating it (`held_edit`). A block
-keeping a `/v2` part that holds none, as a series' block a unit edit described,
-states what its dataset converts into on the part's unit alternatives
-(`harness.plan.search.alternatives.unit_alternatives`): the unit it is served in, marked
-active, and each other unit with the ready route 5 edit storing the dataset in it, each
-stating its unit and the currency's noun on `params.unit`. A
+The currencies dfo-apis converts a dataset to, route 7's `role=currency` items, are held
+once per dataset in the conversation's state
+(`harness.turn.slots.units.held_currency_offers`), never on a block, and each reader
+here takes that map (`HeldCurrencies`) beside the blocks: each currency's code and
+noun, the roles whose one place has it as national currency, and its conversion at
+current and at constant prices, with the base-year range and the base year an unnamed
+one completes to, each with the ready route 5 edit stating it (`held_edit`). A block
+whose dataset has none held, as a `/v2` part whose route 7 read failed or a series'
+block a unit edit described, states what its dataset converts into on the part's unit
+alternatives (`harness.plan.search.alternatives.unit_alternatives`): the unit it is
+served in, marked active, and each other unit with the ready route 5 edit storing the
+dataset in it, each stating its unit and the currency's noun on `params.unit`. A
 currency serves the prices those units list, and constant prices over the base years
 they list, first to last. A resolve block, a version 1 reading a stored conversation
-kept, states it on `resolved.unit_conversion`:
+kept, states it on `resolved.unit_conversion`, read only where no import link of the
+dataset holds route 7's currencies:
 each currency with the years it serves in current and in constant prices,
 the base-year range of its constant prices, the base year an unnamed one
 completes to (`default_base_year`) and the national currency of each role's
@@ -32,8 +34,12 @@ from pydantic import ValidationError
 
 from harness.pipeline.evidence.units import read_unit_dcid
 from harness.plan.search.alternatives import answered_part, unit_alternatives
-from harness.plan.search.dataset_definition import ConversionPrices, CurrencyOption
-from harness.plan.search.envelope import CURRENCY_OPTIONS_KEY
+from harness.plan.search.dataset_definition import (
+    NO_HELD_CURRENCIES,
+    ConversionPrices,
+    CurrencyOption,
+    HeldCurrencies,
+)
 from harness.plan.search.groups import mapping
 from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 
@@ -125,22 +131,14 @@ def _part_currencies(block: Mapping[str, Any], part: Mapping[str, Any]) -> dict[
     return offered
 
 
-def held_currencies(block: Mapping[str, Any]) -> dict[str, CurrencyOption] | None:
-    """The currencies dfo-apis converts the dataset of `block` to, as its block holds them
-    (`CURRENCY_OPTIONS_KEY`), by code in route 7's order; `None` when it holds none. An
-    item that does not read as a `CurrencyOption` is left out and logged."""
-    items = block.get(CURRENCY_OPTIONS_KEY)
-    if not isinstance(items, list):
-        return None
-    held: dict[str, CurrencyOption] = {}
-    for item in items:
-        try:
-            option = CurrencyOption.model_validate(item)
-        except ValidationError as error:
-            logger.warning("held currency %r left out: %s", item, error)
-            continue
-        held[option.id] = option
-    return held
+def held_currencies(
+    block: Mapping[str, Any], currencies: HeldCurrencies
+) -> Mapping[str, CurrencyOption] | None:
+    """The currencies dfo-apis converts the dataset of `block` to, as `currencies`, the
+    conversation's held map, holds them under the block's spec_id, by code in route 7's
+    order; `None` when it holds none."""
+    spec_id = block.get("spec_id")
+    return currencies.get(spec_id) if isinstance(spec_id, str) else None
 
 
 def _offered(prices: ConversionPrices | None) -> bool:
@@ -150,7 +148,7 @@ def _offered(prices: ConversionPrices | None) -> bool:
 
 
 def _held_currencies(held: Mapping[str, CurrencyOption]) -> dict[str, UnitCurrency]:
-    """`held`, a block's currencies (`held_currencies`), as the offer lists them: each
+    """`held`, a dataset's currencies (`held_currencies`), as the offer lists them: each
     named by its noun, with the price bases it offers (`_offered`), and constant prices
     over their base-year range, which they count only with."""
     offered: dict[str, UnitCurrency] = {}
@@ -176,14 +174,16 @@ def _held_currencies(held: Mapping[str, CurrencyOption]) -> dict[str, UnitCurren
     return offered
 
 
-def held_edit(block: Mapping[str, Any], unit: UnitChoice) -> dict[str, Any] | None:
+def held_edit(
+    block: Mapping[str, Any], unit: UnitChoice, *, currencies: HeldCurrencies
+) -> dict[str, Any] | None:
     """The ready route 5 edit storing the dataset of `block` in `unit`, as the currencies
-    its block holds state it (`held_currencies`): its currency's edit at current prices,
+    `currencies` holds for it state it (`held_currencies`): its currency's edit at current prices,
     or at constant prices at the base year an unnamed one completes to. `None` for
     another base year, which route 7 lists on demand
     (`harness.plan.search.dataset_definition.read_base_year_edit`), and where the block
     holds no edit in `unit`."""
-    option = (held_currencies(block) or {}).get(unit.currency)
+    option = (held_currencies(block, currencies) or {}).get(unit.currency)
     if option is None:
         return None
     if unit.prices is UnitPrices.CURRENT:
@@ -195,29 +195,31 @@ def held_edit(block: Mapping[str, Any], unit: UnitChoice) -> dict[str, Any] | No
     return dict(prices.edit) if prices is not None and prices.edit is not None else None
 
 
-def _default_base_year(block: Mapping[str, Any], currency: str) -> int | None:
+def _default_base_year(
+    block: Mapping[str, Any], currency: str, currencies: HeldCurrencies
+) -> int | None:
     """The base year a constant-price request for `block`'s dataset in `currency` that
     names none completes to: the held currency's (`held_currencies`), else the
     `default_base_year` of its `resolved.unit_conversion`."""
-    if (held := held_currencies(block)) is not None:
+    if (held := held_currencies(block, currencies)) is not None:
         constant = held[currency].constant if currency in held else None
         return constant.base_year if constant is not None else None
     default = _conversion(block).get("default_base_year")
     return default if isinstance(default, int) else None
 
 
-def _role_currencies(block: Mapping[str, Any]) -> list[str]:
+def _role_currencies(block: Mapping[str, Any], currencies: HeldCurrencies) -> list[str]:
     """The currencies that are the national currency of one of `block`'s roles' places:
     the held currencies naming a role (`held_currencies`), in route 7's order, else
     the `role_currencies` of its `resolved.unit_conversion`."""
-    if (held := held_currencies(block)) is not None:
+    if (held := held_currencies(block, currencies)) is not None:
         return [code for code, option in held.items() if option.roles]
     return [str(code) for code in (_conversion(block).get("role_currencies") or {}).values()]
 
 
-def _currencies(block: Mapping[str, Any]) -> dict[str, UnitCurrency]:
+def _currencies(block: Mapping[str, Any], currencies: HeldCurrencies) -> dict[str, UnitCurrency]:
     """The currencies `block` converts into, by code, each with the bases it serves:
-    the currencies its block holds (`held_currencies`); else, for a block keeping a
+    the currencies `currencies` holds for its dataset (`held_currencies`); else, for a block keeping a
     `/v2` part, the units its unit alternatives list (`_part_currencies`); else its
     `resolved.unit_conversion`.
 
@@ -225,10 +227,13 @@ def _currencies(block: Mapping[str, Any]) -> dict[str, UnitCurrency]:
     entry does not make a `UnitCurrency` (an inverted or non-integer range)
     is left out and logged, so a Search defect narrows the offer.
     """
-    if (held := held_currencies(block)) is not None:
+    if (held := held_currencies(block, currencies)) is not None:
         return _held_currencies(held)
     if (part := answered_part(block)) is not None:
         return _part_currencies(block, part)
+    # A version 1 reading reaches `unit_conversion` only with no import link holding
+    # route 7's currencies: a stored reading dfo-apis refused to import, was not asked
+    # to import, or whose import's route 7 read failed.
     offered: dict[str, UnitCurrency] = {}
     for currency in _conversion(block).get("currencies") or ():
         if not isinstance(currency, Mapping) or not currency.get("code"):
@@ -255,10 +260,12 @@ def _currencies(block: Mapping[str, Any]) -> dict[str, UnitCurrency]:
     return offered
 
 
-def converts_both_bases(block: Mapping[str, Any]) -> bool:
-    """True when some currency `block` converts into (`_currencies`) serves current and
-    constant prices."""
-    return any(len(currency.prices) == 2 for currency in _currencies(block).values())
+def converts_both_bases(
+    block: Mapping[str, Any], *, currencies: HeldCurrencies = NO_HELD_CURRENCIES
+) -> bool:
+    """True when some currency `block` converts into (`_currencies`, `currencies` the
+    held map) serves current and constant prices."""
+    return any(len(currency.prices) == 2 for currency in _currencies(block, currencies).values())
 
 
 def _shared(first: UnitCurrency, other: UnitCurrency) -> UnitCurrency | None:
@@ -300,10 +307,12 @@ def _start(
 def unit_offer(
     blocks: Sequence[Mapping[str, Any]],
     *,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
     prefer: Literal["current", "constant"] | None = None,
 ) -> UnitOffer | None:
     """The units every one of `blocks` converts into, or `None` when they share no currency
-    serving both current and constant prices.
+    serving both current and constant prices. `currencies` is the conversation's held map
+    of route 7's currencies by dataset (`held_currencies`).
 
     A currency is offered when every block offers it, with the bases every
     block serves in it and the base years every block's range holds.
@@ -317,9 +326,9 @@ def unit_offer(
     """
     if not blocks:
         return None
-    shared = _currencies(blocks[0])
+    shared = _currencies(blocks[0], currencies)
     for block in blocks[1:]:
-        theirs = _currencies(block)
+        theirs = _currencies(block, currencies)
         shared = {
             code: kept
             for code, currency in shared.items()
@@ -327,7 +336,7 @@ def unit_offer(
         }
     if not any(len(currency.prices) == 2 for currency in shared.values()):
         return None
-    roles = [code for block in blocks for code in _role_currencies(block)]
+    roles = [code for block in blocks for code in _role_currencies(block, currencies)]
     presets = list(dict.fromkeys(c for c in (_FIRST_CURRENCY, *roles) if c in shared))
     start_code = presets[0] if presets else next(iter(shared))
     return UnitOffer(
@@ -336,13 +345,19 @@ def unit_offer(
         start=_start(
             shared[start_code],
             prefer=prefer,
-            base_year=_default_base_year(blocks[0], start_code),
+            base_year=_default_base_year(blocks[0], start_code, currencies),
         ),
     )
 
 
-def constant_unit(blocks: Sequence[Mapping[str, Any]], *, currency: str) -> UnitChoice | None:
-    """Constant prices in `currency` that every one of `blocks` serves, `None` when
+def constant_unit(
+    blocks: Sequence[Mapping[str, Any]],
+    *,
+    currency: str,
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
+) -> UnitChoice | None:
+    """Constant prices in `currency` that every one of `blocks` serves, as `currencies`,
+    the held map, and the blocks state them (`_currencies`), `None` when
     one serves no constant prices in it or their base-year ranges share no year.
 
     The base year is the one the first block completes an unnamed one to in
@@ -352,7 +367,7 @@ def constant_unit(blocks: Sequence[Mapping[str, Any]], *, currency: str) -> Unit
     """
     shared: UnitCurrency | None = None
     for block in blocks:
-        theirs = _currencies(block).get(currency)
+        theirs = _currencies(block, currencies).get(currency)
         if theirs is None:
             return None
         shared = theirs if shared is None else _shared(shared, theirs)
@@ -360,7 +375,11 @@ def constant_unit(blocks: Sequence[Mapping[str, Any]], *, currency: str) -> Unit
             return None
     if shared is None or UnitPrices.CONSTANT not in shared.prices:
         return None
-    return _start(shared, prefer="constant", base_year=_default_base_year(blocks[0], currency))
+    return _start(
+        shared,
+        prefer="constant",
+        base_year=_default_base_year(blocks[0], currency, currencies),
+    )
 
 
 def served_unit(block: Mapping[str, Any]) -> UnitChoice | None:
@@ -430,13 +449,15 @@ def priced_unit(
     *,
     spec_id: str | None,
     block_of: Callable[[str], Mapping[str, Any] | None],
+    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
 ) -> UnitChoice | None:
     """The unit an option offering `prices` on the part whose block is
     `block` names. An option naming a reading (`spec_id`) names the unit
     that reading is served in: its block's, read through `block_of`, else
     the unit of its definition among `block`'s `alternatives`. Any other
     names the part's own unit (`served_unit`) when it is in `prices`, else
-    `prices` in the part's currency as `block` converts it (`constant_unit`)
+    `prices` in the part's currency as `block` converts it (`constant_unit`, with
+    `currencies`, the held map)
     or as the first of its `alternatives` in that currency and those prices
     is served. `None` when none of these reads."""
     if spec_id is not None:
@@ -451,7 +472,7 @@ def priced_unit(
     if own.prices.value == prices:
         return own
     if prices == UnitPrices.CONSTANT.value and (
-        converted := constant_unit([block], currency=own.currency)
+        converted := constant_unit([block], currency=own.currency, currencies=currencies)
     ):
         return converted
     return next(
