@@ -408,7 +408,11 @@ async def _conversation(
     translation = _Translation(schemas, found, fetch_search)
     translate = build_translate(surface=translation)
     return _Conversation(
-        planner, planner_tools(translate=translate), fetch_search, translation, tools
+        planner,
+        planner_tools(translate=translate, surface=translation),
+        fetch_search,
+        translation,
+        tools,
     )
 
 
@@ -525,14 +529,19 @@ async def test_a_plan_retrieves_a_trend_part_in_the_unit_its_fetch_decided(
     own years, and so does an amendment of its years; the plan states no
     unit and still pins the part the planner chose."""
     conversation = await _conversation(part, fetches={part["spec_id"]: _TREND})
+    # The series the fetch read, as the turn holds it for the part.
+    (fetched,) = [
+        entry["spec_id"]
+        for entry in conversation.state[PRICE_SERIES_KEY][part["spec_id"]].values()
+        if entry
+    ]
     answer = await conversation.propose([_dataset(period=period), _totals()])
     if amended is not None:
         await conversation.propose([_dataset(period=amended)], amends_version=answer["version"])
 
-    (posted,) = conversation.fetch_search.posted
     retrieved = conversation.retrieved("us_oda")
-    expected = windowed_identity(posted["identity"], _window(amended or period))
-    assert (retrieved, conversation.identity(retrieved)) == expected
+    expected = {**conversation.identity(fetched), "window": _window(amended or period)}
+    assert conversation.identity(retrieved) == expected
     assert conversation.requirement("us_oda").unit is None
     assert conversation.stated_pin("us_oda") == part["spec_id"]
 

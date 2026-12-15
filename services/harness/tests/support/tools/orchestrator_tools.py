@@ -243,15 +243,17 @@ def _unit_ref(unit: Mapping[str, Any]) -> str:
 def us_total_part(
     dataset_id: str, *, unit_ref: str = "CurrencyUSD", provider: str = "country/USA"
 ) -> dict[str, Any]:
-    """The route 4 part describing `dataset_id` as `_US_TOTAL`'s series, its unit the node
-    `unit_ref` names and its provider `provider`."""
+    """The route 4 part describing `dataset_id` as `_US_TOTAL`'s series, one StatVar it
+    serves, its unit the node `unit_ref` names and its provider `provider`."""
     part = described_part(
         dataset_id, _US_TOTAL["resolved"]["rendered_sentence"], rows=14, years=(2010, 2023)
     )
-    label = "United States" if provider == "country/USA" else provider.removeprefix("country/")
+    part["members"] = {"count": 1, "exact": True, "served": 1}
+    # The provider's label is the one `_US_TOTAL`'s recorded entity states, its country code.
+    label = provider.removeprefix("country/")
     part["names"] = [
-        {"kind": "provider", "label": label, "node": provider, "role": "asked"},
-        {"kind": "unit", "label": unit_ref, "node": unit_ref, "role": "asked"},
+        {"about": "origin:", "kind": "provider", "label": label, "node": provider, "role": "asked"},
+        {"about": "unit:", "kind": "unit", "label": unit_ref, "node": unit_ref, "role": "asked"},
     ]
     return part
 

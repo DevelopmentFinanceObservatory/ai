@@ -60,7 +60,9 @@ from harness.pipeline.translation.discovery.pins import PartNotResolvedError, re
 from harness.plan.model.decisions import is_scope_choice, is_search_pin, pin_slot_moves
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.alternatives import answered_part
+from harness.plan.search.answer import block_source
+from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.state.plan_slots import (
     WINDOWED_PINS_SLOT,
     WindowedPin,
@@ -453,15 +455,24 @@ _DISCOVERED_FIELDS = (
 )
 
 
-def moved_source(source: SelectedSource, series_block: Mapping[str, Any]) -> SelectedSource:
-    """`source` moved to the series whose block is `series_block`: the series'
-    own source (`harness.plan.search.envelope.source_from_spec_block`), with only what
-    discovery added to `source` (`_DISCOVERED_FIELDS`) kept.
+async def moved_source(source: SelectedSource, series_block: Mapping[str, Any]) -> SelectedSource:
+    """`source` moved to the series whose block is `series_block`: the series' own
+    source (`harness.plan.search.answer.block_source`), with only what discovery added
+    to `source` (`_DISCOVERED_FIELDS`) kept. A block keeping a `/v2` part reads the
+    definition dfo-apis stores for its dataset as the series' identity
+    (`read_dataset_definition`), as discovery reads a `/v2` source; a resolve block
+    carries its own.
 
     Raises:
         ValueError: If `series_block` is not readable as a source.
     """
-    series = source_from_spec_block(series_block)
+    spec_id = series_block.get("spec_id")
+    definition = (
+        await read_dataset_definition(spec_id)
+        if isinstance(spec_id, str) and answered_part(series_block) is not None
+        else None
+    )
+    series = block_source(series_block, definition=definition)
     return series.model_copy(update={name: getattr(source, name) for name in _DISCOVERED_FIELDS})
 
 
@@ -1078,12 +1089,12 @@ async def _series_source(
     kept: Mapping[str, Any] | None = None
     if held is not None:
         with suppress(ValueError):
-            source = moved_source(read.source, held)
+            source = await moved_source(read.source, held)
     on_record = source is not None
     if source is None:
         try:
             resolved = resolved_spec(await edited_part(surface, edit))
-            source = moved_source(read.source, resolved)
+            source = await moved_source(read.source, resolved)
         except DefinitionNotResolvedError as exc:
             return _not_served(
                 read,

@@ -52,7 +52,6 @@ from itertools import chain
 from typing import Annotated, Any, NamedTuple, cast
 
 from common.reading.lists import joined
-from data_mcp.definitions.writes import IdentityUnusable
 from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
 from data_mcp.settings import settings as data_mcp_settings
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
@@ -256,7 +255,6 @@ from harness.plan.state.plan_slots import (
     load_refused_specs,
     minted_window_key,
     period_window,
-    windowed_pin,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources, include_block
@@ -2059,49 +2057,35 @@ def _window_pins(
             window = _open_window(requirement, whole_history=whole_history)
         else:
             window = period_window(requirement.period, include=include)
-        if recorded.identity.get("identity_version") == 2:
-            stated = dataset_window(window)
-            if recorded.identity.get("window") == stated:
-                pinning[requirement.id] = pin
-                retrieved[requirement.id] = pin
-                continue
-            held = minted.get(minted_window_key(pin, stated))
-            if held is None:
-                wanted.setdefault(
-                    minted_window_key(pin, stated),
-                    WindowWanted(spec_id=pin, requirement_id=requirement.id, window=stated),
-                )
-                continue
-            if held.windowed is None:
-                if requirement.period_end_open:
-                    raise _no_source_on_record(requirement.id, pin, cause=held.reason)
-                logger.debug(
-                    "pin not windowed, copy refused: requirement=%s pin=%s", requirement.id, pin
-                )
-                continue
-            pinning[requirement.id] = pin
-            retrieved[requirement.id] = held.windowed.spec_id
-            if held.windowed.spec_id not in shown:
-                minted_copies.setdefault(held.windowed.spec_id, held.windowed)
-            continue
-        if recorded.identity.get("requested_window") == window:
+        stated = dataset_window(window)
+        own = (
+            recorded.identity.get("window")
+            if recorded.identity.get("identity_version") == 2
+            else recorded.identity.get("requested_window")
+        )
+        if own == (stated if recorded.identity.get("identity_version") == 2 else window):
             pinning[requirement.id] = pin
             retrieved[requirement.id] = pin
             continue
-        try:
-            copy = windowed_pin(pin, recorded, window)
-        except IdentityUnusable as exc:
+        held = minted.get(minted_window_key(pin, stated))
+        if held is None:
+            wanted.setdefault(
+                minted_window_key(pin, stated),
+                WindowWanted(spec_id=pin, requirement_id=requirement.id, window=stated),
+            )
+            continue
+        if held.windowed is None:
             if requirement.period_end_open:
-                raise _no_source_on_record(requirement.id, pin, cause=str(exc)) from exc
+                raise _no_source_on_record(requirement.id, pin, cause=held.reason)
             logger.debug(
-                "pin not windowed, identity unusable: requirement=%s pin=%s", requirement.id, pin
+                "pin not windowed, copy refused: requirement=%s pin=%s", requirement.id, pin
             )
             continue
         pinning[requirement.id] = pin
-        retrieved[requirement.id] = copy.spec_id
+        retrieved[requirement.id] = held.windowed.spec_id
         # A copy that is a dataset on record is that dataset, not a copy.
-        if copy.spec_id not in shown:
-            minted_copies.setdefault(copy.spec_id, copy)
+        if held.windowed.spec_id not in shown:
+            minted_copies.setdefault(held.windowed.spec_id, held.windowed)
     if wanted:
         raise WindowsUnminted(tuple(wanted.values()))
     targets: dict[str, set[str]] = {}
