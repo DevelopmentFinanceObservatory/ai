@@ -104,10 +104,8 @@ def basis_line(
                 own_choices=own_choices,
             )
         else:
-            clauses = tuple(
-                clause
-                for choice in reading.held_choices
-                if (clause := _alternative_clause(choice.alternatives)) is not None
+            clauses = _alternative_clauses(
+                [choice.alternatives for choice in reading.held_choices], served
             )
         if reading.counted_as and not any(
             choice.axis == "measure_basis" for choice in reading.held_choices
@@ -117,9 +115,13 @@ def basis_line(
             parts.setdefault(clauses, []).append(
                 part_name(reading, specs.get(reading.spec_id or ""))
             )
-    scoped = {reading.spec_id for reading in used if reading.scope is not None}
+    scoped = {reading.spec_id for reading in used if reading.held_choices}
     for basis in aligned_bases(plans, read=scoped):
-        clauses = _scope_clauses(basis.scope, basis.served, own_choices=own_choices)
+        if basis.scope is not None:
+            clauses = _scope_clauses(basis.scope, basis.served, own_choices=own_choices)
+        else:
+            axes = basis.scope_options.axes if basis.scope_options is not None else ()
+            clauses = _alternative_clauses(axes, basis.served)
         if clauses:
             parts.setdefault(clauses, []).append(basis.name)
     if not parts:
@@ -459,6 +461,26 @@ def _asked_words(entry: ScopeEntry) -> str:
         if asked:
             return asked
     return entry.option_id.partition(":")[2].replace("_", " ")
+
+
+def _alternative_clauses(
+    axes: Sequence[AxisAlternatives], served: ServedScope | None
+) -> tuple[str, ...]:
+    """The basis line's clauses for a used `/v2` part's scope `axes`: one per axis that
+    names its active option (`_alternative_clause`). A composite frame's `served`
+    components state what its figures count (`ServedScope.composite_clause`) in place
+    of the axis that clause speaks for, or after the axes when the part lists none on
+    it."""
+    composite = served.composite_clause() if served is not None else None
+    clauses = [
+        composite[1]
+        if composite is not None and axis.axis == composite[0]
+        else _alternative_clause(axis)
+        for axis in axes
+    ]
+    if composite is not None and all(axis.axis != composite[0] for axis in axes):
+        clauses.append(composite[1])
+    return tuple(dict.fromkeys(clause for clause in clauses if clause is not None))
 
 
 def _alternative_clause(alternatives: AxisAlternatives) -> str | None:
