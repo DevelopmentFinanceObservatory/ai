@@ -111,20 +111,30 @@ def answer_groups(part: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
 
     Each group node a name's `member_of` states is one set, on the column its
     members fill (`name_column`). Its `ref` is that node, and its `label` is the
-    label of the part's name for that node, else the node. The part reads the set's
-    members, so it binds no `total`. A group read as the total its dataset
-    publishes, or one the graph holds no node for, has no member stating it, and is
-    no set here.
+    label of the part's name for that node, else the node. A name stating `total_of`
+    is the total the dataset publishes for the group that node names, which may be
+    the name's own node; it is the set's `total`, and it makes the set even where no
+    member names it. A group the graph holds no node for states no `total_of` and no
+    `member_of`, and is no set here.
     """
     names = [name for name in sequence(part.get("names")) if isinstance(name, Mapping)]
-    labels = {node: text(name.get("label")) for name in names if (node := text(name.get("node")))}
+    labels: dict[str, str | None] = {}
+    for name in sorted(names, key=lambda name: text(name.get("total_of")) is not None):
+        if node := text(name.get("node")):
+            labels[node] = text(name.get("label"))
     found: dict[tuple[str, str], ResolvedGroup] = {}
     for name in names:
-        node = text(name.get("member_of"))
+        total_of = text(name.get("total_of"))
+        node = total_of or text(name.get("member_of"))
         column = name_column(name, names)
-        if node is None or column is None or (column, node) in found:
+        if node is None or column is None:
             continue
-        found[column, node] = ResolvedGroup(role=column, label=labels.get(node) or node, ref=node)
+        group = found.get((column, node)) or ResolvedGroup(
+            role=column, label=labels.get(node) or node, ref=node
+        )
+        if total_of is not None:
+            group = group.model_copy(update={"total": text(name.get("node"))})
+        found[column, node] = group
     return tuple(found.values())
 
 

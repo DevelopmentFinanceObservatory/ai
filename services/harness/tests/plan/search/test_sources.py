@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from harness.pipeline.evidence.entities import named_members
 from harness.plan.model.requirements import Entity
+from harness.plan.search.answer import _entities
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     bound_refs,
@@ -27,6 +28,7 @@ from harness.plan.search.groups import (
     Containment,
     MembersAnswer,
     WholeSide,
+    answer_groups,
     block_wire_groups,
     members_reading,
     parties_outside,
@@ -1637,3 +1639,56 @@ def test_a_sources_whole_side_reads_its_identity_by_the_side_each_key_names(
     sides = (source_whole_side(found, "destination"), source_whole_side(found, "origin"))
 
     assert sides == (WholeSide(bound=("country/KEN",)), WholeSide(bound=()))
+
+
+def _provider(node: str, label: str, **stated: str) -> dict[str, str]:
+    return {"kind": "provider", "node": node, "label": label, "role": "asked", **stated}
+
+
+@pytest.mark.parametrize(
+    ("names", "groups", "served"),
+    [
+        pytest.param(
+            [_provider("DACAfrica", "Africa, total", total_of="africa", about="origin:")],
+            [("africa", "africa", "DACAfrica")],
+            [],
+            id="total-under-the-groups-node",
+        ),
+        pytest.param(
+            [
+                _provider("G7", "G7, total", total_of="G7", about="origin:"),
+                _provider("country/DEU", "Germany", member_of="G7"),
+            ],
+            [("G7", "G7, total", "G7")],
+            ["country/DEU"],
+            id="total-under-its-own-node",
+        ),
+        pytest.param(
+            [
+                _provider("DACAfrica", "Africa, total", total_of="africa", about="origin:"),
+                _provider("country/KEN", "Kenya", member_of="africa"),
+            ],
+            [("africa", "africa", "DACAfrica")],
+            ["country/KEN"],
+            id="total-and-members-make-one-group",
+        ),
+        pytest.param(
+            [_provider("country/KEN", "Kenya", member_of="africa", about="origin:")],
+            [("africa", "africa", None)],
+            ["country/KEN"],
+            id="no-total_of",
+        ),
+    ],
+)
+def test_a_name_stating_total_of_is_its_groups_total_and_no_served_party(
+    names: list[dict[str, str]],
+    groups: list[tuple[str, str, str | None]],
+    served: list[str],
+) -> None:
+    """A name stating `total_of` is the total its dataset publishes for the group
+    that node names: the group's `total`, made a group even with no member names, and
+    no party the part serves."""
+    part = {"names": names}
+
+    assert [(g.ref, g.label, g.total) for g in answer_groups(part)] == groups
+    assert [entity["ref"] for entity in _entities(part)] == served
