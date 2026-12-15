@@ -173,7 +173,7 @@ from harness.plan.model.text import (
     patched,
     serialised_chars,
 )
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.answer import block_source
 from harness.plan.search.groups import named_by_part
 from harness.plan.shapes.roles import (
     anchor_misses,
@@ -864,11 +864,11 @@ def repinned(
 
 def exact_codes(block: Mapping[str, Any] | None) -> frozenset[str]:
     """The publisher codes the dataset of the spec block `block` is exactly, none when it
-    cannot be read (`harness.plan.search.envelope.source_from_spec_block`)."""
+    cannot be read (`harness.plan.search.answer.block_source`, which reads a `/v2` part's code names)."""
     if block is None:
         return frozenset()
     try:
-        return frozenset(source_from_spec_block(block).exact_codes)
+        return frozenset(block_source(block).exact_codes)
     except ValueError:
         return frozenset()
 

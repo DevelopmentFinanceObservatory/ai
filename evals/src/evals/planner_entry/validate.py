@@ -388,7 +388,7 @@ async def accepted_run(
     blocks = current_earlier_blocks.set(conversation.earlier_blocks)
     words = current_user_message.set(task.question if task.user_message_searched else None)
     try:
-        async with limit:
+        async with limit, surface.apis():
             with resolving_once(state):
                 await proposals()
     except Exception as exc:

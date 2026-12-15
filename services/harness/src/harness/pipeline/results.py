@@ -134,6 +134,10 @@ class ProblemCode(StrEnum):
     # no scope choices, so its scope is read before the plan records
     # (`harness.agents.planner.submit.alignment.derivations.aligned_bases`).
     SCOPE_UNREAD = "scope_unread"
+    # A requirement pins a `/v2` dataset over other years than its own, and dfo-apis
+    # has not yet stored the dataset's copy over those years, so it is asked for before
+    # the plan records (`harness.agents.planner.submit.chain._window_pins`).
+    WINDOW_UNMINTED = "window_unminted"
     # A whole the planner declared (`harness.plan.model.requirements.DatasetRequirement.whole_of`)
     # cannot be compiled from its part's own dataset with the axis left open
     # (`harness.agents.planner.submit.alignment.bases.share_whole_underivable`).

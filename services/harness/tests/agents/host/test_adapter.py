@@ -97,9 +97,11 @@ from harness.plan.model.requirements import (
     rolls_from_its_start,
 )
 from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
+from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.envelope import bound_refs
 from harness.plan.state.held_plan import decision_pick, load_plan, save_plan
 from harness.plan.state.plan_slots import (
+    ALIGNED_PINS_STATE_KEY,
     ALIGNMENTS_SLOT,
     ALIGNMENTS_STATE_KEY,
     AMENDMENT_ENTRY_SLOT,
@@ -201,6 +203,7 @@ from ...support.agents.planner_tools import (
     planner_tools,
     serve_planner_tool,
 )
+from ...support.agents.route5_wholes import route5_wholes
 from ...support.agents.session_events import (
     model_response,
     one_answer,
@@ -529,14 +532,34 @@ async def test_an_unknown_tool_name_is_answered_as_a_problem_the_model_can_fix(
 @pytest.mark.parametrize("resumed", [False, True])
 @pytest.mark.parametrize("entry", ["first-draft", "amendment", "replan"])
 async def test_an_entry_owes_nothing_an_earlier_entry_recorded(resumed: bool, entry: str) -> None:
-    """Fresh entries clear old declines and failures; only first drafts permit an
-    unearned terminal decline. A user-input resume keeps the entry's state."""
+    """Fresh entries clear old declines and failures, and the wholes tied to the release
+    they were minted under; only first drafts permit an unearned terminal decline. A
+    user-input resume keeps the entry's state."""
+    tied, kept_whole = (
+        AlignedPin(
+            origin=SPEC,
+            option_ids=(),
+            spec_id=f"spec_{fill * 32}",
+            digest={},
+            whole_axis="donor",
+            whole=DatasetWhole.of(
+                {
+                    "axis": "donor",
+                    "kind": "sum_of_members",
+                    "option": {"id": "donor:every", "label": "every donor"},
+                }
+            ),
+            release=release,
+        ).model_dump(mode="json")
+        for fill, release in (("1", "r" * 64), ("2", None))
+    )
     stale = {
         UNSUPPORTED_STATE_KEY: ["calculation_over_combined"],
         OPTIONAL_DECLINES_STATE_KEY: ["no_operation_covers"],
         TERMINAL_DECLINES_STATE_KEY: ["no_operation_covers"],
         COMPILE_FAILURES_STATE_KEY: ["fingerprint"],
         REFUSED_SPECS_STATE_KEY: [SPEC],
+        ALIGNED_PINS_STATE_KEY: [tied, kept_whole],
     }
     harness = PlannerHarness(state=stale)
     adapter = served_planner(ScriptedGenai([_says("Which years did you have in mind?")] * 2))
@@ -562,6 +585,7 @@ async def test_an_entry_owes_nothing_an_earlier_entry_recorded(resumed: bool, en
         TERMINAL_DECLINES_STATE_KEY: ["no_operation_covers"] if entry == "first-draft" else [],
         COMPILE_FAILURES_STATE_KEY: [],
         REFUSED_SPECS_STATE_KEY: [] if entry == "first-draft" else [SPEC],
+        ALIGNED_PINS_STATE_KEY: [kept_whole],
     }
     assert kept == (stale if resumed else fresh)
 
@@ -4253,31 +4277,33 @@ async def test_a_provider_switch_compiles_the_parts_whole_once_a_turn(
             {"variable": "US health aid", "status": "definite", "spec_id": part_pin, "scope": scope}
         )
         ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json")]
-        drafted = await adapter.revise(
-            ctx=ctx,
-            prior_plan=plan.model_dump(mode="json"),
-            evidence_requirements=[part.model_dump(mode="json")],
-            inherits={},
-        )
-        assert "plan" in drafted, drafted
-        ctx.state["plan"] = json.dumps(drafted["plan"])
-        counted = [len(compiles.calls)]
-        for option_id in options:
-            shown = Plan.model_validate_json(ctx.state["plan"])
-            (row,) = [
-                d
-                for d in shown.decisions
-                if d.scope is not None
-                and d.scope.axis == "provider"
-                and d.fixes is not None
-                and d.fixes.source_spec_id is not None
-                and d.fixes.source_spec_id
-                in {part_pin, US_2023["health_inclusive"]["spec"]["spec_id"]}
-            ]
-            pick = {"choice_id": plan_display.choice_id(shown, row), "option_id": option_id}
-            offered = await switching.run(ctx, {"switch": pick})
-            assert "switch_failed" not in offered.output, offered.output["switch_failed"]
-            counted.append(len(compiles.calls))
+        # The whole is route 5's, served from the resolve-route double.
+        async with route5_wholes(compiles, state):
+            drafted = await adapter.revise(
+                ctx=ctx,
+                prior_plan=plan.model_dump(mode="json"),
+                evidence_requirements=[part.model_dump(mode="json")],
+                inherits={},
+            )
+            assert "plan" in drafted, drafted
+            ctx.state["plan"] = json.dumps(drafted["plan"])
+            counted = [len(compiles.calls)]
+            for option_id in options:
+                shown = Plan.model_validate_json(ctx.state["plan"])
+                (row,) = [
+                    d
+                    for d in shown.decisions
+                    if d.scope is not None
+                    and d.scope.axis == "provider"
+                    and d.fixes is not None
+                    and d.fixes.source_spec_id is not None
+                    and d.fixes.source_spec_id
+                    in {part_pin, US_2023["health_inclusive"]["spec"]["spec_id"]}
+                ]
+                pick = {"choice_id": plan_display.choice_id(shown, row), "option_id": option_id}
+                offered = await switching.run(ctx, {"switch": pick})
+                assert "switch_failed" not in offered.output, offered.output["switch_failed"]
+                counted.append(len(compiles.calls))
         shown = Plan.model_validate_json(ctx.state["plan"])
         return {
             "calls": counted,

@@ -40,6 +40,9 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, cast
 
+import httpx2
+from common.apis.client import LiveApisClient
+from common.materialisation.records.record_lookup import record_lookup_swapped
 from data_mcp.search.tool import SearchContext
 from data_mcp.skills.client import name_get_skill_in_call_lines
 from data_mcp.upstream import resolution
@@ -92,6 +95,38 @@ PERIOD_REFUSAL = ProblemCode.PERIOD_REDUCTION_UNSTATED.value
 # --- Translation replay --------------------------------------------------------------
 
 type LiveCall = Callable[[str, Mapping[str, object]], Awaitable[dict[str, Any]]]
+# One dfo-apis exchange made live (`record.py`): the method, the path with its query,
+# and the JSON body sent, `None` for none; answered with what a recording keeps of the
+# response (`RecordedSurface.apis_exchange`).
+type LiveApisCall = Callable[[str, str, Any], Awaitable[dict[str, Any]]]
+
+# The tool name a recording files a dfo-apis exchange under (`apis_key`).
+APIS_EXCHANGE = "dfo-apis"
+
+
+def apis_key(method: str, path: str, body: Any) -> str:
+    """The key a recording files one dfo-apis exchange under: `method` and `path`, its
+    query included, then the JSON body sent (`surface_key`)."""
+    return surface_key(f"{APIS_EXCHANGE} {method} {path}", {"body": body})
+
+
+def _apis_keepable(answer: Mapping[str, Any]) -> bool:
+    """Whether a recording keeps `answer`, a dfo-apis response: anything but a refusal
+    to retry later, a `5xx` or a `/v2` problem whose `action` is `retry`."""
+    body = answer.get("body")
+    return answer["status"] < 500 and not (isinstance(body, dict) and body.get("action") == "retry")
+
+
+# The `/v2` problem a dfo-apis exchange the recording lacks is answered with: retry
+# later, as an apis that did not answer is.
+_APIS_UNRECORDED = {
+    "type": "about:blank",
+    "title": "Not recorded",
+    "status": 503,
+    "code": "upstream_unavailable",
+    "action": "retry",
+    "detail": "the recording holds no answer for this dfo-apis exchange",
+}
 
 
 async def _live_answer(
@@ -332,16 +367,63 @@ class RecordedSurface:
     call `propose_plan` makes to admit a `whole_of`, and kept in `added` under its key. A
     live call that raised, or answered a refusal to retry later, is kept out and listed in
     `failures`.
+
+    The planner reaches dfo-apis too, through the process's dfo-apis client
+    (`common.materialisation.records.record_lookup.record_lookup_client`): route 5 for a
+    dataset's edit, whole or window, route 4 to describe the dataset it stored, and route 6
+    for its definition. `apis` installs a client whose every exchange this surface answers
+    (`apis_exchange`), filed under `apis_key` beside the tool calls, and made through
+    `live_apis` where the recording lacks it.
     """
 
     def __init__(
-        self, results: Mapping[str, Mapping[str, Any]], *, live: LiveCall | None = None
+        self,
+        results: Mapping[str, Mapping[str, Any]],
+        *,
+        live: LiveCall | None = None,
+        live_apis: LiveApisCall | None = None,
     ) -> None:
         self._results = dict(results)
         self._live = live
+        self._live_apis = live_apis
         self.misses: list[str] = []
         self.added: dict[str, dict[str, Any]] = {}
         self.failures: list[str] = []
+
+    async def apis_exchange(self, request: httpx2.Request) -> httpx2.Response:
+        """dfo-apis' response to `request` as the recording holds it, made through
+        `live_apis` where it holds none. One the recording lacks with no `live_apis` is
+        answered as an apis that did not answer is, and listed in `misses`; a live one
+        that raised, or answered a refusal to retry later, is kept out and listed in
+        `failures`."""
+        path = request.url.path + (f"?{request.url.query.decode()}" if request.url.query else "")
+        body = json.loads(request.content) if request.content else None
+        key = apis_key(request.method, path, body)
+        if key not in self._results and self._live_apis is not None:
+            try:
+                answer = await self._live_apis(request.method, path, body)
+            except BaseException as exc:
+                self.failures.append(f"{key}: {type(exc).__name__}: {exc}")
+                raise
+            if not _apis_keepable(answer):
+                self.failures.append(f"{key}: refused for now: {answer.get('body')}")
+                return _apis_response(answer)
+            self._results[key] = self.added[key] = answer
+        if key not in self._results:
+            self.misses.append(key)
+            return httpx2.Response(503, json=_APIS_UNRECORDED)
+        return _apis_response(self._results[key])
+
+    def apis(self) -> contextlib.AbstractAsyncContextManager[LiveApisClient]:
+        """The process's dfo-apis client answered by `apis_exchange` inside the block,
+        the client any service installed restored on exit (`record_lookup_swapped`)."""
+        return record_lookup_swapped(
+            LiveApisClient(
+                base_url="http://apis.recorded",
+                transport=httpx2.MockTransport(self.apis_exchange),
+                max_attempts=1,
+            )
+        )
 
     async def list_tools(self) -> list[ToolSchema]:
         return []
@@ -378,6 +460,14 @@ class RecordedSurface:
         if op == "get_skill":
             result = result.model_copy(update={"text": name_get_skill_in_call_lines(result.text)})
         return result
+
+
+def _apis_response(answer: Mapping[str, Any]) -> httpx2.Response:
+    """The response `answer`, a dfo-apis exchange as a recording keeps it, states."""
+    headers = {"location": answer["location"]} if answer.get("location") else None
+    if answer.get("body") is None:
+        return httpx2.Response(answer["status"], headers=headers)
+    return httpx2.Response(answer["status"], json=answer["body"], headers=headers)
 
 
 # --- The orchestrator's hand-off -----------------------------------------------------

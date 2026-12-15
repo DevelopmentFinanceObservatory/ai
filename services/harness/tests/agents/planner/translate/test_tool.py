@@ -96,6 +96,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     WholeOf,
 )
+from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     outcome_from_envelope,
@@ -2357,11 +2358,6 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
         )
     else:
         block = json.loads(json.dumps(_G7_EVERY_RECIPIENT_BLOCK))
-        # Search's answer to the `whole` request states the whole it derived.
-        block["resolved"].setdefault("scope_choices", {})["derived"] = {
-            "axis": "recipient",
-            "kind": "published_total",
-        }
         if pinned in {"compiled-block-unreadable", "unreadable-from-another-dataset"}:
             block["resolved"]["entity_groups"]["destination"]["whole_of"] = ["sovereign_fund"]
         save_aligned_pin(
@@ -2372,6 +2368,14 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
                 spec_id=SPEC_G7_EVERY_RECIPIENT,
                 digest={"spec_block": block},
                 whole_axis="recipient",
+                # Route 5's statement of the whole it minted.
+                whole=DatasetWhole.of(
+                    {
+                        "axis": "recipient",
+                        "kind": "published_total",
+                        "option": {"id": "recipient:every", "label": "every recipient"},
+                    }
+                ),
             ),
             warnings=(),
         )

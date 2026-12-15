@@ -228,7 +228,6 @@ async def resolve_definition_at(
     groups: Sequence[ResolvedGroup] = (),
     scope_entries: Sequence[Mapping[str, Any]] = (),
     compile_scope: bool = False,
-    whole: Mapping[str, str] | None = None,
 ) -> tuple[Mapping[str, Any], datetime | None]:
     """The part the Search API resolves `identity` to now, through data-mcp's `resolve_definition`, and the time that call was made.
 
@@ -250,8 +249,7 @@ async def resolve_definition_at(
     compile to, under that identity's own spec_id. `compile_scope` posts
     them even when there are none, so Search states the identity's scope
     choices on its answer, which it states on a resubmit only where entries
-    are posted. `whole`, `{axis, option_id?}`, asks Search for the whole of
-    the part those entries compile to, and the part answered is that whole.
+    are posted.
 
     `named_by` is the spec block the identity was taken from, `None` where no
     such block is on record or its rows must not name the answer. Search
@@ -276,10 +274,8 @@ async def resolve_definition_at(
     arguments: dict[str, object] = {"spec_id": spec_id, "identity": dict(identity)}
     if groups:
         arguments["entity_groups"] = wire_groups(groups)
-    if scope_entries or compile_scope or whole is not None:
+    if scope_entries or compile_scope:
         arguments["scope_entries"] = [dict(entry) for entry in scope_entries]
-    if whole is not None:
-        arguments["whole"] = dict(whole)
 
     def call() -> Awaitable[ToolCallResult]:
         return call_within_entry(

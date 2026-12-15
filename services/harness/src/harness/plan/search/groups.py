@@ -243,9 +243,9 @@ def open_side_column(axes: Iterable[OpenEntityAxis] | None, role: str) -> str | 
     A whole (`harness.plan.model.requirements.WholeOf`) opening that side reads it open where Search
     leaves it so, as the CRS does over every donor, and an aggregate sums it
     (`harness.plan.checks.references.WholeSum`). Admission reads the axes off Search's block for the
-    whole's pin (`harness.agents.planner.submit.chain._whole_sums`), `compile_whole` holds them to
-    Search's statement that it summed the side
-    (`harness.agents.planner.reads.source_reads._whole_fault`), and the compiler and the whole's
+    whole's pin (`harness.agents.planner.submit.chain._whole_sums`, which sums the side where
+    route 5 states it summed it, `harness.plan.state.plan_slots.AlignedPin.whole`), and the
+    compiler and the whole's
     coverage read them off the source the plan retrieves the whole from
     (`harness.pipeline.compilation.checks.coverage.CoverageChecks._check_whole_sum`,
     `harness.plan.model.requirements.whole_on_source`), which every answer for the whole's spec_id

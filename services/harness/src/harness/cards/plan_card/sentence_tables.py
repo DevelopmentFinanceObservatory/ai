@@ -230,6 +230,7 @@ _NOT_DRAFTED_CODES = frozenset(
         ProblemCode.PERIOD_REDUCTION_UNSTATED,
         ProblemCode.BASIS_UNKNOWN,
         ProblemCode.SCOPE_UNREAD,
+        ProblemCode.WINDOW_UNMINTED,
         ProblemCode.MEASURE_FIXED_BY_PIN,
     }
 )

@@ -8,8 +8,8 @@ recording holds exactly the calls a replay makes. Then every skill a search name
 `propose_plan` can make for a dataset the planner is shown
 (`harness.agents.planner.submit.chain.first_year_reads`). Then every call `propose_plan` makes while
 it admits each of the task's payloads, and the re-draft of each plan-change amendment of it
-(`entry.plan_changes_on`), such as the `resolve_definition` call that checks a `whole_of` total can
-be counted. Last, every call production's translation makes for each of those payloads: the
+(`entry.plan_changes_on`), such as dfo-apis' route 5 edit that mints a `whole_of` total and the
+route 4 describe of it. Last, every call production's translation makes for each of those payloads: the
 search `discover_source` sends for each dataset requirement, with its warnings, each
 definition it resolves or describes, each entity name it resolves, and each code node
 it reads to climb a breakdown's named codes up their hierarchy.
@@ -35,6 +35,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
+import httpx2
 from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp
@@ -50,6 +51,7 @@ from harness.settings import Settings
 from mcp.types import TextContent
 
 from evals.planner_entry.entry import (
+    LiveApisCall,
     RecordedResolver,
     RecordedSurface,
     TaskStateError,
@@ -230,12 +232,19 @@ class ProposalRecordError(RuntimeError):
 
 
 async def _proposal_calls(
-    client: Any, task: Task, recording: Mapping[str, Any], *, wall_s: float
+    client: Any,
+    task: Task,
+    recording: Mapping[str, Any],
+    *,
+    wall_s: float,
+    live_apis: LiveApisCall | None = None,
 ) -> dict[str, dict[str, Any]]:
     """The answers to each call `propose_plan` makes while it admits each of `task`'s
     payloads that the recording's `tools` do not hold, made live, by the key
-    `entry.RecordedSurface` looks each up under, such as the `resolve_definition` call
-    `compile_whole` sends for a `whole_of`. Each entry may take `wall_s`.
+    `entry.RecordedSurface` looks each up under, such as dfo-apis' route 5 edit
+    `compile_whole` posts for a `whole_of` and the route 4 describe of the dataset it
+    stores (`entry.apis_key`). A dfo-apis exchange is made through `live_apis`, by default
+    at `DFO_APIS_URL`. Each entry may take `wall_s`.
 
     Raises:
         ProposalRecordError: If an entry errored, ran out of time or accepted no
@@ -248,7 +257,27 @@ async def _proposal_calls(
         # `_meta` included: `resolve_definition` answers its envelope there.
         return _call_result(await client.call_tool(op, dict(arguments), raise_on_error=False))
 
-    surface = RecordedSurface(recording["tools"], live=live)
+    if live_apis is not None:
+        surface = RecordedSurface(recording["tools"], live=live, live_apis=live_apis)
+        return await _proposals_recorded(task, recording, surface, wall_s=wall_s)
+    async with httpx2.AsyncClient(base_url=DataSettings().dfo_apis_url, timeout=wall_s) as apis:
+
+        async def at_apis(method: str, path: str, body: Any) -> dict[str, Any]:
+            answer = await apis.request(method, path, json=body)
+            return {
+                "status": answer.status_code,
+                "body": answer.json() if answer.content else None,
+                "location": answer.headers.get("location"),
+            }
+
+        surface = RecordedSurface(recording["tools"], live=live, live_apis=at_apis)
+        return await _proposals_recorded(task, recording, surface, wall_s=wall_s)
+
+
+async def _proposals_recorded(
+    task: Task, recording: Mapping[str, Any], surface: RecordedSurface, *, wall_s: float
+) -> dict[str, dict[str, Any]]:
+    """`_proposal_calls` over `surface`, which makes live each call the recording lacks."""
     payloads = proposed(task)
     for proposer, payload in payloads:
         run = await accepted_run(proposer, recording, payload, timeout_s=wall_s, surface=surface)

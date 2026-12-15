@@ -14,6 +14,8 @@ from typing import Any
 
 import httpx
 import pytest
+from common.apis.errors import LiveApisError
+from common.materialisation.records.record_lookup import record_lookup_client
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from evals.planner_entry import (
     attribution,
@@ -28,6 +30,7 @@ from evals.planner_entry import (
 )
 from evals.planner_entry import live_surface as live
 from evals.planner_entry import score_result as score
+from evals.planner_entry.entry import apis_key
 from google.genai import errors as genai_errors
 from harness.agents.models.gemini_agent import EmptyResponseError
 from harness.agents.planner.draft.model import Readings
@@ -1077,3 +1080,38 @@ async def test_a_dev_that_stops_answering_during_a_translation_retry_is_read_bef
         )
 
     assert scored == []
+
+
+async def test_a_recording_answers_the_dfo_apis_exchanges_it_holds_and_makes_the_rest_live() -> (
+    None
+):
+    """The planner's dfo-apis client answers route 5 and route 4 from the recording's
+    `tools`, under `apis_key`. Recording, an exchange the recording lacks is made live and
+    kept; replaying, it misses and answers as an apis that did not answer, so the planner
+    retries no edit it cannot see. The client installed before the block stands after it."""
+    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "origin"}}
+    minted = {"id": "spec_" + "b" * 32, "kind": "base", "whole": {"axis": "origin"}}
+    described = {"release": "r", "parts": []}
+    tools = {apis_key("POST", "/v2/datasets", whole): {"status": 201, "body": minted}}
+    asked: list[tuple[str, str, Any]] = []
+
+    async def live(method: str, path: str, body: Any) -> dict[str, Any]:
+        asked.append((method, path, body))
+        return {"status": 200, "body": described}
+
+    recording = entry.RecordedSurface(tools, live_apis=live)
+    async with recording.apis() as client:
+        assert record_lookup_client() is client
+        assert await client.post_dataset_whole(base=whole["base"], whole=whole["whole"]) == minted
+        assert await client.describe_dataset(dataset_id=minted["id"]) == described
+    assert asked == [("POST", "/v2/search/resolve", {"base": minted["id"]})]
+    describe = apis_key("POST", "/v2/search/resolve", {"base": minted["id"]})
+    assert recording.added == {describe: {"status": 200, "body": described}}
+    assert record_lookup_client() is None
+
+    replay = entry.RecordedSurface(tools)
+    async with replay.apis() as client:
+        with pytest.raises(LiveApisError) as refused:
+            await client.describe_dataset(dataset_id=minted["id"])
+    assert refused.value.retryable
+    assert replay.misses == [describe]

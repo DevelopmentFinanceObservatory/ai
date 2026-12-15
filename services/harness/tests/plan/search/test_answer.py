@@ -11,6 +11,7 @@ import pytest
 from harness.plan.search.answer import (
     ANSWER_ENTRY_KEY,
     UNRESOLVED_REFUSALS,
+    block_source,
     outcome_from_answer,
     served_years,
     source_of_answer,
@@ -19,7 +20,7 @@ from harness.plan.search.answer import (
 )
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.terms.records import ResolvedSourceMention
-from harness.plan.terms.workflow import ResolvedEntity
+from harness.plan.terms.workflow import OpenEntityAxis, ResolvedEntity
 
 _FIXTURES = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
 
@@ -238,3 +239,37 @@ def test_a_part_s_measure_is_its_measure_name_with_the_measures_it_offers() -> N
     assert [(a.spec_id, a.label, a.axis) for a in source.elected_measure.alternatives] == [
         (other, "net ODA", "what")
     ]
+
+
+@pytest.mark.parametrize("warned", [(), ("sums_components",), ("splices_components",)])
+def test_a_held_v2_block_reads_its_identity_open_roles_and_components_off_the_wire(
+    warned: tuple[str, ...],
+) -> None:
+    """A held block keeping a `/v2` part reads with the definition dfo-apis stores for
+    its dataset: the definition is its identity, each role the definition leaves open
+    and the part's names do not bind is an open entity axis, and the part's
+    `sums_components` or `splices_components` warning says the mint adds or splices
+    its members. A block with no definition holds none of the three."""
+    answer = _one_part("definite")
+    part = {
+        **answer["parts"][0],
+        "names": _UK_ODA_NAMES,
+        "warnings": [{"code": code, "severity": "info"} for code in warned],
+    }
+    (block,) = outcome_from_answer({**answer, "parts": [part]}).blocks
+    definition = {
+        "identity_version": 2,
+        "shape": {"measure": "amount"},
+        "roles": {"origin": ["country/GBR"]},
+        "open_roles": ["destination", "origin"],
+        "window": {"kind": "all"},
+    }
+
+    source = block_source(block, definition=definition)
+    bare = block_source(block)
+
+    assert source.identity == definition
+    assert source.open_entity_axes == (OpenEntityAxis(column="destination"),)
+    assert source.sums_components is (True if "sums_components" in warned else None)
+    assert source.splices_components is (True if "splices_components" in warned else None)
+    assert (bare.identity, bare.open_entity_axes) == (None, None)

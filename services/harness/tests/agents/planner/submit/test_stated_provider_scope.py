@@ -82,6 +82,7 @@ from harness.plan.model.requirements import (
     whole_on_source,
 )
 from harness.plan.model.text import MAX_NAMED_YEARS
+from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import open_side_column
 from harness.plan.search.scope_choices import ProviderScope
@@ -114,6 +115,7 @@ from ....support.agents.minimal_planner import _Turn
 from ....support.agents.planner_entry import MALAWI, MALAWI_PROGRAM
 from ....support.agents.planner_host import node_ctx, served_planner
 from ....support.agents.planner_tools import call_planner_tool, planner_tools
+from ....support.agents.route5_wholes import minted
 
 _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _RECORDED: dict[str, Any] = json.loads(
@@ -2640,7 +2642,7 @@ async def test_a_whole_search_refuses_is_one_underivable_refusal_with_searchs_ca
 ) -> None:
     """A whole Search will not derive is refused under `SHARE_WHOLE_UNDERIVABLE`,
     carrying Search's cause, and the options it offers in place of the one refused,
-    and nothing is held. A refusal stating no cause quotes Search's own words."""
+    each with the ready route 5 edit that asks for it, and nothing is held. A refusal stating no cause quotes Search's own words."""
     ctx = _Context()
     recorded = _WHOLES[case]
     part = recorded["part"]
@@ -2672,7 +2674,14 @@ async def test_a_whole_search_refuses_is_one_underivable_refusal_with_searchs_ca
         "whole_id": "total",
         "part_spec_id": part["spec_id"],
         "cause": expected,
-        "alternatives": [{"ref": ref, "label": label} for ref, label in alternatives],
+        "alternatives": [
+            {
+                "ref": ref,
+                "label": label,
+                "edit": {"base": part["spec_id"], "whole": {"axis": axis, "option": ref}},
+            }
+            for ref, label in alternatives
+        ],
     }
     # One repair the planner can make: a total found by search, on the scope an
     # alternative names, or a decline.
@@ -2773,16 +2782,15 @@ async def test_a_plan_the_previous_release_stored_loads_and_reads_its_whole(
 def _old_plan_awaiting_approval(state: dict[str, Any], *, derived: bool) -> str:
     """The summed plan of `_OLD_PLANS` stored in `state`, a turn's graph state,
     awaiting approval, beside the whole pin its whole is retrieved from, as the
-    release before Search's `whole` request held it, or as this release holds it
-    with `derived`. Its revision."""
+    release before route 5's wholes held it, or as this release holds it with
+    `derived`, stating route 5's whole (`AlignedPin.whole`). Its revision."""
     plan = Plan.model_validate_json(_OLD_PLANS["summed"]).model_copy(
         update={"status": PlanStatus.PENDING_APPROVAL, "approved_at": None}
     )
     state["plan"] = plan.model_dump_json()
     whole = _WHOLES["us_health_kenya"]["whole"]
     block = copy.deepcopy(whole)
-    if not derived:
-        del block["resolved"]["scope_choices"]["derived"]
+    stated = block["resolved"]["scope_choices"].pop("derived")
     source = covered_source(plan, "all_oda")
     state[ALIGNED_PINS_STATE_KEY] = [
         AlignedPin(
@@ -2791,6 +2799,7 @@ def _old_plan_awaiting_approval(state: dict[str, Any], *, derived: bool) -> str:
             spec_id=source,
             digest={"spec_block": {**block, "spec_id": source}},
             whole_axis="donor",
+            whole=DatasetWhole.of(minted(block, stated)) if derived else None,
         ).model_dump(mode="json")
     ]
     return plan_revision(plan)
@@ -2819,8 +2828,8 @@ async def test_a_plan_over_a_whole_pin_the_previous_release_compiled_is_planned_
     whose whole is retrieved from a whole pin that release compiled by editing the
     part's identity: the answer runs nothing, and the question is planned again,
     Search deriving the whole, with the amendment the user typed on the card and a
-    note saying why. A plan whose whole pin states Search's derived whole is
-    approved as shown."""
+    note saying why. A plan whose whole pin states route 5's whole is approved as
+    shown."""
     ctx = node_ctx()
     revision = _old_plan_awaiting_approval(ctx.state, derived=derived)
     answer = (
@@ -2964,32 +2973,19 @@ def _without_derived(derived: dict[str, Any]) -> None:
     derived.clear()
 
 
-def _of_another_part(derived: dict[str, Any]) -> None:
-    derived["part"]["spec_id"] = f"spec_{'f' * 32}"
-
-
-def _on_another_axis(derived: dict[str, Any]) -> None:
-    derived["axis"] = "donor"
-
-
 @pytest.mark.parametrize(
     ("edit", "cause"),
     [
         # A release before the `whole` request answers with no derived whole.
         pytest.param(_without_derived, "whole_refused", id="no-derived"),
-        # Search compiled the part posted to another part, so the whole is not its.
-        pytest.param(_of_another_part, "part_moved", id="another-part"),
-        # Search derived the whole on an axis other than the one asked.
-        pytest.param(_on_another_axis, "part_moved", id="another-axis"),
     ],
 )
 async def test_a_whole_search_answers_for_no_whole_of_the_pinned_part_is_refused_unheld(
     edit: Callable[[dict[str, Any]], None], cause: str
 ) -> None:
-    """Search's answer for US bilateral ODA's whole over every provider, where it states
-    no derived whole, or derives the whole of another part or on another axis, is not
-    the whole of the pinned part: refused under `cause`, not held, and earning no
-    decline."""
+    """Route 5's answer for US bilateral ODA's whole over every provider, where it
+    states no whole, is not the whole of the pinned part: refused under `cause`, not
+    held, and earning no decline."""
     ctx = _Context()
     recorded = copy.deepcopy(_WHOLES["us_bilateral"])
     scope = recorded["whole"]["resolved"]["scope_choices"]

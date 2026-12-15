@@ -164,7 +164,7 @@ from harness.plan.search.alternatives import (
     part_alternatives,
     settled_after_edit,
 )
-from harness.plan.search.answer import answer_exact_codes, dataset_id
+from harness.plan.search.answer import answer_exact_codes, block_source, dataset_id
 from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.search.dataset_edit import (
     APIS_UNAVAILABLE,
@@ -172,7 +172,6 @@ from harness.plan.search.dataset_edit import (
     EditNotAppliedError,
     edited_answer,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import readable_wire_groups
 from harness.plan.search.scope_choices import (
     PartScope,
@@ -1356,7 +1355,7 @@ def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
     offers += [(spec_id, block) for spec_id, block in blocks.items() if spec_id != pin]
     for spec_id, block in offers:
         try:
-            elected = source_from_spec_block(block).elected_measure
+            elected = block_source(block).elected_measure
         except ValueError:
             continue
         if elected is None:

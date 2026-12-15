@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 from contextvars import ContextVar
@@ -19,6 +20,7 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     open_window,
 )
+from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.answer import served_years, source_mentions, whole
 from harness.plan.search.envelope import source_from_spec_block, warning_code
 from harness.plan.state.slot import (
@@ -196,6 +198,12 @@ PIN_SOURCES_SLOT: Final[Slot[dict[str, PinSource], Mapping[str, PinSource]]] = S
 # rejects, one a release with other fields wrote, is left out, and the omission
 # is logged; a requirement pinned to it is then discovered through `search`.
 WINDOWED_PINS_STATE_KEY = "planner:windowed_pins"
+# The session-state slot holding each `MintedWindow`, dfo-apis' answer to a route 5
+# edit setting the window of a `/v2` dataset a plan pins
+# (`harness.agents.planner.reads.source_reads.mint_window`), by `MintedWindow.key`, so a
+# dataset is copied over one window once a session, and a refused copy is asked once.
+# Unset until a plan pins a `/v2` dataset over another window than its own.
+MINTED_WINDOWS_STATE_KEY = "planner:minted_windows"
 WINDOWED_PINS_SLOT: Final[Slot[dict[str, WindowedPin], Iterable[WindowedPin]]] = Slot(
     WINDOWED_PINS_STATE_KEY,
     load=lambda raw: {
@@ -203,6 +211,16 @@ WINDOWED_PINS_SLOT: Final[Slot[dict[str, WindowedPin], Iterable[WindowedPin]]] =
         for pin in valid_entries(raw, WindowedPin, logger=logger, state_key=WINDOWED_PINS_STATE_KEY)
     },
     dump=lambda pins: [pin.model_dump(mode="json") for pin in pins],
+)
+MINTED_WINDOWS_SLOT: Final[Slot[dict[str, MintedWindow], Iterable[MintedWindow]]] = Slot(
+    MINTED_WINDOWS_STATE_KEY,
+    load=lambda raw: {
+        minted.key: minted
+        for minted in valid_entries(
+            raw, MintedWindow, logger=logger, state_key=MINTED_WINDOWS_STATE_KEY
+        )
+    },
+    dump=lambda minted: [entry.model_dump(mode="json") for entry in minted],
 )
 
 # The session-state slot holding each pin compiled to put a calculation's
@@ -495,6 +513,12 @@ class WindowedPin(StrictModel):
     is the requirement's period, or a range with no end year for a
     requirement stating `period_end_open`. `groups` are the sets its places
     were asked for as, posted again beside the copy.
+
+    A copy of a `/v2` dataset is the dataset dfo-apis' route 5 stores for the edit
+    setting the window (`dataset_window`): `spec_id` is its id, `identity` the
+    definition dfo-apis stores for it, and `block` the spec block of the route 4
+    answer describing it (`harness.plan.search.answer.spec_block_view`), from which
+    discovery reads its source with no further call. `block` is `None` for any other copy.
     """
 
     spec_id: SpecId
@@ -504,6 +528,45 @@ class WindowedPin(StrictModel):
         default=(), exclude_if=lambda mentions: not mentions
     )
     groups: tuple[ResolvedGroup, ...] = Field(default=(), exclude_if=lambda groups: not groups)
+    block: dict[str, Any] | None = Field(default=None, exclude_if=lambda block: block is None)
+
+
+class MintedWindow(StrictModel):
+    """dfo-apis' answer to the route 5 edit setting the window of the `/v2` dataset
+    `origin` to `window` (`dataset_window`): the copy it stored (`windowed`), or, where
+    dfo-apis refused the edit or its describe or definition could not be read, no
+    copy and the `reason`. A dataset with no copy keeps its own window, as a pin with
+    no identity on record does (`harness.agents.planner.submit.chain._window_pins`)."""
+
+    origin: SpecId
+    window: dict[str, Any]
+    windowed: WindowedPin | None = None
+    reason: str | None = None
+
+    @property
+    def key(self) -> str:
+        """The key the edit is held under (`minted_window_key`)."""
+        return minted_window_key(self.origin, self.window)
+
+
+def minted_window_key(origin: str, window: Mapping[str, Any]) -> str:
+    """The key `MINTED_WINDOWS_SLOT` holds the copy of `origin` over `window` under."""
+    return f"{origin} {json.dumps(dict(window), sort_keys=True)}"
+
+
+def dataset_window(window: Mapping[str, Any]) -> dict[str, Any]:
+    """`window`, an identity's `requested_window` (`period_window`), as the `window`
+    of a `/v2` definition, which route 5's `set` replaces whole: a range from its
+    start year to its end year, with no end year where it states none, and the
+    held-back classes it opts into."""
+    if window.get("kind") != "range":
+        return {"kind": window.get("kind") or "all"}
+    stated: dict[str, Any] = {"kind": "range", "from": window.get("start_year")}
+    if window.get("end_year") is not None:
+        stated["to"] = window["end_year"]
+    if include := window.get("include"):
+        stated["include"] = list(include)
+    return stated
 
 
 def save_full_history(state: SessionState, spec_id: str, history: FullHistory | None) -> None:
@@ -820,9 +883,20 @@ class AlignedPin(StrictModel):
     as a reading of the conversation.
 
     A declared whole (`whole_axis` set, `DatasetRequirement.whole_of`) is
-    the total Search derives from the part pinned to `origin` on `whole_axis`,
+    the total dfo-apis' route 5 mints from the part pinned to `origin` on `whole_axis`,
     every other choice held on the part's options, and moves no option
     (`option_ids` empty, `harness.agents.planner.submit.alignment.pins.Realignment.whole_axis`).
+    `whole` is route 5's statement of how it took the whole
+    (`harness.plan.search.alternatives.DatasetWhole`), and `release` the release
+    the describe of the whole answered under, set only for the whole of a part over
+    the latest year, which a later release can move: such a pin is held for the
+    planner entry it was minted in alone (`drop_release_tied_wholes`).
+
+    A pin dfo-apis stored as a `/v2` dataset (an edit or a whole) keeps the route 4
+    part describing it in its block, and `definition` holds the definition dfo-apis
+    stores for that dataset (`harness.plan.search.dataset_definition.read_dataset_definition`),
+    as `PinSource.definition` does for a shown part; `None` for a pin of the resolve
+    route, or where dfo-apis served none.
 
     The warning codes on the origin's record when it was compiled are held
     beside it (`compile_warnings`).
@@ -833,6 +907,11 @@ class AlignedPin(StrictModel):
     spec_id: str
     digest: dict[str, Any]
     whole_axis: str | None = None
+    whole: DatasetWhole | None = Field(default=None, exclude_if=lambda whole: whole is None)
+    release: str | None = Field(default=None, exclude_if=lambda release: release is None)
+    definition: dict[str, Any] | None = Field(
+        default=None, exclude_if=lambda definition: definition is None
+    )
 
     @property
     def key(self) -> tuple[str, tuple[str, ...], str | None]:
@@ -848,15 +927,9 @@ class AlignedPin(StrictModel):
     @property
     def current(self) -> bool:
         """Whether this release reads the pin: any pin but a declared whole, and a
-        whole whose block states the whole Search derived from its part
-        (`resolved.scope_choices.derived`), as the answer to a `whole` request does.
-        A whole compiled by an earlier release, through an identity edit, states
-        none, nor does one held with no block."""
-        if self.whole_axis is None:
-            return True
-        resolved = (self.block or {}).get("resolved")
-        scope = resolved.get("scope_choices") if isinstance(resolved, Mapping) else None
-        return isinstance(scope, Mapping) and isinstance(scope.get("derived"), Mapping)
+        whole holding route 5's statement of how it was taken (`whole`). A whole an
+        earlier release compiled through the resolve route states none."""
+        return self.whole_axis is None or self.whole is not None
 
 
 def aligned_pins(state: SessionState) -> tuple[AlignedPin, ...]:
@@ -866,7 +939,7 @@ def aligned_pins(state: SessionState) -> tuple[AlignedPin, ...]:
     A declared whole compiled by an earlier release is left out, and the
     omission is logged at debug level, since every reader of a turn reads the
     pins again, so every reader holds the same pins: admission asks
-    Search for the whole again (`harness.agents.planner.submit.alignment.bases.declared_wholes`),
+    route 5 for the whole again (`harness.agents.planner.submit.alignment.bases.declared_wholes`),
     and its compile replaces the old pin
     (`harness.agents.planner.submit.alignment.pins.save_aligned_pin`).
     """
@@ -874,12 +947,26 @@ def aligned_pins(state: SessionState) -> tuple[AlignedPin, ...]:
     stale = [pin.spec_id for pin in pins if not pin.current]
     if stale:
         logger.debug(
-            "left out %d whole pins of %s that state no derived whole: %s",
+            "left out %d whole pins of %s that state no route 5 whole: %s",
             len(stale),
             ALIGNED_PINS_STATE_KEY,
             stale,
         )
     return tuple(pin for pin in pins if pin.current)
+
+
+def drop_release_tied_wholes(state: SessionState) -> None:
+    """Drop each whole `ALIGNED_PINS_STATE_KEY` holds that is tied to the release it
+    was minted under (`AlignedPin.release`), as a new planner entry starts.
+
+    The whole of a part over the latest year can take a fixed year the part's next
+    release moves past, so its pin is kept no longer than the entry that minted it.
+    Admission asks route 5 for it again, with no model call
+    (`harness.agents.planner.submit.alignment.bases.declared_wholes`)."""
+    pins = ALIGNED_PINS_SLOT.read(state)
+    kept = tuple(pin for pin in pins if pin.release is None)
+    if len(kept) != len(pins):
+        ALIGNED_PINS_SLOT.write(state, kept)
 
 
 def stale_whole_pins(state: SessionState) -> frozenset[str]:

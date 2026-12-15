@@ -5,9 +5,9 @@ presentation-mcp's rebuild of a lost summed or cut frame, the planner's read of
 the provider scope the user's words state (`read_stated_scopes`), and the harness's
 reads of a dataset version's definition its own store misses
 (`read_version_definition`) and of a `/v2` dataset's stored definition
-(`read_dataset_definition`), and the planner's and plan card's scope switches, which
+(`read_dataset_definition`), the planner's and plan card's scope switches, which
 post an answer's ready edit (`post_dataset_edit`) and describe the dataset it stores
-(`describe_dataset`). Each call is one apis route and returns a small typed result or
+(`describe_dataset`), and the planner's declared wholes (`post_dataset_whole`). Each call is one apis route and returns a small typed result or
 raises `LiveApisError`.
 
 Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
@@ -19,7 +19,7 @@ Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
   `render` and `stream_render_data`.
 
 `read_component`, `read_version_definition`, `read_dataset_definition`,
-`post_dataset_edit`, `describe_dataset`, `list_versions`, `read_rendering_name`, `analysis_execution_identity`,
+`post_dataset_edit`, `post_dataset_whole`, `describe_dataset`, `list_versions`, `read_rendering_name`, `analysis_execution_identity`,
 `read_stated_scopes` (unless `first_party`) and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
@@ -391,6 +391,30 @@ class LiveApisClient:
         response = await self._send("POST", _DATASETS_PATH, json=dict(edit))
         dataset = json_object(response, "dataset")
         if text(dataset.get("id")) is None:
+            raise invalid(response, "dataset")
+        return dataset
+
+    async def post_dataset_whole(self, *, base: str, whole: Mapping[str, Any]) -> dict[str, Any]:
+        """The dataset counting the whole of the dataset `base` on one axis, posted to
+        `/v2` route 5 (`POST /v2/datasets`) as `{"base": base, "whole": whole}` and
+        nothing else, which answers the dataset with its `id` and the `whole` it
+        minted (`axis`, `kind`, `option`, and `rebind` where another side moved): 201
+        when stored now, 200 when already stored. `whole` is `{axis}`, or
+        `{axis, option}` as a refusal's alternative edit names it. It makes no model
+        call on apis.
+
+        Raises:
+            LiveApisError: apis refused the whole, a 422 `requested_option_unavailable`
+                or `conflicting_requested_options` with its `cause` and the edits it
+                offers in its place (`alternatives`) included, or answered a body
+                outside the contract (`response_invalid`): one with no `id` or no
+                `whole`.
+        """
+        response = await self._send(
+            "POST", _DATASETS_PATH, json={"base": base, "whole": dict(whole)}
+        )
+        dataset = json_object(response, "dataset")
+        if text(dataset.get("id")) is None or not isinstance(dataset.get("whole"), dict):
             raise invalid(response, "dataset")
         return dataset
 

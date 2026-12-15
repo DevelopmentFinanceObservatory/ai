@@ -6,6 +6,7 @@ import logging
 from collections.abc import Iterable, Mapping
 from typing import Any, overload
 
+from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.plan_slots import (
     ALIGNED_PIN_WARNINGS_SLOT,
@@ -207,10 +208,18 @@ def held_blocks(
 ) -> dict[str, PinSource]:
     """`held_sources` of a state whose `PIN_SOURCES_SLOT` are `shown`, whose
     `aligned_pins` are `compiled` and whose `FOUND_SOURCES_SLOT` are `found`."""
+    compiled = tuple(compiled)
     compiled_blocks = {pin.spec_id: block for pin in compiled if (block := pin.block) is not None}
+    # A pin dfo-apis stored as a `/v2` dataset holds its part and stored definition, as a
+    # shown part does.
+    definitions = {pin.spec_id: pin.definition for pin in compiled}
     held = {
         **{
-            spec_id: PinSource(block=dict(block))
+            spec_id: PinSource(
+                block=dict(block),
+                answer=dict(part) if (part := block.get(ANSWER_ENTRY_KEY)) else None,
+                definition=definitions.get(spec_id),
+            )
             for spec_id, block in compiled_blocks.items()
             if spec_id not in shown
         },

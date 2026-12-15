@@ -49,11 +49,11 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.discover_source import SEARCH
 from harness.pipeline.translation.discovery.resolution import resolve_definition_at
+from harness.plan.search.alternatives import mark_searched_axes
 from harness.plan.search.groups import readable_wire_groups
 from harness.plan.search.scope_choices import (
     PartScope,
     ScopeChoice,
-    mark_searched_axes,
     planner_axes,
     switch_entries,
 )
@@ -319,7 +319,7 @@ class SearchWatch:
     """A tool surface that passes every call to `surface` and keeps the spec block of
     each part a `search` answered (`blocks`), by spec id, the first answer's,
     marked as a search in the planner's words marks it
-    (`harness.plan.search.scope_choices.mark_searched_axes`), as translation's discovery holds
+    (`harness.plan.search.alternatives.mark_searched_axes`), as translation's discovery holds
     a block it found (`harness.pipeline.translation.discovery.discover_source.found_blocks`)."""
 
     def __init__(self, surface: Any) -> None:

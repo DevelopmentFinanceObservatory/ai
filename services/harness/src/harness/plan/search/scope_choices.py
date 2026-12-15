@@ -501,7 +501,9 @@ class DerivedWhole(StrictModel):
 class PartScope(StrictModel):
     """Every scope choice of one part, the entries that settled them and the
     identity they compile to. `id` is the spec_id of `base`. `derived` states the
-    part a whole was derived from, on a whole's answer alone."""
+    part a whole was derived from, on a resolve-route whole's answer alone. It is kept
+    so stored records load, and no reader reads it: a whole is route 5's
+    (`harness.plan.state.plan_slots.AlignedPin.whole`)."""
 
     id: str
     base: ScopeDefinition
@@ -599,24 +601,6 @@ def part_scope(spec_id: str, block: Mapping[str, Any] | None) -> PartScope | Non
     except ValidationError as exc:
         logger.warning("scope choices unreadable: spec_id=%s: %s", spec_id, exc)
         return None
-
-
-def mark_searched_axes(digest: dict[str, Any], *, spec_id: str) -> None:
-    """Mark each axis the scope choices of `digest`'s spec block (`spec_id`) settled
-    other than by default as the planner's (`mark_planner_axes`).
-
-    For a search made in the planner's own words, as
-    `harness.agents.planner.reads.source_reads.pin_by_search` makes and
-    `harness.pipeline.translation.discovery.discover_source.found_blocks` reads from discovery's. A
-    block whose scope choices this release cannot read (`part_scope`) marks none.
-    """
-    scope = part_scope(spec_id, digest["spec_block"])
-    mark_planner_axes(
-        digest,
-        (choice.axis for choice in scope.choices if choice.provenance != "default")
-        if scope is not None
-        else (),
-    )
 
 
 def carried_entries(

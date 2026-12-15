@@ -7,7 +7,10 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
+import httpx2
 import pytest
+from common.apis.client import LiveApisClient
+from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.agents.planner.reads import source_reads
 from harness.agents.planner.submit import chain
@@ -16,21 +19,43 @@ from harness.agents.planner.submit.alignment.bases import (
     pin_exact_codes,
     stated_drop_held,
 )
-from harness.agents.planner.submit.alignment.pins import Unpinned, searched_pins
+from harness.agents.planner.submit.alignment.pins import ScopeRead, Unpinned, searched_pins
 from harness.agents.planner.submit.chain import measure_choices, scope_choice_decisions
 from harness.pipeline.prices import answer_measure_key
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.stated_drop import ACCEPTED_DROPS_SLOT, STATED_DROP_STATUS
+from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import ResolvedBy
-from harness.plan.search.alternatives import SETTLED_AXES_BLOCK_KEY, SWITCHED
-from harness.plan.search.answer import spec_block_view
+from harness.plan.model.requirements import (
+    DatasetRequirement,
+    Entity,
+    RequirementSide,
+    ShareOfRequirement,
+)
+from harness.plan.search.alternatives import (
+    SETTLED_AXES_BLOCK_KEY,
+    SWITCHED,
+    answered_part,
+    part_alternatives,
+)
+from harness.plan.search.answer import dataset_id, spec_block_view
+from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
+    SCOPE_UNREAD_BLOCK_KEY,
     FullHistory,
     PinSource,
+    aligned_pins,
     answer_full_history,
     identity_or_refusal,
+    scope_unread,
 )
+from harness.plan.state.standing import held_sources
+from harness.plan.terms.records import Period
+
+from ...support.agents.decision_drafts import drafts
+from ...support.agents.planner_agent import _FakeToolContext
+from ...support.agents.planner_tools import call_planner_tool, planner_tools
 
 _FIXTURES = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
 _SCENARIOS = Path(__file__).parents[2] / "fixtures" / "answers_v2"
@@ -90,7 +115,7 @@ async def test_a_definite_answer_is_shown_and_held_as_its_part() -> None:
 
     shown = PIN_SOURCES_SLOT.read(state)[spec_id]
     assert shown.answer == part
-    assert shown.block is None
+    assert answered_part(shown.block) == part
     assert shown.settled is True
     assert shown.warnings == tuple(
         w["code"] for w in [*answer.get("warnings", []), *part.get("warnings", [])]
@@ -303,3 +328,170 @@ def test_a_parts_measure_key_leaves_out_its_window_and_prices() -> None:
     assert answer_measure_key(part, current) == key
     assert answer_measure_key(part, other_measure) != key
     assert answer_measure_key(part, None) is None
+
+
+class _NoSearch:
+    """A surface no call may reach: every read the test makes goes to dfo-apis."""
+
+    async def call_tool(self, **call: Any) -> ToolCallResult:
+        raise AssertionError(f"unexpected search: {call}")
+
+
+async def test_an_alignment_on_a_v2_pin_posts_the_options_edit_and_pins_the_described_part(
+    decision: Any,
+) -> None:
+    """A share of a gross basic-health-care part over a part a search answered on net,
+    neither basis stated: alignment reads both `/v2` parts through the typed reader,
+    moves the second onto the first's gross, and compiles it by posting the edit its
+    gross alternative carries, then describing the stored dataset; the plan pins the
+    described dataset."""
+    health = _scenario_part("answer-definite-fetch.exchanges_0")
+    total = _scenario_part("choose-part-by-mention.exchanges_1")
+    described = {
+        "status": "definite",
+        "parts": [
+            {
+                **total,
+                "dataset": {**total["dataset"], "id": "spec_" + "e" * 32},
+                "alternatives": [
+                    {**alt, "active": alt.get("id") == "measure_basis:gross"}
+                    if alt.get("axis") == "measure_basis"
+                    else alt
+                    for alt in total["alternatives"]
+                ],
+            }
+        ],
+    }
+    requests: list[httpx2.Request] = []
+
+    # Over the years the requirements read, so no copy over them is asked for.
+    window = {"kind": "range", "from": 2015, "to": 2022}
+    stored = {"identity_version": 2, "shape": {"measure": "amount"}, "window": window}
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if request.method == "GET":
+            return httpx2.Response(200, json={"id": "spec_" + "e" * 32, "definition": stored})
+        if request.url.path == "/v2/datasets":
+            return httpx2.Response(201, json={"id": "spec_" + "e" * 32, "kind": "base"})
+        return httpx2.Response(200, json=described)
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(handler), max_attempts=1
+        )
+    )
+    ctx = _FakeToolContext()
+    PIN_SOURCES_SLOT.write(
+        ctx.state,
+        {
+            dataset_id(part): PinSource(answer=part, settled=True)
+            for part in (health, total)
+            if dataset_id(part) is not None
+        },
+    )
+
+    def dataset(requirement_id: str, part: dict[str, Any]) -> DatasetRequirement:
+        return DatasetRequirement(
+            id=requirement_id,
+            decision_ids=["measure"],
+            measure=requirement_id,
+            entities=[Entity(name="Germany", role="donor")],
+            period=Period(start=2015, end=2022),
+            source_spec_id=dataset_id(part),
+        )
+
+    try:
+        result = await call_planner_tool(
+            planner_tools(surface=cast(Any, _NoSearch()))["propose_plan"],
+            question="What share of German aid goes to basic health care?",
+            answer_mode=AnswerMode.COMPUTED,
+            decisions=drafts([decision()]),
+            evidence_requirements=[
+                dataset("health", health),
+                dataset("total", total),
+                ShareOfRequirement(
+                    id="share",
+                    decision_ids=["measure"],
+                    numerator=RequirementSide(input_id="health"),
+                    denominator=RequirementSide(input_id="total"),
+                ),
+            ],
+            tool_context=ctx,
+        )
+    finally:
+        await reset_record_lookup()
+
+    gross = part_alternatives(total).option("measure_basis:gross")
+    assert gross is not None
+    post, describe, definition = requests
+    assert json.loads(post.content) == gross.edit
+    assert json.loads(describe.content) == {"base": "spec_" + "e" * 32}
+    assert (definition.method, definition.url.path) == ("GET", "/v2/datasets/spec_" + "e" * 32)
+    assert result["outcome"] == "ok", result
+    (pin,) = aligned_pins(ctx.state)
+    assert (pin.origin, pin.option_ids, pin.spec_id, pin.definition) == (
+        dataset_id(total),
+        ("measure_basis:gross",),
+        "spec_" + "e" * 32,
+        stored,
+    )
+
+
+async def test_a_search_in_the_planners_words_marks_the_axes_its_words_settled() -> None:
+    """The planner's own search answers basic health care, an axis its words settled,
+    and the measure basis and provider by default: the held part's block marks the
+    sector alone as the planner's, so no scope decision states it as the user's."""
+    answer = json.loads(
+        (_SCENARIOS / "answer-definite-fetch.exchanges_0_response_json.json").read_text()
+    )
+    (part,) = answer["parts"]
+
+    state = await _held(answer)
+
+    shown = PIN_SOURCES_SLOT.read(state)[dataset_id(part) or ""]
+    assert planner_axes(shown.block) == {"sector"}
+    (held,) = searched_pins(state)
+    assert planner_axes((held.digest or {}).get("spec_block")) == {"sector"}
+
+
+async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
+    """A share input pinned to a `/v2` candidate, whose part states no scope
+    alternatives: its scope is read by describing the candidate's dataset on route 4,
+    with no other call, and the described part stands in its block, unmarked."""
+    candidate_id = f"spec_{'c' * 32}"
+    entry = {"dataset": {"id": candidate_id, "href": f"/v2/datasets/{candidate_id}"}}
+    block = scope_unread(spec_block_view(entry, part={"status": "candidates"}))
+    described = json.loads(json.dumps(_definite(stated_drop=False)))
+    (part,) = described["parts"]
+    part["dataset"] = dict(entry["dataset"])
+    asked: list[tuple[str, Any]] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        asked.append((request.url.path, json.loads(request.content)))
+        return httpx2.Response(200, json=described)
+
+    state: dict[str, Any] = {}
+    held = {candidate_id: PinSource(block=block, settled=True)}
+    PIN_SOURCES_SLOT.write(cast(Any, state), held)
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(handle), max_attempts=1
+        )
+    )
+    try:
+        read = await source_reads.read_scope(
+            cast(Any, None),
+            ScopeRead(spec_id=candidate_id, requirement_id="health", step_id="share"),
+            held=held,
+            state=cast(Any, state),
+        )
+    finally:
+        await reset_record_lookup()
+
+    assert asked == [("/v2/search/resolve", {"base": candidate_id})]
+    assert read(cast(Any, state)) is None
+    stood = held_sources(cast(Any, state))[candidate_id].spec_block(candidate_id)
+    assert stood is not None
+    assert answered_part(stood) == part
+    assert SCOPE_UNREAD_BLOCK_KEY not in stood

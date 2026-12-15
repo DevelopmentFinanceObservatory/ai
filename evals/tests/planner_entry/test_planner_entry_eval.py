@@ -487,9 +487,17 @@ async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: boo
     }
 
     if refused:
+        # Route 5 refusing the whole for now, as an apis that did not answer does.
+        asked: list[str] = []
+
+        async def busy(method: str, path: str, body: Any) -> dict[str, Any]:
+            asked.append(entry.apis_key(method, path, body))
+            return {"status": 503, "body": {"code": "upstream_unavailable", "action": "retry"}}
+
         with pytest.raises(recorder.ProposalRecordError, match="refused for now"):
-            await recorder._proposal_calls(client, task, held, wall_s=60.0)
-        assert client.asked == list(proposed)
+            await recorder._proposal_calls(client, task, held, wall_s=60.0, live_apis=busy)
+        assert asked[0].startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets ")
+        assert '"whole":{"axis":' in asked[0]
         return
     added = await recorder._proposal_calls(client, task, held, wall_s=60.0)
 

@@ -49,6 +49,7 @@ from harness.plan.state.plan_slots import (
     RefusedSpec,
     clear_plan,
     clear_unsupported,
+    drop_release_tied_wholes,
     load_refused_specs,
     record_optional_decline,
     record_unsupported,
@@ -220,7 +221,8 @@ def open_entry(
     (`harness.agents.planner.submit.chain._picked_decision`); any
     other entry clears it. The unsupported answers go, less those the refusal earned
     (`_earned_by_refusal`) against the plan on record, the one the refused run ran,
-    and the compile failures with them.
+    and the compile failures with them, and the wholes tied to the release they were
+    minted under (`harness.plan.state.plan_slots.drop_release_tied_wholes`).
 
     A `first_draft` clears the plan on record and its alignments (`clear_plan`), so
     no amendment of the new draft reads an input the old plan moved, and the spec_ids
@@ -241,6 +243,7 @@ def open_entry(
     for operation in _earned_by_refusal(refusal, verbs=verbs):
         record_unsupported(state, operation)
     clear_compile_failures(state)
+    drop_release_tied_wholes(state)
     if first_draft:
         clear_plan(cast(dict[str, Any], state))
         save_refused_specs(state, ())

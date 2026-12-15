@@ -207,6 +207,41 @@ def scopes_wanted(result: Mapping[str, object]) -> list[ScopeRead]:
     ]
 
 
+class WindowWanted(NamedTuple):
+    """A copy of the `/v2` dataset `spec_id` over `window`, a `/v2` definition's
+    window, that the dataset requirement `requirement_id` reads over its period
+    (`harness.agents.planner.submit.chain._window_pins`). dfo-apis' route 5 stores it
+    (`harness.agents.planner.reads.source_reads.mint_window`)."""
+
+    spec_id: str
+    requirement_id: str
+    window: dict[str, Any]
+
+
+class WindowsUnminted(Exception):  # noqa: N818 -- a request for reads, not a fault
+    """Admission needs dfo-apis' copy of a `/v2` dataset over a window for each of
+    `wanted` before it can pin the plan's requirements to their periods."""
+
+    def __init__(self, wanted: Sequence[WindowWanted]) -> None:
+        super().__init__(f"{len(wanted)} window copies wanted")
+        self.wanted = tuple(wanted)
+
+
+def windows_wanted(result: Mapping[str, object]) -> list[WindowWanted]:
+    """The copies a `WINDOW_UNMINTED` refusal asks dfo-apis for; empty for any other answer."""
+    if result.get("code") != ProblemCode.WINDOW_UNMINTED.value:
+        return []
+    detail = cast("Mapping[str, Any]", result.get("detail") or {})
+    return [
+        WindowWanted(
+            spec_id=entry["spec_id"],
+            requirement_id=entry["requirement_id"],
+            window=dict(entry["window"]),
+        )
+        for entry in detail.get("window") or ()
+    ]
+
+
 class Realignment(NamedTuple):
     """One input a calculation needs compiled on another measure basis, provider scope, or both.
 

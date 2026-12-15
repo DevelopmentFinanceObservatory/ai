@@ -278,6 +278,70 @@ async def test_post_dataset_edit_raises_an_option_apis_cannot_apply() -> None:
     assert (raised.value.status, raised.value.code) == (422, "requested_option_unavailable")
 
 
+_V2_WHOLE = {"axis": "donor"}
+_MINTED_WHOLE = {
+    "axis": "donor",
+    "kind": "sum_of_members",
+    "option": {"id": "donor:every", "label": "every donor"},
+}
+
+
+async def test_post_dataset_whole_posts_the_base_and_axis_alone() -> None:
+    stored = {"id": SPEC, "kind": "base", "whole": _MINTED_WHOLE}
+    calls = Calls(ok(stored, status=201))
+
+    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
+        dataset = await client.post_dataset_whole(base=V2_PART["dataset"]["id"], whole=_V2_WHOLE)
+
+    (request,) = calls.requests
+    assert (request.method, request.url.path) == ("POST", "/v2/datasets")
+    assert body_of(request) == {"base": V2_PART["dataset"]["id"], "whole": _V2_WHOLE}
+    assert dataset == stored
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"kind": "base", "whole": _MINTED_WHOLE}, {"id": SPEC, "kind": "base"}],
+    ids=["no-id", "no-whole"],
+)
+async def test_post_dataset_whole_answer_outside_the_contract_is_invalid(answer: object) -> None:
+    async with make_client(Calls(ok(answer))) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
+
+    assert raised.value.code == RESPONSE_INVALID
+
+
+@pytest.mark.parametrize(
+    ("action", "retryable"), [("fix", False), ("retry", True)], ids=["fix", "retry"]
+)
+async def test_a_v2_problem_states_its_code_action_cause_and_alternatives(
+    action: str, retryable: bool
+) -> None:
+    alternative = {
+        "relation": "edit",
+        "label": "official donors' total",
+        "edit": {"base": SPEC, "whole": {"axis": "donor", "option": "donor:official"}},
+    }
+    body = {
+        "code": "whole_unavailable",
+        "action": action,
+        "status": 422,
+        "detail": "no whole",
+        "cause": "part_is_whole",
+        "alternatives": [alternative],
+    }
+    answer = httpx2.Response(422, json=body, headers={"content-type": "application/problem+json"})
+
+    async with make_client(Calls(answer)) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
+
+    error = raised.value
+    assert (error.status, error.code, error.retryable) == (422, "whole_unavailable", retryable)
+    assert (error.cause, error.alternatives) == ("part_is_whole", (alternative,))
+
+
 async def test_describe_dataset_posts_the_base_and_returns_the_answer() -> None:
     calls = Calls(ok(V2_ANSWER))
 

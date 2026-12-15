@@ -153,7 +153,8 @@ from harness.pipeline.translation.stated_drop import (
 )
 from harness.plan.model.plan import Plan, licensed_include, plan_revision, split_of
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement, Entity, aligned_entry
-from harness.plan.search.answer import outcome_from_answer
+from harness.plan.search.alternatives import mark_searched_axes
+from harness.plan.search.answer import block_source, outcome_from_answer
 from harness.plan.search.envelope import (
     EXACT_COVERAGE,
     SOURCE_CODE_REFUSALS,
@@ -163,7 +164,6 @@ from harness.plan.search.envelope import (
     source_from_spec_block,
 )
 from harness.plan.search.groups import named_by_part
-from harness.plan.search.scope_choices import mark_searched_axes
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
     FOUND_SOURCES_SLOT,
@@ -491,6 +491,8 @@ async def _recorded_source(
     spec_id = requirement.source_spec_id or ""
     on_record = held_blocks(records.shown, records.compiled, records.found)
     copy = records.copies.get(spec_id)
+    if copy is not None and copy.block is not None:
+        return _minted_copy_source(records, copy, requirement=requirement, revision=revision)
     recorded = copy or definition_on_record(spec_id, held=on_record, log=records.log)
     identity = recorded.identity if recorded is not None else None
     # The block admission's `_window_pins` read the `include` against.
@@ -545,6 +547,35 @@ async def _recorded_source(
         )
     except (PartNotResolvedError, ValueError):
         return None
+
+
+def _minted_copy_source(
+    records: _PinRecords, copy: WindowedPin, *, requirement: DatasetRequirement, revision: str
+) -> SelectedSource | None:
+    """The source of `copy`, dfo-apis' copy of a `/v2` dataset over `requirement`'s period
+    (`WindowedPin.block`), read from the route 4 answer describing it with its stored
+    definition, with no call: route 5 stored it over that period, so it is honoured as
+    Search's answer for a resolve copy is. It keeps the rows Search bound for the words
+    of the search that found the dataset it copies (`_named_on_record`), as
+    `_recorded_source` does. `None` when its block does not read as a source."""
+    assert copy.block is not None
+    try:
+        source = block_source(copy.block, definition=copy.identity)
+    except ValueError:
+        return None
+    named = _named_on_record(
+        _shown_block(records, copy.windowed_from),
+        found=records.found.get(copy.windowed_from),
+        log=records.log,
+        spec_id=copy.windowed_from,
+        revision=revision,
+        entities=requirement.entities,
+    )
+    if named is not None:
+        source = named_by_part(source, named, opened=None)
+    return source.model_copy(
+        update={"resolved_sources": source.resolved_sources + copy.resolved_sources}
+    )
 
 
 def _named_on_record(
@@ -707,10 +738,10 @@ async def _licensed_outcome(
     return outcome.model_copy(update={"sources": tuple(sources), "blocks": tuple(blocks)})
 
 
-def _resolve_pin_block(
+def _resolve_pin_block(  # noqa: PLR0911 -- one return per record a pin's block is read from
     records: _PinRecords, *, plan: Plan, requirement: DatasetRequirement
-) -> Mapping[str, object] | None:
-    """The spec block of the dataset `requirement` pins, when the planner was shown it or admission compiled it, else `None`.
+) -> tuple[Mapping[str, Any], Mapping[str, Any] | None] | None:
+    """The spec block of the dataset `requirement` pins, when the planner was shown it or admission compiled it, else `None`, with the definition dfo-apis stores for a `/v2` dataset (`PinSource.definition`, `AlignedPin.definition`), `None` for any other.
 
     A requirement admission pinned to a compile (`harness.plan.state.plan_slots.ALIGNMENTS_SLOT`)
     reads the block Search answered the compile with
@@ -725,19 +756,26 @@ def _resolve_pin_block(
     The compiler checks the reused source's entities and window against the requirement.
 
     A pin admission moved to a copy over the requirement's period
-    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) is neither shown nor compiled, so it
-    reads `None`, and Search confirms the copy (`_recorded_source`).
+    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) is neither shown nor compiled. A
+    copy of a `/v2` dataset reads the block of the route 4 answer describing it, with
+    its definition (`WindowedPin.block`, `WindowedPin.identity`); any other reads
+    `None`, and Search confirms the copy (`_recorded_source`).
     `pin_source` reads neither for a pin that answers a narrower question
     (`narrowed_pin`).
     """
     pin = requirement.source_spec_id
     if pin is None:
         return None
+    copy = records.copies.get(pin)
+    if copy is not None and copy.block is not None:
+        return copy.block, copy.identity
     held = records.alignments
     entry = aligned_entry(requirement, held)
     if entry is not None:
         compiled = next((p for p in records.compiled if p.key == entry.key), None)
-        return compiled.block if compiled is not None else None
+        if compiled is None or compiled.block is None:
+            return None
+        return compiled.block, compiled.definition
     source = records.shown.get(pin)
     if source is None:
         return None
@@ -750,7 +788,8 @@ def _resolve_pin_block(
     ]
     if len(pinning) != 1:
         return None
-    return source.spec_block(pin)
+    block = source.spec_block(pin)
+    return (block, source.definition) if block is not None else None
 
 
 class _PinRecords:
@@ -837,11 +876,12 @@ def _block_source(
     records: _PinRecords, *, plan: Plan, requirement: DatasetRequirement
 ) -> SelectedSource | None:
     """The source of the pinned dataset's block as the planner was shown it, when it covers `requirement.period` exactly; `None` otherwise."""
-    block = _resolve_pin_block(records, plan=plan, requirement=requirement)
-    if block is None:
+    held = _resolve_pin_block(records, plan=plan, requirement=requirement)
+    if held is None:
         return None
+    block, definition = held
     try:
-        source = source_from_spec_block(block)
+        source = block_source(block, definition=definition)
     except ValueError:
         return None
     if source.coverage_kind != EXACT_COVERAGE or source.coverage_window != requirement.period:
@@ -1047,11 +1087,12 @@ def _unreadable_block(
     """The refusal for the pin of `requirement` whose spec block on record
     (`_resolve_pin_block`) does not read as a source; `None` where none is on record
     or it reads."""
-    block = _resolve_pin_block(_PinRecords(state), plan=plan, requirement=requirement)
-    if block is None:
+    held = _resolve_pin_block(_PinRecords(state), plan=plan, requirement=requirement)
+    if held is None:
         return None
+    block, definition = held
     try:
-        source_from_spec_block(block)
+        block_source(block, definition=definition)
     except ValueError as exc:
         return problem(
             ProblemCode.SEARCH_REFUSED,
@@ -1410,7 +1451,7 @@ def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
 
     Discovery searches the planner's own words, so each axis a block's scope
     choices settled other than by default is marked as the planner's
-    (`harness.plan.search.scope_choices.mark_searched_axes`), as for a search the planner
+    (`harness.plan.search.alternatives.mark_searched_axes`), as for a search the planner
     makes itself (`harness.agents.planner.reads.source_reads.pin_by_search`). A block whose scope
     choices this release cannot read marks none.
     A block of an answer that is not definite, a candidate or a nearest

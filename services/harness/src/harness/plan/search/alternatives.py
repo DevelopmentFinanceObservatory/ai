@@ -26,7 +26,15 @@ from pydantic import Field
 
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.search.groups import mapping, sequence, text
-from harness.plan.search.scope_choices import ProviderScope, StatedDrop, dropped_changed_nothing
+from harness.plan.search.scope_choices import (
+    ProviderScope,
+    ScopeChoice,
+    StatedDrop,
+    WholeAxis,
+    dropped_changed_nothing,
+    mark_planner_axes,
+    part_scope,
+)
 from harness.plan.terms.records import OptionStatus, StrictModel
 
 # The axes whose options a part lists whole, each option under an id the same on every part.
@@ -94,6 +102,11 @@ class AxisAlternatives(StrictModel):
         """The option under `option_id`; `None` when the axis lists none."""
         return next((option for option in self.options if option.id == option_id), None)
 
+    def label(self, option_id: str) -> str:
+        """The label of `option_id` on this axis, or the id when the axis lists none."""
+        option = self.option(option_id)
+        return option.label if option is not None else option_id
+
 
 class PartAlternatives(StrictModel):
     """How a `/v2` part was counted on each rule axis it offers, in the part's order."""
@@ -137,6 +150,42 @@ def part_alternatives(part: Mapping[str, Any]) -> PartAlternatives:
     )
 
 
+# What settled a v1 scope choice (`ScopeChoice.provenance`), as a `/v2` part states it.
+_SETTLED_BY_PROVENANCE: Mapping[str, SettledBy] = {
+    "explicit": "asked",
+    "carried": "carried",
+    "default": "assumed",
+}
+
+
+def choice_alternatives(choice: ScopeChoice) -> AxisAlternatives:
+    """`choice`, a scope choice of a resolve block's scope record
+    (`harness.plan.search.scope_choices.PartScope`), as the options a `/v2` part lists
+    on its axis, so one reader serves both. Its options carry no `edit`: a part read
+    from a resolve block is switched by posting entries."""
+    return AxisAlternatives(
+        axis=choice.axis,
+        options=tuple(
+            ScopeAlternative(
+                axis=choice.axis,
+                id=option.option_id,
+                label=option.label,
+                active=option.option_id == choice.active,
+                settled_by=_SETTLED_BY_PROVENANCE.get(choice.provenance)
+                if option.option_id == choice.active
+                else None,
+                available=option.availability.status != "unavailable",
+                reason=option.availability.code,
+                params=dict(option.availability.detail),
+                years=option.availability.years
+                if option.availability.status == "partial"
+                else None,
+            )
+            for option in choice.options
+        ),
+    )
+
+
 def _alternative(axis: str, option_id: str, label: str, raw: Mapping[str, Any]) -> ScopeAlternative:
     """One scope alternative of `axis` as the part states it."""
     settled_by = raw.get("settled_by")
@@ -174,6 +223,37 @@ def _year_spans(value: object) -> list[tuple[int, int]]:
     ]
 
 
+class LabelledOption(StrictModel):
+    """A scope option id with its label, as route 5 states one."""
+
+    id: str
+    label: str
+
+
+class DatasetWhole(StrictModel):
+    """The whole of a part route 5 minted for a `whole` edit (`{base, whole: {axis}}`),
+    as its response states it: the `axis` widened, the `kind` of whole (`option` for a
+    provider option counting every stream the part counts, `published_total` for a
+    side's published total, `sum_of_members` for a side left open and summed over its
+    members), the `option` the whole takes on that axis, and `rebind`, the side option
+    a provider whole takes beside it, as DAC2a's provider whole moves the recipients to
+    all recipients; `None` where no side moved."""
+
+    axis: WholeAxis
+    kind: Literal["option", "published_total", "sum_of_members"]
+    option: LabelledOption
+    rebind: LabelledOption | None = None
+
+    @classmethod
+    def of(cls, raw: object) -> DatasetWhole:
+        """Read route 5's `whole` member, ignoring a member a later contract adds.
+
+        Raises:
+            ValidationError: If a declared member is missing or does not fit.
+        """
+        return cls.model_validate(raw, extra="ignore")
+
+
 SETTLED_AXES_BLOCK_KEY = "_settled_axes"
 """The key a spec block of a `/v2` part the harness stored through an edit
 (`harness.plan.search.dataset_edit.edited_answer`) carries: what settled each rule axis,
@@ -209,6 +289,39 @@ def mark_settled_axes(digest: dict[str, Any], settled: Mapping[str, str]) -> Non
     for holder in (digest, *(digest.get("part_digests") or ())):
         if isinstance(holder.get("spec_block"), Mapping):
             holder["spec_block"] = {**holder["spec_block"], SETTLED_AXES_BLOCK_KEY: dict(settled)}
+
+
+def mark_searched_axes(digest: dict[str, Any], *, spec_id: str) -> None:
+    """Mark each axis the scope choices of `digest`'s spec block (`spec_id`) settled
+    other than by default as the planner's (`mark_planner_axes`).
+
+    For a search made in the planner's own words, as
+    `harness.agents.planner.reads.source_reads.pin_by_search` makes and
+    `harness.pipeline.translation.discovery.discover_source.found_blocks` reads from discovery's. A
+    block holding a `/v2` part marks each rule axis whose active option the words or
+    a carried choice settled (`settled_by` `asked` or `carried`,
+    `part_alternatives`). A block whose scope choices
+    this release cannot read (`part_scope`) marks none.
+    """
+    block = digest["spec_block"]
+    part = answered_part(block)
+    if part is not None:
+        mark_planner_axes(
+            digest,
+            (
+                axis.axis
+                for axis in part_alternatives(part).axes
+                if axis.active is not None and axis.active.settled_by in ("asked", "carried")
+            ),
+        )
+        return
+    scope = part_scope(spec_id, block)
+    mark_planner_axes(
+        digest,
+        (choice.axis for choice in scope.choices if choice.provenance != "default")
+        if scope is not None
+        else (),
+    )
 
 
 def answered_part(block: Mapping[str, Any] | None) -> Mapping[str, Any] | None:

@@ -67,16 +67,22 @@ from harness.agents.planner.submit.alignment.bases import (
     SessionView,
     SourceReadings,
     bound_parties,
+    held_origin,
     invalid_plan,
+    origin_of,
     pin_block,
     pin_exact_codes,
     unsupported,
+    windows_unminted,
 )
+from harness.agents.planner.submit.alignment.bases import _Origin as _HeldOrigin
 from harness.agents.planner.submit.alignment.derivations import aligned_bases, input_groups
 from harness.agents.planner.submit.alignment.pins import (
     PROVIDER_ALIGNED,
     SECTOR_AXIS,
     Realignment,
+    WindowsUnminted,
+    WindowWanted,
     searched_pins,
 )
 from harness.agents.planner.submit.held import (
@@ -200,23 +206,20 @@ from harness.plan.model.text import cut_user_text
 from harness.plan.search.alternatives import (
     SWITCHED,
     AxisAlternatives,
+    DatasetWhole,
+    ScopeAlternative,
     answered_part,
     measure_named_by_words,
     part_alternatives,
     settled_axes,
 )
-from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
     block_concept_label,
-    open_side_column,
-    readable_groups,
 )
 from harness.plan.search.scope_choices import (
     PROVIDER_AXIS,
     PROVIDER_OPTION_LABELS,
-    DerivedWhole,
-    Option,
     PartScope,
     ScopeChoice,
     block_dataset,
@@ -233,6 +236,7 @@ from harness.plan.state.plan_slots import (
     ASKS_ACROSS_YEARS_SLOT,
     ASKS_SLOT,
     FULL_HISTORIES_SLOT,
+    MINTED_WINDOWS_SLOT,
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
     SPEC_SEARCHED_SLOT,
@@ -240,6 +244,7 @@ from harness.plan.state.plan_slots import (
     AlignedPin,
     CompileKey,
     FullHistory,
+    MintedWindow,
     PinSource,
     PinVerdict,
     RecordedDefinition,
@@ -247,10 +252,12 @@ from harness.plan.state.plan_slots import (
     aligned_input,
     aligned_pins,
     answer_full_history,
+    dataset_window,
     full_history,
     identity_on_record,
     identity_or_refusal,
     load_refused_specs,
+    minted_window_key,
     period_window,
     windowed_pin,
 )
@@ -418,6 +425,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         return resolved
     previous, rounds = resolved
     held_copies = WINDOWED_PINS_SLOT.read(view.state)
+    minted_windows = MINTED_WINDOWS_SLOT.read(view.state)
     to_origin = {copy.spec_id: copy.windowed_from for copy in held_copies.values()}
     # Alignments belong to the plan this call amends. A fresh plan states its own pins.
     held_alignments = ALIGNMENTS_SLOT.read(view.state) if previous is not None else {}
@@ -825,10 +833,13 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             materialized,
             shown=on_record,
             copies=held_copies,
+            minted=minted_windows,
             definition_lookup=definition_lookup,
             narrowed={verdict.requirement_id for verdict in verdicts if verdict.narrowed},
         )
         verdicts = _verdicts_on_final_pins(verdicts, plan)
+    except WindowsUnminted as exc:
+        return windows_unminted(exc.wanted, proposer)
     except (ValidationError, ValueError) as exc:
         # The plan-level rules: unique slots and ids, every citation naming
         # a decision, every decision cited, the length and count limits on
@@ -1940,6 +1951,7 @@ def _window_pins(
     *,
     shown: Mapping[str, PinSource],
     copies: Mapping[str, WindowedPin],
+    minted: Mapping[str, MintedWindow],
     definition_lookup: Callable[[str], RecordedDefinition | None] | None,
     narrowed: Collection[str],
 ) -> tuple[Plan, list[WindowedPin]]:
@@ -2006,14 +2018,24 @@ def _window_pins(
     since the translator reads a requirement's pin and ignores its
     decision's (`harness.pipeline.translation.discovery`).
 
+    A pin of a `/v2` dataset, whose definition on record states
+    `"identity_version": 2`, is copied by dfo-apis: its copy is the dataset route 5
+    stores for the edit setting its window (`dataset_window`), held in `minted`
+    (`harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT`) once
+    `harness.agents.planner.reads.source_reads.mint_window` posted it, so no identity is
+    built here. A copy dfo-apis refused leaves the pin its own window.
+
     Raises:
         RollingPlanError: If a pinned requirement stating `period_end_open`
             has no identity on record.
+        WindowsUnminted: If a pin of a `/v2` dataset needs a copy over a window
+            `minted` holds no answer for, naming every such copy.
     """
     whole_history = split_of(plan).whole_history
+    wanted: dict[str, WindowWanted] = {}
     pinning: dict[str, str] = {}
     retrieved: dict[str, str] = {}
-    minted: dict[str, WindowedPin] = {}
+    minted_copies: dict[str, WindowedPin] = {}
     for requirement in plan.evidence_requirements:
         if not isinstance(requirement, DatasetRequirement):
             continue
@@ -2040,6 +2062,31 @@ def _window_pins(
             window = _open_window(requirement, whole_history=whole_history)
         else:
             window = period_window(requirement.period, include=include)
+        if recorded.identity.get("identity_version") == 2:
+            stated = dataset_window(window)
+            if recorded.identity.get("window") == stated:
+                pinning[requirement.id] = pin
+                retrieved[requirement.id] = pin
+                continue
+            held = minted.get(minted_window_key(pin, stated))
+            if held is None:
+                wanted.setdefault(
+                    minted_window_key(pin, stated),
+                    WindowWanted(spec_id=pin, requirement_id=requirement.id, window=stated),
+                )
+                continue
+            if held.windowed is None:
+                if requirement.period_end_open:
+                    raise _no_source_on_record(requirement.id, pin, cause=held.reason)
+                logger.debug(
+                    "pin not windowed, copy refused: requirement=%s pin=%s", requirement.id, pin
+                )
+                continue
+            pinning[requirement.id] = pin
+            retrieved[requirement.id] = held.windowed.spec_id
+            if held.windowed.spec_id not in shown:
+                minted_copies.setdefault(held.windowed.spec_id, held.windowed)
+            continue
         if recorded.identity.get("requested_window") == window:
             pinning[requirement.id] = pin
             retrieved[requirement.id] = pin
@@ -2047,8 +2094,6 @@ def _window_pins(
         try:
             copy = windowed_pin(pin, recorded, window)
         except IdentityUnusable as exc:
-            # A version 2 identity is windowed by Search, so it has no copy
-            # here: it is refused as a pin with no identity on record.
             if requirement.period_end_open:
                 raise _no_source_on_record(requirement.id, pin, cause=str(exc)) from exc
             logger.debug(
@@ -2059,7 +2104,9 @@ def _window_pins(
         retrieved[requirement.id] = copy.spec_id
         # A copy that is a dataset on record is that dataset, not a copy.
         if copy.spec_id not in shown:
-            minted.setdefault(copy.spec_id, copy)
+            minted_copies.setdefault(copy.spec_id, copy)
+    if wanted:
+        raise WindowsUnminted(tuple(wanted.values()))
     targets: dict[str, set[str]] = {}
     for requirement in plan.evidence_requirements:
         if requirement.id not in retrieved:
@@ -2108,7 +2155,7 @@ def _window_pins(
     moved = plan.model_copy(
         update={"decisions": tuple(decisions), "evidence_requirements": tuple(requirements)}
     )
-    return Plan.model_validate(moved.model_dump()), list(minted.values())
+    return Plan.model_validate(moved.model_dump()), list(minted_copies.values())
 
 
 def _measure_decisions(
@@ -2940,16 +2987,12 @@ def _provider_line(record: ProviderRecord) -> _RowWords | None:
         )
     if parts:
         return _RowWords(" ".join(parts), line=True)
-    if (
-        record.declared is not None
-        and record.words == "named"
-        and record.counted != basis.choice.active
-    ):
+    if record.declared is not None and record.words == "named" and record.counted != basis.active:
         return _RowWords(f"The user's question asked for {counted}.", line=False)
     if (
         record.declared is not None
         and record.words == "not_read"
-        and record.counted != basis.choice.active
+        and record.counted != basis.active
         and not record.combined
     ):
         return _RowWords(f"The plan's wording of this input asked for {counted}.", line=False)
@@ -3012,12 +3055,7 @@ def stated_compile_unanswered(
     (`record_stated_uncompiled`), and `declared_claims` refuses
     the pin as one that cannot count the option."""
     (option_id,) = [o for o in realignment.option_ids if option_axis(o) == PROVIDER_AXIS]
-    sources = SourceReadings.of_shown(shown)
-    choice = _provider_choice(part_scope(realignment.spec_id, sources.block(realignment.spec_id)))
-    label = next(
-        (o.label for o in (choice.options if choice else ()) if o.option_id == option_id),
-        option_id,
-    )
+    label = _provider_label(realignment.spec_id, option_id, shown=shown)
     return problem(
         ProblemCode.SURFACE_UNAVAILABLE,
         f"Search did not compile {realignment.spec_id}, which {realignment.requirement_id!r} "
@@ -3036,12 +3074,7 @@ def stated_alone_unanswered(
     compile, though it can later, on `option_id` alone, the provider option its
     requirement declares. `cause` is the code Search
     answered, kept in `detail` only, whose `basis` names `option_id` alone."""
-    sources = SourceReadings.of_shown(shown)
-    choice = _provider_choice(part_scope(realignment.spec_id, sources.block(realignment.spec_id)))
-    label = next(
-        (o.label for o in (choice.options if choice else ()) if o.option_id == option_id),
-        option_id,
-    )
+    label = _provider_label(realignment.spec_id, option_id, shown=shown)
     return problem(
         ProblemCode.SURFACE_UNAVAILABLE,
         f"Search did not compile {realignment.spec_id}, which {realignment.requirement_id!r} "
@@ -3055,11 +3088,12 @@ def stated_alone_unanswered(
     )
 
 
-def _provider_choice(scope: PartScope | None) -> ScopeChoice | None:
-    """The provider choice of the part `scope` records; `None` where it has none."""
-    if scope is None:
-        return None
-    return next((choice for choice in scope.choices if choice.axis == PROVIDER_AXIS), None)
+def _provider_label(pin: str, option_id: str, *, shown: Mapping[str, PinSource]) -> str:
+    """The label `pin`'s provider options give `option_id`, read as alignment reads
+    the pin (`origin_of`), else the id itself."""
+    origin = origin_of(pin, SourceReadings.of_shown(shown))
+    held = origin.axes.get(PROVIDER_AXIS) if origin is not None else None
+    return held.label(option_id) if held is not None else option_id
 
 
 def _whole_sums(
@@ -3068,12 +3102,11 @@ def _whole_sums(
     """The aggregate each compiled whole of `wholes` takes over the side it opens
     (`WholeSum`), in plan order.
 
-    The whole's spec block either binds that side to one total, as DAC2a binds
-    developing countries, and the whole is read as it is, or leaves it open
-    (`open_side_column`), as the CRS does over every donor, and
-    it is summed over its members. `compile_whole` refuses a block that
-    disagrees with Search's statement of how it derived the whole
-    (`_whole_fault`). The compiler holds the plan's sum to
+    Route 5 states how it took the whole (`AlignedPin.whole`): a side bound to one
+    total, as DAC2a binds developing countries, is read as it is, and one left open
+    and summed over its members (`SUM_OF_MEMBERS`), as the CRS does over every
+    donor, is summed. Route 5's definition of the whole leaves that side open where it
+    says so. The compiler holds the plan's sum to
     the same axes on the whole's source, which every answer for its spec_id
     states (`Build._check_whole_sum`), and refers the whole
     back where they disagree. An open side is summed by period under the first
@@ -3091,11 +3124,9 @@ def _whole_sums(
         part = by_id.get(requirement.whole_of.part)
         if not isinstance(part, DatasetRequirement):
             continue
-        role = opened_role(requirement, part)
-        if role is None:
+        if opened_role(requirement, part) is None:
             continue
-        resolved = (pin.block or {}).get("resolved") or {}
-        if open_side_column(open_entity_axes_of(resolved), role) is None:
+        if pin.whole is None or pin.whole.kind != SUM_OF_MEMBERS:
             continue
         stem = requirement.id[: MAX_IDENTIFIER_CHARS - len("_sum_99")]
         sum_id = next(
@@ -3184,24 +3215,25 @@ def _whole_decisions(
     by the whole's requirement id, `wholes` holding each one's compile.
 
     It says, in reader words, that the share (or quotient, as the calculation
-    reading the whole is one) divides by the total Search derived from its
-    part's own dataset (`derived_whole`, `_whole_total`), and what both sides
+    reading the whole is one) divides by the total route 5 minted from its
+    part's own dataset (`AlignedPin.whole`, `_whole_total`), and what both sides
     count alike (`_whole_shares`), naming the part's dataset by its title where
     that fits the rationale's limit (`_fitting_rationale`). The part is the pin
     the whole was compiled from (`AlignedPin.origin`), the one alignment moved
     its part to, its block read off `shown`, the blocks on record
     (`harness.plan.state.standing.held_sources`). It is the planner's, qualifies the answer
     (`Decision.caveat` `derived_whole`), and is cited by the whole's requirement
-    as a scope decision is (`_scope_decisions`). A whole stating no derived
-    whole, which `_declared_wholes` never returns, states none.
+    as a scope decision is (`_scope_decisions`). A whole holding no route 5
+    whole, which `declared_wholes` never returns, states none.
     """
     by_id = {requirement.id: requirement for requirement in requirements}
     decisions: dict[str, tuple[Decision, ...]] = {}
+    sources = SourceReadings.of_shown(shown)
     for requirement_id, whole in wholes.items():
-        whole_held = _block_scope(whole.block)
-        derived = whole_held.derived if whole_held is not None else None
-        if derived is None:
+        minted = whole.whole
+        if minted is None:
             continue
+        whole_held = _whole_origin(whole)
         over_whole = requirements_over(requirement_id, by_id)
         divides = (
             "quotient"
@@ -3213,10 +3245,10 @@ def _whole_decisions(
             else "share"
         )
         part_block = pin_block(whole.origin, shown)
-        part_held = _block_scope(part_block)
+        part_held = held_origin(whole.origin, sources)
         dataset = _dataset_title(part_block)
-        total = _whole_total(derived, whole.block, whole_held)
-        alike = _whole_shares(derived, part_block, part_held, whole_held)
+        total = _whole_total(minted)
+        alike = _whole_shares(minted, part_block, part_held, whole_held)
         chosen = f"the {dataset} {total}" if dataset is not None else f"the {total}"
         if len(chosen) > MAX_OPTION_CHARS:
             chosen = f"the {total}"
@@ -3257,8 +3289,8 @@ def _whole_decisions(
     return decisions
 
 
-# What a whole and its part can count alike, by the axis Search derived the whole on
-# (`DerivedWhole.axis`), besides the providers (`_whole_shares`).
+# What a whole and its part can count alike, by the axis the whole widens
+# (`DatasetWhole.axis`), besides the providers (`_whole_shares`).
 _WHOLE_ALIKE: Mapping[str, tuple[str, ...]] = {
     "provider": ("donors", "recipients", "sectors", "measure basis"),
     "donor": ("recipients", "sectors", "measure basis"),
@@ -3270,110 +3302,105 @@ _ALIKE_COLUMNS: Mapping[str, str] = {"donors": "origin", "recipients": "destinat
 _ALIKE_AXES: Mapping[str, str] = {"sectors": "sector", "measure basis": "measure_basis"}
 
 
-def _whole_total(
-    derived: DerivedWhole, block: Mapping[str, Any] | None, scope: PartScope | None
-) -> str:
-    """The total Search derived (`derived`), `block` the whole's spec block and `scope`
-    its scope record, as its caveat names it: on the provider axis the option the
-    whole counts, "total counting bilateral plus core contributions", and the set
-    Search moved another side to beside it, ", for all recipients (DAC)"; a side's
-    published total by the set Search binds on that role's column (`WHOLE_COLUMNS`),
-    "total for official donors (DAC)", else "total over every donor"; a side summed
+def _whole_origin(pin: AlignedPin) -> _HeldOrigin | None:
+    """The whole `pin` holds as alignment reads a pin (`held_origin`): the `/v2` part
+    describing it, `None` where its block holds none."""
+    return held_origin(pin.spec_id, SourceReadings(lambda _: pin.block))
+
+
+def _whole_total(whole: DatasetWhole) -> str:
+    """The total route 5 minted (`whole`), as its caveat names it: on the provider axis
+    the option the whole counts, "total counting bilateral plus core contributions",
+    and the side it moved beside it, ", for all recipients (DAC)"; a side's published
+    total by the option it takes, "total for official donors (DAC)"; a side summed
     over its members "sum over every donor"."""
-    if derived.axis == PROVIDER_AXIS:
-        option = _option_of(scope, derived.whole.provider)
-        total = (
-            f"total counting {option.label}" if option is not None else "total over every provider"
-        )
-        rebound = _rebound_axis(derived)
-        if rebound is None:
+    if whole.axis == PROVIDER_AXIS:
+        total = f"total counting {whole.option.label}"
+        if _rebound_axis(whole) is None or whole.rebind is None:
             return total
-        label = _group_label(block, WHOLE_COLUMNS[rebound])
-        return f"{total}, for {label if label is not None else f'every {rebound}'}"
-    if derived.kind == SUM_OF_MEMBERS:
-        return f"sum over every {derived.axis}"
-    label = _group_label(block, WHOLE_COLUMNS.get(derived.axis))
-    return f"total for {label}" if label is not None else f"total over every {derived.axis}"
+        return f"{total}, for {whole.rebind.label}"
+    if whole.kind == SUM_OF_MEMBERS:
+        return f"sum over every {whole.axis}"
+    return f"total for {whole.option.label}"
 
 
-def _rebound_axis(derived: DerivedWhole) -> str | None:
-    """The donor or recipient axis Search moved beside the axis it derived the whole
-    on (`DerivedWhole.rebind`), as DAC2a's provider whole moves the recipients to all
+def _rebound_axis(whole: DatasetWhole) -> str | None:
+    """The donor or recipient axis route 5 moved beside the axis it widened
+    (`DatasetWhole.rebind`), as DAC2a's provider whole moves the recipients to all
     recipients; `None` where it moved none, or one this release does not name."""
-    if derived.rebind is None:
+    if whole.rebind is None:
         return None
-    axis = option_axis(derived.rebind)
+    axis = option_axis(whole.rebind.id)
     return axis if axis in WHOLE_COLUMNS else None
 
 
-def _group_label(block: Mapping[str, Any] | None, column: str | None) -> str | None:
-    """The label of the named set `block`, a spec block, states on the role column
-    `column`, `None` where it states none there or its sets do not read."""
-    return next(
-        (group.label for group in readable_groups(block or {}) or () if group.role == column),
-        None,
-    )
+def _active_provider(held: _HeldOrigin | None) -> ScopeAlternative | None:
+    """The provider option `held`, a part as `held_origin` reads it, is counted on;
+    `None` where it holds none."""
+    axis = held.axes.get(PROVIDER_AXIS) if held is not None else None
+    return axis.active if axis is not None else None
 
 
-def _option_of(scope: PartScope | None, option_id: str | None) -> Option | None:
-    """The provider option `option_id` names in the scope record `scope`, `None` where
-    either is missing or the record lists no such option."""
-    choice = _provider_choice(scope)
-    if choice is None or option_id is None:
+def _option_of(held: _HeldOrigin | None, option_id: str | None) -> ScopeAlternative | None:
+    """The provider option `option_id` names among those `held`, a part as
+    `held_origin` reads it, lists, `None` where either is missing or it lists no such
+    option."""
+    axis = held.axes.get(PROVIDER_AXIS) if held is not None else None
+    if axis is None or option_id is None:
         return None
-    return next((option for option in choice.options if option.option_id == option_id), None)
+    return axis.option(option_id)
 
 
 def _whole_shares(
-    derived: DerivedWhole,
+    whole: DatasetWhole,
     part_block: Mapping[str, Any] | None,
-    part_scope_held: PartScope | None,
-    whole_scope_held: PartScope | None,
+    part_held: _HeldOrigin | None,
+    whole_held: _HeldOrigin | None,
 ) -> str:
     """What a whole and its part count alike, as the end of its caveat's rationale:
     ", so both sides count the same donors, recipients, measure basis and providers."
-    `derived` is Search's derived whole, `part_block` the part's spec block, and
-    `part_scope_held` and `whole_scope_held` the scope records of the part and the
-    whole. It names only what the part's dataset has (`_dataset_holds`), so a DAC1
-    donor total names no recipients or sectors, and never the side Search moved
-    beside the widened axis (`DerivedWhole.rebind`), which the total names
-    (`_whole_total`), and the providers only where both
-    count the same provider option (`DerivedSide.provider`). Where they count
-    different options, or one states none, it says what each counts
-    (`_providers_counted`, which says nothing where neither option reads), and
-    where they share nothing else it says they count different providers only
-    where both state one. Where nothing is known alike
-    and neither states a provider option, it says nothing of what they count."""
-    rebound = _rebound_axis(derived)
+    `whole` is route 5's statement of the whole, `part_block` the part's spec block,
+    and `part_held` and `whole_held` the part and the whole as `held_origin` reads
+    them. It names only what the part's dataset has (`_dataset_holds`), so a DAC1
+    donor total names no recipients or sectors, and never the side route 5 moved
+    beside the widened axis (`DatasetWhole.rebind`), which the total names
+    (`_whole_total`), and the providers only where both are counted on the same
+    provider option. Where they count different options, or one states none, it says
+    what each counts (`_providers_counted`, which says nothing where neither option
+    reads), and where they share nothing else it says they count different providers
+    only where both state one. Where nothing is known alike and neither states a
+    provider option, it says nothing of what they count."""
+    rebound = _rebound_axis(whole)
     moved = WHOLE_COLUMNS[rebound] if rebound is not None else None
     alike = [
         name
-        for name in _WHOLE_ALIKE[derived.axis]
+        for name in _WHOLE_ALIKE[whole.axis]
         if (moved is None or _ALIKE_COLUMNS.get(name) != moved)
-        and _dataset_holds(part_block, part_scope_held, name)
+        and _dataset_holds(part_block, part_held, name)
     ]
-    part, whole = derived.part.provider, derived.whole.provider
-    same = part is not None and part == whole
+    part_option, whole_option = _active_provider(part_held), _active_provider(whole_held)
+    part = part_option.id if part_option is not None else None
+    counted = whole_option.id if whole_option is not None else None
+    same = part is not None and part == counted
     if same:
         alike.append("providers")
     named = joined(alike, oxford=False)
-    if same or (part is None and whole is None):
+    if same or (part is None and counted is None):
         return f", so both sides count the same {named}." if named else "."
-    # A part with no scope record of its own names its option as the whole's
-    # record labels it: both records list every option of the provider choice.
+    # A part listing no provider options of its own names its option as the
+    # whole's lists label it: both list every option of the provider axis.
     providers = _providers_counted(
-        _option_of(whole_scope_held, whole),
-        _option_of(part_scope_held, part) or _option_of(whole_scope_held, part),
+        whole_option, _option_of(part_held, part) or _option_of(whole_held, part)
     )
     said = f" {providers}" if providers is not None else ""
     if named:
         return f", so both sides count the same {named}.{said}"
-    if part is not None and whole is not None:
+    if part is not None and counted is not None:
         return f", so both sides count different providers.{said}"
     return f".{said}"
 
 
-def _providers_counted(whole: Option | None, part: Option | None) -> str | None:
+def _providers_counted(whole: ScopeAlternative | None, part: ScopeAlternative | None) -> str | None:
     """The sentence saying which providers a whole and its part count, `whole` and
     `part` the provider options they hold, `None` for one that states none; no
     sentence where neither states one."""
@@ -3382,7 +3409,7 @@ def _providers_counted(whole: Option | None, part: Option | None) -> str | None:
     if whole is None:
         return (
             f"The total does not say which providers it counts, and the part counts "
-            f"{cast(Option, part).label}."
+            f"{cast(ScopeAlternative, part).label}."
         )
     if part is None:
         return (
@@ -3391,18 +3418,22 @@ def _providers_counted(whole: Option | None, part: Option | None) -> str | None:
     return f"The total counts {whole.label}, and the part counts {part.label}."
 
 
-def _dataset_holds(block: Mapping[str, Any] | None, scope: PartScope | None, name: str) -> bool:
-    """Whether the dataset of `block`, a part's spec block, `scope` its scope record,
-    has what `name` of `_WHOLE_ALIKE` counts: a party side the part binds parties on
-    (`block_parties`) or Search states open (`resolved.role_axis_facts`), or a scope
-    axis the part's records hold a choice on."""
+def _dataset_holds(block: Mapping[str, Any] | None, held: _HeldOrigin | None, name: str) -> bool:
+    """Whether the dataset of `block`, a part's spec block, `held` the part as
+    `held_origin` reads it, has what `name` of `_WHOLE_ALIKE` counts: a party side
+    the part binds parties on (`block_parties`) or states open (its `/v2`
+    definition's `open_roles`, its block's `resolved.role_axis_facts`), or an axis
+    the part lists options on."""
     column = _ALIKE_COLUMNS.get(name)
     if column is not None:
         facts = ((block or {}).get("resolved") or {}).get("role_axis_facts") or ()
-        return bool(block_parties(block, column, scope=scope)) or any(
-            isinstance(fact, Mapping) and fact.get("role") == column for fact in facts
+        open_roles = (held.definition or {}).get("open_roles") if held is not None else None
+        return (
+            bool(block_parties(block, column, held=held))
+            or any(isinstance(fact, Mapping) and fact.get("role") == column for fact in facts)
+            or (isinstance(open_roles, list) and column in open_roles)
         )
-    return scope is not None and any(c.axis == _ALIKE_AXES[name] for c in scope.choices)
+    return held is not None and _ALIKE_AXES[name] in held.axes
 
 
 def _card_names(
@@ -3502,11 +3533,10 @@ def _difference_decisions(
     part count (`_whole_shares`).
     """
     pinned = [
-        (requirement, block, _block_scope(block))
+        (requirement, sources.block(pin), held_origin(pin, sources))
         for requirement in requirements
         if isinstance(requirement, DatasetRequirement)
         and (pin := moved_to.get(requirement.id, requirement.source_spec_id)) is not None
-        for block in [sources.block(pin)]
     ]
     # The card's names are read only once a difference needs its inputs named.
     words: PlanWords | None = None
@@ -3533,11 +3563,11 @@ def _difference_decisions(
             # population takes no part. On another axis, an input whose dataset
             # states no scope at all is unknown.
             held = [
-                (requirement, block, _active_option(scope, axis))
-                for requirement, block, scope in pinned
-                if any(choice.axis == axis for choice in (scope.choices if scope else ()))
+                (requirement, block, _active_option(origin, axis))
+                for requirement, block, origin in pinned
+                if (origin is not None and axis in origin.axes)
                 or (axis == PROVIDER_AXIS and _states_a_flow(block))
-                or (axis != PROVIDER_AXIS and scope is None)
+                or (axis != PROVIDER_AXIS and origin is None)
             ]
             differing: set[str] = set()
             # Whether two inputs' records differ, and whether a group is stated only
@@ -3631,13 +3661,13 @@ def _states_a_flow(block: Mapping[str, Any] | None) -> bool:
     return not isinstance(ref, str) or ref in _PROVIDED_MONEY_POPULATIONS
 
 
-def _counted_as(option: Option | None, axis: str) -> object:
+def _counted_as(option: ScopeAlternative | None, axis: str) -> object:
     """What an input holding `option` active on `axis` counts, for telling inputs
     apart (`_difference_decisions`): the provider scope it counts on the provider
     axis, the option itself on any other, `None` where it states none."""
     if option is None:
         return None
-    return option.provider_scope if axis == PROVIDER_AXIS else option.option_id
+    return option.provider_scope if axis == PROVIDER_AXIS else option.id
 
 
 def _fitting_rationale(*forms: str) -> str:
@@ -3651,7 +3681,7 @@ def _difference_sentence(
     difference: Difference,
     name: str,
     block: Mapping[str, Any] | None,
-    option: Option | None,
+    option: ScopeAlternative | None,
     *,
     named: bool = False,
     titled: bool = True,
@@ -3678,10 +3708,11 @@ def _difference_sentence(
     return f"{concept} {counts}, from {title}."
 
 
-def _block_scope(block: Mapping[str, Any] | None) -> PartScope | None:
-    """The scope record `block`, a spec block, states (`part_scope`), `None` where it
-    states none this release reads."""
-    return part_scope(str((block or {}).get("spec_id")), block)
+def _active_option(held: _HeldOrigin | None, axis: str) -> ScopeAlternative | None:
+    """The option `held`, a part as `held_origin` reads it, is counted on on `axis`,
+    `None` where it states none."""
+    options = held.axes.get(axis) if held is not None else None
+    return options.active if options is not None else None
 
 
 def _dataset_title(block: Mapping[str, Any] | None) -> str | None:
@@ -3695,48 +3726,35 @@ def _dataset_title(block: Mapping[str, Any] | None) -> str | None:
 
 
 def _side_name(
-    block: Mapping[str, Any] | None, scope: PartScope | None, *, titled: bool = True
+    block: Mapping[str, Any] | None, held: _HeldOrigin | None, *, titled: bool = True
 ) -> str | None:
-    """A share side's name for the reader, `block` its spec block and `scope` its
-    scope record: what Search says its series count (`block_concept_label`),
-    else the option its scope's sector choice holds, else, with `titled`, the dataset
-    it counts from (`_dataset_title`), `None` when none is stated."""
-    held = _active_option(scope, SECTOR_AXIS)
-    named = block_concept_label(block) or (held.label if held is not None else None)
+    """A share side's name for the reader, `block` its spec block and `held` the part
+    as `held_origin` reads it: what Search says its series count
+    (`block_concept_label`), else the option it is counted on on the sector axis,
+    else, with `titled`, the dataset it counts from (`_dataset_title`), `None` when
+    none is stated."""
+    sector = held.axes.get(SECTOR_AXIS) if held is not None else None
+    active = sector.active if sector is not None else None
+    named = block_concept_label(block) or (active.label if active is not None else None)
     if named is not None:
         return named
     return _dataset_title(block) if titled else None
 
 
-def _active_option(scope: PartScope | None, axis: str) -> Option | None:
-    """The option `scope`, a part's scope record, holds active on `axis`, `None`
-    where it states none."""
-    if scope is None:
-        return None
-    return next((c.active_option for c in scope.choices if c.axis == axis), None)
-
-
 def block_parties(
-    block: Mapping[str, Any] | None, column: str, *, scope: PartScope | None
+    block: Mapping[str, Any] | None, column: str, *, held: _HeldOrigin | None
 ) -> tuple[str, ...]:
-    """The parties the spec block `block` binds on the role column `column`, `scope`
-    its scope record (`part_scope`): those that record compiles to (`bound_parties`)
-    where it reads, else those of the block's definition (`definition.identity`), as
-    for a dataset whose scope builds no choices."""
-    if scope is not None:
-        return bound_parties(scope, column)
+    """The parties the spec block `block` binds on the role column `column`, `held` the
+    part as `held_origin` reads it: those it binds (`bound_parties`) where it reads,
+    else those of the block's definition (`definition.identity`), as for a dataset
+    whose scope builds no choices."""
+    if held is not None:
+        return bound_parties(held, column)
     identity = ((block or {}).get("definition") or {}).get("identity") or {}
     return tuple((identity.get("entities") or {}).get(column) or ())
 
 
-def derived_whole(pin: AlignedPin) -> DerivedWhole | None:
-    """The whole Search derived from its part that the compiled whole `pin` holds
-    (`PartScope.derived`), `None` where its block states none."""
-    scope = _block_scope(pin.block)
-    return scope.derived if scope is not None else None
-
-
-# The `DerivedWhole.kind` of a whole Search leaves open on its widened side, to be
+# The `DatasetWhole.kind` of a whole route 5 leaves open on its widened side, to be
 # summed over its members.
 SUM_OF_MEMBERS = "sum_of_members"
 

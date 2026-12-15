@@ -3384,7 +3384,7 @@ async def test_a_unit_row_switch_after_a_scope_switch_keeps_the_scope_switched_t
     # The revision's discovery reads the re-pinned dataset from the block
     # held for it, as it reads the sector switch's compile.
     held = _resolve_pin_block(_PinRecords(cast(Any, state)), plan=revised, requirement=dataset)
-    assert held is not None and held["spec_id"] == read_spec
+    assert held is not None and held[0]["spec_id"] == read_spec
 
 
 def _with_net_count(envelope: dict[str, Any]) -> str:

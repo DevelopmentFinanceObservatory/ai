@@ -20,7 +20,7 @@ out, which those readers read as unknown.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, TypeIs
 
 from pydantic import ValidationError
@@ -30,13 +30,15 @@ from harness.plan.search.envelope import (
     DiscoveryOutcome,
     DiscoveryStatus,
     PartWarning,
+    source_from_spec_block,
     warning_code,
 )
-from harness.plan.search.groups import mapping, sequence, text
+from harness.plan.search.groups import mapping, sequence, strings, text
 from harness.plan.terms.records import Period, ResolvedSourceMention
 from harness.plan.terms.workflow import (
     ElectedMeasure,
     MeasureAlternative,
+    OpenEntityAxis,
     ResolvedEntity,
     SelectedSource,
 )
@@ -173,10 +175,13 @@ def source_of_answer(
     unit and source from its names, the publisher codes it is exactly
     (`answer_exact_codes`), the sources it was asked for or to leave out, and the
     measure it serves with the other measures it offers (`elected_measure`). A
-    candidate or alternative states only its dataset and sentence. The answer states no
-    definition: `definition`, the one dfo-apis stores for the dataset
+    candidate or alternative states only its dataset and sentence. Its warnings say
+    where the mint sums or splices the series' components (`sums_components`,
+    `splices_components`). The answer states no definition: `definition`, the one
+    dfo-apis stores for the dataset
     (`harness.plan.search.dataset_definition.read_dataset_definition`), is the source's
-    `identity` when given.
+    `identity` when given, and the roles it asks for member by member are the part's
+    open entity axes (`definition_open_axes`).
 
     Raises:
         ValueError: If `entry` names no dataset id a source takes.
@@ -187,6 +192,10 @@ def source_of_answer(
         fields.update(_own_source_fields(part))
     if definition is not None:
         fields["identity"] = dict(definition)
+        if entry is part:
+            fields["open_entity_axes"] = definition_open_axes(
+                definition, bound={entity.role for entity in fields["entities"]}
+            )
     try:
         return SelectedSource(has_data=fields.pop("has_data", None), **fields)
     except ValidationError as exc:
@@ -201,7 +210,10 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
     kind = text(coverage.get("kind"))
     years = served_years(part)
     rows = coverage.get("rows")
+    warned = {warning_code(warning) for warning in sequence(part.get("warnings"))}
     return {
+        "sums_components": True if "sums_components" in warned else None,
+        "splices_components": True if "splices_components" in warned else None,
         "has_data": rows > 0 if whole(rows) else None,
         "coverage_kind": kind,
         "coverage_window": (
@@ -222,6 +234,35 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
         ),
         "elected_measure": elected_measure_of(part),
     }
+
+
+def definition_open_axes(
+    definition: Mapping[str, Any], *, bound: Collection[str] = ()
+) -> tuple[OpenEntityAxis, ...]:
+    """The entity axes a `/v2` dataset whose stored definition is `definition` leaves
+    open: each role its `open_roles` asks for member by member, by column, sorted, with
+    no member count, which the definition does not state. A role a part's names bind
+    (`bound`) is not open. A role in neither `roles` nor `open_roles` reads as the total
+    over that role, so it is bound to that total and not open."""
+    roles = set(strings(definition.get("open_roles")))
+    return tuple(OpenEntityAxis(column=role) for role in sorted(roles - set(bound)))
+
+
+def block_source(
+    block: Mapping[str, Any], *, definition: Mapping[str, Any] | None = None
+) -> SelectedSource:
+    """The source `block`, a held spec block, states: for a block keeping a `/v2` part
+    (`ANSWER_ENTRY_KEY`, an entry stating its `status`), the part read with the
+    definition dfo-apis stores for its dataset (`source_of_answer`); for any other
+    block, the resolve envelope's reading of it (`source_from_spec_block`).
+
+    Raises:
+        ValueError: If the block does not read as a source.
+    """
+    part = block.get(ANSWER_ENTRY_KEY)
+    if not isinstance(part, Mapping) or part.get("status") is None:
+        return source_from_spec_block(block)
+    return source_of_answer(part, part=part, definition=definition)
 
 
 def answer_exact_codes(part: Mapping[str, object]) -> tuple[str, ...]:

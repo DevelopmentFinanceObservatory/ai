@@ -54,8 +54,10 @@ from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.alignment.pins import (
     SEARCHED_PINS_STATE_KEY,
     Realignment,
+    WindowWanted,
     save_aligned_pin,
     searched_pins,
+    windows_wanted,
 )
 from harness.agents.planner.submit.chain import (
     _window_pins,
@@ -191,6 +193,13 @@ from harness.plan.model.requirements import (
     whole_side,
 )
 from harness.plan.model.text import MAX_PLAN_RECORD_CHARS, MAX_QUESTION_CHARS
+from harness.plan.search.alternatives import (
+    DatasetWhole,
+    answered_part,
+    choice_alternatives,
+    part_alternatives,
+)
+from harness.plan.search.answer import block_source
 from harness.plan.search.envelope import (
     PROVIDER_ACCOUNT,
     DiscoveryStatus,
@@ -198,7 +207,7 @@ from harness.plan.search.envelope import (
     source_from_spec_block,
 )
 from harness.plan.search.groups import named_by_part
-from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, DerivedSide, DerivedWhole
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
@@ -207,6 +216,7 @@ from harness.plan.state.plan_slots import (
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_STATE_KEY,
     MAX_PLAN_ROUNDS,
+    MINTED_WINDOWS_SLOT,
     OPTIONAL_DECLINES_SLOT,
     PIN_SOURCES_SLOT,
     PIN_SOURCES_STATE_KEY,
@@ -221,6 +231,7 @@ from harness.plan.state.plan_slots import (
     WINDOWED_PINS_STATE_KEY,
     AlignedPin,
     FullHistory,
+    MintedWindow,
     PinSource,
     RefusedSpec,
     WindowedPin,
@@ -382,6 +393,7 @@ from ...support.agents.planner_tools import (
     serve_planner_tool,
     session_call,
 )
+from ...support.agents.route5_wholes import SETTLED_BY, route5_whole
 from ...support.agents.session_events import (
     merged,
     model_response,
@@ -3272,46 +3284,88 @@ def aid_v2_on_record() -> Iterator[None]:
     current_recorded_identity.reset(token)
 
 
+def _windows_wanted(result: Mapping[str, object]) -> list[WindowWanted]:
+    """The copies a `WINDOW_UNMINTED` refusal asks route 5 for."""
+    assert result["code"] == ProblemCode.WINDOW_UNMINTED.value, result
+    return windows_wanted(result)
+
+
+def _hold_window(ctx: _FakeToolContext, wanted: WindowWanted, copy: WindowedPin | None) -> None:
+    """Hold route 5's answer to `wanted`: `copy`, or a refusal where it is `None`."""
+    minted = MintedWindow(
+        origin=wanted.spec_id,
+        window=wanted.window,
+        windowed=copy,
+        reason=None if copy is not None else "route 5 refused the window",
+    )
+    MINTED_WINDOWS_SLOT.write(ctx.state, [*MINTED_WINDOWS_SLOT.read(ctx.state).values(), minted])
+
+
+_AID_V2_COPY = "spec_" + "cd" * 16
+
+
+@pytest.mark.parametrize("copied", [True, False], ids=["copied", "refused"])
 @pytest.mark.usefixtures("aid_v2_on_record")
-def test_a_version_2_pin_keeps_its_own_window_where_the_plan_period_asks_for_a_copy(
+def test_a_version_2_pin_is_copied_over_the_plans_period_by_route_5(
     pinning_decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
+    copied: bool,
 ) -> None:
-    """A version 2 pin has no local copy over the plan's period: the proposal is
-    taken with the pin as stated, as for a pin with no identity on record."""
+    """A version 2 pin has no local copy over the plan's period: admission asks route 5
+    for the edit setting its window to that period, and pins the dataset route 5
+    stored. Where route 5 refused it, the proposal is taken with the pin as stated, as
+    for a pin with no identity on record."""
     tools = planner_tools()
     ctx = _FakeToolContext()
+    decision = pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)
+    dataset = requirement(source_spec_id=_AID_V2_SPEC, period=Period(start=2024, end=2024))
 
-    result = _propose_pinned(
-        tools,
-        ctx,
-        pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT),
-        [requirement(source_spec_id=_AID_V2_SPEC, period=Period(start=2024, end=2024))],
+    (wanted,) = _windows_wanted(_propose_pinned(tools, ctx, decision, [dataset]))
+    assert wanted == WindowWanted(
+        spec_id=_AID_V2_SPEC,
+        requirement_id=dataset.id,
+        window={"kind": "range", "from": 2024, "to": 2024},
     )
+    copy = WindowedPin(
+        spec_id=_AID_V2_COPY,
+        identity={**_AID_V2_IDENTITY, "window": wanted.window},
+        windowed_from=_AID_V2_SPEC,
+        block={"spec_id": _AID_V2_COPY},
+    )
+    _hold_window(ctx, wanted, copy if copied else None)
+    result = _propose_pinned(tools, ctx, decision, [dataset])
 
     assert result["outcome"] == Outcome.OK.value, result
-    assert _source_pin(load_plan(ctx.state)) == _AID_V2_SPEC
-    assert WINDOWED_PINS_SLOT.read(ctx.state) == {}
+    if copied:
+        assert _source_pin(load_plan(ctx.state)) == _AID_V2_COPY
+        assert WINDOWED_PINS_SLOT.read(ctx.state) == {_AID_V2_COPY: copy}
+    else:
+        assert _source_pin(load_plan(ctx.state)) == _AID_V2_SPEC
+        assert WINDOWED_PINS_SLOT.read(ctx.state) == {}
 
 
 @pytest.mark.usefixtures("aid_v2_on_record")
-def test_a_version_2_pin_of_a_period_with_no_end_year_is_refused_as_having_no_identity(
+def test_a_version_2_pin_of_a_period_with_no_end_year_route_5_refuses_has_no_identity(
     pinning_decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
 ) -> None:
+    """A version 2 pin read from a year with no end year is asked of route 5 over a
+    range stating no `to`; where route 5 refuses it, the requirement names no dataset
+    whose years can be read."""
     tools = planner_tools()
     ctx = _FakeToolContext()
     dataset = requirement(source_spec_id=_AID_V2_SPEC, period_end_open=True)
+    decision = pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)
+    stated = [
+        dataset.model_dump(mode="json"),
+        _growth_as_written(dataset, start=2015, rolling=_ROLLS_AT_ITS_END),
+    ]
 
-    result = _propose_pinned(
-        tools,
-        ctx,
-        pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT),
-        [
-            dataset.model_dump(mode="json"),
-            _growth_as_written(dataset, start=2015, rolling=_ROLLS_AT_ITS_END),
-        ],
-    )
+    (wanted,) = _windows_wanted(_propose_pinned(tools, ctx, decision, stated))
+    assert wanted.window["kind"] == "range"
+    assert "to" not in wanted.window
+    _hold_window(ctx, wanted, None)
+    result = _propose_pinned(tools, ctx, decision, stated)
 
     assert _rolling_issue(result) == (
         "rolling_needs_open_period",
@@ -6333,11 +6387,14 @@ async def test_a_declared_whole_is_counted_from_its_parts_own_dataset(
     held = whole_compile.block
     assert held is not None
     assert PLANNER_AXES_BLOCK_KEY not in held
+    whole_part = answered_part(held)
+    assert whole_part is not None
     assert {
-        choice["axis"]: choice["provenance"]
-        for choice in held["resolved"]["scope_choices"]["choices"]
+        axis.axis: axis.active.settled_by
+        for axis in part_alternatives(whole_part).axes
+        if axis.active is not None
     } == {
-        choice["axis"]: choice["provenance"]
+        choice["axis"]: SETTLED_BY[choice["provenance"]]
         for choice in answered["resolved"]["scope_choices"]["choices"]
     }
     plan = load_plan(ctx.state)
@@ -6514,6 +6571,7 @@ def test_a_declared_whole_is_stated_whatever_its_parts_dataset_title(
         spec_id=answered["spec_id"],
         digest={"spec_block": answered},
         whole_axis="provider",
+        whole=route5_whole(answered),
     )
 
     (stated,) = submission_service._whole_decisions(
@@ -8491,18 +8549,6 @@ async def _share_over_every(
             None,
             id="donor-part-set-of-an-unknown-class",
         ),
-        # The same, where Search's set for Africa states a registry id that is not
-        # text. What the whole posts of the set is not readable, and a whole posted
-        # without it can bind another population, so the whole is refused with no
-        # search.
-        pytest.param(
-            "africa_unreadable_id",
-            "donor",
-            "sum over every donor",
-            "recipients, sectors, measure basis and providers",
-            "groups_unreadable",
-            id="donor-part-set-unreadable",
-        ),
         # The same set on a whole over every recipient: the whole widens the side the
         # set sits on and posts no set there, so it is asked for.
         pytest.param(
@@ -8528,9 +8574,7 @@ async def test_a_declared_whole_over_every_donor_or_recipient_leaves_that_role_o
     entity groups, and `whole: {axis}`, with no search. Search's answer is the
     population the whole holds, and the caveat names it and what both sides'
     dataset counts alike. The part's named set on the side the whole widens is not
-    posted. A part whose named set on another side does not read as a resubmit posts
-    it refuses the whole under the cause `groups_unreadable`, with no search, and
-    earns no decline."""
+    posted."""
     block = _us_health_to_africa() if part.startswith("africa") else _us_block(part)
     if part == "africa_unknown_class":
         block["resolved"]["entity_groups"]["destination"]["whole_of"] = ["sovereign_fund"]
@@ -8740,12 +8784,12 @@ async def test_a_whole_search_answers_with_no_spec_block_is_refused_unheld(
     """US health aid to Africa as a share of every donor's, Search's answer for the
     whole read as stating no spec block. The compile holds no pin, which admission
     would compile again on every proposal, and the whole is refused after one call."""
-    digest = planner_source_reads.resolver_digest
+    digest = planner_source_reads.answer_digest
 
-    def blockless(envelope: dict[str, Any]) -> dict[str, Any]:
-        return {**digest(envelope), "spec_block": None}
+    def blockless(answer: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        return {**digest(answer, **kwargs), "spec_block": None}
 
-    monkeypatch.setattr(planner_source_reads, "resolver_digest", blockless)
+    monkeypatch.setattr(planner_source_reads, "answer_digest", blockless)
     block = _us_health_to_africa()
     surface = _OpenedWholeCompiles(block)
     ctx = _FakeToolContext()
@@ -8896,6 +8940,7 @@ def test_a_whole_search_counts_on_another_provider_scope_says_what_each_counts()
         spec_id=_OPENED_WHOLE["donor"],
         digest={"spec_block": answered},
         whole_axis="donor",
+        whole=route5_whole(answered),
     )
 
     (stated,) = submission_service._whole_decisions(
@@ -8950,6 +8995,7 @@ def test_a_whole_one_side_of_which_states_no_provider_claims_no_difference(
         spec_id=_OPENED_WHOLE["donor"],
         digest={"spec_block": answered},
         whole_axis="donor",
+        whole=route5_whole(answered),
     )
 
     (stated,) = submission_service._whole_decisions(
@@ -9150,32 +9196,22 @@ async def test_a_whole_stating_no_entity_compiles_from_its_part(
     assert (whole.entities, whole.across) == ((), ())
 
 
-@pytest.mark.parametrize(
-    "providers",
-    [(None, None), ("provider:contributions", "provider:bilateral")],
-    ids=["none-stated", "options-unread"],
-)
-def test_a_part_with_no_scope_record_counts_the_recipients_its_definition_binds(
-    providers: tuple[str | None, str | None],
-) -> None:
+def test_a_part_with_no_scope_record_counts_the_recipients_its_definition_binds() -> None:
     """US health aid to Africa over every donor, its block carrying no scope choices:
     the recipients it binds are those of its definition's identity, so the caveat
-    says both sides count the same recipients. Where Search states each side's
-    provider option but neither scope record reads, nothing is said of providers."""
+    says both sides count the same recipients, and nothing of providers."""
     part = _us_health_to_africa()
     del part["resolved"]["scope_choices"]
     part["resolved"].pop("role_axis_facts", None)
-
-    whole, held = providers
-    side = DerivedSide(spec_id=part["spec_id"], option_id="donor:named", populations={})
-    derived = DerivedWhole(
-        axis="donor",
-        kind="sum_of_members",
-        part=side.model_copy(update={"provider": held}),
-        whole=side.model_copy(update={"provider": whole}),
+    whole = DatasetWhole.of(
+        {
+            "axis": "donor",
+            "kind": "sum_of_members",
+            "option": {"id": "donor:every", "label": "every donor"},
+        }
     )
 
-    assert submission_service._whole_shares(derived, part, None, None) == (
+    assert submission_service._whole_shares(whole, part, None, None) == (
         ", so both sides count the same recipients."
     )
 
@@ -9224,7 +9260,6 @@ def _without_derived(block: dict[str, Any]) -> dict[str, Any]:
     return stated
 
 
-@pytest.mark.parametrize("derived", [True, False], ids=["whole-answer", "other-answer"])
 @pytest.mark.parametrize("pooled", [True, False], ids=["summed-by-year", "read-directly"])
 @pytest.mark.parametrize(
     ("name", "summed"),
@@ -9238,7 +9273,7 @@ def _without_derived(block: dict[str, Any]) -> dict[str, Any]:
     ],
 )
 async def test_a_donor_whole_searchs_answer_compiles(
-    decision: DecisionFactory, name: str, summed: bool, pooled: bool, derived: bool
+    decision: DecisionFactory, name: str, summed: bool, pooled: bool
 ) -> None:
     """US aid as a share of its whole over every donor, the whole pinned to Search's
     answer to the `whole` request: admission sums the donor side exactly where
@@ -9268,15 +9303,12 @@ async def test_a_donor_whole_searchs_answer_compiles(
     pins = dict(_pins(ctx))
     shown = held_sources(ctx.state)
     discovered = {
-        rid: source_from_spec_block(cast(Any, shown[spec_id].spec_block(spec_id)))
+        rid: block_source(
+            cast(Any, shown[spec_id].spec_block(spec_id)), definition=shown[spec_id].definition
+        )
         for rid, spec_id in pins.items()
         if spec_id is not None
     }
-    if not derived:
-        whole_spec = cast(str, pins[_WHOLE])
-        discovered[_WHOLE] = source_from_spec_block(
-            _without_derived(cast(Any, shown[whole_spec].spec_block(whole_spec)))
-        )
     tools = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
@@ -9372,7 +9404,9 @@ async def test_a_provider_whole_reads_its_parts_names_by_the_party_each_resolved
         assert found["status"] == "definite", (requirement_id, found)
     shown = held_sources(ctx.state)
     discovered = {
-        rid: source_from_spec_block(cast(Any, shown[spec_id].spec_block(spec_id)))
+        rid: block_source(
+            cast(Any, shown[spec_id].spec_block(spec_id)), definition=shown[spec_id].definition
+        )
         for rid, spec_id in dict(_pins(ctx)).items()
         if spec_id is not None
     }
@@ -9716,72 +9750,6 @@ def test_a_whole_reads_a_name_as_the_part_it_is_paired_with_binds_it_now() -> No
     assert "country/COG" not in refs
 
 
-def test_a_part_with_no_scope_record_is_named_by_its_option_on_the_wholes_record() -> None:
-    """US bilateral ODA over its whole over every provider, the part's block carrying no
-    scope record: Search states the part counts bilateral flows, and the whole's record
-    labels that option, so the caveat names what each side counts."""
-    recorded = _SEARCH_WHOLES["us_bilateral"]
-    part = json.loads(json.dumps(recorded["part"]))
-    del part["resolved"]["scope_choices"]
-    whole = recorded["whole"]
-    whole_scope = submission_service.part_scope(whole["spec_id"], whole)
-    assert whole_scope is not None and whole_scope.derived is not None
-
-    stated = submission_service._whole_shares(whole_scope.derived, part, None, whole_scope)
-
-    assert stated.endswith(
-        "The total counts bilateral plus core contributions to multilaterals, "
-        "and the part counts bilateral flows only."
-    ), stated
-
-
-def _bind_donors(block: dict[str, Any]) -> None:
-    """`block`, a whole Search states it summed over every donor, edited to bind the
-    donors to official donors' (DAC) total."""
-    resolved = block["resolved"]
-    resolved["role_axis_facts"] = []
-    resolved["entities"].append(
-        {"ref": "DACOfficialDonors", "label": "official donors", "role": "origin"}
-    )
-
-
-def _open_donors(block: dict[str, Any]) -> None:
-    """`block`, a whole Search states it derived as DAC countries' published total,
-    edited to leave the donors open."""
-    resolved = block["resolved"]
-    resolved["entities"] = [e for e in resolved["entities"] if e["role"] != "origin"]
-    resolved["role_axis_facts"] = [{"role": "origin", "member_count": 30}]
-
-
-@pytest.mark.parametrize(
-    ("name", "edit"),
-    [
-        pytest.param("us_health_kenya", _bind_donors, id="summed-but-bound"),
-        pytest.param("us_dac1", _open_donors, id="published-but-open"),
-    ],
-)
-async def test_a_whole_whose_answer_contradicts_how_search_derived_it_is_refused(
-    decision: DecisionFactory, name: str, edit: Callable[[dict[str, Any]], None]
-) -> None:
-    """Search's answer for US aid's whole over every donor, edited so its block binds
-    the donors where Search states it summed them, or leaves them open where Search
-    states one published total: the plan would read the side off the block, against
-    Search's statement, so the whole is refused under `whole_refused` and not held."""
-    surface = _SearchWhole(name, edit=edit)
-    ctx = _FakeToolContext()
-    block = json.loads(json.dumps(surface.recorded["part"]))
-
-    result = await _share_over_every(
-        cast(Any, surface), ctx, block, "donor", decision, year=2019, pooled=False
-    )
-
-    assert result["code"] == ProblemCode.SHARE_WHOLE_UNDERIVABLE.value, result
-    assert result["detail"]["whole"]["cause"] == "whole_refused"
-    assert not [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "donor"]
-    # The harness's own reading earns no decline.
-    assert UnsupportedOperation.UNSUPPORTED_ASK not in OPTIONAL_DECLINES_SLOT.read(ctx.state)
-
-
 async def test_a_whole_pin_an_earlier_release_compiled_is_asked_of_search_once(
     decision: DecisionFactory,
 ) -> None:
@@ -9838,6 +9806,7 @@ def test_a_wholes_caveat_reads_each_blocks_scope_record_once(
         spec_id=whole_block["spec_id"],
         digest={"spec_block": whole_block},
         whole_axis="donor",
+        whole=route5_whole(whole_block),
     )
 
     (stated,) = submission_service._whole_decisions(
@@ -9846,29 +9815,6 @@ def test_a_wholes_caveat_reads_each_blocks_scope_record_once(
 
     assert sorted(read) == sorted([part["spec_id"], whole_block["spec_id"]])
     assert stated.rationale.endswith("and the part counts bilateral flows only."), stated.rationale
-
-
-def test_a_wholes_caveat_names_its_total_by_axis_where_searchs_groups_are_unreadable() -> None:
-    """DAC countries' total ODA as the whole of US ODA, where Search's group for it
-    names a class of party this release does not know: the caveat is stated, its
-    total named by the axis the whole opens."""
-    recorded = _DAC_DONOR_WHOLES["dac1"]
-    part = recorded["part"]
-    whole_block = derived_answer(part, recorded["whole"], axis="donor", kind="published_total")
-    whole_block["resolved"]["entity_groups"]["origin"]["whole_of"] = ["sovereign_fund"]
-    whole = AlignedPin(
-        origin=part["spec_id"],
-        option_ids=(),
-        spec_id=whole_block["spec_id"],
-        digest={"spec_block": whole_block},
-        whole_axis="donor",
-    )
-
-    (stated,) = submission_service._whole_decisions(
-        {_WHOLE: whole}, [], shown={part["spec_id"]: PinSource(block=part, settled=True)}
-    )[_WHOLE]
-
-    assert stated.chosen.endswith("total over every donor"), stated.chosen
 
 
 def _bound_through_a_choice(block: dict[str, Any], column: str) -> dict[str, Any]:
@@ -10980,7 +10926,8 @@ def test_two_unpinned_leaves_read_one_series_only_when_they_are_one_leaf(
         return bases_.InputBasis(
             requirement_id=requirement_id,
             pin=block["spec_id"],
-            choice=choice,
+            choice=choice_alternatives(choice),
+            active=choice.active,
             stated=False,
             held=bases_._Origin(block=block, scope=scope),
             reads=reads,
@@ -11378,7 +11325,7 @@ def test_two_pins_of_one_dataset_over_one_period_keep_their_own_decisions(
     shown = {pin: PinSource(settled=True) for pin in pins}
 
     windowed, minted = _window_pins(
-        plan, shown=shown, copies={}, definition_lookup=None, narrowed=()
+        plan, shown=shown, copies={}, minted={}, definition_lookup=None, narrowed=()
     )
 
     assert minted == []

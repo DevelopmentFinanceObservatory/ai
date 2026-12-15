@@ -1,6 +1,6 @@
 """How the harness reads a search made in the planner's words: the axes it settled,
 shared by the planner's own search and discovery's
-(`harness.plan.search.scope_choices.mark_searched_axes`), and the stated choices it dropped that
+(`harness.plan.search.alternatives.mark_searched_axes`), and the stated choices it dropped that
 change what the part counts (`harness.plan.search.scope_choices.measure_changing_drops`)."""
 
 from __future__ import annotations

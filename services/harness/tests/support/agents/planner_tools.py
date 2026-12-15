@@ -31,6 +31,8 @@ from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan.texts import PLANNER_ASK
 
+from .route5_wholes import through_route5
+
 PROPOSE_PLAN = PROPOSE_PLAN_PROPOSER.call
 GET_SKILL = "get_skill"
 
@@ -119,17 +121,27 @@ def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any)
         return planner_functions.ask_user(call, end_run, **{**_ASK_DEFAULTS, **arguments})
     if tool.name == PROPOSE_PLAN:
         if tool.translate is not None:
-            return planner_functions.propose_and_translate(
-                call,
-                end_run,
-                arguments=arguments,
-                translate=tool.translate,
-                surface=tool.surface,
-                stated_scope=tool.stated_scope,
+            return through_route5(
+                tool.surface,
+                tool_context.state,
+                planner_functions.propose_and_translate(
+                    call,
+                    end_run,
+                    arguments=arguments,
+                    translate=tool.translate,
+                    surface=tool.surface,
+                    stated_scope=tool.stated_scope,
+                ),
             )
         if tool.surface is not None or tool.stated_scope is not None:
-            return planner_functions.propose_reading_sources(
-                call, arguments, surface=tool.surface, stated_scope=tool.stated_scope
+            # A declared whole is route 5's: served from the surface's resolve-route
+            # double of Search's `whole` request (`route5_wholes`).
+            return through_route5(
+                tool.surface,
+                tool_context.state,
+                planner_functions.propose_reading_sources(
+                    call, arguments, surface=tool.surface, stated_scope=tool.stated_scope
+                ),
             )
         return planner_functions.propose(call, arguments)
     if tool.name == GET_SKILL:

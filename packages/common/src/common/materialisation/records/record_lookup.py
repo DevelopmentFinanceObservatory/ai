@@ -57,8 +57,10 @@ is `FrameNotNamed`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import dataclasses
 import logging
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -183,6 +185,21 @@ def set_record_lookup(client: LiveApisClient | None) -> None:
     mock transport."""
     _installed.client, _installed.owners, _installed.closed = client, 0, False
     _installed.base_url = None
+
+
+@contextlib.asynccontextmanager
+async def record_lookup_swapped(client: LiveApisClient) -> AsyncGenerator[LiveApisClient]:
+    """Answer the lookup with `client` inside the block. On exit `client` is closed and
+    the installation the block found is restored as it stood, its client left open, so a
+    service that installed one keeps it."""
+    saved = dataclasses.replace(_installed)
+    set_record_lookup(client)
+    try:
+        yield client
+    finally:
+        _installed.client, _installed.base_url = saved.client, saved.base_url
+        _installed.owners, _installed.closed = saved.owners, saved.closed
+        await client.aclose()
 
 
 def record_lookup_client() -> LiveApisClient | None:

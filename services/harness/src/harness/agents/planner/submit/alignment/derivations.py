@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import NamedTuple, get_args
+from typing import Any, NamedTuple, get_args
 
 import rfc8785
 from pydantic import JsonValue
@@ -29,6 +29,7 @@ from harness.agents.planner.submit.alignment.bases import (
     declared_wholes,
     half_declared,
     input_bases,
+    origin_of,
     pinned,
     provider_records,
     read_inputs,
@@ -70,12 +71,12 @@ from harness.plan.model.requirements import (
     predicate_key,
     reached,
 )
+from harness.plan.search.alternatives import AxisAlternatives, answered_part
 from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
     MULTILATERAL_REPORTERS,
     PROVIDER_AXIS,
     PROVIDER_STREAMS,
-    PartScope,
     ProviderMoney,
     ProviderScope,
     ProviderStream,
@@ -431,9 +432,7 @@ def _share_of_itself(
         spec_id, block = (
             (held.spec_id, held.block) if held is not None else (pin, sources.block(pin))
         )
-        scope = part_scope(spec_id, block)
-        series = Series.of(scope, block) if scope is not None else spec_id
-        return series, Reads.of(requirement, sources.get(pin))
+        return _series_of(spec_id, block), Reads.of(requirement, sources.get(pin))
 
     for step in requirements:
         if isinstance(step, ShareOfRequirement):
@@ -457,35 +456,33 @@ def _share_of_itself(
             and not picked_onto(second, first)
         ):
             pin = next((pin for _, pin in first.leaves if pin is not None), None)
+            origin = None if pin is None else origin_of(pin, sources)
             return _share_of_itself_problem(
-                step, scope=None if pin is None else part_scope(pin, sources.block(pin))
+                step, provider=None if origin is None else origin.axes.get(PROVIDER_AXIS)
             )
     return None
 
 
 def _share_of_itself_problem(
-    step: ShareOfRequirement | QuotientRequirement, *, scope: PartScope | None
+    step: ShareOfRequirement | QuotientRequirement, *, provider: AxisAlternatives | None
 ) -> dict[str, object]:
     """Return the `SHARE_OF_ITSELF` problem for `step`, whose two sides read one series.
 
-    `scope` is the scope record of the numerator's first pin, `None` where it
-    pins none or states none. The planner has no tool to compile a pin onto an
+    `provider` is the provider options of the numerator's first pin (`origin_of`),
+    `None` where it pins none or states none. The planner has no tool to compile a pin onto an
     option, so the message names the route it can take: leave the numerator
     unpinned and name its part in Search's words, the labels of the other
     provider scopes Search serves on that pin. `detail.requirement_id` names the
     step, for the refusal's sentence (`harness.cards.plan_card.sentences`).
     """
     numerator, denominator = step.numerator.input_id, step.denominator.input_id
-    choice = (
-        None if scope is None else next((c for c in scope.choices if c.axis == PROVIDER_AXIS), None)
-    )
     words = (
         " or ".join(
             f"{option.label!r}"
-            for option in choice.options
-            if option.option_id != choice.active and option.availability.status != "unavailable"
+            for option in provider.options
+            if not option.active and option.status != "unavailable"
         )
-        if choice is not None
+        if provider is not None
         else ""
     )
     named = (
@@ -509,12 +506,23 @@ def _compiled_series(
     compiled: Mapping[tuple[str, tuple[str, ...]], AlignedPin],
 ) -> dict[tuple[str, tuple[str, ...]], Series]:
     """The series each pin of `compiled` compiles to, under the pin it was compiled
-    from and its options, leaving out a pin whose block states no scope record."""
+    from and its options (`_series_of`), leaving out a pin whose block states neither
+    a `/v2` part nor a scope record."""
     return {
-        key: Series.of(scope, pin.block)
+        key: series
         for key, pin in compiled.items()
-        if (scope := part_scope(pin.spec_id, pin.block)) is not None
+        if isinstance(series := _series_of(pin.spec_id, pin.block), Series)
     }
+
+
+def _series_of(spec_id: str, block: Mapping[str, Any] | None) -> Series | str:
+    """The series `spec_id`, its spec block `block`, reads: a `/v2` dataset's own
+    (`Series.of_dataset`), else the one its scope record compiles to (`Series.of`),
+    else `spec_id` itself where the block states neither."""
+    if answered_part(block) is not None:
+        return Series.of_dataset(spec_id)
+    scope = part_scope(spec_id, block)
+    return Series.of(scope, block) if scope is not None else spec_id
 
 
 # The fields through which a derived requirement names a requirement it reads
@@ -850,7 +858,7 @@ def _alignment_targets(
     for requirement_id, option_id in claims.items():
         basis = providers[requirement_id]
         beside = unchosen.get(requirement_id)
-        if option_id != basis.choice.active and beside is not None:
+        if option_id != basis.active and beside is not None:
             raise Unservable(_stated_summed(basis, option_id, *beside))
         targets[(requirement_id, PROVIDER_AXIS)] = (option_id, requirement_id)
     for axis, bases in by_axis.items():
@@ -932,7 +940,7 @@ def _alignment_targets(
             for basis in candidate.inputs:
                 _claim(targets, basis, axis, target, candidate.step, view=view, proposer=proposer)
                 beside = unchosen.get(basis.requirement_id)
-                if axis == PROVIDER_AXIS and target != basis.choice.active and beside is not None:
+                if axis == PROVIDER_AXIS and target != basis.active and beside is not None:
                     stated_on = any(other.wanted == target for other in candidate.inputs)
                     raise Unservable(
                         _summed_input_moved(
@@ -1054,7 +1062,7 @@ def _sides_one_series(
         options_read = (
             {basis.own}
             if basis.wanted is not None
-            else {basis.choice.active, *counted.get(requirement_id, ())}
+            else {basis.active, *counted.get(requirement_id, ())}
         )
         for option in sorted(options_read):
             options = {**others, axis: option}
@@ -1131,9 +1139,9 @@ def _readings_meet(one: object, other: object) -> bool:
 
 def _counted_on(basis: InputBasis, option_id: str) -> InputBasis:
     """`basis` as its input is counted once aligned on `option_id` (`_alignment_targets`)."""
-    if basis.choice.active == option_id:
+    if basis.active == option_id:
         return basis
-    return replace(basis, choice=basis.choice.model_copy(update={"active": option_id}))
+    return replace(basis, active=option_id)
 
 
 def _refuse_double_count(
@@ -1165,7 +1173,7 @@ def _refuse_double_count(
     counted = (
         f"both count {shared}"
         if wider is None
-        else f"the figure counted as {wider.label(wider.choice.active)} already holds {shared}"
+        else f"the figure counted as {wider.label(wider.active)} already holds {shared}"
     )
     spending = next(
         (
@@ -1187,11 +1195,11 @@ def _refuse_double_count(
             step_id=step.id,
             requirement_id=other.requirement_id,
             spec_id=other.pin,
-            option_id=first.choice.active,
+            option_id=first.active,
             reason=(
                 f"{step.id!r} adds {first.requirement_id!r}, counted as "
-                f"{first.label(first.choice.active)}, to {other.requirement_id!r}, "
-                f"counted as {other.label(other.choice.active)}, and {counted}{spending}, "
+                f"{first.label(first.active)}, to {other.requirement_id!r}, "
+                f"counted as {other.label(other.active)}, and {counted}{spending}, "
                 "so the sum counts them twice"
             ),
         )
@@ -1223,8 +1231,8 @@ def _claim(
             dataset does not serve, else `OPERATION_UNSUPPORTED`.
     """
     held_target, held_by = targets.setdefault((basis.requirement_id, axis), (target, step.id))
-    option = next((o for o in basis.choice.options if o.option_id == target), None)
-    unserved = option is None or option.availability.status == "unavailable"
+    option = basis.choice.option(target)
+    unserved = option is None or option.status == "unavailable"
     if held_target == target and unserved and axis == PROVIDER_AXIS:
         raise Unservable(
             _providers_unaligned(step, basis, target, permit=view.record_optional_decline)
@@ -1239,7 +1247,7 @@ def _claim(
         reason = (
             f"{step.id!r} counts its inputs as {basis.label(target)}, and "
             f"{basis.requirement_id!r}'s dataset, counted as "
-            f"{basis.label(basis.choice.active)}, is not served that way"
+            f"{basis.label(basis.active)}, is not served that way"
         )
     else:
         return
@@ -1284,7 +1292,7 @@ def _summed_input_moved(
     return problem(
         ProblemCode.PROVIDERS_UNALIGNED,
         f"{step.id!r} counts its inputs on one provider scope, {label}, which moves "
-        f"{moved!r} off {basis.label(basis.choice.active)}. {summed.id!r} adds {moved!r} to "
+        f"{moved!r} off {basis.label(basis.active)}. {summed.id!r} adds {moved!r} to "
         f"{unchosen!r}, whose dataset has no provider choice, so nothing on record tells "
         f"whether {moved!r} counted as {label} already holds what {unchosen!r} adds. State "
         f"every side {step.id!r} combines the same way: {each}.",
@@ -1363,7 +1371,7 @@ def _providers_unaligned(
         ProblemCode.PROVIDERS_UNALIGNED,
         f"{step.id!r} subtracts, divides or adds its inputs, so they count one provider scope, "
         f"{basis.label(target)}, and {basis.requirement_id!r}'s dataset counts "
-        f"{basis.label(basis.choice.active)} and is not served that way. Align them: when "
+        f"{basis.label(basis.active)} and is not served that way. Align them: when "
         f"{step.id!r} is a share of a figure in its total over every provider, donor or "
         "recipient, state that total with `whole_of` naming its part and that axis. A total "
         "over every sector takes no `whole_of`: pin it as a total of its own. Otherwise pin "
@@ -1411,7 +1419,7 @@ def _double_counted(kept: Sequence[InputBasis]) -> tuple[InputBasis, InputBasis]
             for index, first in enumerate(kept)
             for other in kept[index + 1 :]
             if (
-                first.choice.active != other.choice.active
+                first.active != other.active
                 or first.held.own_flows != other.held.own_flows
                 or (first.held.own_flows == ANY_REPORTERS and not _same_donors(first, other))
             )
@@ -1464,7 +1472,7 @@ def _shared_money(first: InputBasis, other: InputBasis) -> frozenset[ProviderMon
     and neither do two inputs on an option that counts no reporter's own flows
     (`provider:multilateral`, core contributions alone)."""
     scope = _active_scope(first)
-    if first.choice.active != other.choice.active or scope is None:
+    if first.active != other.active or scope is None:
         return _money(first) & _money(other)
     if "bilateral" not in PROVIDER_STREAMS[scope]:
         return frozenset()
@@ -1483,7 +1491,7 @@ def _money(basis: InputBasis) -> frozenset[ProviderMoney]:
 def _active_scope(basis: InputBasis) -> ProviderScope | None:
     """The provider scope `basis`'s active option counts (`Option.provider_scope`),
     `None` where the option states none or the choice lists no such option."""
-    option = basis.choice.active_option
+    option = basis.active_option
     return option.provider_scope if option is not None else None
 
 

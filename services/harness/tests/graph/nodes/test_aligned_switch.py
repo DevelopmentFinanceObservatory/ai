@@ -58,6 +58,7 @@ from harness.plan.state.plan_slots import (
     RecordedDefinition,
     aligned_pins,
     current_recorded_identity,
+    dataset_window,
     period_window,
 )
 from harness.plan.state.standing import held_sources
@@ -938,7 +939,10 @@ async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_wa
     whose window is Search's; the compile is held in the session and in no
     search record. Every dataset the admitted plan pins is moved to a copy
     over the share's period (`harness.agents.planner.submit.chain._window_pins`), and the compiled
-    input's copy is the compile's identity, its bindings kept, over that period."""
+    input's copy is the compile's identity, its bindings kept, over that period. The
+    whole is a `/v2` dataset route 5 stored, and its copy is the dataset route 5 stores
+    for the edit setting its window to that period: its definition is the whole's with
+    that window, and it holds the describe of the copy."""
     share = _closed_share(kind)
 
     plan = await _propose(share, decision)
@@ -949,18 +953,27 @@ async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_wa
     assert compiled["identity"]["requested_window"] != window
     copies = WINDOWED_PINS_SLOT.read(share.ctx.state)
     pins = _dataset_pins(plan)
+    (held,) = aligned_pins(share.ctx.state)
     windows = {
-        rid: copies[pin].identity["requested_window"] if pin in copies else None
+        rid: copies[pin].identity.get("requested_window") or copies[pin].identity.get("window")
+        if pin in copies
+        else None
         for rid, pin in pins.items()
     }
-    assert windows == dict.fromkeys(pins, window)
-    (held,) = aligned_pins(share.ctx.state)
     aligned_copy = copies[pins[share.aligned] or ""]
     assert aligned_copy.windowed_from == held.spec_id
-    assert aligned_copy.identity == {
-        **held.block["definition"]["identity"],
-        "requested_window": window,
-    }
+    if kind == "whole":
+        assert held.definition is not None
+        assert windows == {"health": window, "whole": dataset_window(window)}
+        assert aligned_copy.identity == {**held.definition, "window": dataset_window(window)}
+        assert aligned_copy.block is not None
+        assert aligned_copy.block["spec_id"] == aligned_copy.spec_id
+    else:
+        assert windows == dict.fromkeys(pins, window)
+        assert aligned_copy.identity == {
+            **held.block["definition"]["identity"],
+            "requested_window": window,
+        }
 
 
 class _ResolvesCopies:
@@ -1141,7 +1154,9 @@ async def test_a_copy_of_a_pin_from_a_warned_search_part_is_not_honoured(
         )
 
     if not role or record == "clean" or admitted_clean:
-        assert surface.tools == ["resolve_definition"]
+        # The whole's copy is the dataset route 5 stored over the period, read from
+        # its describe; every other copy is confirmed through Search.
+        assert surface.tools == ([] if kind == "whole" else ["resolve_definition"])
         assert found["status"] == "definite", found
     elif kind == "whole":
         # A whole is never searched, since its compile is its only source.

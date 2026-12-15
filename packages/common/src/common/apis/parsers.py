@@ -32,6 +32,11 @@ TRANSIENT_STATUSES = frozenset({408, 425, 429})
 
 
 def error_from(response: httpx2.Response) -> LiveApisError:
+    """The error `response`, a non-2xx answer, states: its problem document's code,
+    retryability and detail, a `/v2` problem read by its `action` (`v2_problem_error`),
+    else its status alone."""
+    if (v2 := v2_problem_error(response)) is not None:
+        return v2
     problem = parse_problem_json(response.content)
     if problem is None:
         status = response.status_code
@@ -46,6 +51,38 @@ def error_from(response: httpx2.Response) -> LiveApisError:
         retryable=problem["retryable"],
         constraint_id=text(problem.get("constraint_id")),
         detail=text(problem.get("detail")),
+    )
+
+
+def v2_problem_error(response: httpx2.Response) -> LiveApisError | None:
+    """The error a `/v2` problem document `response` carries; `None` for any other body.
+
+    A `/v2` problem states its `action` (`retry`, `fix` or `stop`) where an earlier
+    apis problem states `retryable`, which `parse_problem_json` requires. It is
+    retryable when its action is `retry`, and keeps its `cause` and, on a 422, its
+    `alternatives`.
+    """
+    try:
+        problem = response.json()
+    except ValueError:
+        return None
+    if not isinstance(problem, dict) or "retryable" in problem:
+        return None
+    action, code = problem.get("action"), text(problem.get("code"))
+    if action not in ("retry", "fix", "stop") or code is None:
+        return None
+    alternatives = problem.get("alternatives")
+    return LiveApisError(
+        status=response.status_code,
+        code=code,
+        retryable=action == "retry",
+        detail=text(problem.get("detail")),
+        cause=text(problem.get("cause")),
+        alternatives=tuple(
+            dict(alternative)
+            for alternative in (alternatives if isinstance(alternatives, list) else ())
+            if isinstance(alternative, Mapping)
+        ),
     )
 
 
