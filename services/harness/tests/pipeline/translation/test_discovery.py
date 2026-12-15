@@ -18,15 +18,11 @@ from typing import Any
 
 import pytest
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.holder import set_store as set_definition_store
-from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.definitions.protocol import DefinitionStoreUnavailable
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from harness.cards.records.plan import RecordedIdentity
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
@@ -97,6 +93,7 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     Unit,
 )
+from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     outcome_from_envelope,
@@ -118,6 +115,7 @@ from harness.plan.state.plan_slots import (
     current_discovery_time_left,
     current_earlier_blocks,
     current_recorded_identity,
+    dataset_window,
 )
 from harness.plan.state.source_saves import save_read_sources, save_searched_sources
 from harness.plan.state.standing import (
@@ -142,8 +140,14 @@ from harness.plan.terms.workflow import (
     ResolvedEntity,
     SelectedSource,
 )
-from testkit.harness.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
+from testkit.harness.data_mcp_definitions import (
+    DataMcpDefinitions,
+    SearchStub,
+    StubDataset,
+    problem,
+)
 
+from ...support.agents.route5_wholes import described, stored_definition
 from ...support.pipeline.unreachable_surface import unreachable_surface
 from ...support.plan.requirement_builders import aggregate_of, growth_of, share_of, sum_of
 from .conftest import _spec
@@ -1181,13 +1185,26 @@ def _two_dataset_context_pinning(
     )
 
 
-@pytest.fixture
-def definition_store() -> Any:
-    """The definition store this process holds, apart from the one a test gives data-mcp."""
-    store = InMemoryDefinitionStore()
-    set_definition_store(store)
-    yield store
-    set_definition_store(None)
+def _stub_dataset(block: dict[str, Any], *, edited_from: str | None = None) -> StubDataset:
+    """`block`, a Spec block recorded from Search, as dfo-apis' route 4 describes its
+    dataset and route 6 stores it (`described`, `stored_definition`), made by route 5's
+    edit setting `edited_from`'s window to its own where given."""
+    identity = block["definition"]["identity"]
+    window = dataset_window(identity["requested_window"])
+    # `stored_definition` states a range's end year; the window states one only where
+    # the block's does.
+    unwindowed = {
+        **block,
+        "definition": {
+            **block["definition"],
+            "identity": {**identity, "requested_window": {"kind": "all"}},
+        },
+    }
+    return StubDataset(
+        part=described(block),
+        definition={**stored_definition(unwindowed), "window": window},
+        made_by=({"base": edited_from, "set": {"window": window}},) if edited_from else (),
+    )
 
 
 def _described(spec_id: str, sentence: str, searched_as: str | None) -> SelectedSource:
@@ -1374,7 +1391,10 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
         shown = copy.deepcopy(answered)
         shown["resolved"]["coverage"] = {"kind": "breadth", "has_data": True}
         _shown(context, spec_id, shown)
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[answered])
+    origin = _KENYA_OVER["2015-2023"]
+    resolving = DataMcpDefinitions(
+        served=[_stub_dataset(origin), _stub_dataset(answered, edited_from=origin["spec_id"])]
+    )
 
     try:
         result = await _discover(_SearchAndResolve(surface, resolving), context)
@@ -1387,7 +1407,16 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
         assert result["action"]["arguments"]["kind"] == "pinned_source_not_found"
         return
     assert search_calls == []
-    assert resolving.calls == [{"spec_id": spec_id, "identity": identity}]
+    # A copy is route 5's edit of the dataset it copies; any other pin is described as
+    # it stands.
+    assert resolving.calls == [
+        {
+            "spec_id": origin["spec_id"],
+            "set": {"window": {"kind": "range", "from": 2010, "to": 2023}},
+        }
+        if on_record == "copy"
+        else {"spec_id": spec_id}
+    ]
     assert result["status"] == "definite"
     assert "action" not in result
     log = load_log(context.state)
@@ -1446,7 +1475,12 @@ async def test_admissions_verdict_on_a_copied_pin_is_the_one_the_translator_read
             )
         ],
     )
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[answered])
+    resolving = DataMcpDefinitions(
+        served=[
+            _stub_dataset(_KENYA_OVER["2015-2023"]),
+            _stub_dataset(answered, edited_from=earlier),
+        ]
+    )
 
     await _discover(_SearchAndResolve(surface, resolving), context)
 
@@ -1508,7 +1542,12 @@ async def test_a_copy_with_no_end_year_is_read_from_the_year_the_plan_retrieves_
     WINDOWED_PINS_SLOT.write(
         context.state, [WindowedPin(spec_id=spec_id, identity=identity, windowed_from=earlier)]
     )
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[answered])
+    resolving = DataMcpDefinitions(
+        served=[
+            _stub_dataset(_KENYA_OVER["2015-2023"]),
+            _stub_dataset(answered, edited_from=earlier),
+        ]
+    )
 
     result = await _discover(_SearchAndResolve(surface, resolving), context)
 
@@ -1517,7 +1556,9 @@ async def test_a_copy_with_no_end_year_is_read_from_the_year_the_plan_retrieves_
         assert len(search_calls) == 1
         return
     assert search_calls == []
-    assert resolving.calls == [{"spec_id": spec_id, "identity": identity}]
+    assert resolving.calls == [
+        {"spec_id": earlier, "set": {"window": {"kind": "range", "from": 2010}}}
+    ]
     assert result["status"] == "definite"
     assert spec_id in load_log(context.state).sources["annual_debt_service"]
 
@@ -1567,12 +1608,19 @@ async def test_a_copy_opting_into_a_partial_year_is_honoured_wherever_its_origin
     WINDOWED_PINS_SLOT.write(
         context.state, [WindowedPin(spec_id=spec_id, identity=identity, windowed_from=earlier)]
     )
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[answered])
+    resolving = DataMcpDefinitions(
+        served=[_stub_dataset(origin), _stub_dataset(answered, edited_from=earlier)]
+    )
 
     result = await _discover(_SearchAndResolve(surface, resolving), context)
 
     assert search_calls == []
-    assert resolving.calls == [{"spec_id": spec_id, "identity": identity}]
+    assert resolving.calls == [
+        {
+            "spec_id": earlier,
+            "set": {"window": {"kind": "range", "from": 2010, "to": 2023, "include": ["partial"]}},
+        }
+    ]
     assert result["status"] == "definite"
 
 
@@ -1630,9 +1678,7 @@ async def test_discovery_reads_a_v2_answer_as_the_dataset_it_names(
         ).read_text()
     )
     context = context_holding(draft(evidence_requirements=[requirement(), derived_requirement()]))
-    surface = _AnswerRouteAnswering(
-        answer, DataMcpDefinitions(InMemoryDefinitionStore(), served=[])
-    )
+    surface = _AnswerRouteAnswering(answer, DataMcpDefinitions())
 
     result = await _discover(surface, context)
 
@@ -1676,7 +1722,9 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
             named_years=(2015,),
         )
     )
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[licensed])
+    resolving = DataMcpDefinitions(
+        served=[_stub_dataset(searched), _stub_dataset(licensed, edited_from=searched["spec_id"])]
+    )
     surface = _SearchAnswering(
         {
             "schema_version": 1,
@@ -1690,7 +1738,10 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
 
     assert surface.searched == 1
     assert resolving.calls == [
-        {"spec_id": licensed["spec_id"], "identity": licensed["definition"]["identity"]}
+        {
+            "spec_id": searched["spec_id"],
+            "set": {"window": {"kind": "range", "from": 2015, "to": 2025}},
+        }
     ]
     assert result["status"] == "definite"
     assert [found["spec_id"] for found in result["sources"]] == [licensed["spec_id"]]
@@ -1710,9 +1761,10 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
     years = {"kind": "range", "start_year": 2015, "end_year": 2025}
     licensed = _over(years, crs)
+    searched_block = _over({**years, "include": ["partial"]}, {**crs, "served": True})
     part = {
         "status": "definite",
-        "spec": _over({**years, "include": ["partial"]}, {**crs, "served": True}),
+        "spec": searched_block,
         "restatement": {
             "entities": [{"text": "Kenya", "role_text": "by"}],
             "sources": [{"text": "OECD", "ref": "provenance/OECD"}],
@@ -1731,11 +1783,14 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     )
     pinless = plan.evidence_requirements[0]
     assert isinstance(pinless, DatasetRequirement)
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[licensed])
-
-    outcome = await _licensed_outcome(
-        resolving, searched, plan=plan, requirement=pinless, entities=()
+    resolving = DataMcpDefinitions(
+        served=[
+            _stub_dataset(searched_block),
+            _stub_dataset(licensed, edited_from=searched_block["spec_id"]),
+        ]
     )
+
+    outcome = await _licensed_outcome(resolving, searched, plan=plan, requirement=pinless)
 
     (source,) = outcome.sources
     (block,) = outcome.blocks
@@ -1744,51 +1799,6 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     assert source_from_spec_block(block).bound_refs == searched.sources[0].bound_refs
     assert source.resolved_sources == searched.sources[0].resolved_sources
     assert source_from_spec_block(block).resolved_sources == searched.sources[0].resolved_sources
-
-
-async def test_a_version_2_source_is_not_resolved_again_over_licensed_years(
-    draft: DraftFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-) -> None:
-    """Search windows a version 2 identity, so a source of one stays as Search
-    answered it, with no second resolve."""
-    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
-    years = {"kind": "range", "start_year": 2015, "end_year": 2025}
-    part = {
-        "status": "definite",
-        "spec": _over({**years, "include": ["partial"]}, {**crs, "served": True}),
-        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
-        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
-    }
-    searched = outcome_from_envelope({"parts": [part]})
-    (source,) = searched.sources
-    assert source.identity is not None
-    searched = searched.model_copy(
-        update={
-            "sources": (
-                source.model_copy(update={"identity": {**source.identity, "identity_version": 2}}),
-            )
-        }
-    )
-    plan = draft(
-        evidence_requirements=[
-            requirement(period=Period(start=2015, end=2025)),
-            derived_requirement(),
-        ],
-        named_years=(2015,),
-    )
-    pinless = plan.evidence_requirements[0]
-    assert isinstance(pinless, DatasetRequirement)
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[_over(years, crs)])
-
-    outcome = await _licensed_outcome(
-        resolving, searched, plan=plan, requirement=pinless, entities=()
-    )
-
-    assert outcome.sources == searched.sources
-    assert outcome.blocks == searched.blocks
-    assert resolving.calls == []
 
 
 def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so(
@@ -2096,8 +2106,10 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
         answered["resolved"]["role_axis_facts"] = creditor_axis if axis_open else []
         spec_id, period = answered["spec_id"], Period(start=2010, end=2023)
         recorded = RecordedIdentity(identity=answered["definition"]["identity"])
+        # dfo-apis' stored definition states the open side as an open role, with no
+        # member count.
         surface_used = _SearchAndResolve(
-            surface, DataMcpDefinitions(InMemoryDefinitionStore(), served=[answered])
+            surface, DataMcpDefinitions(served=[_stub_dataset(answered)])
         )
     context = context_holding(
         draft(
@@ -2123,26 +2135,16 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
     if axis_open:
         assert search_calls == []
         assert tools == ["pin"]
-        assert result["sources"][0]["open_entity_axes"] == [{"column": "origin", "members": 55}]
+        members = 55 if path == "shown-block" else None
+        assert result["sources"][0]["open_entity_axes"] == [
+            {"column": "origin", "members": members}
+        ]
         return
     assert tools == ["pin", "search"]
     assert load_log(context.state).records[0].status is None
     (call,) = search_calls
     (part,) = call["parts"]
     assert part["open_roles"] == ["creditor"]
-
-
-class _UnreachableStore:
-    """A definition store whose backend cannot be reached."""
-
-    async def put_many(self, definitions: Any) -> None:
-        raise DefinitionStoreUnavailable("backend unreachable")
-
-    async def get(self, spec_id: str, *, schema_version: int) -> None:
-        raise DefinitionStoreUnavailable("backend unreachable")
-
-    async def aclose(self) -> None:
-        pass
 
 
 class _UnreachableDataMcp:
@@ -2169,12 +2171,21 @@ class _UnreachableDataMcp:
     ("surface_down", "said"),
     [
         (
-            lambda: DataMcpDefinitions(_UnreachableStore(), served=[_KENYA_OVER["2010-2023"]]),
-            "the definition store is unreachable",
+            lambda: DataMcpDefinitions(
+                search=SearchStub(
+                    [_stub_dataset(_KENYA_OVER["2015-2023"])],
+                    refuse={
+                        _KENYA_OVER["2015-2023"]["spec_id"]: problem(
+                            503, "service_unavailable", "retry", "dfo-apis is restarting."
+                        )
+                    },
+                )
+            ),
+            "dfo-apis is restarting.",
         ),
         (_UnreachableDataMcp, "data-mcp timed out"),
     ],
-    ids=["definition-store", "data-mcp"],
+    ids=["dfo-apis", "data-mcp"],
 )
 async def test_a_windowed_pin_search_could_not_be_asked_about_is_retryable(
     surface_down: Callable[[], ToolSurface],
@@ -2222,8 +2233,6 @@ async def test_a_resolve_that_did_not_complete_is_retryable_as_its_raise_site_ma
         await resolve_definition(
             _UnreachableDataMcp(retryable=retryable),
             spec_id=SPEC_KENYA,
-            identity={"seed": "x"},
-            named_by=None,
         )
 
     assert raised.value.retryable is retryable
@@ -2232,18 +2241,10 @@ async def test_a_resolve_that_did_not_complete_is_retryable_as_its_raise_site_ma
 
 async def test_a_resolve_against_a_server_that_is_down_is_retryable() -> None:
     with pytest.raises(DefinitionNotResolvedError) as raised:
-        await resolve_definition(
-            unreachable_surface(), spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
-        )
+        await resolve_definition(unreachable_surface(), spec_id=SPEC_KENYA)
 
     assert raised.value.retryable is True
     assert raised.value.refused is False
-
-
-def _kenya_without_its_definition() -> dict[str, Any]:
-    block = dict(_KENYA_OVER["2010-2023"])
-    del block["definition"]
-    return block
 
 
 class _Refusing:
@@ -2287,9 +2288,7 @@ async def test_a_refused_resolve_names_the_refusals_code_when_it_states_one(
     refusal: dict[str, object], code: str | None, said: str
 ) -> None:
     with pytest.raises(DefinitionNotResolvedError) as raised:
-        await resolve_definition(
-            _Refusing(refusal), spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
-        )
+        await resolve_definition(_Refusing(refusal), spec_id=SPEC_KENYA)
 
     assert str(raised.value) == said
     assert raised.value.code == code
@@ -2297,71 +2296,60 @@ async def test_a_refused_resolve_names_the_refusals_code_when_it_states_one(
     assert raised.value.retryable is False
 
 
-def test_resolved_spec_is_the_block_of_a_definite_part_naming_the_spec_id_with_its_identity() -> (
+_KENYA_PART = {
+    "status": "definite",
+    "dataset": {"id": SPEC_KENYA, "href": f"/v2/datasets/{SPEC_KENYA}"},
+    "sentence": "Debt service paid by Kenya, 2010 to 2023.",
+    "coverage": {"kind": "exact", "from": 2010, "to": 2023, "rows": 14},
+}
+
+
+def test_resolved_spec_is_the_block_of_a_definite_part_naming_the_spec_id_keeping_the_part() -> (
     None
 ):
-    block = _KENYA_OVER["2010-2023"]
-    part = {"status": "definite", "spec": block}
+    block = resolved_spec(_KENYA_PART, spec_id=SPEC_KENYA)
 
-    assert resolved_spec(part, spec_id=block["spec_id"]) == block
+    assert block["spec_id"] == SPEC_KENYA
+    assert block["resolved"]["rendered_sentence"] == _KENYA_PART["sentence"]
+    assert block[ANSWER_ENTRY_KEY] == _KENYA_PART
 
 
 @pytest.mark.parametrize(
     ("part", "fault", "answered"),
     [
-        ({"status": "no_data", "no_data": {"reason": "no_series"}}, PartFault.NOT_DEFINITE, None),
         (
-            {"status": "definite", "spec": _KENYA_OVER["2015-2023"]},
-            PartFault.ANOTHER_DATASET,
-            _KENYA_OVER["2015-2023"]["spec_id"],
-        ),
-        (
-            {"status": "definite", "spec": _kenya_without_its_definition()},
-            PartFault.NO_DEFINITION,
+            {"status": "no_data", "refusal": {"code": "no_series", "action": "fix"}},
+            PartFault.NOT_DEFINITE,
             None,
         ),
         (
-            {
-                "status": "definite",
-                "spec": {**_KENYA_OVER["2010-2023"], "definition": {"schema_version": 1}},
-            },
+            {**_KENYA_PART, "dataset": {"id": SPEC_OTHER}},
+            PartFault.ANOTHER_DATASET,
+            SPEC_OTHER,
+        ),
+        (
+            {key: value for key, value in _KENYA_PART.items() if key != "dataset"},
             PartFault.NO_DEFINITION,
             None,
         ),
         ({"status": "definite"}, PartFault.NO_DEFINITION, None),
-        (
-            {"status": "definite", "spec": {**_KENYA_OVER["2010-2023"], "spec_id": 7}},
-            PartFault.ANOTHER_DATASET,
-            None,
-        ),
-        (
-            {
-                "status": "definite",
-                "spec": {
-                    key: value
-                    for key, value in _KENYA_OVER["2010-2023"].items()
-                    if key != "spec_id"
-                },
-            },
-            PartFault.ANOTHER_DATASET,
-            None,
-        ),
+        ({**_KENYA_PART, "dataset": {"id": 7}}, PartFault.NO_DEFINITION, None),
+        ({**_KENYA_PART, "dataset": {"href": "/v2/datasets"}}, PartFault.NO_DEFINITION, None),
     ],
     ids=[
         "not-definite",
-        "another-spec-id",
-        "no-definition",
-        "no-identity",
-        "no-spec",
-        "spec-id-not-a-string",
-        "no-spec-id",
+        "another-dataset",
+        "no-dataset",
+        "nothing-but-a-status",
+        "id-not-a-string",
+        "no-id",
     ],
 )
 def test_resolved_spec_names_how_a_part_is_not_the_dataset(
     part: dict[str, Any], fault: PartFault, answered: str | None
 ) -> None:
     with pytest.raises(PartNotResolvedError) as raised:
-        resolved_spec(part, spec_id=_KENYA_OVER["2010-2023"]["spec_id"])
+        resolved_spec(part, spec_id=SPEC_KENYA)
 
     assert raised.value.fault is fault
     assert raised.value.answered == answered
@@ -3118,9 +3106,8 @@ class _HeldResolve:
         except asyncio.CancelledError:
             self.cancelled = True
             raise
-        part = {"status": "definite", "spec": {"spec_id": arguments["spec_id"]}}
-        envelope = {"parts": [part]}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+        part = {"status": "definite", "dataset": {"id": arguments["spec_id"]}}
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [part]}})
 
 
 async def _cut_resolve(surface: _HeldResolve) -> None:
@@ -3128,9 +3115,7 @@ async def _cut_resolve(surface: _HeldResolve) -> None:
     token = current_discovery_time_left.set(lambda: 0.01)
     try:
         with pytest.raises(DefinitionNotResolvedError, match="did not answer"):
-            await resolve_definition(
-                surface, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
-            )
+            await resolve_definition(surface, spec_id=SPEC_KENYA)
     finally:
         current_discovery_time_left.reset(token)
 
@@ -3158,16 +3143,14 @@ async def test_a_resolve_cut_by_the_entry_deadline_serves_its_late_answer_to_the
             asyncio.get_running_loop().call_later(0.01, held.release.set)
         token = current_discovery_time_left.set(lambda: time_left)
         try:
-            part = await resolve_definition(
-                held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
-            )
+            part = await resolve_definition(held, spec_id=SPEC_KENYA)
         finally:
             current_discovery_time_left.reset(token)
     finally:
         current_cut_calls.reset(cut_calls_token)
         await cut_calls.close()
 
-    assert part["spec"]["spec_id"] == SPEC_KENYA
+    assert part["dataset"]["id"] == SPEC_KENYA
     assert held.calls == 1
 
 
@@ -3200,11 +3183,7 @@ async def test_a_cut_resolve_still_running_when_the_entry_ends_is_cancelled() ->
     assert running_after_cut
     assert held.cancelled is True
     assert held.calls == 1
-    key = (
-        b'{"arguments":{"identity":{"seed":"x"},"spec_id":"spec_'
-        + b"a" * 32
-        + b'"},"tool":"resolve_definition"}'
-    )
+    key = b'{"arguments":{"spec_id":"spec_' + b"a" * 32 + b'"},"tool":"resolve_definition"}'
     assert set(cut_calls.keys) == {key}
 
 
@@ -3216,9 +3195,7 @@ async def test_a_resolve_whose_caller_is_cancelled_mid_await_is_cancelled_when_t
     cut_calls_token = current_cut_calls.set(cut_calls)
     time_token = current_discovery_time_left.set(lambda: 5.0)
     try:
-        caller = asyncio.ensure_future(
-            resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None)
-        )
+        caller = asyncio.ensure_future(resolve_definition(held, spec_id=SPEC_KENYA))
         while not held.calls:
             await asyncio.sleep(0)
         caller.cancel()
@@ -3254,7 +3231,9 @@ class _Answering:
 
 _DEFINITE = ToolCallResult(
     is_error=False,
-    meta={SEARCH_ENVELOPE_META_KEY: {"parts": [{"status": "definite", "spec": {}}]}},
+    meta={
+        SEARCH_ANSWER_META_KEY: {"parts": [{"status": "definite", "dataset": {"id": SPEC_KENYA}}]}
+    },
 )
 _REFUSED = ToolCallResult(is_error=True, structured_content={"retry_mode": "do_not_retry"})
 _UNAVAILABLE = ToolCallResult(is_error=True, structured_content={"retry_mode": "retry_after_delay"})
@@ -3296,10 +3275,8 @@ async def test_a_turn_asks_search_once_per_resolve_unless_it_can_answer_otherwis
     the block. Another turn, a session of its own, asks again. A kept answer keeps
     the time its call was made, and one stored with no time (`stored`) has none."""
     surface = _Answering(answer)
-    part = (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY, {}).get("parts", [None])[0]
-    states: dict[str, dict[str, Any]] = {
-        "stored": {_resolved_key({"spec_id": SPEC_KENYA, "identity": {}}): part}
-    }
+    part = (answer.meta or {}).get(SEARCH_ANSWER_META_KEY, {}).get("parts", [None])[0]
+    states: dict[str, dict[str, Any]] = {"stored": {_resolved_key({"spec_id": SPEC_KENYA}): part}}
     times: dict[str, set[datetime | None]] = {}
 
     for turn, made in invocations:
@@ -3307,13 +3284,9 @@ async def test_a_turn_asks_search_once_per_resolve_unless_it_can_answer_otherwis
             for _ in range(made):
                 if answer.is_error:
                     with pytest.raises(DefinitionNotResolvedError):
-                        await resolve_definition(
-                            surface, spec_id=SPEC_KENYA, identity={}, named_by=None
-                        )
+                        await resolve_definition(surface, spec_id=SPEC_KENYA)
                 else:
-                    _, at = await resolve_definition_at(
-                        surface, spec_id=SPEC_KENYA, identity={}, named_by=None
-                    )
+                    _, at = await resolve_definition_at(surface, spec_id=SPEC_KENYA)
                     times.setdefault(turn, set()).add(at)
 
     assert surface.calls == calls
@@ -3333,9 +3306,7 @@ async def test_a_retryable_refusal_is_kept_for_its_translation_alone() -> None:
             with resolving_once(keep_retryable=True):
                 for _call in range(2):
                     with pytest.raises(DefinitionNotResolvedError):
-                        await resolve_definition(
-                            surface, spec_id=SPEC_KENYA, identity={}, named_by=None
-                        )
+                        await resolve_definition(surface, spec_id=SPEC_KENYA)
 
     assert surface.calls == 2
 
@@ -3349,15 +3320,11 @@ async def test_concurrent_identical_resolves_in_one_invocation_wait_on_the_first
 
     async def inner() -> Any:
         with resolving_once(state):
-            return await resolve_definition(
-                held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None
-            )
+            return await resolve_definition(held, spec_id=SPEC_KENYA)
 
     with resolving_once(state):
         calls = [
-            asyncio.ensure_future(
-                resolve_definition(held, spec_id=SPEC_KENYA, identity={"seed": "x"}, named_by=None)
-            ),
+            asyncio.ensure_future(resolve_definition(held, spec_id=SPEC_KENYA)),
             asyncio.ensure_future(inner()),
         ]
         await asyncio.sleep(0.01)
@@ -3366,53 +3333,6 @@ async def test_concurrent_identical_resolves_in_one_invocation_wait_on_the_first
 
     assert first == second
     assert held.calls == 1
-
-
-class _AnswersSpec:
-    """data-mcp's `resolve_definition`, answering every call with `spec` as one
-    definite part, as Search answers an identity with no words; `calls` counts them."""
-
-    def __init__(self, spec: dict[str, Any]) -> None:
-        self.spec = spec
-        self.calls = 0
-
-    async def list_tools(self) -> list[Any]:
-        return []
-
-    async def call_tool(
-        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
-    ) -> ToolCallResult:
-        del arguments, on_progress
-        assert op == "resolve_definition"
-        self.calls += 1
-        envelope = {"parts": [{"status": "definite", "spec": copy.deepcopy(self.spec)}]}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
-
-
-async def test_a_resolve_named_by_a_block_leaves_the_part_the_turn_holds_unstamped() -> None:
-    """Two identical resolves in one turn reach Search once. The first, named by
-    the searched DAC block, states that search's "DAC countries" row on its
-    answer, which a read of the answer keeps (`outcome_from_envelope`). The
-    second, named by nothing, and the part the turn holds for later callers
-    state no rows: the stamp is made on a copy."""
-    fixture = Path(__file__).parent.parent.parent / "fixtures" / "agents" / "search_named_sets.json"
-    searched = json.loads(fixture.read_text())["searches"]["rank-dac-humanitarian-2023"]
-    origin = resolver_digest({"parts": [searched]})["spec_block"]
-    surface = _AnswersSpec(searched["spec"])
-    asked = {"spec_id": origin["spec_id"], "identity": origin["definition"]["identity"]}
-    state: dict[str, Any] = {}
-
-    with resolving_once(state):
-        named = await resolve_definition(surface, **asked, named_by=origin)
-        bare = await resolve_definition(surface, **asked, named_by=None)
-
-    assert surface.calls == 1
-    rows = named["spec"]["_bound_refs"]
-    assert "DAC countries" in [row["text"] for row in rows]
-    (block,) = outcome_from_envelope({"parts": [named]}).blocks
-    assert block["_bound_refs"] == rows
-    assert "_bound_refs" not in bare["spec"]
-    assert "_bound_refs" not in state[_resolved_key(asked)]["spec"]
 
 
 async def test_keeping_a_second_task_under_a_key_cancels_the_first() -> None:
@@ -3865,37 +3785,6 @@ async def test_definite_source_ids_scans_back_past_a_later_transport_failure(
     definite_ids = log.definite_source_ids(requirement_keys=keys, pinned={})
 
     assert definite_ids == {"annual_debt_service"}
-
-
-@pytest.mark.parametrize("posted", [True, False], ids=["with-groups", "identity-alone"])
-async def test_a_spec_over_a_sets_places_resolved_again_names_the_set_only_when_posted(
-    posted: bool,
-) -> None:
-    # A recorded identity or a windowed copy of "African countries" is resolved
-    # again through `resolve_definition`. Posted with its groups, Search names
-    # Africa again; posted alone, Africa is gone from the answer.
-    fixture = (
-        Path(__file__).parent.parent.parent
-        / "fixtures"
-        / "turn"
-        / "search_spec_region_members.json"
-    )
-    block = json.loads(fixture.read_text())["spec"]
-    recorded = source_from_spec_block(block)
-    assert recorded.identity is not None
-    assert recorded.groups
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), search=GroupsSearchStub([block]))
-
-    part = await resolve_definition(
-        resolving,
-        spec_id=recorded.spec_id,
-        identity=recorded.identity,
-        named_by=None,
-        groups=recorded.groups if posted else (),
-    )
-
-    again = source_from_spec_block(resolved_spec(part, spec_id=recorded.spec_id))
-    assert again.groups == (recorded.groups if posted else ())
 
 
 # --- Entity refs ---------------------------------------------------------------
@@ -4572,7 +4461,7 @@ async def test_saved_alias_confirmation_survives_identity_resolution(
         )
     )
     token = current_recorded_identity.set({spec_id: recorded}.get)
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[answered])
+    resolving = DataMcpDefinitions(served=[_stub_dataset(answered)])
     try:
         await _discover(_SearchAndResolve(surface, resolving), context)
     finally:
@@ -4852,7 +4741,7 @@ async def test_a_definite_answer_that_dropped_a_stated_choice_is_refused(
     envelope = answer()
     (part,) = envelope["parts"]
     spec_id = part["spec"]["spec_id"]
-    surface = _SearchAnswering(envelope, DataMcpDefinitions(InMemoryDefinitionStore()))
+    surface = _SearchAnswering(envelope, DataMcpDefinitions())
 
     result = await _discover(surface, context, "g7_africa_aid")
 
@@ -4893,13 +4782,16 @@ async def test_a_stated_drop_is_read_off_the_search_and_not_the_licensed_resolve
     name is resolved again over the licensed years. That resubmit reads no words and
     states no drop, and the answer is still refused for the drop the search made."""
     envelope, licensed = _constant_over_a_partial_year()
+    searched = envelope["parts"][0]["spec"]
     context = context_holding(_g7_africa_plan())
-    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[licensed])
+    resolving = DataMcpDefinitions(
+        served=[_stub_dataset(searched), _stub_dataset(licensed, edited_from=searched["spec_id"])]
+    )
     surface = _SearchAnswering(envelope, resolving)
 
     result = await _discover(surface, context, "g7_africa_aid")
 
-    assert [call["spec_id"] for call in resolving.calls] == [licensed["spec_id"]]
+    assert [call["spec_id"] for call in resolving.calls] == [searched["spec_id"]]
     assert result["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value, result
     assert result["detail"]["spec_id"] == licensed["spec_id"]
     log = load_log(context.state)

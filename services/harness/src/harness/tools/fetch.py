@@ -23,7 +23,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.translation.discovery.resolution import resolve_definition
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.answer import block_source
 from harness.plan.search.families import default_reading, is_family
 from harness.plan.state.plan_slots import earlier_block, recorded_identity
 from harness.plan.state.slot import Slot, view_of_dict
@@ -81,11 +81,12 @@ def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | Non
 
 
 async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[str, Any] | None:
-    """The spec block Search answers now for the definition on record for
-    `spec_id` (`recorded_identity`); `None` when none is on record.
+    """The spec block dfo-apis describes `spec_id` with now, a dataset on record
+    (`recorded_identity`); `None` when none is on record.
 
-    The dataset is described through data-mcp (`resolve_definition`), and the
-    block holds route 4's part (`resolved_spec`), as
+    The dataset is described by its spec_id through data-mcp (`resolve_definition`,
+    route 4's `{"base": spec_id}`), and the block holds route 4's part, which must name
+    `spec_id` (`resolved_spec`), as
     `harness.pipeline.translation.discovery.discover_source._recorded_source` reads a pin.
 
     Raises:
@@ -103,9 +104,9 @@ async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[
             "this server has no data-mcp surface to resolve it through", retryable=False
         )
     # No block of `spec_id` is on record, which is why it is read: the record
-    # holds its identity alone, with no block whose search rows could name it.
+    # holds its definition alone, with no part whose names could name the sources asked.
     part = await resolve_definition(surface, spec_id=spec_id)
-    block = resolved_spec(part)
+    block = resolved_spec(part, spec_id=spec_id)
     mentions = getattr(recorded, "resolved_sources", ())
     return (
         {**block, "_resolved_sources": [mention.model_dump(mode="json") for mention in mentions]}
@@ -426,7 +427,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         source = None
         if block:
             try:
-                source = source_from_spec_block(block)
+                source = block_source(block)
             except ValueError:
                 logger.warning("fetch: spec block for %s is not readable as a source", spec_id)
         window = (

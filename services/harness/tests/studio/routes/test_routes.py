@@ -63,9 +63,7 @@ from common.service.caller import (
 from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event
-from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream.client import UpstreamClient
@@ -185,7 +183,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
-from testkit.harness.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from testkit.harness.data_mcp_definitions import (
+    DataMcpDefinitions,
+    SearchStub,
+    StubDataset,
+    described_part,
+)
 from testkit.harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from testkit.harness.scripted_genai import ScriptedGenai, call_part, empty_reply, reply, text_part
 from testkit.harness.scripted_tools import (
@@ -215,6 +218,7 @@ from ...support.db.legacy_plans import (
 )
 from ...support.graph.graph_turns import agent_read
 from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer
+from ...support.graph.seed_resolution import KENYA
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import hold_root
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
@@ -11139,7 +11143,7 @@ def _chip_app(
         *script,
         resolver=CannedSearch(*[scoped_envelope(scope)] * searches),
         executor=executor,
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
     )
     return app, scope, search
 
@@ -11312,7 +11316,7 @@ def _count_chip_app(
         *script,
         resolver=CannedSearch(FRANCE_KENYA),
         executor=executor,
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
     )
     return app, executor, search
 
@@ -11478,7 +11482,7 @@ async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() 
         plain_text_part("France gave Kenya this much, gross."),
         resolver=CannedSearch(FRANCE_KENYA),
         executor=_RefusingOne(FRANCE_KENYA_NET),
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
     )
     async with app_client(app) as client:
         first = await stream_frames(
@@ -13639,16 +13643,6 @@ def test_digest_asks_stay_whole_and_older_answers_go_before_the_oldest_turn() ->
 # --- seeded turns: Search results handed to Studio -----------------------------
 
 
-@pytest.fixture
-def definition_store() -> Any:
-    """The definition store the process holds, fresh per test: data-mcp's, when it runs in the
-    harness's process (`DataMcpDefinitions()`)."""
-    store = InMemoryDefinitionStore()
-    set_definition_store(store)
-    yield store
-    set_definition_store(None)
-
-
 _SEED_IDENTITY = {
     "identity_version": "spec1",
     "seed": "education aid",
@@ -13656,12 +13650,22 @@ _SEED_IDENTITY = {
 }
 _SEED_SPEC = spec_id_for(canonicalize(_SEED_IDENTITY))
 
+# Education aid from every donor, as dfo-apis describes it and route 6 stores it.
+_SEED = StubDataset(
+    part=described_part(_SEED_SPEC, "Education aid from every donor"),
+    definition={
+        "identity_version": 2,
+        "shape": {"variable": "ODA_Education"},
+        "open_roles": ["provider"],
+        "window": {"kind": "all"},
+    },
+)
+
 
 def _seed_spec(**resolved: Any) -> dict[str, Any]:
-    """A Spec block whose identity hashes to its spec_id."""
+    """`_SEED`'s Spec block as the browser posts it, with `resolved` beside it."""
     return {
-        "spec_id": _SEED_SPEC,
-        "definition": {"schema_version": 1, "spec_id": _SEED_SPEC, "identity": _SEED_IDENTITY},
+        **_SEED.seed_spec,
         "resolved": {"rendered_sentence": "Education aid from every donor", **resolved},
     }
 
@@ -13675,12 +13679,11 @@ def _seeded_turn_body(
     return {**studio_turn_body(message), "seed_spec": [seed]}
 
 
-async def test_a_seeded_turn_stores_its_seed_and_answers_without_searching_or_minting(
-    definition_store: InMemoryDefinitionStore,
-) -> None:
+async def test_a_seeded_turn_describes_its_seed_and_answers_without_searching_or_minting() -> None:
     search = CannedSearch()
     executor = ScriptedExecutor(strict=True)
-    app = build_app(resolver=search, executor=executor, served=[_seed_spec()])
+    surface = DataMcpDefinitions(served=[_SEED])
+    app = build_app(resolver=search, executor=executor, definition_surface=surface)
     async with app_client(app) as client:
         frames = await stream_frames(
             client, "/api/studio/turn", _seeded_turn_body("top 5 donors for education aid")
@@ -13688,7 +13691,7 @@ async def test_a_seeded_turn_stores_its_seed_and_answers_without_searching_or_mi
 
     assert search.calls == []
     assert executor.calls == []
-    assert await definition_store.get(_SEED_SPEC, schema_version=1) is not None
+    assert surface.search.posted == [("/v2/search/resolve", {"base": _SEED_SPEC})]
     steps = [frame for frame in frames if frame["event"] == "activity.step" and frame.get("tool")]
     assert (steps[0]["tool"], steps[0]["status"], steps[0]["label"]) == (
         "receive_seeds",
@@ -13720,29 +13723,19 @@ async def test_a_single_reference_seed_spec_runs_the_question_and_shows_it_was_n
     )
 
 
-async def test_a_seed_past_the_size_cap_fails_its_step_and_the_turn_answers_the_question(
-    definition_store: InMemoryDefinitionStore,
-) -> None:
+async def test_a_seed_past_the_size_cap_fails_its_step_and_the_turn_answers_the_question() -> None:
     body = _seeded_turn_body("top 5 donors for education aid")
     body["seed_spec"][0]["spec"]["trace"] = {"padding": "x" * MAX_SEED_SPEC_BYTES}
-    async with app_client(build_app()) as client:
+    surface = DataMcpDefinitions(served=[_SEED])
+    async with app_client(build_app(definition_surface=surface)) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
 
     steps = [frame for frame in frames if frame["event"] == "activity.step"]
     (failed,) = [step for step in steps if step["status"] == "failed"]
     assert failed["label"] == "Receive the datasets from Search"
     assert failed["detail"] == "This Search result was left out"
-    assert await definition_store.get(_SEED_SPEC, schema_version=1) is None
+    assert surface.search.posted == []
     assert frame_events(frames)[-1] == "done"
-
-
-# The Spec block the dev Search API served for "top 5 donors of education aid
-# to Kenya": a CRS flow with Kenya bound under `destination`.
-_KENYA_SPEC = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "studio" / "seed_education_aid_kenya.json"
-    ).read_text()
-)["spec"]
 
 
 def _member_paths(value: Any, path: str = "") -> set[str]:
@@ -13776,27 +13769,24 @@ class _OpenedTurns:
 
 
 async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_each_seed(
-    definition_store: InMemoryDefinitionStore, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The inputs a seeded turn opens with hold each seed's spec_id,
-    definition, StatVar dcids and operations, and for a seed the harness
-    cannot take, the refusal its step fails with at its own index."""
-    del definition_store
+    definition and operations, and for a seed the harness cannot take, the
+    refusal its step fails with at its own index."""
     oversized = _seed_spec()
     oversized["trace"] = {"padding": "x" * MAX_SEED_SPEC_BYTES}
     body = {
         **studio_turn_body("top 5 donors of education aid to Kenya"),
         "seed_spec": [
             {
-                "spec": _KENYA_SPEC,
+                "spec": {**KENYA.seed_spec, "resolved": {"rendered_sentence": "Aid to Kenya"}},
                 "operations": [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}],
             },
             {"spec": oversized, "operations": []},
         ],
     }
-    app = build_app(
-        served=[_KENYA_SPEC],
-    )
+    app = build_app(served=[KENYA])
     opened = _OpenedTurns(monkeypatch)
     async with app_client(app) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
@@ -13813,7 +13803,7 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
         "operations[].over",
         "operations[].target_year",
     }
-    assert kept["spec"]["definition"] == _KENYA_SPEC["definition"]
+    assert kept["spec"]["definition"] == KENYA.seed_spec["definition"]
     assert set(refused) == {"refused"}
     assert refused["refused"]["code"] == "seed_invalid"
     assert refused["refused"]["detail"].startswith("seed 1 cannot be used")
@@ -13861,14 +13851,15 @@ def _malformed_seed(
     ],
 )
 async def test_a_seed_the_harness_or_search_cannot_take_fails_its_step_and_the_other_is_kept(
-    definition_store: InMemoryDefinitionStore, malformed: dict[str, Any]
+    malformed: dict[str, Any],
 ) -> None:
     """A seed the harness cannot read is refused as it is taken; one whose
-    identity Search refuses is dropped."""
+    id dfo-apis holds no dataset under is dropped."""
     search = CannedSearch()
     body = _seeded_turn_body("top 5 donors for education aid")
     body["seed_spec"].insert(0, malformed)
-    async with app_client(build_app(resolver=search, served=[_seed_spec()])) as client:
+    surface = DataMcpDefinitions(served=[_SEED])
+    async with app_client(build_app(resolver=search, definition_surface=surface)) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
 
     assert "error" not in frame_events(frames)
@@ -13876,9 +13867,7 @@ async def test_a_seed_the_harness_or_search_cannot_take_fails_its_step_and_the_o
     (failed,) = [step for step in steps if step["status"] == "failed"]
     assert failed["label"] == "Receive the datasets from Search"
     assert failed["detail"] == "This Search result was left out"
-    malformed_spec_id = malformed["spec"]["spec_id"]
-    assert await definition_store.get(malformed_spec_id, schema_version=1) is None
-    assert await definition_store.get(_SEED_SPEC, schema_version=1) is not None
+    assert _SEED_SPEC in surface.search.described()
     assert search.calls == []
     assert frame_events(frames)[-1] == "done"
 

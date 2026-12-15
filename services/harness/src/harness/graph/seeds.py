@@ -1,10 +1,11 @@
 """Seed intake for a seeded turn: reading, checking and describing what Studio hands over.
 
 A seed is a Search result the user carries into a turn. This module reads each
-one as a `harness.wire.seed.Seed` (`seeds_slot`, `take_seeds`), checks Search's
-current answer for its identity (`resolve_seed`, `answered_block`), and
-words the seeds a turn keeps and drops for the orchestrator's agent
-(`seeds_hand_back`). Nothing here touches the turn's context or routing.
+one as a `harness.wire.seed.Seed` (`seeds_slot`, `take_seeds`), reads dfo-apis'
+current description of its dataset and the definition dfo-apis stores for it
+(`resolve_seed`), holds the two as the source a pin of it reads
+(`answered_source`), and words the seeds a turn keeps and drops for the
+orchestrator's agent (`seeds_hand_back`). Nothing here touches the turn's context or routing.
 `harness.graph` calls it from its nodes and `harness.studio` calls
 `seeds_slot` before the turn opens.
 """
@@ -33,10 +34,13 @@ from harness.pipeline.translation.discovery.pins import (
     resolved_spec,
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition
-from harness.wire.seed import Seed, SpecBlock
+from harness.plan.search.answer import dataset_id
+from harness.plan.search.dataset_definition import read_dataset_definition
+from harness.plan.state.plan_slots import PinSource
+from harness.wire.seed import Seed
 
-# The tool name `seed`'s steps carry on the Activity feed. `seed` resolves
-# each seed's identity again through data-mcp's `resolve_definition`
+# The tool name `seed`'s steps carry on the Activity feed. `seed` describes
+# each seed's dataset again through data-mcp's `resolve_definition`
 # (`harness.pipeline.translation.discovery.resolution.resolve_definition`), a
 # call the feed does not show, and records its own steps through the
 # executor's `record_step`.
@@ -53,9 +57,9 @@ SEEDS_STEP_ID = "seeds"
 SEED_STEP_PREFIX = "seed"
 
 
-# The code a seed's own step fails with when Search's answer for its identity
-# is not the dataset the user handed over: Search refuses the identity,
-# does not resolve it to a definite part, or resolves it to another spec_id.
+# The code a seed's own step fails with when dfo-apis' description of its
+# dataset is not the dataset the user handed over: dfo-apis refuses the id,
+# does not describe it as a definite part, or describes another dataset.
 SEED_DROPPED = "seed_dropped"
 
 
@@ -163,6 +167,8 @@ class TakenSeed:
     `index` is the seed's position in the seeds slot, which names its own
     step. `seed` holds what the turn keeps of it: the spec_id, the identity,
     which hashes to the spec_id, and the operations (`harness.wire.seed.SeedSpec`).
+    The turn reads nothing of the seed's dataset from the identity: dfo-apis
+    describes it by its spec_id (`resolve_seed`).
     """
 
     index: int
@@ -170,40 +176,61 @@ class TakenSeed:
 
 
 class StaleSeedError(Exception):
-    """Search's answer for a seed's identity is not the dataset the user handed over."""
+    """dfo-apis' description of a seed's dataset is not the dataset the user handed over."""
 
 
 def stale_reason(error: PartNotResolvedError) -> str:
-    """Why Search's answer for a seed is not the seed's dataset, in Search's own words when it states one."""
+    """Why dfo-apis' description of a seed is not the seed's dataset, in the words of its
+    part's refusal when it states one."""
     if error.fault is PartFault.ANOTHER_DATASET:
         named = f" ({error.answered})" if error.answered else ""
         return f"Search now resolves it to another dataset{named}"
     if error.fault is PartFault.NO_DEFINITION:
-        return "Search's answer for it carries no definition to retrieve"
+        return "Search's answer for it names no dataset to retrieve"
     part = error.part
     status = part.get("status")
-    no_data = part.get("no_data")
-    unsupported = part.get("unsupported")
-    if isinstance(no_data, Mapping) and isinstance(no_data.get("reason"), str):
-        return f"Search finds no data for it ({no_data['reason']})"
-    if isinstance(unsupported, Mapping) and isinstance(unsupported.get("detail"), str):
-        return f"Search no longer supports it: {unsupported['detail']}"
+    refusal = part.get("refusal")
+    code = refusal.get("code") if isinstance(refusal, Mapping) else None
+    detail = refusal.get("detail") if isinstance(refusal, Mapping) else None
+    if status == "no_data" and isinstance(code, str):
+        return f"Search finds no data for it ({code})"
+    if status == "unsupported" and isinstance(detail, str):
+        return f"Search no longer supports it: {detail}"
     return f"Search no longer resolves it to one dataset (it answers {status!r})"
 
 
-def answered_block(taken: TakenSeed, part: Mapping[str, Any]) -> SpecBlock:
-    """The Spec block of `part`, Search's answer for `taken`'s identity.
+@dataclass(frozen=True, slots=True)
+class SeedAnswer:
+    """dfo-apis' description of a seed's dataset: route 4's `part`, and the `definition`
+    route 6 stores for the dataset, `None` where the part is not the seed's dataset or
+    dfo-apis served no definition (`read_dataset_definition`)."""
+
+    part: Mapping[str, Any]
+    definition: dict[str, Any] | None
+
+
+def answered_source(taken: TakenSeed, answer: SeedAnswer) -> PinSource:
+    """`answer`, dfo-apis' description of `taken`'s dataset, held as the source a pin of
+    the seed reads: the part (`PinSource.answer`), its block
+    (`harness.pipeline.translation.discovery.pins.resolved_spec`), and the definition
+    route 6 stores (`PinSource.definition`), settled, since the user chose the dataset.
 
     Raises:
-        StaleSeedError: If the part is not the dataset the seed names
-            (`harness.pipeline.translation.discovery.pins.resolved_spec`).
-        ValidationError: If the spec does not parse as a `harness.wire.seed.SpecBlock`.
+        StaleSeedError: If the part is not the dataset the seed names.
+        ValidationError: If the part and definition do not read as a `PinSource`.
     """
     try:
-        spec = resolved_spec(part, spec_id=taken.seed.spec.spec_id)
+        block = resolved_spec(answer.part, spec_id=taken.seed.spec.spec_id)
     except PartNotResolvedError as exc:
         raise StaleSeedError(stale_reason(exc)) from exc
-    return SpecBlock.model_validate(spec)
+    return PinSource.model_validate(
+        {
+            "answer": answer.part,
+            "block": block,
+            "definition": answer.definition,
+            "settled": True,
+        }
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,12 +330,21 @@ def take_seeds(raw: object, *, record_step: Callable[..., None] | None) -> list[
     return taken
 
 
-async def resolve_seed(surface: ToolSurface, taken: TakenSeed) -> Mapping[str, Any]:
-    """The part route 4 describes `taken`'s dataset with, by its spec_id.
+async def resolve_seed(surface: ToolSurface, taken: TakenSeed) -> SeedAnswer:
+    """dfo-apis' description of `taken`'s dataset, by its spec_id: the part route 4
+    describes it with, through data-mcp's `resolve_definition`
+    (`harness.pipeline.translation.discovery.resolution.resolve_definition`), and, where
+    the part names the seed's dataset, the definition route 6 stores for it
+    (`read_dataset_definition`).
 
-    Resolves through `harness.pipeline.translation.discovery.resolution.resolve_definition`.
+    Raises:
+        DefinitionNotResolvedError: If data-mcp or dfo-apis could not be reached, or
+            refused the id.
     """
-    return await resolve_definition(surface, spec_id=taken.seed.spec.spec_id)
+    spec_id = taken.seed.spec.spec_id
+    part = await resolve_definition(surface, spec_id=spec_id)
+    definition = await read_dataset_definition(spec_id) if dataset_id(part) == spec_id else None
+    return SeedAnswer(part=part, definition=definition)
 
 
 class DroppedSeed(TypedDict):

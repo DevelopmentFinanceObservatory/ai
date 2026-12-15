@@ -20,7 +20,7 @@ from harness.graph.seeds import (
     SEED_DROPPED,
     DroppedSeed,
     StaleSeedError,
-    answered_block,
+    answered_source,
     refuse_seed,
     refuse_seed_reference,
     resolve_seed,
@@ -28,9 +28,7 @@ from harness.graph.seeds import (
     seeds_received,
     take_seeds,
 )
-from harness.pipeline.contracts import (
-    resolver_digest,
-)
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.stated_scope import StatedScopeReader, start_stated_scope_read
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
@@ -185,13 +183,16 @@ def seed_node(
 
         The seeds slot (`TurnInput.seeds`) holds them as `seeds_slot` kept
         them. Each seed is taken once (`take_seeds`), and each one taken is
-        resolved again through Search's `dataset_resubmit` door, all at once,
-        through `definition_surface` (`resolve_seed`), so every fact the turn
-        reads of it is Search's current answer, not the browser's block.
+        described again by its spec_id, all at once: route 4's part through
+        `definition_surface` and the definition route 6 stores for it
+        (`resolve_seed`), held as a pin's source (`answered_source`). So every
+        fact the turn reads of it is dfo-apis' current answer, not the
+        browser's block.
 
-        The seeds kept are stored as `search` stores a definite part
-        (`store_search`, with origin `seed`), so `fetch`, `plan` and later
-        turns' ledgers read them as they read a search. The output is the
+        The seeds kept are stored as `search` stores the definite parts of a
+        `/v2` answer (`store_search` of their `answer_digest`, with origin
+        `seed`), so `fetch`, `plan` and later turns' ledgers read them as they
+        read a search. The output is the
         hand-back `orchestrate` gives the agent (`seeds_hand_back`): the kept seeds as
         `search` returns its parts, with their operations, and each seed
         left out with why.
@@ -220,6 +221,7 @@ def seed_node(
             return_exceptions=True,
         )
         parts: list[dict[str, Any]] = []
+        definitions: dict[str, dict[str, Any]] = {}
         operations: list[list[dict[str, Any]]] = []
         unreachable: list[DefinitionNotResolvedError] = []
         drops: list[DroppedSeed] = []
@@ -244,7 +246,7 @@ def seed_node(
                 raise answer
             else:
                 try:
-                    block = answered_block(item, answer)
+                    source = answered_source(item, answer)
                 except StaleSeedError as exc:
                     reason = str(exc)
                 except ValidationError as exc:
@@ -253,7 +255,10 @@ def seed_node(
                     )
                     reason = f"Search's answer for it cannot be read ({exc.error_count()} errors)"
                 else:
-                    parts.append({"status": "definite", "spec": block.model_dump(mode="json")})
+                    assert source.answer is not None
+                    parts.append(source.answer)
+                    if source.definition is not None:
+                        definitions[item.seed.spec.spec_id] = source.definition
                     operations.append(
                         [
                             operation.model_dump(mode="json", exclude_none=True)
@@ -277,7 +282,15 @@ def seed_node(
             unreachable=unreachable,
         )
         readings = (
-            store_search(ctx.state, resolver_digest({"parts": parts}), origin="seed")
+            store_search(
+                ctx.state,
+                answer_digest(
+                    {"status": "definite", "parts": parts},
+                    skill_descriptions={},
+                    definitions=definitions,
+                ),
+                origin="seed",
+            )
             if parts
             else []
         )
