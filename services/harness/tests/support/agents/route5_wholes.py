@@ -10,6 +10,10 @@ the `whole` route 5 states (`DatasetWhole`, read from `derived`), the describe w
 `/v2` part listing the whole's scope options, and a refusal as route 5's 422 problem with
 its cause and each alternative as a ready edit.
 
+It answers the edit counting a dataset on scope options (`{base, options}`, the ready
+edit `described` lists on each option) with the dataset `surface` compiles on those
+options as data-mcp's `resolve_definition`, and describes it.
+
 It also answers the edit setting the window of a dataset the session holds, or of one
 whose definition a search in the conversation recorded
 (`harness.agents.planner.reads.source_reads.mint_window`): the dataset's definition over
@@ -76,8 +80,9 @@ class Route5Wholes:
         self.posts: list[dict[str, Any]] = []
         self.wholes: dict[str, dict[str, Any]] = {}
         self.definitions: dict[str, dict[str, Any]] = {}
+        self.edited: dict[str, dict[str, Any]] = {}
 
-    async def handle(self, request: httpx2.Request) -> httpx2.Response:
+    async def handle(self, request: httpx2.Request) -> httpx2.Response:  # noqa: PLR0911 -- one answer per route
         body = json.loads(request.content) if request.content else {}
         if request.url.path == "/v2/datasets" and "whole" in body:
             self.posts.append(body)
@@ -90,9 +95,15 @@ class Route5Wholes:
         if request.url.path == "/v2/datasets" and isinstance(window, Mapping):
             self.posts.append(body)
             return self._windowed(str(body.get("base")), window)
+        if request.url.path == "/v2/datasets" and set(body) == {"base", "options"}:
+            self.posts.append(body)
+            return await self._edited(str(body["base"]), body["options"])
         if request.url.path == "/v2/search/resolve" and body.get("base") in self.wholes:
             block = self.wholes[body["base"]]
             return httpx2.Response(200, json={"release": RELEASE, "parts": [described(block)]})
+        if request.url.path == "/v2/search/resolve" and body.get("base") in self.edited:
+            part = self.edited[body["base"]]
+            return httpx2.Response(200, json={"release": RELEASE, "parts": [part]})
         dataset = request.url.path.removeprefix("/v2/datasets/")
         if request.method == "GET" and dataset in self.wholes:
             definition = self.definitions.get(dataset) or stored_definition(self.wholes[dataset])
@@ -101,6 +112,30 @@ class Route5Wholes:
         if request.method == "GET" and isinstance(compiled, Mapping) and dataset in compiled:
             return httpx2.Response(200, json={"id": dataset, "definition": compiled[dataset]})
         return _problem(404, "dataset_unknown", "fix")
+
+    async def _edited(self, base: str, options: Sequence[str]) -> httpx2.Response:
+        """Route 5's answer to the edit counting `base` on the scope `options`: the
+        dataset `surface` compiles `base` on as data-mcp's `resolve_definition`
+        (`{spec_id, scope_options}`), its refusal as route 5's problem."""
+        answer = await self.surface.call_tool(
+            op="resolve_definition",
+            arguments={"spec_id": base, "scope_options": list(options)},
+        )
+        if answer.is_error:
+            (option,) = options
+            return _refused_edit(base, option, answer.structured_content or {})
+        meta = answer.meta or {}
+        envelope = meta.get(SEARCH_ANSWER_META_KEY) or meta.get(SEARCH_ENVELOPE_META_KEY) or {}
+        parts = envelope.get("parts") or []
+        if len(parts) != 1 or parts[0].get("status") != "definite":
+            return _problem(502, "upstream_error", "fix")
+        (part,) = parts
+        if "dataset" not in part:
+            # A resolve-route part: its spec block, described as route 4 answers.
+            part = described(part["spec"])
+        dataset = part["dataset"]["id"]
+        self.edited[dataset] = part
+        return httpx2.Response(201, json={"id": dataset, "kind": "base"})
 
     def _windowed(self, base: str, window: Mapping[str, Any]) -> httpx2.Response:
         """Route 5's answer to the edit setting the window of `base` to `window`: the
@@ -242,6 +277,22 @@ def _refused(base: str, axis: str, refusal: Mapping[str, Any]) -> httpx2.Respons
     )
 
 
+def _refused_edit(base: str, option: str, refusal: Mapping[str, Any]) -> httpx2.Response:
+    """Search's refusal to compile `base` on the scope `option`, as data-mcp relays it,
+    as route 5's problem: retryable where data-mcp marks it so, else a fix carrying
+    Search's code and cause."""
+    if refusal.get("retry_mode") == "retry_after_delay":
+        return _problem(503, "upstream_unavailable", "retry", detail=refusal.get("message"))
+    fix = refusal.get("fix") if isinstance(refusal.get("fix"), Mapping) else {}
+    return _problem(
+        422,
+        refusal.get("upstream_code") or refusal.get("code") or "upstream_error",
+        "fix",
+        detail=fix.get("detail") or f"{base} is not counted on {option}",
+        cause=fix.get("cause") if isinstance(fix.get("cause"), str) else None,
+    )
+
+
 def _problem(
     status: int,
     code: str,
@@ -317,7 +368,9 @@ def route5_whole(block: Mapping[str, Any]) -> DatasetWhole:
 
 def described(block: Mapping[str, Any]) -> dict[str, Any]:
     """The `/v2` part route 4 describes the dataset of `block`, a spec block, with: its
-    dataset, sentence and the options of each scope choice it states."""
+    dataset, sentence and the options of each scope choice it states, each available
+    option it does not count on carrying the ready route 5 edit `{base, options}` that
+    stores the dataset counted on it."""
     choices = ((block.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
     alternatives = [
         {
@@ -326,10 +379,15 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
             "id": option["option_id"],
             "label": option["label"],
             "active": option["option_id"] == choice["active"],
-            "available": (option.get("availability") or {}).get("status") != "unavailable",
+            "available": (available := _available(option)),
             **(
                 {"settled_by": SETTLED_BY.get(choice.get("provenance"), "assumed")}
                 if option["option_id"] == choice["active"]
+                else {}
+            ),
+            **(
+                {"edit": {"base": block["spec_id"], "options": [option["option_id"]]}}
+                if available and option["option_id"] != choice["active"]
                 else {}
             ),
         }
@@ -390,6 +448,11 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
         "names": names,
         "alternatives": alternatives,
     }
+
+
+def _available(option: Mapping[str, Any]) -> bool:
+    """Whether a spec block's scope option can serve, as a `/v2` alternative states it."""
+    return (option.get("availability") or {}).get("status") != "unavailable"
 
 
 def compiled_answer(

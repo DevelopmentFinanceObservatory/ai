@@ -1307,9 +1307,10 @@ async def test_a_plan_read_moved_to_a_series_posts_the_parts_unit_edit() -> None
         {"spec_id": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
     ]
     assert not isinstance(moved, UnitNotServed)
-    source, served, on_record, _ = moved
+    source, served, on_record = moved
     assert not on_record
     assert source.spec_id == served.spec_id == stored
+    assert served.edit == {"base": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
 
 
 async def test_a_plan_read_back_in_its_searched_unit_sets_the_sources_window() -> None:
