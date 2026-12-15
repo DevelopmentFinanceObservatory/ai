@@ -84,6 +84,7 @@ KEY_TURN_UNIT_DEFAULTS = "turn_unit_defaults"
 KEY_TURN_APPLIED_CHOICE = "turn_applied_choice"
 KEY_TURN_CARD_CHANGE = "turn_card_change"
 KEY_TURN_IDENTITIES = "turn_identities"
+KEY_TURN_IMPORTED = "turn_imported"
 KEY_TURN_CHOICE_BASELINE = "turn_choice_baseline"
 KEY_TURN_APPROVED = "turn_approved"
 KEY_TURN_USAGE = "turn_usage"
@@ -763,6 +764,10 @@ def apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
         )
     elif state.turn_index != turn_before:
         state.turn.identities = {}
+    if KEY_TURN_IMPORTED in delta:
+        state.turn.imported = _imported_back(delta[KEY_TURN_IMPORTED], turn_index=state.turn_index)
+    elif state.turn_index != turn_before:
+        state.turn.imported = {}
     if KEY_TURN_USAGE in delta:
         state.turn.usage = turn_usage(delta[KEY_TURN_USAGE], trace_id=state.trace_id)
     elif state.turn.usage.trace_id != (state.trace_id or None):
@@ -809,6 +814,26 @@ def _identities_back(value: Any, *, turn_index: int) -> dict[str, dict[str, Any]
     if not isinstance(value, dict) or value.get("turn_index") != turn_index:
         return {}
     held = value.get("identities")
+    if not isinstance(held, dict):
+        return {}
+    return {str(k): dict(v) for k, v in held.items() if isinstance(v, dict)}
+
+
+def _imported_stamped(state: ConversationState) -> dict[str, Any] | None:
+    """The stored form of the open turn's `turn.imported`: `{"turn_index", "imported"}`,
+    stamped with the turn they belong to as its identities are (`_identities_stamped`),
+    or `None` for none."""
+    if not state.turn.imported:
+        return None
+    return {"turn_index": state.turn_index, "imported": state.turn.imported}
+
+
+def _imported_back(value: Any, *, turn_index: int) -> dict[str, dict[str, Any]]:
+    """The import links a stored `turn_imported` holds for turn `turn_index`, none for
+    one stamped for another turn or an unstamped one (`_identities_back`)."""
+    if not isinstance(value, dict) or value.get("turn_index") != turn_index:
+        return {}
+    held = value.get("imported")
     if not isinstance(held, dict):
         return {}
     return {str(k): dict(v) for k, v in held.items() if isinstance(v, dict)}
@@ -1002,6 +1027,7 @@ _DURABLE: tuple[_Durable, ...] = (
     # Loaded after the loop, against the turn index the delta leaves.
     _Durable(KEY_TURN_CARD_CHANGE, "turn.card_change", dump=_card_change_stamped, load=None),
     _Durable(KEY_TURN_IDENTITIES, "turn.identities", dump=_identities_stamped, load=None),
+    _Durable(KEY_TURN_IMPORTED, "turn.imported", dump=_imported_stamped, load=None),
     _draft_field(KEY_TURN_CHOICE_BASELINE, "choice_baseline", load=lambda value: dict(value or {})),
     # Loaded after the loop, once `trace_id` holds its value from the delta.
     _Durable(

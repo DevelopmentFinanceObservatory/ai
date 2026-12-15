@@ -43,13 +43,19 @@ async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:
 
 
 async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The identity version 2 definition dfo-apis imports the version 1 dataset `spec_id`,
-    whose identity is `identity`, to (`LiveApisClient.import_dataset`): the one its id
-    map holds for it, else its cutover importer's, which route 5 stores.
+    """The link of the version 1 dataset `spec_id`, whose identity is `identity`, to the
+    identity version 2 dataset dfo-apis imports it to (`LiveApisClient.import_dataset`):
+    the one its id map holds for it, else its cutover importer's, which route 5 stores.
 
-    `None` when the process holds no dfo-apis client, or dfo-apis refused the import
-    (such as `no_family` or `placement_error` for a definition its importer holds) or
-    answered outside the contract, each logged as a warning with the problem.
+    The link is `{"dataset_id", "definition"}`, the imported dataset's id and
+    definition, or `{"refused": code}` where dfo-apis refused the import for good, a
+    4xx it marks not retryable (such as `no_family` or `placement_error` for a
+    definition its importer holds), so the conversation keeps either and asks no more
+    (`harness.turn.slots.units.record_imported_definitions`).
+
+    `None` when the process holds no dfo-apis client, or the import failed in a way a
+    later ask may mend: no answer, a retryable refusal, or an answer outside the
+    contract. Each failure is logged as a warning with the problem.
     """
     client = record_lookup_client()
     if client is None:
@@ -58,8 +64,10 @@ async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[s
         dataset = await client.import_dataset(definition=identity)
     except LiveApisError as exc:
         logger.warning("dfo-apis did not import %s: %r", spec_id, exc)
-        return None
-    return dataset["definition"]
+        if exc.retryable or exc.status is None or not 400 <= exc.status < 500:
+            return None
+        return {"refused": exc.code or f"http_{exc.status}"}
+    return {"dataset_id": str(dataset["id"]), "definition": dataset["definition"]}
 
 
 class YearSpan(BaseModel):
@@ -139,9 +147,14 @@ class PartRecords(BaseModel):
         }
 
 
-async def read_part_records(parts: Sequence[Mapping[str, Any]]) -> PartRecords:
+async def read_part_records(
+    parts: Sequence[Mapping[str, Any]], *, held: PartRecords | None = None
+) -> PartRecords:
     """`PartRecords` of the `definite` parts among `parts`, `/v2` parts, each dataset read
-    once, both reads of every dataset at once: two calls a dataset, route 6 and route 7."""
+    once, every read at once: route 6 for each dataset with no definition in `held`, and
+    route 7 for each with no currencies in `held`, so a caller holding either does not read it
+    again. `held`'s records of those datasets are kept beside what is read."""
+    held = held or PartRecords()
     ids = list(
         dict.fromkeys(
             str(dataset["id"])
@@ -152,19 +165,25 @@ async def read_part_records(parts: Sequence[Mapping[str, Any]]) -> PartRecords:
             and dataset["id"]
         )
     )
-    if not ids:
-        return PartRecords()
+    unread = [one for one in ids if one not in held.definitions]
+    unlisted = [one for one in ids if one not in held.currencies]
     definitions, offers = await asyncio.gather(
-        asyncio.gather(*(read_dataset_definition(one) for one in ids)),
-        asyncio.gather(*(read_currency_offer(one) for one in ids)),
+        asyncio.gather(*(read_dataset_definition(one) for one in unread)),
+        asyncio.gather(*(read_currency_offer(one) for one in unlisted)),
     )
     return PartRecords(
         definitions={
-            one: definition
-            for one, definition in zip(ids, definitions, strict=True)
-            if definition is not None
+            **{one: held.definitions[one] for one in ids if one in held.definitions},
+            **{
+                one: definition
+                for one, definition in zip(unread, definitions, strict=True)
+                if definition is not None
+            },
         },
         currencies={
-            one: offer for one, offer in zip(ids, offers, strict=True) if offer is not None
+            **{one: held.currencies[one] for one in ids if one in held.currencies},
+            **{
+                one: offer for one, offer in zip(unlisted, offers, strict=True) if offer is not None
+            },
         },
     )

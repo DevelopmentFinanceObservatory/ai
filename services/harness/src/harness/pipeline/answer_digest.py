@@ -39,6 +39,7 @@ from harness.plan.search.answer import (
     whole,
     words_unread,
 )
+from harness.plan.search.dataset_definition import PartRecords, read_part_records
 from harness.plan.search.envelope import warning_code
 from harness.plan.search.groups import mapping, sequence, text
 
@@ -128,6 +129,31 @@ def answer_digest(
             key: [dict(item) for item in value] for key, value in currencies.items()
         }
     return digest
+
+
+async def recorded_answer_digest(
+    answer: Mapping[str, Any],
+    *,
+    skill_descriptions: Mapping[str, str],
+    request_parts: Sequence[Mapping[str, Any]] | None = None,
+    held: PartRecords | None = None,
+) -> dict[str, Any]:
+    """`answer_digest` of `answer` with the definition and currencies dfo-apis stores for
+    each definite part's dataset, read once (`read_part_records`, two calls a dataset),
+    none of those `held` holds read again.
+
+    Raises:
+        ValueError: As `answer_digest` does.
+    """
+    parts = answer.get("parts")
+    records = await read_part_records(parts if isinstance(parts, list) else [], held=held)
+    return answer_digest(
+        answer,
+        skill_descriptions=skill_descriptions,
+        request_parts=request_parts,
+        definitions=records.definitions,
+        currencies=records.currencies_json(),
+    )
 
 
 def answer_window(

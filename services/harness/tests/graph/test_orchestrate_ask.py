@@ -431,15 +431,16 @@ async def test_a_unit_answer_reads_each_part_it_covers_again_in_that_unit(
 
     assert resumed.outcome is Outcome.DONE
     unit = {"currency": "USD", "prices": "constant", "base_year": base_year}
-    assert [posted["identity"]["facets"]["unit"]["request"] for posted in search.posted] == [
-        unit,
-        unit,
+    assert [(posted["base"], posted["set"]["unit"]) for posted in search.posted] == [
+        (FK_GROSS, unit),
+        (OTHER, unit),
     ]
     expected = " ".join(
         [
             lead,
             *(
-                f"Search read {AID} in {words} as {posted['spec_id']}: fetch it in place of {part}."
+                f"Search read {AID} in {words} as {search.stored(posted)}: fetch it in place of "
+                f"{part}."
                 for posted, part in zip(search.posted, (FK_GROSS, OTHER), strict=True)
             ),
         ]
@@ -574,13 +575,12 @@ async def test_a_count_picked_beside_a_unit_answer_is_read_again_in_that_unit(
     )
 
     (posted,) = search.posted
-    (net,) = FRANCE_KENYA["resolved"]["alternative_measures"]
-    assert {**posted["identity"], "facets": None} == {
-        **net["definition"]["identity"],
-        "facets": None,
+    assert posted == {
+        "base": _FK_NET,
+        "set": {"unit": {"currency": "USD", "prices": "constant", "base_year": 2023}},
     }
     assert (
-        f"Search read {AID} in constant 2023 US dollars as {posted['spec_id']}: fetch it in "
+        f"Search read {AID} in constant 2023 US dollars as {search.stored(posted)}: fetch it in "
         f"place of {_FK_NET}."
     ) in agent_read(models.orchestrator.requests[-1])
 
@@ -635,12 +635,13 @@ async def test_a_count_read_again_in_a_unit_keeps_the_part_s_roles_and_no_pair_n
     handed = await node.resume(ctx, {"questions": questions}, answer)
 
     (posted,) = search.posted
-    stored = [r for r in state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] == posted["spec_id"]]
+    read_as = search.stored(posted)
+    stored = [r for r in state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] == read_as]
     assert [tuple(r["asked_roles"]) for r in stored] == [("donor", "recipient")]
     assert "search once for that reading" not in handed.output["text"]
     assert {FK_GROSS, _FK_NET} <= set(unit_settled(state))
-    assert unit_reads(state) == {FK_GROSS: [posted["spec_id"]]}
-    assert units_served(state)[FK_GROSS].spec_id == posted["spec_id"]
+    assert unit_reads(state) == {FK_GROSS: [read_as]}
+    assert units_served(state)[FK_GROSS].spec_id == read_as
 
 
 async def test_a_count_refused_a_unit_is_fetched_in_the_unit_the_count_is_served_in() -> None:
@@ -741,7 +742,7 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
         _answers(q1={"kind": "unit", **unit}),
     )
 
-    fetched = search.posted[0]["spec_id"] if search.posted and refusal is None else FK_GROSS
+    fetched = search.stored(search.posted[0]) if search.posted and refusal is None else FK_GROSS
     assert units_served(state) == {
         FK_GROSS: ServedUnit(
             spec_id=fetched,

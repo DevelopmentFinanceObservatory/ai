@@ -456,19 +456,32 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
     return blocks
 
 
+def imported_links(state: SessionState) -> dict[str, Mapping[str, Any]]:
+    """The link of each version 1 dataset the conversation asked dfo-apis to import
+    (`record_imported_definitions`), by its version 1 spec_id: the earlier turns'
+    (the prior ledger's `imported`), then this turn's (`ORCHESTRATOR_IMPORTED_KEY`),
+    each `{"dataset_id", "definition"}` or `{"refused": code}`
+    (`harness.plan.search.dataset_definition.import_definition`)."""
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("imported") or {}
+    return {
+        **{str(k): v for k, v in earlier.items() if isinstance(v, Mapping)},
+        **ORCHESTRATOR_IMPORTED_SLOT.read(state),
+    }
+
+
 def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, Any] | None]:
     """A lookup of the identity version 2 definition on record for a dataset, which a
     part's decisions on prices are keyed by (`part_key`): the one dfo-apis stores for
     a `/v2` dataset that a fetch or search this turn read (`ORCHESTRATOR_DEFINITIONS_KEY`)
     or a source the planner holds read (`PinSource.definition`, `held_sources`), the one
-    dfo-apis imports a version 1 dataset to (`ORCHESTRATOR_IMPORTED_KEY`,
+    dfo-apis imports a version 1 dataset to (`imported_links`,
     `record_imported_definitions`), else a version 2 definition a search or plan in the
     conversation recorded for it (`recorded_identity`). The held sources are read once,
     at the first lookup; the lookup answers `None` when nothing on record states the
     dataset's version 2 definition, a version 1 dataset dfo-apis refused to import or
     was not asked to import among them."""
     held: dict[str, Mapping[str, Any]] | None = None
-    imported = ORCHESTRATOR_IMPORTED_SLOT.read(state)
+    imported = imported_links(state)
 
     def lookup(spec_id: str) -> Mapping[str, Any] | None:
         nonlocal held
@@ -483,8 +496,9 @@ def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, A
             }
         if (definition := held.get(spec_id)) is not None:
             return definition
-        if spec_id in imported:
-            return imported[spec_id]
+        if (link := imported.get(spec_id)) is not None:
+            definition = link.get("definition")
+            return definition if isinstance(definition, Mapping) else None
         recorded = recorded_identity(spec_id)
         if recorded is not None and recorded.identity.get("identity_version") == 2:
             return recorded.identity
@@ -512,23 +526,27 @@ def _version_1_identity(state: SessionState, spec_id: str) -> Mapping[str, Any] 
 async def record_imported_definitions(
     state: SessionState, spec_ids: Iterable[str] | None = None
 ) -> int:
-    """Read from dfo-apis the identity version 2 definition each version 1 dataset of
-    `spec_ids` imports to (`harness.plan.search.dataset_definition.import_definition`),
-    and hold it under the dataset's spec_id for the turn (`ORCHESTRATOR_IMPORTED_KEY`),
-    so its part keys stay synchronous (`definitions_on_record`). `None` (all) reads every
-    dataset on record: the blocks this turn's searches and the planner's held sources
-    hold, and the ones the earlier turns' ledger names.
+    """Ask dfo-apis to import each version 1 dataset of `spec_ids` with no link on
+    record (`imported_links`), and hold the link each import answers under the
+    dataset's spec_id (`ORCHESTRATOR_IMPORTED_KEY`,
+    `harness.plan.search.dataset_definition.import_definition`), so its part keys stay
+    synchronous (`definitions_on_record`). The turn keeps the links with its record
+    (`harness.turn.conversation.store.writes.keep_turn_records`), so each dataset is
+    imported once a conversation. `None` (all) reads every dataset on record: the
+    blocks this turn's searches and the planner's held sources hold, and the ones the
+    earlier turns' ledger names.
 
-    A dataset is asked once a turn, all at once: one already held, or with a version 2
-    definition on record, or no version 1 identity on record (`_version_1_identity`),
-    is not asked. One dfo-apis refuses to import is held as `None`, logged, and its part
-    keyed by its spec_id. Returns the number of datasets asked."""
+    A dataset with a link on record, a version 2 definition on record, or no version 1
+    identity on record (`_version_1_identity`) is not asked; the rest are asked all at
+    once. A refusal is kept as its link, and its part keyed by its spec_id; an import
+    that failed in a way a later ask may mend is kept as nothing, so the next call asks
+    again. Returns the number of datasets asked."""
     if spec_ids is None:
         spec_ids = [
             *_blocks_on_record(state),
             *(ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("spec_ids") or ()),
         ]
-    imported = ORCHESTRATOR_IMPORTED_SLOT.read(state)
+    imported = imported_links(state)
     on_record = definitions_on_record(state)
     asked: dict[str, Mapping[str, Any]] = {}
     for spec_id in dict.fromkeys(spec_ids):
@@ -541,10 +559,10 @@ async def record_imported_definitions(
     answers = await asyncio.gather(
         *(import_definition(spec_id, identity) for spec_id, identity in asked.items())
     )
-    ORCHESTRATOR_IMPORTED_SLOT.write(
-        state,
-        {**ORCHESTRATOR_IMPORTED_SLOT.read(state), **dict(zip(asked, answers, strict=True))},
-    )
+    if links := {
+        spec_id: link for spec_id, link in zip(asked, answers, strict=True) if link is not None
+    }:
+        ORCHESTRATOR_IMPORTED_SLOT.write(state, {**ORCHESTRATOR_IMPORTED_SLOT.read(state), **links})
     return len(asked)
 
 

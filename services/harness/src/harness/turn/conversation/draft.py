@@ -70,6 +70,13 @@ class TurnDraft:
     # keeps each one that resolves under `identities`, and the block of each
     # one Search read again (`specs`).
     identities: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # The link of each version 1 dataset the turn asked dfo-apis to import, by its
+    # version 1 spec_id, `{"dataset_id", "definition"}` or `{"refused": code}`
+    # (`harness.turn.slots.keys.ORCHESTRATOR_IMPORTED_KEY`), set by `keep_turn_records`.
+    # `ConversationState.close_turn` keeps them with the turn's record as `imported`,
+    # which a later turn reads in its prior ledger, so the conversation imports each
+    # dataset once.
+    imported: dict[str, dict[str, Any]] = field(default_factory=dict)
     # The chip the turn was asked to apply, `{"choice_id", "option_id"}`, set
     # by `harness.studio.routes.turn`; once the graph's `seed` node applied it, as that
     # node wrote it, with `from_option_id` and `spec_id`

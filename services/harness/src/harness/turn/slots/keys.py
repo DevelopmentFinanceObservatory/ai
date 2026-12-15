@@ -176,11 +176,13 @@ ORCHESTRATOR_DEFINITIONS_KEY = "orchestrator:definitions"
 ORCHESTRATOR_DEFINITIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_DEFINITIONS_KEY, load=view_of
 )
-# The identity version 2 definition dfo-apis imports each version 1 dataset on record
-# to, by its version 1 spec_id, `None` where dfo-apis refused the import
+# The link of each version 1 dataset this turn asked dfo-apis to import to the
+# identity version 2 dataset it imports to, by its version 1 spec_id: `{"dataset_id",
+# "definition"}`, or `{"refused": code}` where dfo-apis refused the import
 # (`harness.turn.slots.units.record_imported_definitions`): a version 1 part's
-# decisions on prices are keyed by what its import measures. Held for the turn only,
-# since the definition does not hash to the version 1 spec_id it is held under.
+# decisions on prices are keyed by what its import measures. The turn keeps them with
+# its record (`TurnDraft.imported`), and a later turn reads them as the prior
+# ledger's `imported` (`harness.turn.slots.units.imported_links`).
 ORCHESTRATOR_IMPORTED_KEY = "orchestrator:imported"
 ORCHESTRATOR_IMPORTED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_IMPORTED_KEY, load=view_of
@@ -196,7 +198,9 @@ ORCHESTRATOR_CURRENCIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
 # The search readings of the conversation's earlier turns, with the warnings
 # of the spec_ids they name, the spec_ids whose block an earlier turn
 # stored, the decisions on prices those turns kept (`price_decisions`) and
-# the series their fetches defaulted (`unit_defaults`), seeded by
+# the series their fetches defaulted (`unit_defaults`), the links of the
+# version 1 datasets they imported (`imported`, as `ORCHESTRATOR_IMPORTED_KEY`
+# holds a turn's own), seeded by
 # `harness.studio.answers.turn_opening` from `ConversationState.prior_ledger_state`; unset when no
 # earlier turn read any. The blocks
 # themselves resolve through `harness.plan.state.plan_slots.earlier_block`.
