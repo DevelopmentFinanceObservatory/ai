@@ -18,6 +18,7 @@ from typing import Any
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES
 from harness.cards.records.text import SearchReading
+from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.state.plan_slots import (
     EarlierBlocks,
     PinSource,
@@ -136,7 +137,9 @@ def _pin_sources(
     keeps the parties its settling reading asked for, the newest settling
     reading's. A fetched price sibling (`SearchReading.sibling_of` on axis
     `unit`) settles as its own source, since its block elects the count
-    search elected for the source that offered it.
+    search elected for the source that offered it. A block keeping a `/v2` part
+    (`ANSWER_ENTRY_KEY`), as a dataset described on route 4 is held, holds it as
+    the source's `answer`.
     """
     settled = [reading for reading in readings if reading.status in SETTLED_STATUSES]
     elected = {reading.spec_id for reading in settled if reading.other_count_of is None}
@@ -151,10 +154,13 @@ def _pin_sources(
     for spec_id in shown:
         from_earlier = spec_id in earlier
         reading = newest.get(spec_id)
+        block = None if from_earlier else blocks.get(spec_id)
+        part = (block or {}).get(ANSWER_ENTRY_KEY)
         sources[spec_id] = PinSource(
             provenance_ref=reading.provenance_ref if reading else None,
             provenance_account=reading.provenance_account if reading else None,
-            block=None if from_earlier else blocks.get(spec_id),
+            block=block,
+            answer=dict(part) if isinstance(part, Mapping) else None,
             warnings=warning_codes(warnings.get(spec_id)),
             settled=spec_id in elected or spec_id in counts_of,
             earlier_turn=from_earlier,

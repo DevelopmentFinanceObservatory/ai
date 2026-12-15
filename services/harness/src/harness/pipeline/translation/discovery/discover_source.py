@@ -150,7 +150,13 @@ from harness.pipeline.translation.stated_drop import (
     offers_current_prices,
     stated_drop_answer,
 )
-from harness.plan.model.plan import Plan, licensed_include, plan_revision, split_of
+from harness.plan.model.plan import (
+    Plan,
+    licensed_include,
+    pins_moved,
+    plan_revision,
+    split_of,
+)
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement, Entity, aligned_entry
 from harness.plan.search.alternatives import mark_searched_axes
 from harness.plan.search.answer import (
@@ -169,6 +175,7 @@ from harness.plan.search.envelope import (
     source_from_spec_block,
 )
 from harness.plan.search.groups import named_by_part
+from harness.plan.state.held_plan import save_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
     FOUND_SOURCES_SLOT,
@@ -182,6 +189,7 @@ from harness.plan.state.plan_slots import (
     WindowedPin,
     aligned_pins,
     dataset_window,
+    requested_window,
     retrieves_period,
     scope_unread,
 )
@@ -470,12 +478,20 @@ async def _recorded_source(
 ) -> SelectedSource | dict[str, object] | None:
     """The source of the dataset `requirement` pins, read from Search's answer for its identity on record.
 
-    The identity is the copy over the requirement's period that
-    `propose_plan` (`harness.agents.planner.tools.propose`) pinned
-    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`), or
+    A copy over the requirement's period that `propose_plan`
+    (`harness.agents.planner.tools.propose`) pinned
+    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) is read from the route 4
+    answer route 5 stored it with (`_minted_copy_source`), with no call. A copy a
+    conversation stored before route 5 copied windows holds no such answer, and its
+    id names no dataset dfo-apis answers: `move_stored_copies` moves its requirement
+    onto route 5's copy before discovery, and one still pinned to it is `None`.
+
+    Otherwise the identity is
     the one on record for the pin itself (`harness.plan.state.plan_slots.identity_on_record`:
     a search in the conversation, this session's discovery, or the block of
-    the pin the planner was shown) when its window is that period, or
+    the pin the planner was shown), else for a `/v2` dataset the definition dfo-apis
+    stores for it (`_version_2_definition`), when its window (`_identity_window`) is
+    that period, or
     a range with no end year for a requirement stating `period_end_open`,
     from `first_year` where the plan reads its dataset's whole history
     (`harness.plan.state.plan_slots.retrieves_period`). It
@@ -496,48 +512,37 @@ async def _recorded_source(
     back as `discovery_unavailable`, since the same plan can succeed later.
     """
     spec_id = requirement.source_spec_id or ""
-    on_record = held_blocks(records.shown, records.compiled, records.found)
     copy = records.copies.get(spec_id)
-    if copy is not None and copy.block is not None:
-        return _minted_copy_source(records, copy, requirement=requirement, revision=revision)
-    recorded = copy or definition_on_record(spec_id, held=on_record, log=records.log)
-    identity = recorded.identity if recorded is not None else None
-    # The block admission's `_window_pins` read the `include` against.
-    block = include_block(spec_id, blocks=on_record, copies=records.copies)
-    if (
-        recorded is None
-        or identity is None
-        or not retrieves_period(
-            identity.get("requested_window"),
-            requirement,
-            first_year=first_year,
-            include=licensed_include(requirement, plan, block),
+    if copy is not None:
+        return (
+            _minted_copy_source(records, copy, requirement=requirement, revision=revision)
+            if copy.block is not None
+            else None
         )
+    recorded = definition_on_record(
+        spec_id,
+        held=held_blocks(records.shown, records.compiled, records.found),
+        log=records.log,
+    )
+    identity = recorded.identity if recorded is not None else await _version_2_definition(spec_id)
+    if identity is None or not _read_over_its_window(
+        records, plan=plan, requirement=requirement, identity=identity, first_year=first_year
     ):
         return None
     try:
         # The rows are read after the resolve, from the record of the search that
         # found the pin, which may be the discovery log, and carried with its
         # entity refs (`_named_on_record`, `named_by_part`).
-        origin = copy.windowed_from if copy is not None else spec_id
-        part = await resolve_definition(
-            surface,
-            spec_id=origin,
-            set=(
-                {"window": dataset_window(identity["requested_window"])}
-                if copy is not None
-                else None
-            ),
-        )
+        part = await resolve_definition(surface, spec_id=spec_id)
         resolved_spec(part)
         answered = dataset_id(part)
         definition = await read_dataset_definition(answered) if answered is not None else None
         source = source_of_answer(part, part=part, definition=definition)
         named = _named_on_record(
             _shown_block(records, spec_id),
-            found=records.found.get(origin),
+            found=records.found.get(spec_id),
             log=records.log,
-            spec_id=origin,
+            spec_id=spec_id,
             revision=revision,
             entities=requirement.entities,
         )
@@ -562,6 +567,193 @@ async def _recorded_source(
         )
     except (PartNotResolvedError, ValueError):
         return None
+
+
+def _read_over_its_window(
+    records: _PinRecords,
+    *,
+    plan: Plan,
+    requirement: DatasetRequirement,
+    identity: Mapping[str, Any],
+    first_year: int | None,
+) -> bool:
+    """Whether `plan` reads `requirement`'s pin, whose definition is `identity`, over the
+    years `identity` states (`_identity_window`): the requirement's period, or a range with
+    no end year from `first_year` for one stating `period_end_open`
+    (`harness.plan.state.plan_slots.retrieves_period`), with the held-back years the plan
+    licenses read against the block admission's `_window_pins` read (`include_block`)."""
+    block = include_block(
+        requirement.source_spec_id or "",
+        blocks=held_blocks(records.shown, records.compiled, records.found),
+        copies=records.copies,
+    )
+    return retrieves_period(
+        _identity_window(identity),
+        requirement,
+        first_year=first_year,
+        include=licensed_include(requirement, plan, block),
+    )
+
+
+class StoredCopyUnaskedError(RuntimeError):
+    """Search could not be asked for route 5's copy of a stored copy the requirement
+    `requirement_id` pins (`move_stored_copies`): the same plan can succeed later.
+    `not_issued` is whether the call was never made, the planner entry having no time
+    left for it."""
+
+    def __init__(self, message: str, *, requirement_id: str, not_issued: bool) -> None:
+        super().__init__(message)
+        self.requirement_id = requirement_id
+        self.not_issued = not_issued
+
+
+async def move_stored_copies(state: SessionState, *, surface: ToolSurface) -> dict[str, str]:
+    """Pin each requirement of the draft that pins a copy a conversation stored before
+    route 5 copied windows to the dataset route 5 stores for that window, and return
+    the new pin by requirement id.
+
+    Such a copy (`WindowedPin` with no `block`) was built in the harness from its
+    origin's identity, so its id names no dataset dfo-apis answers. Route 5's edit
+    setting the origin's window to the copy's (`resolve_definition`) stores the dataset
+    under the id dfo-apis mints, which is held as a copy of the origin
+    (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) with the route 4 answer's block,
+    the definition route 6 stores for it, and the old copy's `resolved_sources`. The
+    requirement and each decision fixing its old pin are pinned to it
+    (`harness.plan.model.plan.pins_moved`), admission's verdict on the old pin is
+    stamped with it (`harness.plan.state.plan_slots.PinVerdict`), and the draft is saved
+    in place, so discovery
+    honours the copy from its block with no further call (`_minted_copy_source`) and
+    records it under that id, and the plan the user approves and every later round name
+    the dataset `get_data` reads.
+
+    A copy the plan reads over other years than its own (`_read_over_its_window`) is
+    left, as is one Search refuses or answers with no copy route 6 stores, which is
+    logged: discovery searches for its requirement. Returns an empty mapping when
+    there is no draft or nothing moved.
+
+    Raises:
+        StoredCopyUnaskedError: If data-mcp or Search could not be reached for a copy,
+            or the planner entry had no time left to ask; the draft is left as it was.
+    """
+    plan = current_draft(state)
+    if isinstance(plan, dict):
+        return {}
+    records = _PinRecords(state)
+    whole_history = split_of(plan).whole_history
+    minted: dict[str, WindowedPin | None] = {}
+    moves: dict[str, str] = {}
+    moved_from: dict[str, str] = {}
+    for requirement in plan.evidence_requirements:
+        if not isinstance(requirement, DatasetRequirement) or requirement.source_spec_id is None:
+            continue
+        copy = records.copies.get(requirement.source_spec_id)
+        if (
+            copy is None
+            or copy.block is not None
+            or not _read_over_its_window(
+                records,
+                plan=plan,
+                requirement=requirement,
+                identity=copy.identity,
+                first_year=whole_history.get(requirement.id),
+            )
+        ):
+            continue
+        if copy.spec_id not in minted:
+            try:
+                minted[copy.spec_id] = await _route_5_copy(surface, copy)
+            except DefinitionNotResolvedError as exc:
+                raise StoredCopyUnaskedError(
+                    f"Search could not be asked for {copy.spec_id!r} over "
+                    f"{requirement.period.start} to {requirement.period.end}: {exc}",
+                    requirement_id=requirement.id,
+                    not_issued=exc.not_issued,
+                ) from exc
+        if (moved := minted[copy.spec_id]) is not None:
+            moves[requirement.id] = moved.spec_id
+            moved_from[requirement.id] = copy.spec_id
+    if not moves:
+        return {}
+    WINDOWED_PINS_SLOT.write(
+        state, [*records.copies.values(), *(copy for copy in minted.values() if copy is not None)]
+    )
+    PIN_VERDICTS_SLOT.write(
+        state,
+        [
+            verdict.model_copy(update={"spec_id": moves[verdict.requirement_id]})
+            if moved_from.get(verdict.requirement_id) == verdict.spec_id
+            else verdict
+            for verdict in records.verdicts.values()
+        ],
+    )
+    save_plan(state, pins_moved(plan, moves))
+    return moves
+
+
+async def _route_5_copy(surface: ToolSurface, copy: WindowedPin) -> WindowedPin | None:
+    """The dataset route 5 stores for the edit setting the window of `copy`'s origin to
+    `copy`'s, held as a copy of the origin with the route 4 answer's block and its stored
+    definition; `None`, logged, where Search refuses the edit or answers it with no
+    dataset route 6 stores.
+
+    Raises:
+        DefinitionNotResolvedError: If the call did not complete and can succeed later
+            (`DefinitionNotResolvedError.retryable`).
+    """
+    try:
+        window = _identity_window(copy.identity)
+        if window is None:
+            raise ValueError("the copy states no window")
+        part = await resolve_definition(
+            surface, spec_id=copy.windowed_from, set={"window": dataset_window(window)}
+        )
+        block = resolved_spec(part)
+    except DefinitionNotResolvedError as exc:
+        if exc.retryable:
+            raise
+        reason: Exception = exc
+    except (PartNotResolvedError, ValueError) as exc:
+        reason = exc
+    else:
+        answered = cast("str", block["spec_id"])
+        definition = await read_dataset_definition(answered)
+        if definition is not None:
+            return WindowedPin(
+                spec_id=answered,
+                identity=dict(definition),
+                windowed_from=copy.windowed_from,
+                resolved_sources=copy.resolved_sources,
+                block=block,
+            )
+        reason = ValueError(f"route 6 holds no definition for {answered}")
+    logger.info(
+        "stored copy %s of %s not copied through route 5: %s",
+        copy.spec_id,
+        copy.windowed_from,
+        reason,
+    )
+    return None
+
+
+async def _version_2_definition(spec_id: str) -> Mapping[str, Any] | None:
+    """The definition dfo-apis stores for `spec_id` where it is a `/v2` dataset, such as
+    a series a fetch stored, read from route 6 (`read_dataset_definition`): dfo-apis
+    describes such a dataset on route 4 with no record of a search in the session.
+    `None` for any other dataset, or where dfo-apis did not serve it."""
+    definition = await read_dataset_definition(spec_id)
+    if definition is None or definition.get("identity_version") != 2:
+        return None
+    return definition
+
+
+def _identity_window(identity: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The years `identity` is over, as an identity's `requested_window`: a `/v2`
+    definition's `window` read back (`requested_window`), else its own
+    `requested_window`."""
+    if identity.get("identity_version") == 2:
+        return requested_window(identity.get("window"))
+    window = identity.get("requested_window")
+    return window if isinstance(window, Mapping) else None
 
 
 def _minted_copy_source(
@@ -764,8 +956,8 @@ def _resolve_pin_block(  # noqa: PLR0911 -- one return per record a pin's block 
     A pin admission moved to a copy over the requirement's period
     (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) is neither shown nor compiled. A
     copy of a `/v2` dataset reads the block of the route 4 answer describing it, with
-    its definition (`WindowedPin.block`, `WindowedPin.identity`); any other reads
-    `None`, and Search confirms the copy (`_recorded_source`).
+    its definition (`WindowedPin.block`, `WindowedPin.identity`); a copy a conversation
+    stored before route 5 copied windows reads `None` (`move_stored_copies`).
     `pin_source` reads neither for a pin that answers a narrower question
     (`narrowed_pin`).
     """

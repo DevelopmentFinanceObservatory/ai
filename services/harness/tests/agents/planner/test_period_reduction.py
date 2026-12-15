@@ -103,7 +103,11 @@ from harness.plan.terms.records import (
 from pydantic import ValidationError
 
 from ...support.agents.decision_drafts import drafts
-from ...support.agents.planner_tools import call_planner_tool, planner_tools
+from ...support.agents.planner_tools import (
+    call_planner_tool,
+    planner_tools,
+    with_minted_windows,
+)
 
 ASK = "the donors that give the most aid to Kenya"
 OTHER_ASK = "how aid to Kenya has moved"
@@ -2756,12 +2760,16 @@ def test_the_one_year_each_refusal_offers_is_admitted(
         for output in answering_results(stored)
         if output not in _computed_from(stored, refused_step)
     ]
-    windowed, minted = _window_pins(
-        _recorded(_model_plan(requirements, cited, asks=asks, answered=answered)),
-        shown=pins,
-        copies={},
-        definition_lookup=None,
-        narrowed=(),
+    windowed, minted = with_minted_windows(
+        ctx.state,
+        lambda held: _window_pins(
+            _recorded(_model_plan(requirements, cited, asks=asks, answered=answered)),
+            shown=pins,
+            copies={},
+            minted=held,
+            definition_lookup=None,
+            narrowed=(),
+        ),
     )
     assert _windows_read(stored, WINDOWED_PINS_SLOT.read(ctx.state), kept) == _windows_read(
         windowed, {copy.spec_id: copy for copy in minted}, kept
@@ -2773,9 +2781,9 @@ def _windows_read(
 ) -> dict[str, dict[str, object]]:
     """For each of `outputs`, what each retrieval it rests on reads, by the dataset requirement the model wrote.
 
-    A retrieval pinning a copy `minted` holds reads that copy's
-    `requested_window`, and one pinning its source as it stands reads the
-    source's own window, named by its pin.
+    A retrieval pinning a copy `minted` holds reads the window route 5 stored it over,
+    and one pinning its source as it stands reads the source's own window, named by its
+    pin.
     """
     split = split_of(plan)
     by_id = {requirement.id: requirement for requirement in split.requirements}
@@ -2792,7 +2800,7 @@ def _windows_read(
             assert isinstance(dataset, DatasetRequirement)
             pin = dataset.source_spec_id
             read[output][origin_of(split, dataset_id)] = (
-                minted[pin].identity["requested_window"] if pin in minted else pin
+                minted[pin].identity["window"] if pin in minted else pin
             )
     return read
 

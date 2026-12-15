@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import windowed_identity
 from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
 )
@@ -52,7 +51,9 @@ from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PinSource,
+    dataset_window,
     period_window,
+    requested_window,
 )
 from harness.plan.terms.records import (
     GroupBy,
@@ -74,6 +75,7 @@ from .basis_alignment import (
     us_2023_block,
 )
 from .decision_drafts import drafts
+from .route5_wholes import window_copy_id
 from .session_events import (
     model_response,
     one_answer,
@@ -410,7 +412,8 @@ def _over_period(block: dict[str, Any], period: Period) -> str:
     """The spec_id a requirement over `period` pins in place of `block`'s.
 
     A shown block whose identity hashes to its spec_id is on record, so a pin of
-    it moves to its definition over `period` (`harness.agents.planner.submit.chain._window_pins`).
+    it moves to route 5's copy of its dataset over `period`
+    (`harness.agents.planner.submit.chain._window_pins`, served by `route5_wholes`).
     That is the spec_id itself when the definition is over `period` already.
     Computed from the block's own identity, with no call to the code under test,
     so a block production fails to put on record fails the test that expects it
@@ -418,8 +421,19 @@ def _over_period(block: dict[str, Any], period: Period) -> str:
     """
     identity = block["definition"]["identity"]
     assert spec_id_for(canonicalize(identity)) == block["spec_id"], "the block is not on record"
-    spec_id, _ = windowed_identity(identity, period_window(period))
-    return spec_id
+    window = period_window(period)
+    if identity.get("requested_window") == window:
+        return block["spec_id"]
+    return window_copy_id(block, dataset_window(window))
+
+
+def held_window(identity: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The years a copy's `identity` is over, as an identity's `requested_window`: a
+    route 5 copy's `window` read back (`requested_window`), or the `requested_window` a
+    copy built in the harness states."""
+    if "requested_window" in identity:
+        return dict(identity["requested_window"])
+    return requested_window(identity.get("window"))
 
 
 def _show_blocks(ctx: _FakeToolContext, *blocks: dict[str, Any]) -> None:

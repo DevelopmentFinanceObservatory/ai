@@ -210,6 +210,7 @@ from ..support.tools.orchestrator_tools import (
     _sibling_part,
     _unit_requests,
     _UnitSearch,
+    describing,
     mint_record,
 )
 
@@ -6779,13 +6780,13 @@ async def test_a_fetch_of_a_sibling_reads_its_own_block_and_gains_a_reading(offe
     """A fetched sibling gains a reading stating the count it reads, linked
     to the reading that offered it, which a later turn renders."""
     searched, definition, lines = _SIBLINGS[offered]
-    surface = FakeSurface(ToolCallResult(is_error=False, **search_result_parts(definition())))
+    surface = describing(definition())
     tools, ctx, executor = await _searched_france_kenya(surface, searched)
 
     found = await tools["fetch"](FRANCE_KENYA_NET, ctx)
 
-    ((op, arguments),) = surface.calls
-    assert (op, arguments["spec_id"]) == ("resolve_definition", FRANCE_KENYA_NET)
+    assert surface.calls == [{"spec_id": FRANCE_KENYA_NET}]
+    assert surface.search.described() == [FRANCE_KENYA_NET]
     assert [args for tool, args in executor.calls if tool == "get_data"] == [
         {"spec_id": FRANCE_KENYA_NET, "stat_vars": "sum"}
     ]
@@ -6812,10 +6813,7 @@ async def test_a_fetch_of_a_count_an_earlier_turn_offered_reads_as_that_offer() 
     """The net count an earlier turn's search offered, fetched in a later
     turn that searched nothing, gains a reading linked to the earlier turn's
     reading, as a fetch in the offering turn gives it."""
-    surface = FakeSurface(
-        ToolCallResult(is_error=False, **search_result_parts(_net_family_envelope()))
-    )
-    tools, earlier, _ = await _searched_france_kenya(surface)
+    tools, earlier, _ = await _searched_france_kenya(describing(_net_family_envelope()))
     (offering,) = earlier.state["orchestrator:searches"]
     later = OrchestratorCall(
         state={
@@ -6836,21 +6834,6 @@ async def test_a_fetch_of_a_count_an_earlier_turn_offered_reads_as_that_offer() 
     assert reading.fetch is not None and reading.fetch.summary == "64 observations"
 
 
-class _BySpecId:
-    """A data-mcp surface answering each `resolve_definition` with the
-    envelope `envelopes` holds for the spec_id it names."""
-
-    def __init__(self, envelopes: Mapping[str, dict[str, Any]]) -> None:
-        self.envelopes = envelopes
-
-    async def list_tools(self) -> list[Any]:
-        return []
-
-    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
-        envelope = self.envelopes[arguments["spec_id"]]
-        return ToolCallResult(is_error=False, **search_result_parts(envelope))
-
-
 def _later_turn(readings: Sequence[Mapping[str, Any]], turn: int) -> OrchestratorCall:
     """A later turn that searched nothing, its ledger holding the newest reading of
     each spec_id among `readings`, as `ConversationState.prior_ledger_state` keeps it."""
@@ -6868,7 +6851,7 @@ async def test_a_round_trip_through_another_count_reads_the_elected_count_as_ele
     names no other count, and a plan pinning it from the ledger states how it is
     counted, gross chosen beside net. Net stays the other count of gross."""
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    surface = _BySpecId({gross: FRANCE_KENYA, FRANCE_KENYA_NET: _net_family_envelope()})
+    surface = describing(FRANCE_KENYA, _net_family_envelope())
     tools, first, _ = await _searched_france_kenya(surface)
     await tools["fetch"](gross, first)
     readings = list(first.state["orchestrator:searches"])
@@ -6906,7 +6889,7 @@ async def test_this_turns_offer_of_another_count_outranks_an_earlier_turns_candi
     net reads it as that offer, the other count of gross in this turn's
     words."""
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    surface = _BySpecId({FRANCE_KENYA_NET: _net_family_envelope()})
+    surface = describing(_net_family_envelope())
     open_count = SearchReading.from_part(
         {
             "variable": "earlier words",
@@ -6970,8 +6953,7 @@ async def test_a_fetched_sibling_states_the_measure_search_elected(
     constant prices settles as its own source: its block elects the gross
     count search elected, and offers the net count in constant prices."""
     searched, definition, _ = _SIBLINGS[offered]
-    surface = FakeSurface(ToolCallResult(is_error=False, **search_result_parts(definition())))
-    tools, ctx, _ = await _searched_france_kenya(surface, searched)
+    tools, ctx, _ = await _searched_france_kenya(describing(definition()), searched)
     await tools["fetch"](FRANCE_KENYA_NET, ctx)
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     shown = [gross, FRANCE_KENYA_NET] if gross_first else [FRANCE_KENYA_NET, gross]
@@ -8003,9 +7985,7 @@ async def test_fetching_an_alternative_preserves_recorded_source_confirmation():
     envelope = copy.deepcopy(FRANCE_KENYA)
     mention = {"text": "DAC", "ref": None, "polarity": "include"}
     envelope["parts"][0]["restatement"] = {"sources": [mention]}
-    surface = FakeSurface(
-        ToolCallResult(is_error=False, **search_result_parts(_net_family_envelope()))
-    )
+    surface = describing(_net_family_envelope())
     tools = build_orchestrator_tools(
         resolver=_resolver(resolver_digest(envelope)),
         executor=FakeExecutor(),

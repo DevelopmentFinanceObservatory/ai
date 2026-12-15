@@ -6,7 +6,10 @@ hands it. `planner_tools` builds one of each. A call passes the arguments as
 given, as the served planner passes its own, to `harness.agents.planner.tools.propose`,
 `propose_reading_sources` or `propose_and_translate` for `propose_plan` (chosen by
 what the tool runs over), `harness.agents.planner.tools.ask_user` for `ask_user_question`,
-and `harness.pipeline.surface.skills.read_skill_page` for `get_skill`.
+and `harness.pipeline.surface.skills.read_skill_page` for `get_skill`. A bare
+`propose` refused for windowed copies of its pins asks route 5 for them
+(`harness.agents.planner.reads.source_reads.mint_window`, served by `route5_wholes`) and
+proposes again, as the served planner's source reads do.
 
 A tool call runs on a context holding the turn's `state`, its transcript
 `records`, the served call's `function_call_id` and `run_ended`, which the tool's
@@ -15,13 +18,22 @@ A tool call runs on a context holding the turn's `state`, its transcript
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import inspect
-from collections.abc import Mapping
+from collections.abc import Callable, Coroutine, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, fields
 from typing import Any
 
 from harness.agents.planner import tools as planner_functions
+from harness.agents.planner.reads.source_reads import mint_window
 from harness.agents.planner.session import SessionCall
+from harness.agents.planner.submit.alignment.pins import (
+    WindowsUnminted,
+    WindowWanted,
+    windows_wanted,
+)
 from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.tools import EndRun
@@ -29,9 +41,11 @@ from harness.agents.planner.translate.tool import Translate
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.plan.state.plan_slots import MINTED_WINDOWS_SLOT, MintedWindow, minted_window_key
+from harness.plan.state.slot import SessionState
 from harness.plan.texts import PLANNER_ASK
 
-from .route5_wholes import through_route5
+from .route5_wholes import route5_wholes, through_route5
 
 PROPOSE_PLAN = PROPOSE_PLAN_PROPOSER.call
 GET_SKILL = "get_skill"
@@ -46,6 +60,7 @@ class PlannerTool:
     translate: Translate | None = None
     surface: ToolSurface | None = None
     stated_scope: StatedScopeReader | None = None
+    mints_windows: bool = True
 
 
 def planner_tools(
@@ -53,15 +68,23 @@ def planner_tools(
     translate: Translate | None = None,
     surface: ToolSurface | None = None,
     stated_scope: StatedScopeReader | None = None,
+    mints_windows: bool = True,
 ) -> dict[str, PlannerTool]:
     """Each planner tool by its name, over `translate`, `surface` and `stated_scope`.
 
     `propose_plan` translates the plan it records when given `translate`, reads
     sources through `surface` and the stated scope through `stated_scope` when given
-    either, and otherwise only records it, its call answering at once. `get_skill`
-    needs a `surface`."""
+    either, and otherwise only records it, its call answering at once once route 5
+    answered the windowed copies it asks for, or with the refusal asking for them where
+    `mints_windows` is off. `get_skill` needs a `surface`."""
     return {
-        name: PlannerTool(name, translate=translate, surface=surface, stated_scope=stated_scope)
+        name: PlannerTool(
+            name,
+            translate=translate,
+            surface=surface,
+            stated_scope=stated_scope,
+            mints_windows=mints_windows,
+        )
         for name in (PLANNER_ASK, PROPOSE_PLAN, GET_SKILL)
     }
 
@@ -143,7 +166,10 @@ def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any)
                     call, arguments, surface=tool.surface, stated_scope=tool.stated_scope
                 ),
             )
-        return planner_functions.propose(call, arguments)
+        result = planner_functions.propose(call, arguments)
+        if not tool.mints_windows or not windows_wanted(result):
+            return result
+        return _run(_proposed_with_windows(call, arguments, state=tool_context.state))
     if tool.name == GET_SKILL:
         assert tool.surface is not None, "get_skill reads through a tool surface"
         read = {
@@ -153,3 +179,58 @@ def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any)
         }
         return read_skill_page(tool.surface, read)
     raise AssertionError(f"no planner tool is named {tool.name!r}")
+
+
+def _run[T](coroutine: Coroutine[Any, Any, T]) -> T:
+    """`coroutine`'s result, run to completion from synchronous code: on a loop of its
+    own, in a thread of its own where the caller's loop is running, in the caller's
+    context either way."""
+    context = contextvars.copy_context()
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return context.run(asyncio.run, coroutine)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(context.run, asyncio.run, coroutine).result()
+
+
+def with_minted_windows[T](
+    state: SessionState, attempt: Callable[[Mapping[str, MintedWindow]], T]
+) -> T:
+    """`attempt`'s answer over the window copies `state` holds
+    (`harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT`), once route 5 answered each copy
+    it wants (`WindowsUnminted`), served by `route5_wholes`, as admission's reads ask
+    them. A copy asked again is raised."""
+    while True:
+        held = MINTED_WINDOWS_SLOT.read(state)
+        try:
+            return attempt(held)
+        except WindowsUnminted as exc:
+            if any(minted_window_key(item.spec_id, item.window) in held for item in exc.wanted):
+                raise
+            _run(_minted(exc.wanted, state))
+
+
+async def _minted(wanted: Iterable[WindowWanted], state: SessionState) -> None:
+    async with route5_wholes(None, state):
+        for item in wanted:
+            (await mint_window(item))(state)
+
+
+async def _proposed_with_windows(
+    call: SessionCall, arguments: Mapping[str, Any], *, state: SessionState
+) -> dict[str, object]:
+    """`propose`'s answer once route 5 answered every windowed copy it was refused for,
+    each copy asked once, as `harness.agents.planner.reads.source_reads.with_source_reads`
+    asks them."""
+    async with route5_wholes(None, state):
+        while True:
+            result = planner_functions.propose(call, arguments)
+            windows = windows_wanted(result)
+            held = MINTED_WINDOWS_SLOT.read(state)
+            if not windows or any(
+                minted_window_key(item.spec_id, item.window) in held for item in windows
+            ):
+                return result
+            for item in windows:
+                (await mint_window(item))(state)

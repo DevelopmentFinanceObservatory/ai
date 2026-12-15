@@ -6,7 +6,6 @@ import copy
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -101,7 +100,6 @@ from harness.plan.model.text import (
     authored_text,
     cut_user_text,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.shapes.rules import FrameShape, TimeLabel
 from harness.plan.state.held_plan import load_plan, save_plan
@@ -111,7 +109,6 @@ from harness.plan.state.plan_slots import (
     full_history,
     period_window,
     retrieves_period,
-    windowed_pin,
 )
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -158,7 +155,6 @@ from harness.plan.terms.workflow import (
     ArtifactKind,
     Binding,
     EvidenceBinding,
-    ResolvedGroup,
     SelectedSource,
     ToolId,
     Workflow,
@@ -6012,33 +6008,6 @@ def test_an_operation_stating_other_rolling_than_its_requirement_is_a_mismatch()
         id="f", requirement_id="f", input="d", predicates=(PeriodThreshold(op="eq", year=2024),)
     )
     assert mismatches(newest, fixed, {"d": "d"}) == ["predicates"]
-
-
-@dataclass(frozen=True)
-class _Recorded:
-    identity: dict[str, Any]
-    groups: tuple[ResolvedGroup, ...] = ()
-
-
-def test_a_copy_of_a_recorded_dataset_over_another_window_keeps_the_set_its_places_stand_for() -> (
-    None
-):
-    # A recorded dataset over Africa's countries, copied over the
-    # question's own years, still names Africa, so the copy's resubmit asks for it.
-    fixture = (
-        Path(__file__).parent.parent.parent
-        / "fixtures"
-        / "turn"
-        / "search_spec_region_members.json"
-    )
-    africa = source_from_spec_block(json.loads(fixture.read_text())["spec"])
-    assert africa.identity is not None
-    window = {"kind": "range", "start_year": 2010, "end_year": 2020}
-
-    pinned = windowed_pin(africa.spec_id, _Recorded(africa.identity, africa.groups), window)
-
-    assert africa.groups
-    assert pinned.groups == africa.groups
 
 
 # --- The parties an ask breaks down by ---------------------------------------

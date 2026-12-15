@@ -208,8 +208,7 @@ def scopes_wanted(result: Mapping[str, object]) -> list[ScopeRead]:
 
 
 class WindowWanted(NamedTuple):
-    """A copy of the `/v2` dataset `spec_id` over `window`, a `/v2` definition's
-    window, that the dataset requirement `requirement_id` reads over its period
+    """A copy of the dataset `spec_id` over `window`, a `/v2` definition's window, that the dataset requirement `requirement_id` reads over its period
     (`harness.agents.planner.submit.chain._window_pins`). dfo-apis' route 5 stores it
     (`harness.agents.planner.reads.source_reads.mint_window`)."""
 
@@ -219,7 +218,7 @@ class WindowWanted(NamedTuple):
 
 
 class WindowsUnminted(Exception):  # noqa: N818 -- a request for reads, not a fault
-    """Admission needs dfo-apis' copy of a `/v2` dataset over a window for each of
+    """Admission needs dfo-apis' copy of a pinned dataset over a window for each of
     `wanted` before it can pin the plan's requirements to their periods."""
 
     def __init__(self, wanted: Sequence[WindowWanted]) -> None:

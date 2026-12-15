@@ -5,10 +5,8 @@ Studio calls data-mcp, analysis-mcp and presentation-mcp in process through a
 `harness.pipeline.surface.parent.ParentSurface` and for `McpResolver` and `McpExecutor` in
 `harness.studio.clients`), which sends its arguments as the child takes them and answers
 with the child's whole result. It implements `harness.pipeline.surface.parent.ChildCaller`.
-A tool the application names in `entries` runs on the server it is given: the composition
-root hands data-mcp's `search` the resolve route (`data_mcp.server.harness_search`) while
-data-mcp's `search_reads_v2_answer` is off (`harness.agents.host.surface.child_executor`);
-outside clients reach the `search` data-mcp lists.
+Each tool runs as the child lists it to outside clients, so data-mcp's `search` reads the
+route data-mcp's own settings choose.
 The public `/mcp` surface runs its ops through its own executor
 (`harness.public_mcp.ops.executor.ChildExecutor`), which applies the public call helpers.
 """
@@ -35,15 +33,11 @@ class VouchedExecutor:
 
     Args:
         servers: The child servers it calls.
-        entries: The server each tool name named here runs on, in place of the one of
-            `servers` that serves it.
     """
 
-    def __init__(
-        self, *, servers: Sequence[FastMCP], entries: Mapping[str, FastMCP] | None = None
-    ) -> None:
+    def __init__(self, *, servers: Sequence[FastMCP]) -> None:
         self._servers = tuple(servers)
-        self._by_tool: dict[str, FastMCP] = dict(entries or {})
+        self._by_tool: dict[str, FastMCP] = {}
 
     async def raw_call(
         self,
@@ -102,11 +96,8 @@ def _wire_error(text: str) -> ToolResult:
     return ToolResult(content=[TextContent(type="text", text=text)], is_error=True)
 
 
-def vouched_executor(
-    server: FastMCP, *, entries: Mapping[str, FastMCP] | None = None
-) -> VouchedExecutor:
+def vouched_executor(server: FastMCP) -> VouchedExecutor:
     """A `VouchedExecutor` over `server` alone: the harness's own calls in process
     (`harness.pipeline.surface.parent.ParentSurface` and `McpResolver` and `McpExecutor`
-    in `harness.studio.clients`). `entries` names the server each listed tool runs on in
-    place of `server`."""
-    return VouchedExecutor(servers=[server], entries=entries)
+    in `harness.studio.clients`)."""
+    return VouchedExecutor(servers=[server])

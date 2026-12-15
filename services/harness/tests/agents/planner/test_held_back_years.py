@@ -48,6 +48,7 @@ from harness.plan.state.plan_slots import (
     AlignedPin,
     PinSource,
     current_recorded_identity,
+    dataset_window,
     retrieves_period,
 )
 from harness.plan.terms.records import Period
@@ -57,7 +58,9 @@ from harness.turn.conversation.store.writes import keep_turn_records
 from harness.wire.requests import TurnRequest
 
 from ...support.agents.decision_drafts import drafts
+from ...support.agents.planner_agent import held_window
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
+from ...support.agents.route5_wholes import window_copy_id
 
 ASK = "how much aid Kenya received"
 WORDS = "How much aid did Kenya receive?"
@@ -282,7 +285,7 @@ def test_a_partial_year_a_model_written_search_served_is_refused_and_re_pinned_w
     )
     assert changed["outcome"] == Outcome.OK.value, changed
     copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
-    assert copy.identity["requested_window"] == _range(2023, 2024)
+    assert held_window(copy.identity) == _range(2023, 2024)
 
 
 @pytest.mark.parametrize(
@@ -525,8 +528,7 @@ def _retrieved_window(
     )
     assert result["outcome"] == Outcome.OK.value, result
     copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
-    window = copy.identity["requested_window"]
-    assert spec_id_for(canonicalize(copy.identity)) == copy.spec_id
+    window = held_window(copy.identity)
     return window, copy.spec_id
 
 
@@ -600,8 +602,9 @@ def test_a_retrieval_over_a_licensed_held_back_year_opts_in(
     )
 
     assert window == _range(period.start, period.end, *include)
-    base = {**_FIXED, "requested_window": _range(period.start, period.end)}
-    unmarked = spec_id_for(canonicalize(base))
+    block = _pins()[_FIXED_SPEC].block
+    assert block is not None
+    unmarked = window_copy_id(block, dataset_window(_range(period.start, period.end)))
     assert (spec_id == unmarked) is (not include)
 
 
@@ -657,8 +660,7 @@ def test_a_windowed_copy_restated_in_an_amendment_keeps_its_include(
 
     assert again["outcome"] == Outcome.OK.value, again
     assert {
-        pin.spec_id: pin.identity["requested_window"]
-        for pin in WINDOWED_PINS_SLOT.read(state).values()
+        pin.spec_id: held_window(pin.identity) for pin in WINDOWED_PINS_SLOT.read(state).values()
     } == {copy.spec_id: _range(2025, 2025, "partial")}
 
 
@@ -745,19 +747,15 @@ _COMPILED = {"stat_var": "NetODA_bilateral", "requested_window": {"kind": "all"}
 _COMPILED_SPEC = spec_id_for(canonicalize(_COMPILED))
 
 
-class _ResolveCalledError(Exception):
-    """Raised by `_Surface` once discovery asks Search for the pin's identity."""
-
-
 class _Surface:
-    """A tool surface that stops at the first call, which discovery makes only
-    once it has accepted the identity on record as the requirement's window."""
+    """A tool surface that fails any call: discovery reads route 5's copy from the
+    route 4 block it holds, with no call."""
 
     async def list_tools(self) -> list[Any]:
         return []
 
     async def call_tool(self, **_: Any) -> Any:
-        raise _ResolveCalledError
+        raise AssertionError("discovery called a tool to read a copy it holds")
 
 
 async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
@@ -765,8 +763,8 @@ async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
 ) -> None:
     """A pin whose block is on record only as a compile (`AlignedPin`), CRS 2025
     partly reported and named: admission opts the copy into the partial year,
-    and discovery reads the same `include` against the same block, so it
-    accepts the copy and asks Search for it."""
+    and discovery accepts route 5's copy over that window as the requirement's
+    source, read from the block route 5 described it with."""
     block = {
         "spec_id": _COMPILED_SPEC,
         "definition": {"identity": _COMPILED},
@@ -793,16 +791,18 @@ async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
 
     assert result["outcome"] == Outcome.OK.value, result
     copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
-    assert copy.identity["requested_window"] == _range(2023, 2025, "partial")
+    assert held_window(copy.identity) == _range(2023, 2025, "partial")
     plan = load_plan(state)
     assert plan is not None
     pinned = next(r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
-    with pytest.raises(_ResolveCalledError):
-        await _recorded_source(
-            _PinRecords(state),
-            plan=plan,
-            requirement=pinned,
-            first_year=None,
-            surface=cast(ToolSurface, _Surface()),
-            revision=plan_revision(plan),
-        )
+    assert pinned.source_spec_id == copy.spec_id
+    source = await _recorded_source(
+        _PinRecords(state),
+        plan=plan,
+        requirement=pinned,
+        first_year=None,
+        surface=cast(ToolSurface, _Surface()),
+        revision=plan_revision(plan),
+    )
+    assert source is not None
+    assert source.spec_id == copy.spec_id

@@ -89,6 +89,7 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.slots.units import price_decision
 from harness.wire.units import UnitChoice
+from testkit.harness.data_mcp_definitions import serving_apis
 
 from ...support.agents.planner_agent import _FakeToolContext
 from ...support.agents.planner_tools import (
@@ -149,16 +150,21 @@ _DONORS = ("GBR", "FRA", "DEU")
 class _Translation:
     """The surface a plan's translation reads: the real servers' tool schemas,
     `search` answered with a definite part for each of `found`, and
-    `resolve_definition` answered as `_UnitSearch` answers it, from the block
-    of the donor the identity names. An identity requesting a unit, of
-    `refused_donor` when set and over `refused_window` when set, is refused
-    with `refusal`, or raises `raises`;
-    one requesting none is answered through `searched_as` when set, and
-    served in the currency `currencies` names for its donor."""
+    `resolve_definition` answered by `resolver`, data-mcp over dfo-apis' `/v2` routes,
+    the one the conversation's fetches read (`_UnitSearch`). An edit setting a unit on
+    a dataset of `refused_donor` when set, storing a definition over `refused_window`
+    when set, is refused with `refusal`, or raises `raises`. An answer to a call that
+    sets no unit is answered through `searched_as` when set, and one describing a
+    dataset of a donor `currencies` names is served in that currency; an answer to a
+    call setting a unit states no scope alternatives with `unscoped`, and is no
+    `definite` part with `undefinite`."""
 
-    def __init__(self, schemas: list[ToolSchema], found: Sequence[Mapping[str, Any]]) -> None:
+    def __init__(
+        self, schemas: list[ToolSchema], found: Sequence[Mapping[str, Any]], resolver: _UnitSearch
+    ) -> None:
         self.schemas = schemas
         self.found = found
+        self.resolver = resolver
         self.posted: list[dict[str, Any]] = []
         self.searched = 0
         self.refusal: dict[str, Any] | None = None
@@ -169,9 +175,21 @@ class _Translation:
         self.searched_as: Any = None
         self.undefinite = False
         self.currencies: dict[str, str] = {}
+        self._translating = 0
 
     async def list_tools(self) -> list[ToolSchema]:
         return self.schemas
+
+    def _refuses(self, definition: Mapping[str, Any]) -> bool:
+        """Whether a unit edit storing `definition` is refused."""
+        return (
+            self._translating > 0
+            and (
+                self.refused_donor is None
+                or f"country/{self.refused_donor}" in json.dumps(definition.get("roles"))
+            )
+            and (self.refused_window is None or definition.get("window") == self.refused_window)
+        )
 
     async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
         del on_progress
@@ -185,48 +203,65 @@ class _Translation:
                 ],
             }
             return ToolCallResult(is_error=False, **search_result_parts(envelope))
-        posted = json.dumps(arguments["identity"])
-        refused = (
-            _unit_requested(arguments["identity"])
-            and (self.refused_donor is None or f"country/{self.refused_donor}" in posted)
-            and (
-                self.refused_window is None
-                or arguments["identity"].get("requested_window") == self.refused_window
-            )
-        )
-        resolver = _UnitSearch(
-            refusal=self.refusal if refused else None, raises=self.raises if refused else None
-        )
-        answer = await resolver.call_tool(op=op, arguments=arguments)
-        self.posted.extend(resolver.posted)
-        if self.unscoped and not answer.is_error and _unit_requested(arguments["identity"]):
-            answer = _unscoped(answer)
-        if self.searched_as and not answer.is_error and not _unit_requested(arguments["identity"]):
+        self.posted.append(dict(arguments))
+        edit_set = arguments.get("set") or {}
+        unit_set = isinstance(edit_set.get("unit"), Mapping)
+        stored = self.resolver.would_store(str(arguments["spec_id"]), edit_set)
+        self._translating += 1
+        try:
+            if unit_set and self.raises is not None and self._refuses(stored):
+                raise self.raises
+            self.resolver.refusal, self.resolver.refuses = self.refusal, self._refuses
+            answer = await self.resolver.call_tool(op=op, arguments=arguments)
+        finally:
+            self._translating -= 1
+        if answer.is_error:
+            return answer
+        if self.unscoped and unit_set:
+            answer = _answer_part(answer, _unscoped)
+        if self.searched_as and not unit_set:
             answer = self.searched_as(answer)
-        if self.undefinite and not answer.is_error and _unit_requested(arguments["identity"]):
-            answer = _undefinite(answer)
-        for donor in _DONORS:
-            if f"country/{donor}" in posted and not answer.is_error:
-                currency = self.currencies.get(donor)
-                if _unit_requested(arguments["identity"]):
-                    currency = None
-
-                def restated(
-                    value: Any, donor: str = donor, currency: str | None = currency
-                ) -> Any:
-                    value = _as_donor(donor, value)
-                    return _currency_of(value, currency) if currency else value
-
-                return ToolCallResult(
-                    is_error=False,
-                    structured_content=restated(answer.structured_content),
-                    meta=restated(answer.meta),
-                )
+        if self.undefinite and unit_set:
+            answer = _answer_part(answer, _undefinite)
+        donor = next(
+            (d for d in _DONORS if f"country/{d}" in json.dumps(stored.get("roles"))), None
+        )
+        currency = self.currencies.get(donor or "") if not unit_set else None
+        if currency:
+            answer = ToolCallResult(
+                is_error=False,
+                structured_content=_currency_of(answer.structured_content, currency),
+                meta=_currency_of(answer.meta, currency),
+            )
         return answer
 
     def resolved(self, spec_id: str) -> int:
         """How many times `spec_id` was posted."""
         return sum(posted["spec_id"] == spec_id for posted in self.posted)
+
+
+def _answer_part(
+    answer: ToolCallResult, change: Callable[[dict[str, Any]], None]
+) -> ToolCallResult:
+    """`answer`, a `resolve_definition` answer, with `change` made to each part it holds."""
+    meta = json.loads(json.dumps(answer.meta))
+    for part in (meta.get(SEARCH_ANSWER_META_KEY) or {}).get("parts") or ():
+        change(part)
+    return answer.model_copy(update={"meta": meta})
+
+
+def _unscoped(part: dict[str, Any]) -> None:
+    """`part` stating no scope alternatives."""
+    part["alternatives"] = [
+        alternative
+        for alternative in part.get("alternatives") or ()
+        if alternative.get("relation") != "scope"
+    ]
+
+
+def _undefinite(part: dict[str, Any]) -> None:
+    """`part` not `definite`."""
+    part["status"] = "candidates"
 
 
 def _as_family(answer: ToolCallResult) -> ToolCallResult:
@@ -246,22 +281,6 @@ def _family(block: Mapping[str, Any]) -> dict[str, Any]:
     stat_vars.pop("served_count", None)
     stat_vars["source_codes"] = [{"code": "ODA_TOTAL", "exact": True}]
     return family
-
-
-def _undefinite(answer: ToolCallResult) -> ToolCallResult:
-    """`answer`, a resolve's, with its part not `definite`."""
-    meta = json.loads(json.dumps(answer.meta))
-    for part in meta[SEARCH_ENVELOPE_META_KEY]["parts"]:
-        part["status"] = "ambiguous"
-    return answer.model_copy(update={"meta": meta})
-
-
-def _unscoped(answer: ToolCallResult) -> ToolCallResult:
-    """`answer`, a resolve's, with its spec stating no scope choices."""
-    meta = json.loads(json.dumps(answer.meta))
-    for part in meta[SEARCH_ENVELOPE_META_KEY]["parts"]:
-        part["spec"]["resolved"].pop("scope_choices", None)
-    return answer.model_copy(update={"meta": meta})
 
 
 class _Conversation:
@@ -304,12 +323,14 @@ class _Conversation:
             arguments |= {"question": "How has US ODA changed?", "decisions": list(decisions)}
         else:
             arguments["amends_version"] = amends_version
-        answer = await cast(
-            "Awaitable[dict[str, Any]]",
-            call_planner_tool(
-                self.planner_tools[PROPOSE_PLAN], tool_context=self.planner, **arguments
-            ),
-        )
+        # dfo-apis' route 6 serves the definition of each dataset the double stores.
+        async with serving_apis(self.fetch_search.search):
+            answer = await cast(
+                "Awaitable[dict[str, Any]]",
+                call_planner_tool(
+                    self.planner_tools[PROPOSE_PLAN], tool_context=self.planner, **arguments
+                ),
+            )
         if translated:
             assert answer.get("translation") == {"outcome": "ok"}, answer.get("translation")
         return answer
@@ -338,15 +359,9 @@ class _Conversation:
         return spec_id
 
     def identity(self, spec_id: str) -> Mapping[str, Any]:
-        """The identity `spec_id` names: a copy's, one posted to data-mcp, or a
-        block's on record."""
-        if (copied := WINDOWED_PINS_SLOT.read(self.state).get(spec_id)) is not None:
-            return copied.identity
-        for posted in (*self.translation.posted, *self.fetch_search.posted):
-            if posted["spec_id"] == spec_id:
-                return posted["identity"]
-        block = (self.state.get(ORCHESTRATOR_SPECS_KEY) or {})[spec_id]
-        return block["definition"]["identity"]
+        """The definition of the dataset `spec_id` names, as dfo-apis stores it
+        (`_UnitSearch.definition`): its `unit` and `window` among it."""
+        return self.fetch_search.definition(spec_id)
 
     def requirement(self, requirement_id: str) -> DatasetRequirement:
         requirement = self.plan.requirement(requirement_id)
@@ -388,10 +403,16 @@ async def _conversation(
     schemas = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
-    translation = _Translation(schemas, found)
+    for block in found:
+        fetch_search.hold(block)
+    translation = _Translation(schemas, found, fetch_search)
     translate = build_translate(surface=translation)
     return _Conversation(
-        planner, planner_tools(translate=translate), fetch_search, translation, tools
+        planner,
+        planner_tools(translate=translate, surface=translation),
+        fetch_search,
+        translation,
+        tools,
     )
 
 
@@ -476,12 +497,14 @@ _CONSTANT_2022 = UnitChoice.model_validate(
 _OTHER_YEARS = Period(start=2012, end=2020)
 
 
-def _unit_requested(identity: Mapping[str, Any]) -> Any:
-    return ((identity.get("facets") or {}).get("unit") or {}).get("request")
+def _unit_requested(definition: Mapping[str, Any]) -> Any:
+    """The unit `definition`, a dataset's as dfo-apis stores it, states."""
+    return definition.get("unit")
 
 
 def _window(period: Period) -> dict[str, Any]:
-    return {"kind": "range", "start_year": period.start, "end_year": period.end}
+    """`period` as a `/v2` definition's window."""
+    return {"kind": "range", "from": period.start, "to": period.end}
 
 
 # --- a decided part ----------------------------------------------------------
@@ -506,14 +529,19 @@ async def test_a_plan_retrieves_a_trend_part_in_the_unit_its_fetch_decided(
     own years, and so does an amendment of its years; the plan states no
     unit and still pins the part the planner chose."""
     conversation = await _conversation(part, fetches={part["spec_id"]: _TREND})
+    # The series the fetch read, as the turn holds it for the part.
+    (fetched,) = [
+        entry["spec_id"]
+        for entry in conversation.state[PRICE_SERIES_KEY][part["spec_id"]].values()
+        if entry
+    ]
     answer = await conversation.propose([_dataset(period=period), _totals()])
     if amended is not None:
         await conversation.propose([_dataset(period=amended)], amends_version=answer["version"])
 
-    (posted,) = conversation.fetch_search.posted
     retrieved = conversation.retrieved("us_oda")
-    expected = windowed_identity(posted["identity"], _window(amended or period))
-    assert (retrieved, conversation.identity(retrieved)) == expected
+    expected = {**conversation.identity(fetched), "window": _window(amended or period)}
+    assert conversation.identity(retrieved) == expected
     assert conversation.requirement("us_oda").unit is None
     assert conversation.stated_pin("us_oda") == part["spec_id"]
 
