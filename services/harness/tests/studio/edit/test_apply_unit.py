@@ -6225,7 +6225,7 @@ async def _search_seed(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], st
     )
     body = {
         **studio_turn_body("France's aid to Kenya"),
-        "seed_spec": [{"spec": block, "operations": []}],
+        "seed_spec": [{"dataset_id": block["spec_id"], "operations": []}],
     }
     async with app_client(app) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)

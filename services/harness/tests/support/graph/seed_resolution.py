@@ -47,10 +47,10 @@ def seeds(
     operations: Sequence[Mapping[str, Any]] = (RANK,),
 ) -> list[dict[str, Any]]:
     """`seed_spec` handing over `datasets`, each as the browser posts it
-    (`StubDataset.seed_spec`, or a Spec block as given), with `operations`."""
+    (`StubDataset.seed`, or a seed as given), with `operations`."""
     return [
         {
-            "spec": dataset.seed_spec if isinstance(dataset, StubDataset) else dict(dataset),
+            **(dataset.seed if isinstance(dataset, StubDataset) else dict(dataset)),
             "operations": list(operations),
         }
         for dataset in datasets

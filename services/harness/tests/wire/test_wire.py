@@ -13,8 +13,7 @@ from __future__ import annotations
 
 import copy
 import json
-import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +43,6 @@ from harness.wire.frames import (
     component_fault,
 )
 from harness.wire.requests import (
-    MAX_SEED_SPEC_BYTES,
     STUDIO_REQUEST_ADAPTER,
     CancelRequest,
     ClientFeature,
@@ -60,18 +58,10 @@ from harness.wire.requests import (
 )
 from harness.wire.seed import (
     MAX_OPERATION_PHRASE_CHARS,
-    MAX_SEED_COUNT,
-    MAX_SEED_ENTITIES,
-    MAX_SEED_LIST_ITEMS,
     MAX_SEED_OPERATIONS,
-    MAX_SEED_ROLES,
-    MAX_SEED_SENTENCE_CHARS,
-    MAX_SEED_TEXT_CHARS,
     OperationAxis,
     OperationVerb,
     Seed,
-    SpecBlock,
-    check_resolved_bounds,
 )
 from harness.wire.units import CardChanges, PlacesOptions, UnitOffer
 from pydantic import ValidationError
@@ -974,47 +964,17 @@ def test_an_elicitation_holds_one_to_three_distinct_questions(
         STUDIO_FRAME_ADAPTER.validate_python({**frame, "questions": questions})
 
 
-def test_a_seeded_turn_carries_each_search_spec_and_its_operations() -> None:
+def test_a_seeded_turn_carries_each_dataset_id_and_its_operations() -> None:
     request = STUDIO_REQUEST_ADAPTER.validate_python(_load("request-11-turn-seeded.json"))
 
     assert isinstance(request, TurnRequest)
     assert request.seed_spec is not None
     (raw,) = request.seed_spec
     seed = Seed.model_validate(raw)
-    assert seed.spec.spec_id == seed.spec.definition.spec_id
+    assert seed.dataset_id == raw["dataset_id"]
     assert [(op.verb, op.over) for op in seed.operations] == [
         (OperationVerb.RANK, OperationAxis.PLACE)
     ]
-
-
-def test_a_seed_keeps_only_the_spec_id_the_identity_and_the_operations() -> None:
-    """Every other member of the block the browser posts, `resolved` whole among
-    them, is dropped as the seed is read."""
-    raw = _load("request-11-turn-seeded.json")["seed_spec"][0]
-    assert raw["spec"]["resolved"]["rendered_sentence"]
-
-    kept = Seed.model_validate(raw).model_dump(mode="json", exclude_none=True)
-
-    assert kept == {
-        "spec": {"spec_id": raw["spec"]["spec_id"], "definition": raw["spec"]["definition"]},
-        "operations": raw["operations"],
-    }
-
-
-def test_a_seed_posted_with_the_member_list_search_served_before_reads_the_same() -> None:
-    """A tab opened before Search stopped listing members posts its block with
-    `resolved.stat_vars.items`, `truncated` and a member digest; the seed reads
-    it as it reads one without them."""
-    raw = _load("request-11-turn-seeded.json")["seed_spec"][0]
-    listed = copy.deepcopy(raw)
-    listed["spec"]["resolved"]["stat_vars"] = {
-        "items": [{"ref": "Count_Person", "slot_values": []}],
-        "member_count": 1,
-        "truncated": False,
-    }
-    listed["spec"]["resolved"]["shape"] = {"member_digest": "0" * 64}
-
-    assert Seed.model_validate(listed) == Seed.model_validate(raw)
 
 
 def test_a_turn_without_seeds_parses_to_none() -> None:
@@ -1031,41 +991,48 @@ def _seeded_with(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     return raw
 
 
-def _rename_definition(seed: dict[str, Any]) -> None:
-    seed["spec"]["definition"]["spec_id"] = "spec_" + "0" * 32
-
-
-def _unknown_verb(seed: dict[str, Any]) -> None:
-    seed["operations"][0]["verb"] = "summarise"
-
-
-def _unknown_member(seed: dict[str, Any]) -> None:
-    seed["resolved_stat_var_dcids"] = ["Count_Person"]
-
-
-def _past_the_cap(seed: dict[str, Any]) -> None:
-    seed["spec"]["trace"] = {"padding": "x" * MAX_SEED_SPEC_BYTES}
-
-
-def _spec_not_an_object(seed: dict[str, Any]) -> None:
-    seed["spec"] = "education aid to Kenya"
+def _spec_block(seed: dict[str, Any]) -> None:
+    """The seed in the shape seeds took before they were a dataset id: a Spec block."""
+    dataset_id = seed.pop("dataset_id")
+    seed["spec"] = {
+        "spec_id": dataset_id,
+        "definition": {"schema_version": 1, "spec_id": dataset_id, "identity": {}},
+    }
 
 
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
-        (_rename_definition, "the definition names"),
-        (_unknown_verb, "verb"),
-        (_unknown_member, "resolved_stat_var_dcids"),
-        (_past_the_cap, r"past the 1,048,576-byte cap on one seed"),
-        (_spec_not_an_object, "valid dictionary"),
+        (_spec_block, "dataset_id"),
+        (lambda seed: seed["operations"][0].update(verb="summarise"), "verb"),
+        (lambda seed: seed.update(resolved={}), "resolved"),
+        (lambda seed: seed.update(dataset_id="spec_" + "0" * 31), "dataset_id"),
+        (lambda seed: seed.update(dataset_id="ops_" + "0" * 32), "dataset_id"),
+        (lambda seed: seed.update(dataset_id=None), "dataset_id"),
+        (lambda seed: seed["operations"][0].update(target_year=2050), "only on a forecast"),
+        (
+            lambda seed: seed["operations"][0].update(
+                phrase="x" * (MAX_OPERATION_PHRASE_CHARS + 1)
+            ),
+            "phrase",
+        ),
+        (lambda seed: seed["operations"][0].update(phrase=""), "phrase"),
+        (
+            lambda seed: seed.update(operations=seed["operations"] * (MAX_SEED_OPERATIONS + 1)),
+            "operations",
+        ),
     ],
     ids=[
-        "definition-names-another-spec",
+        "a-spec-block",
         "unknown-verb",
         "unknown-member",
-        "past-the-cap",
-        "spec-not-an-object",
+        "short-id",
+        "old-id",
+        "no-id",
+        "target-year-on-a-rank",
+        "long-phrase",
+        "blank-phrase",
+        "too-many-operations",
     ],
 )
 def test_a_seed_the_harness_cannot_use_is_refused_on_its_own_and_the_request_stands(
@@ -1102,7 +1069,7 @@ def test_seeds_cannot_ride_a_card_edit() -> None:
 
 def test_seed_spec_takes_a_list_of_seeds_or_the_reserved_single_reference() -> None:
     """A request carrying one `{spec_id, content_version}`, the shape the
-    member was reserved with, still parses; it carries no block, so
+    member was reserved with, still parses; it seeds nothing, so
     `harness.graph`'s `seed` node reports it unused. A list is the seeds."""
     raw = _load("request-01-turn.json")
     reference = {"spec_id": "spec_" + "0" * 32, "content_version": "cv_" + "0" * 32}
@@ -1139,215 +1106,15 @@ def test_any_other_seed_spec_shape_is_refused(seed_spec: object) -> None:
         STUDIO_REQUEST_ADAPTER.validate_python({**raw, "seed_spec": seed_spec})
 
 
-def _resolved(seed: dict[str, Any]) -> dict[str, Any]:
-    return seed["spec"]["resolved"]
-
-
-def _entity(label: str = "Kenya") -> dict[str, Any]:
-    return {"ref": "country/KEN", "label": label, "role": "destination"}
-
-
-# A member of Search's answer past its bound refuses the answer
-# (`SpecBlock`), as the seed node reads it.
-_ANSWER_OVER_CAP: dict[str, tuple[Callable[[dict[str, Any]], None], str]] = {
-    "sentence": (
-        lambda seed: _resolved(seed).update(rendered_sentence="x" * (MAX_SEED_SENTENCE_CHARS + 1)),
-        r"resolved\.rendered_sentence is 2,001 characters, past the cap of 2,000",
-    ),
-    "entities": (
-        lambda seed: _resolved(seed).update(entities=[_entity()] * (MAX_SEED_ENTITIES + 1)),
-        r"resolved\.entities holds 1,025 items, past the cap of 1,024",
-    ),
-    "entity-label": (
-        lambda seed: _resolved(seed).update(entities=[_entity("x" * (MAX_SEED_TEXT_CHARS + 1))]),
-        r"resolved\.entities\[0\]\.label is 257 characters",
-    ),
-    "unit-label": (
-        lambda seed: _resolved(seed).update(
-            facets={"unit": {"ref": "USD", "label": "x" * (MAX_SEED_TEXT_CHARS + 1)}}
-        ),
-        r"resolved\.facets\.unit\.label is 257 characters",
-    ),
-    "provenance-label": (
-        lambda seed: _resolved(seed).update(
-            facets={"provenance": {"label": "x" * (MAX_SEED_TEXT_CHARS + 1)}}
-        ),
-        r"resolved\.facets\.provenance\.label is 257 characters",
-    ),
-    "coverage-dimensions": (
-        lambda seed: _resolved(seed).update(
-            coverage={"dimensions": [{"label": "x", "count": 1}] * (MAX_SEED_LIST_ITEMS + 1)}
-        ),
-        r"resolved\.coverage\.dimensions holds 65 items",
-    ),
-    "coverage-label": (
-        lambda seed: _resolved(seed).update(
-            coverage={"dimensions": [{"label": "x" * (MAX_SEED_TEXT_CHARS + 1), "count": 1}]}
-        ),
-        r"resolved\.coverage\.dimensions\[0\]\.label is 257 characters",
-    ),
-    "coverage-count": (
-        lambda seed: _resolved(seed).update(
-            coverage={"dimensions": [{"label": "x", "count": MAX_SEED_COUNT + 1}]}
-        ),
-        r"resolved\.coverage\.dimensions\[0\]\.count is a number past the cap",
-    ),
-    "served-count": (
-        lambda seed: _resolved(seed).update(stat_vars={"served_count": MAX_SEED_COUNT + 1}),
-        r"resolved\.stat_vars\.served_count is a number past the cap",
-    ),
-    "slots": (
-        lambda seed: _resolved(seed).update(slots=[{}] * (MAX_SEED_LIST_ITEMS + 1)),
-        r"resolved\.slots holds 65 items",
-    ),
-    "slot-property": (
-        lambda seed: _resolved(seed).update(
-            slots=[{"key": {"property": {"ref": "x" * (MAX_SEED_TEXT_CHARS + 1)}}}]
-        ),
-        r"resolved\.slots\[0\]\.key\.property\.ref is 257 characters",
-    ),
-    "role-axis-fact": (
-        lambda seed: _resolved(seed).update(
-            role_axis_facts=[{"role": "x" * (MAX_SEED_TEXT_CHARS + 1), "member_count": 1}]
-        ),
-        r"resolved\.role_axis_facts\[0\]\.role is 257 characters",
-    ),
-    "scope-axis": (
-        lambda seed: _resolved(seed).update(scope={"axis": "x" * (MAX_SEED_TEXT_CHARS + 1)}),
-        r"resolved\.scope\.axis is 257 characters",
-    ),
-    "headline": (
-        lambda seed: _resolved(seed).update(headline={"year": 2024, "observations": 10**30}),
-        r"resolved\.headline\.observations is a number past the cap",
-    ),
-}
-
-# A member of the seed past its bound refuses the seed (`Seed`).
-_SEED_OVER_CAP: dict[str, tuple[Callable[[dict[str, Any]], None], str]] = {
-    "window-kind": (
-        lambda seed: seed["spec"]["definition"]["identity"].update(
-            requested_window={"kind": "x" * (MAX_SEED_TEXT_CHARS + 1)}
-        ),
-        r"definition\.identity\.requested_window\.kind is 257 characters",
-    ),
-    "window-year": (
-        lambda seed: seed["spec"]["definition"]["identity"].update(
-            requested_window={"kind": "range", "start_year": "x" * 5000, "end_year": 2024}
-        ),
-        r"definition\.identity\.requested_window\.start_year is not a year",
-    ),
-    "roles": (
-        lambda seed: seed["spec"]["definition"]["identity"].update(
-            entities={f"role{index}": ["x"] for index in range(MAX_SEED_ROLES + 1)}
-        ),
-        r"definition\.identity\.entities names 17 roles, past the cap of 16",
-    ),
-    "role": (
-        lambda seed: seed["spec"]["definition"]["identity"].update(
-            entities={"x" * (MAX_SEED_TEXT_CHARS + 1): ["x"]}
-        ),
-        r"definition\.identity\.entities is 257 characters",
-    ),
-    "shape-kind": (
-        lambda seed: seed["spec"]["definition"]["identity"].update(
-            shape={"kind": "x" * (MAX_SEED_TEXT_CHARS + 1)}
-        ),
-        r"definition\.identity\.shape\.kind is 257 characters",
-    ),
-    "target-year-on-a-rank": (
-        lambda seed: seed["operations"][0].update(target_year=2050),
-        "target_year is set only on a forecast",
-    ),
-    "spec-id": (
-        lambda seed: seed["spec"].update(spec_id="spec_" + "0" * 300),
-        "spec_id",
-    ),
-    "phrase": (
-        lambda seed: seed["operations"][0].update(phrase="x" * (MAX_OPERATION_PHRASE_CHARS + 1)),
-        "phrase",
-    ),
-    "blank-phrase": (lambda seed: seed["operations"][0].update(phrase=""), "phrase"),
-    "operations": (
-        lambda seed: seed.update(operations=seed["operations"] * (MAX_SEED_OPERATIONS + 1)),
-        "operations",
-    ),
-}
-
-
-@pytest.mark.parametrize("member", sorted(_SEED_OVER_CAP))
-def test_a_seed_with_a_member_past_its_bound_is_refused_whole(member: str) -> None:
-    """A seed is browser input, and what the harness keeps of it goes on to
-    Search and into state. Nothing is cut to fit."""
-    change, reason = _SEED_OVER_CAP[member]
-    raw = _seeded_with(change)
-
-    with pytest.raises(ValidationError, match=reason):
-        Seed.model_validate(raw["seed_spec"][0])
-
-
-@pytest.mark.parametrize("member", sorted(_ANSWER_OVER_CAP))
-def test_an_answer_with_a_member_past_its_bound_is_refused_whole(member: str) -> None:
-    """Search's answer for a seed's identity goes on into state, tool results and
-    the planner's brief, so each member the harness reads is held to its bound."""
-    change, reason = _ANSWER_OVER_CAP[member]
-    raw = _seeded_with(change)
-
-    with pytest.raises(ValidationError, match=reason):
-        SpecBlock.model_validate(raw["seed_spec"][0]["spec"])
-
-
-@pytest.mark.parametrize("member", sorted(_ANSWER_OVER_CAP))
-def test_a_seed_ignores_a_member_it_does_not_keep_whatever_its_size(member: str) -> None:
-    """The browser's own `resolved` is dropped as the seed is read, so the size of
-    its members refuses nothing."""
-    change, _ = _ANSWER_OVER_CAP[member]
-    raw = _seeded_with(change)
-
-    Seed.model_validate(raw["seed_spec"][0])
-
-
 def test_a_seed_at_every_bound_is_taken() -> None:
     def at_the_caps(seed: dict[str, Any]) -> None:
-        _resolved(seed).update(
-            rendered_sentence="x" * MAX_SEED_SENTENCE_CHARS,
-            entities=[_entity("x" * MAX_SEED_TEXT_CHARS)] * MAX_SEED_ENTITIES,
-        )
         seed["operations"] = [
             {"verb": "rank", "phrase": "x" * MAX_OPERATION_PHRASE_CHARS}
         ] * MAX_SEED_OPERATIONS
 
-    raw = _seeded_with(at_the_caps)["seed_spec"][0]
-    seed = Seed.model_validate(raw)
+    seed = Seed.model_validate(_seeded_with(at_the_caps)["seed_spec"][0])
 
     assert len(seed.operations) == MAX_SEED_OPERATIONS
-    SpecBlock.model_validate(raw["spec"])
-
-
-def test_every_recorded_search_block_is_within_the_seed_bounds() -> None:
-    """The bounds are for what Search serves: each Spec block recorded from the
-    Search API, in either service's fixtures, passes them."""
-
-    def blocks(value: object) -> Iterator[dict[str, Any]]:
-        if isinstance(value, dict):
-            if isinstance(value.get("resolved"), dict) and "spec_id" in value:
-                yield value
-            for member in value.values():
-                yield from blocks(member)
-        elif isinstance(value, list):
-            for member in value:
-                yield from blocks(member)
-
-    services = Path(__file__).parents[3]
-    seen = 0
-    for path in sorted(services.glob("*/tests/**/*.json")):
-        try:
-            recorded = json.loads(path.read_text())
-        except json.JSONDecodeError:
-            continue
-        for block in blocks(recorded):
-            check_resolved_bounds(block["resolved"])
-            seen += 1
-    assert seen >= 10
 
 
 def _forecast(target_year: object) -> dict[str, Any]:
@@ -1369,256 +1136,6 @@ def test_a_target_year_outside_search_s_bounds_refuses_its_seed(target_year: obj
 
     with pytest.raises(ValidationError, match="target_year"):
         Seed.model_validate(raw["seed_spec"][0])
-
-
-def _region_members_block() -> dict[str, Any]:
-    """The spec block for health expenditure per capita over Africa's countries."""
-    fixture = Path(__file__).parents[1] / "fixtures" / "turn" / "search_spec_region_members.json"
-    return json.loads(fixture.read_text())["spec"]
-
-
-def test_a_seed_keeps_the_set_its_places_were_asked_for_as() -> None:
-    """A block whose role was asked for as a set ("African countries") hands the set
-    over beside the identity, so the seed's resubmit asks Search for it again."""
-    seed = Seed.model_validate({"spec": _region_members_block(), "operations": []})
-
-    assert seed.spec.entity_groups is not None
-    assert {
-        role: group.model_dump(exclude_none=True) for role, group in seed.spec.entity_groups.items()
-    } == {"observationAbout": {"ref": "africa", "label": "Africa", "entity_type": "Continent"}}
-
-
-@pytest.mark.parametrize(
-    ("group", "kept"),
-    [
-        (
-            {"label": "all donors", "total": "DACOfficialDonors", "whole_of": ["official"]},
-            {"label": "all donors", "total": "DACOfficialDonors", "whole_of": ("official",)},
-        ),
-        (
-            {
-                "label": "all donors including private",
-                "total": None,
-                "whole_of": ["official", "private"],
-            },
-            {"label": "all donors including private", "whole_of": ("official", "private")},
-        ),
-        ({"label": "Africa", "ref": "africa"}, {"label": "Africa", "ref": "africa"}),
-        ({"label": "Africa", "whole_of": []}, {"label": "Africa"}),
-        (
-            {
-                "label": "all donors",
-                "total": "DACOfficialDonors",
-                "whole_of": ["official"],
-                "side_classes": ["official", "private", "residual"],
-            },
-            {
-                "label": "all donors",
-                "total": "DACOfficialDonors",
-                "whole_of": ("official",),
-                "side_classes": ("official", "private", "residual"),
-            },
-        ),
-        (
-            {
-                "label": "Africa",
-                "ref": "africa",
-                "left_out": ["Africa, unallocated by country (DAC)"],
-                "sum_differs": True,
-            },
-            {
-                "label": "Africa",
-                "ref": "africa",
-                "left_out": ("Africa, unallocated by country (DAC)",),
-                "sum_differs": True,
-            },
-        ),
-        (
-            {"label": "Asia", "group_id": "groups/OECD.DAC.Region.Asia", "left_out": []},
-            {"label": "Asia", "group_id": "groups/OECD.DAC.Region.Asia", "left_out": ()},
-        ),
-    ],
-    ids=[
-        "single-total",
-        "set-of-totals",
-        "without-the-field",
-        "empty-field-is-absent",
-        "with-the-sides-classes",
-        "members-leaving-out-residuals",
-        "registry-set-leaving-nothing-out",
-    ],
-)
-def test_a_seed_carries_the_classes_a_whole_total_holds(
-    group: object, kept: dict[str, Any]
-) -> None:
-    block = _region_members_block()
-    block["resolved"]["entity_groups"] = {"observationAbout": group}
-
-    seed = Seed.model_validate({"spec": block, "operations": []})
-
-    assert seed.spec.entity_groups is not None
-    assert seed.spec.entity_groups["observationAbout"].model_dump(exclude_none=True) == kept
-
-
-# A dcid past the 256 characters of any other seed text, within the 1,024 apis
-# bounds every identity string at.
-_LONG_REF = "dcid:" + "x" * 900
-
-
-@pytest.mark.parametrize(
-    "group",
-    [
-        {"label": "Africa", "ref": _LONG_REF},
-        {"label": "DAC countries", "total": "DACCountriesTotal", "members": [_LONG_REF]},
-        {"label": "Africa", "ref": "africa", "left_out": ["L" * 2_000]},
-    ],
-    ids=["long-ref", "long-member", "long-left-out-label"],
-)
-def test_a_set_within_search_s_own_bounds_seeds_whole(group: dict[str, Any]) -> None:
-    """A set Search's `EntityGroup` can serve seeds with every key as served: refs
-    and members up to apis' 1,024-character identity strings, and residual labels,
-    which apis does not bound."""
-    block = _region_members_block()
-    block["resolved"]["entity_groups"] = {"observationAbout": group}
-
-    seed = Seed.model_validate({"spec": block, "operations": []})
-
-    assert seed.spec.entity_groups is not None
-    assert (
-        seed.spec.entity_groups["observationAbout"].model_dump(mode="json", exclude_none=True)
-        == group
-    )
-
-
-@pytest.mark.parametrize("case", ["dac1", "dac1_non_dac", "dac1_bilateral_uncovered"])
-def test_a_seed_takes_every_key_search_serves_on_a_set(case: str) -> None:
-    """DAC countries' total as Search serves it, with its registry id, its members and
-    whether it holds a multilateral, seeds with every key it was served."""
-    fixture = (
-        Path(__file__).parents[1] / "fixtures" / "agents" / "share_whole_dac_donor_wholes.json"
-    )
-    block = json.loads(fixture.read_text())[case]["whole"]
-
-    seed = Seed.model_validate({"spec": block, "operations": []})
-
-    assert seed.spec.entity_groups is not None
-    assert {
-        role: group.model_dump(mode="json", exclude_none=True)
-        for role, group in seed.spec.entity_groups.items()
-    } == block["resolved"]["entity_groups"]
-
-
-@pytest.mark.parametrize(
-    "unread",
-    [
-        {"whole_of": "official"},
-        {"whole_of": [""]},
-        {"whole_of": list(range(2))},
-        {"whole_of": ["party"]},
-        {"side_classes": ["sovereign"]},
-        {"total": 7},
-        {"members": "country/KEN"},
-        {"left_out": [f"residual {n}" for n in range(65)]},
-        {"sum_differs": "often"},
-        {"holds_multilaterals": [True]},
-    ],
-    ids=[
-        "whole-of-a-string",
-        "whole-of-blank-class",
-        "whole-of-not-text",
-        "whole-of-a-party-kind",
-        "side-classes-unknown-class",
-        "total-not-text",
-        "members-not-a-list",
-        "left-out-past-64",
-        "sum-differs-not-a-flag",
-        "holds-multilaterals-not-a-flag",
-    ],
-)
-def test_a_set_keeps_its_posted_identity_past_a_field_it_does_not_post(
-    unread: dict[str, object],
-) -> None:
-    """A resubmit posts a set's label and node alone (`harness.plan.search.groups.wire_groups`),
-    so a field it does not post that does not parse is dropped and the set stands."""
-    block = _region_members_block()
-    block["resolved"]["entity_groups"] = {
-        "observationAbout": {"label": "Africa", "ref": "africa", **unread}
-    }
-
-    seed = Seed.model_validate({"spec": block, "operations": []})
-
-    assert seed.spec.entity_groups is not None
-    assert seed.spec.entity_groups["observationAbout"].model_dump(exclude_none=True) == {
-        "label": "Africa",
-        "ref": "africa",
-    }
-
-
-@pytest.mark.parametrize(
-    "group",
-    [
-        {"dcid": "africa", "label": "Africa"},
-        {"ref": "africa", "label": "Africa", "member_dcids": ["country/KEN"]},
-        {"label": "all donors", "side_kinds": ["official"]},
-    ],
-    ids=["dcid-before-ref", "unknown-member", "earlier-name-of-side-classes"],
-)
-def test_a_set_carrying_a_key_search_does_not_serve_refuses_the_seed(group: object) -> None:
-    # A block from the Search wire that named a set's node `dcid` would otherwise
-    # hand the set over by its name alone and lose its node.
-    block = _region_members_block()
-    block["resolved"]["entity_groups"] = {"observationAbout": group}
-
-    with pytest.raises(ValidationError, match="unknown keys"):
-        Seed.model_validate({"spec": block, "operations": []})
-
-
-@pytest.mark.parametrize(
-    "group",
-    [
-        {"label": ""},
-        {"label": None, "ref": "africa"},
-        {"label": "A" * 121, "ref": "africa"},
-        {"label": "Africa", "ref": ""},
-        {"label": "Africa", "group_id": 7},
-        "Africa",
-    ],
-    ids=[
-        "empty-label",
-        "null-label",
-        "label-too-long",
-        "empty-ref",
-        "group-id-not-text",
-        "not-an-object",
-    ],
-)
-def test_a_set_search_would_not_take_is_dropped_and_the_seed_stands(
-    group: object, caplog: pytest.LogCaptureFixture
-) -> None:
-    # A set with no usable name is left out, as `harness.plan.search.envelope` leaves out a
-    # nameless one; the seed's spec_id and identity still hand over, and the drop
-    # is logged with the role.
-    block = _region_members_block()
-    block["resolved"]["entity_groups"] = {"observationAbout": group}
-
-    with caplog.at_level(logging.WARNING, logger="harness.wire.seed"):
-        seed = Seed.model_validate({"spec": block, "operations": []})
-
-    assert seed.spec.entity_groups is None
-    assert seed.spec.definition.spec_id == block["spec_id"]
-    assert [record.args[0] for record in caplog.records if record.name == "harness.wire.seed"] == [
-        "observationAbout"
-    ]
-
-
-def test_a_set_on_a_role_the_identity_binds_nothing_on_is_dropped() -> None:
-    block = _region_members_block()
-    block["resolved"]["entity_groups"]["origin"] = {"label": "G7", "ref": "G7"}
-
-    seed = Seed.model_validate({"spec": block, "operations": []})
-
-    assert seed.spec.entity_groups is not None
-    assert list(seed.spec.entity_groups) == ["observationAbout"]
 
 
 def test_a_component_the_contract_refuses_names_each_fault_without_its_input() -> None:

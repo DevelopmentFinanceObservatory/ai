@@ -143,7 +143,7 @@ class _BoundedRoute(APIRoute):
 
 class _BoundedTurnRoute(_BoundedRoute):
     """The `/turn` route, bounded at `MAX_TURN_REQUEST_BYTES`. Each seed is
-    checked on its own (`harness.seeds.seeds_slot`) and refused in its own
+    checked on its own (`harness.graph.seeds.seeds_slot`) and refused in its own
     step; this bound is what keeps an oversized request from being parsed at
     all."""
 

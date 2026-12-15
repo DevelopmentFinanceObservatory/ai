@@ -168,7 +168,6 @@ from harness.wire.requests import (
     MAX_INTERRUPT_REQUEST_BYTES,
     MAX_INTERRUPT_TEXT_CHARS,
     MAX_RESUME_REQUEST_BYTES,
-    MAX_SEED_SPEC_BYTES,
     MAX_TURN_REQUEST_BYTES,
     InterruptResponse,
     TurnRequest,
@@ -13643,16 +13642,11 @@ def test_digest_asks_stay_whole_and_older_answers_go_before_the_oldest_turn() ->
 # --- seeded turns: Search results handed to Studio -----------------------------
 
 
-_SEED_IDENTITY = {
-    "identity_version": "spec1",
-    "seed": "education aid",
-    "requested_window": {"kind": "all"},
-}
-_SEED_SPEC = spec_id_for(canonicalize(_SEED_IDENTITY))
+_SEED_ID = spec_id_for(canonicalize({"seed": "education aid"}))
 
 # Education aid from every donor, as dfo-apis describes it and route 6 stores it.
 _SEED = StubDataset(
-    part=described_part(_SEED_SPEC, "Education aid from every donor"),
+    part=described_part(_SEED_ID, "Education aid from every donor"),
     definition={
         "identity_version": 2,
         "shape": {"variable": "ODA_Education"},
@@ -13661,22 +13655,27 @@ _SEED = StubDataset(
     },
 )
 
-
-def _seed_spec(**resolved: Any) -> dict[str, Any]:
-    """`_SEED`'s Spec block as the browser posts it, with `resolved` beside it."""
-    return {
-        **_SEED.seed_spec,
-        "resolved": {"rendered_sentence": "Education aid from every donor", **resolved},
-    }
+_RANK = {"verb": "rank", "phrase": "top 5 donors", "over": "origin"}
 
 
 def _seeded_turn_body(
-    message: str, *, operations: list[dict[str, Any]] | None = None, **resolved: Any
+    message: str, *, operations: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
-    if operations is None:
-        operations = [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}]
-    seed = {"spec": _seed_spec(**resolved), "operations": operations}
+    seed = {**_SEED.seed, "operations": [_RANK] if operations is None else operations}
     return {**studio_turn_body(message), "seed_spec": [seed]}
+
+
+def _v1_block_seed() -> dict[str, Any]:
+    """`_SEED` handed over in the shape seeds took before they were a dataset id: a
+    version 1 Spec block with its definition, and the operations."""
+    return {
+        "spec": {
+            "spec_id": _SEED_ID,
+            "definition": {"schema_version": 1, "spec_id": _SEED_ID, "identity": {}},
+            "resolved": {"rendered_sentence": "Education aid from every donor"},
+        },
+        "operations": [_RANK],
+    }
 
 
 async def test_a_seeded_turn_describes_its_seed_and_answers_without_searching_or_minting() -> None:
@@ -13691,7 +13690,7 @@ async def test_a_seeded_turn_describes_its_seed_and_answers_without_searching_or
 
     assert search.calls == []
     assert executor.calls == []
-    assert surface.search.posted == [("/v2/search/resolve", {"base": _SEED_SPEC})]
+    assert surface.search.posted == [("/v2/search/resolve", {"base": _SEED_ID})]
     steps = [frame for frame in frames if frame["event"] == "activity.step" and frame.get("tool")]
     assert (steps[0]["tool"], steps[0]["status"], steps[0]["label"]) == (
         "receive_seeds",
@@ -13706,7 +13705,7 @@ async def test_a_single_reference_seed_spec_runs_the_question_and_shows_it_was_n
     answers the question, and a failed step says the reference seeded nothing."""
     body = {
         **studio_turn_body("life expectancy in Kenya"),
-        "seed_spec": {"spec_id": _SEED_SPEC, "content_version": "cv_" + "0" * 32},
+        "seed_spec": {"spec_id": _SEED_ID, "content_version": "cv_" + "0" * 32},
     }
     async with app_client(build_app()) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
@@ -13723,9 +13722,10 @@ async def test_a_single_reference_seed_spec_runs_the_question_and_shows_it_was_n
     )
 
 
-async def test_a_seed_past_the_size_cap_fails_its_step_and_the_turn_answers_the_question() -> None:
-    body = _seeded_turn_body("top 5 donors for education aid")
-    body["seed_spec"][0]["spec"]["trace"] = {"padding": "x" * MAX_SEED_SPEC_BYTES}
+async def test_a_seed_in_the_spec_block_shape_fails_its_step_and_the_turn_answers_the_question() -> (
+    None
+):
+    body = {**studio_turn_body("top 5 donors for education aid"), "seed_spec": [_v1_block_seed()]}
     surface = DataMcpDefinitions(served=[_SEED])
     async with app_client(build_app(definition_surface=surface)) as client:
         frames = await stream_frames(client, "/api/studio/turn", body)
@@ -13739,11 +13739,8 @@ async def test_a_seed_past_the_size_cap_fails_its_step_and_the_turn_answers_the_
 
 
 def _member_paths(value: Any, path: str = "") -> set[str]:
-    """The path of every leaf member under `value`, a list's items as `[]`.
-
-    An identity counts as one member: data-mcp stores it whole.
-    """
-    if isinstance(value, dict) and not path.endswith("identity"):
+    """The path of every leaf member under `value`, a list's items as `[]`."""
+    if isinstance(value, dict):
         return {
             leaf
             for key, member in value.items()
@@ -13771,20 +13768,12 @@ class _OpenedTurns:
 async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_each_seed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The inputs a seeded turn opens with hold each seed's spec_id,
-    definition and operations, and for a seed the harness cannot take, the
-    refusal its step fails with at its own index."""
-    oversized = _seed_spec()
-    oversized["trace"] = {"padding": "x" * MAX_SEED_SPEC_BYTES}
+    """The inputs a seeded turn opens with hold each seed's dataset id and
+    operations, and for a seed the harness cannot take, the refusal its step
+    fails with at its own index."""
     body = {
         **studio_turn_body("top 5 donors of education aid to Kenya"),
-        "seed_spec": [
-            {
-                "spec": {**KENYA.seed_spec, "resolved": {"rendered_sentence": "Aid to Kenya"}},
-                "operations": [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}],
-            },
-            {"spec": oversized, "operations": []},
-        ],
+        "seed_spec": [{**KENYA.seed, "operations": [_RANK]}, _v1_block_seed()],
     }
     app = build_app(served=[KENYA])
     opened = _OpenedTurns(monkeypatch)
@@ -13794,16 +13783,13 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
     ((inputs, _),) = opened.turns
     kept, refused = inputs["seeds"]
     assert _member_paths(kept) == {
-        "spec.spec_id",
-        "spec.definition.schema_version",
-        "spec.definition.spec_id",
-        "spec.definition.identity",
+        "dataset_id",
         "operations[].verb",
         "operations[].phrase",
         "operations[].over",
         "operations[].target_year",
     }
-    assert kept["spec"]["definition"] == KENYA.seed_spec["definition"]
+    assert kept["dataset_id"] == KENYA.id
     assert set(refused) == {"refused"}
     assert refused["refused"]["code"] == "seed_invalid"
     assert refused["refused"]["detail"].startswith("seed 1 cannot be used")
@@ -13816,39 +13802,14 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
     assert frame_events(frames)[-1] == "done"
 
 
-def _malformed_seed(
-    *, identity: Mapping[str, Any] | None = None, spec_id: str | None = None
-) -> dict[str, Any]:
-    """A seed that parses as `harness.wire.seed.Seed`, whose `identity` (by default
-    `_SEED_IDENTITY` for another reading) holds a member of a type the seed's
-    readers cannot take. Its identity hashes to its spec_id unless `spec_id`
-    is given."""
-    identity = dict(identity or {**_SEED_IDENTITY, "seed": "malformed"})
-    spec_id = spec_id or spec_id_for(canonicalize(identity))
-    return {
-        "spec": {
-            "spec_id": spec_id,
-            "definition": {"schema_version": 1, "spec_id": spec_id, "identity": identity},
-            "resolved": {"rendered_sentence": "A malformed seed"},
-        },
-        "operations": [],
-    }
-
-
 @pytest.mark.parametrize(
     "malformed",
     [
-        _malformed_seed(identity={**_SEED_IDENTITY, "requested_window": "x"}),
-        _malformed_seed(identity={**_SEED_IDENTITY, "count": 2**70}, spec_id="spec_" + "0" * 32),
-        _malformed_seed(identity={**_SEED_IDENTITY, "entities": ["country/KEN"]}),
-        _malformed_seed(identity={**_SEED_IDENTITY, "shape": "statvar_schema"}),
+        {"dataset_id": "spec_" + "G" * 32, "operations": []},
+        {"dataset_id": _SEED_ID, "operations": [{"verb": "summarise", "phrase": "sum"}]},
+        {"dataset_id": "spec_" + "0" * 32, "operations": []},
     ],
-    ids=[
-        "requested-window-a-string",
-        "identity-integer-past-2-53",
-        "identity-entities-a-list",
-        "identity-shape-a-string",
-    ],
+    ids=["not-a-dataset-id", "an-unknown-verb", "a-dataset-dfo-apis-does-not-hold"],
 )
 async def test_a_seed_the_harness_or_search_cannot_take_fails_its_step_and_the_other_is_kept(
     malformed: dict[str, Any],
@@ -13867,7 +13828,7 @@ async def test_a_seed_the_harness_or_search_cannot_take_fails_its_step_and_the_o
     (failed,) = [step for step in steps if step["status"] == "failed"]
     assert failed["label"] == "Receive the datasets from Search"
     assert failed["detail"] == "This Search result was left out"
-    assert _SEED_SPEC in surface.search.described()
+    assert _SEED_ID in surface.search.described()
     assert search.calls == []
     assert frame_events(frames)[-1] == "done"
 
@@ -13876,13 +13837,13 @@ async def test_a_request_past_the_body_cap_is_refused_before_it_is_parsed() -> N
     search = CannedSearch()
     executor = ScriptedExecutor()
     body = _seeded_turn_body("top 5 donors for education aid")
-    body["seed_spec"][0]["spec"]["trace"] = {"padding": "x" * MAX_TURN_REQUEST_BYTES}
+    body["seed_spec"][0]["trace"] = {"padding": "x" * MAX_TURN_REQUEST_BYTES}
     async with app_client(build_app(resolver=search, executor=executor)) as client:
         response = await client.post("/api/studio/turn", json=body, headers=AUTH)
 
     assert response.status_code == 413
     assert response.json()["error"] == "resource_exhausted"
-    assert "6,356,992-byte cap" in response.json()["detail"]
+    assert "180,736-byte cap" in response.json()["detail"]
     assert executor.calls == []
     assert search.calls == []
 
