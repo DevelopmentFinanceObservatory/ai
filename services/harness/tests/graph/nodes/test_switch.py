@@ -2112,11 +2112,15 @@ class _SectorSwitchedSearch(SearchStub):
 @asynccontextmanager
 async def _serving_copies(search: _SectorSwitchedSearch) -> AsyncIterator[None]:
     """dfo-apis as the process's client while the block runs: route 5's window copies
-    and their describes (`search.copies`), and `search` for every other call."""
+    and their describes (`search.copies`), and `search` for every other call, the
+    switch's options edits (`{base, options}`) among them."""
     assert search.copies is not None
     copies = search.copies
 
     async def apis(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content) if request.content else {}
+        if request.url.path == "/v2/datasets" and "options" in body:
+            return await search(request)
         answered = await copies.handle(request)
         if answered.status_code == 404:
             return await search(request)

@@ -174,7 +174,7 @@ from harness.plan.search.envelope import (
     outcome_from_envelope,
     source_from_spec_block,
 )
-from harness.plan.search.groups import named_by_part
+from harness.plan.search.groups import named_by_part, with_sets_of
 from harness.plan.state.held_plan import save_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
@@ -764,12 +764,19 @@ def _minted_copy_source(
     definition, with no call: route 5 stored it over that period, so it is honoured as
     Search's answer for a resolve copy is. It keeps the rows Search bound for the words
     of the search that found the dataset it copies (`_named_on_record`), as
-    `_recorded_source` does. `None` when its block does not read as a source."""
+    `_recorded_source` does, and the named sets of the blocks it was copied from
+    (`_copied_blocks`, `with_sets_of`). `None` when its block does not read as a
+    source."""
     assert copy.block is not None
     try:
         source = block_source(copy.block, definition=copy.identity)
     except ValueError:
         return None
+    for base in _copied_blocks(records, copy.windowed_from):
+        try:
+            source = with_sets_of(source, block_source(base))
+        except ValueError:
+            continue
     named = _named_on_record(
         _shown_block(records, copy.windowed_from),
         found=records.found.get(copy.windowed_from),
@@ -840,6 +847,15 @@ def _shown_block(records: _PinRecords, spec_id: str) -> Mapping[str, Any] | None
     return include_block(
         spec_id, blocks=held_blocks(records.shown, records.compiled, {}), copies=records.copies
     )
+
+
+def _copied_blocks(records: _PinRecords, spec_id: str) -> list[Mapping[str, Any]]:
+    """The blocks a copy of the pin `spec_id` was made from, nearest first: the pin's
+    own as the planner was shown it or a compile aligned it (`_shown_block`), then, for
+    a pin a compile aligned, the block of the pin it was compiled from
+    (`harness.plan.state.plan_slots.AlignedPin.origin`)."""
+    origins = [spec_id, *(pin.origin for pin in records.compiled if pin.spec_id == spec_id)]
+    return [block for origin in dict.fromkeys(origins) if (block := _shown_block(records, origin))]
 
 
 def _block_rows(block: Mapping[str, Any] | None, spec_id: str) -> SelectedSource | None:

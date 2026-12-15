@@ -111,20 +111,30 @@ def answer_groups(part: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
 
     Each group node a name's `member_of` states is one set, on the column its
     members fill (`name_column`). Its `ref` is that node, and its `label` is the
-    label of the part's name for that node, else the node. The part reads the set's
-    members, so it binds no `total`. A group read as the total its dataset
-    publishes, or one the graph holds no node for, has no member stating it, and is
-    no set here.
+    label of the part's name for that node, else the node. A name stating `total_of`
+    is the total the dataset publishes for the group that node names, which may be
+    the name's own node; it is the set's `total`, and it makes the set even where no
+    member names it. A group the graph holds no node for states no `total_of` and no
+    `member_of`, and is no set here.
     """
     names = [name for name in sequence(part.get("names")) if isinstance(name, Mapping)]
-    labels = {node: text(name.get("label")) for name in names if (node := text(name.get("node")))}
+    labels: dict[str, str | None] = {}
+    for name in sorted(names, key=lambda name: text(name.get("total_of")) is not None):
+        if node := text(name.get("node")):
+            labels[node] = text(name.get("label"))
     found: dict[tuple[str, str], ResolvedGroup] = {}
     for name in names:
-        node = text(name.get("member_of"))
+        total_of = text(name.get("total_of"))
+        node = total_of or text(name.get("member_of"))
         column = name_column(name, names)
-        if node is None or column is None or (column, node) in found:
+        if node is None or column is None:
             continue
-        found[column, node] = ResolvedGroup(role=column, label=labels.get(node) or node, ref=node)
+        group = found.get((column, node)) or ResolvedGroup(
+            role=column, label=labels.get(node) or node, ref=node
+        )
+        if total_of is not None:
+            group = group.model_copy(update={"total": text(name.get("node"))})
+        found[column, node] = group
     return tuple(found.values())
 
 
@@ -380,6 +390,34 @@ def named_by_part(
     return whole.model_copy(
         update={"bound_refs": tuple(rows), "entity_refs": {**refs, **whole.entity_refs}}
     )
+
+
+def with_sets_of(copy: SelectedSource, base: SelectedSource) -> SelectedSource:
+    """`copy`, the source of a dataset dfo-apis copied from `base`'s over another window
+    or scope option, with each named set `base` states on a role column `copy` states
+    no set on, where `copy` binds that set: an entity of `copy` on the column is the
+    set's ref, published total or registry id, or `copy`'s entities on the column are
+    exactly the set's members, so a copy binding one member keeps no set.
+
+    A copy keeps its base's parties, but its describe answers no words: dfo-apis names
+    a published total by the total's own label ("DAC countries, total") and states its
+    group only where the graph holds a node for it. The set `base` was read with
+    ("DAC countries") names the same parties on the copy.
+    """
+    stated = {group.role for group in copy.groups}
+    kept = [group for group in base.groups if group.role not in stated and _binds_set(copy, group)]
+    if not kept:
+        return copy
+    return copy.model_copy(update={"groups": (*copy.groups, *kept)})
+
+
+def _binds_set(source: SelectedSource, group: ResolvedGroup) -> bool:
+    """Whether `source`'s entities on `group`'s column are `group`, by its ref, published
+    total or registry id, or as its members (`with_sets_of`)."""
+    refs = {entity.ref for entity in source.entities if entity.role == group.role}
+    if refs & {key for key in (group.ref, group.total, group.group_id) if key}:
+        return True
+    return bool(refs) and refs == set(group.members)
 
 
 class Containment(NamedTuple):

@@ -146,7 +146,8 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
     """The parties and places `part`'s names say it serves, each by the column it
     fills (`name_column`), its node and its label; asked names stand for served ones.
     A group the part reads as its members (a node a name's `member_of` states) is no
-    party it serves; its members are."""
+    party it serves; its members are. A name stating `total_of` is the total its
+    dataset publishes for a group (`answer_groups`), and is left out likewise."""
     entities = []
     names = sequence(part.get("names"))
     expanded = {text(name.get("member_of")) for name in names} - {None}
@@ -155,7 +156,7 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
         node = text(name.get("node"))
         if name.get("kind") not in _ENTITY_KINDS or not column or node is None:
             continue
-        if node in expanded:
+        if node in expanded or text(name.get("total_of")) is not None:
             continue
         if name.get("role") not in ("asked", "served", "assumed"):
             continue

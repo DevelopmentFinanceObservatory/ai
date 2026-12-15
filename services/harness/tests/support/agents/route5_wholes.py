@@ -40,7 +40,7 @@ from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KE
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.log import load_log
 from harness.plan.search.alternatives import DatasetWhole
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_block
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
@@ -171,15 +171,13 @@ class Route5Wholes:
     def _stored(self) -> dict[str, dict[str, Any]]:
         """The version 2 definition of each dataset this double knows as one: the copies
         it stored, and each held block whose identity is a version 2 definition. A
-        version 1 dataset is no route 5 answer, since route 5 stores version 2
-        definitions alone."""
+        version 1 dataset or a malformed identity names no stored dataset, since route 5
+        stores version 2 definitions alone."""
         stored = {
             spec_id: dict(identity)
             for spec_id, block in self._known().items()
-            if (identity := (block.get("definition") or {}).get("identity") or {}).get(
-                "identity_version"
-            )
-            == 2
+            if isinstance(identity := (block.get("definition") or {}).get("identity"), Mapping)
+            and identity.get("identity_version") == 2
         }
         return {**stored, **self.definitions}
 
@@ -195,10 +193,16 @@ class Route5Wholes:
         return {"spec_id": spec_id, "definition": {"identity": dict(recorded.identity)}}
 
     def _definition_of(self, spec_id: str, block: Mapping[str, Any]) -> dict[str, Any]:
-        """The definition route 6 stores for `spec_id`: the one this double stored, the
-        block's own where it is a version 2 definition, else `stored_definition`'s."""
-        if spec_id in self.definitions:
-            return dict(self.definitions[spec_id])
+        """The definition route 6 serves for `spec_id`, which a window edit of it keeps:
+        the one this double stored, the one its surface's compile stored (with the scope
+        options it counts on), a whole's stored definition, else the block's own
+        (`definition_of`)."""
+        compiled = getattr(self.surface, "definitions", None)
+        for stored in (self.definitions, compiled if isinstance(compiled, Mapping) else {}):
+            if spec_id in stored:
+                return dict(stored[spec_id])
+        if spec_id in self.wholes:
+            return stored_definition(self.wholes[spec_id])
         return definition_of(block)
 
     async def _whole(self, base: str, whole: Mapping[str, Any]) -> httpx2.Response:
@@ -370,7 +374,11 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
     """The `/v2` part route 4 describes the dataset of `block`, a spec block, with: its
     dataset, sentence and the options of each scope choice it states, each available
     option it does not count on carrying the ready route 5 edit `{base, options}` that
-    stores the dataset counted on it."""
+    stores the dataset counted on it. A block keeping a `/v2` part (`ANSWER_ENTRY_KEY`)
+    is described as that part, under the block's spec_id (`_reidentified`)."""
+    entry = block.get(ANSWER_ENTRY_KEY)
+    if isinstance(entry, Mapping) and entry.get("status") is not None:
+        return _reidentified(entry, block["spec_id"])
     choices = ((block.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
     alternatives = [
         {
@@ -448,6 +456,19 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
         "names": names,
         "alternatives": alternatives,
     }
+
+
+def _reidentified(part: Mapping[str, Any], spec_id: str) -> dict[str, Any]:
+    """`part`, a `/v2` part, describing the dataset `spec_id`: its dataset and the base
+    of each ready edit it lists name `spec_id`."""
+    copied = json.loads(json.dumps(part))
+    held = (copied.get("dataset") or {}).get("id")
+    copied["dataset"] = {"id": spec_id, "href": f"/v2/datasets/{spec_id}"}
+    for alternative in copied.get("alternatives") or ():
+        edit = alternative.get("edit")
+        if isinstance(edit, dict) and edit.get("base") == held:
+            edit["base"] = spec_id
+    return copied
 
 
 def _available(option: Mapping[str, Any]) -> bool:
