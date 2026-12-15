@@ -43,6 +43,7 @@ from harness.tools.call import OrchestratorCall
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.frames import DescribedFrame, forget_plan_steps, register_frames
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_FRAMES_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_READINGS_SLOT,
@@ -451,6 +452,10 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             if block is not None and answered_part(block) is not None
             else None
         )
+        if definition is not None:
+            ORCHESTRATOR_DEFINITIONS_SLOT.write(
+                call.state, {**ORCHESTRATOR_DEFINITIONS_SLOT.read(call.state), spec_id: definition}
+            )
         window = (
             scope.window
             if scope is not None and scope.window is not None

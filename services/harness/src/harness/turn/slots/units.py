@@ -34,6 +34,7 @@ from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.events import APPROVE_UNIT_OFFERS_SLOT
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
@@ -454,8 +455,9 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
 
 def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, Any] | None]:
     """A lookup of the definition on record for a dataset, which a block keeping a
-    `/v2` part states none of: the one dfo-apis stores for it that a source the
-    planner holds read (`PinSource.definition`, `held_sources`), else the identity a
+    `/v2` part states none of: the one dfo-apis stores for it that a fetch this turn
+    read (`ORCHESTRATOR_DEFINITIONS_KEY`) or a source the planner holds read
+    (`PinSource.definition`, `held_sources`), else the identity a
     search or plan in the conversation recorded for it (`recorded_identity`), which
     for a version 1 dataset is the identity its spec_id hashes from. The held
     sources are read once, at the first lookup; the lookup answers `None` when
@@ -466,9 +468,12 @@ def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, A
         nonlocal held
         if held is None:
             held = {
-                one: source.definition
-                for one, source in held_sources(state).items()
-                if source.definition is not None
+                **{
+                    one: source.definition
+                    for one, source in held_sources(state).items()
+                    if source.definition is not None
+                },
+                **ORCHESTRATOR_DEFINITIONS_SLOT.read(state),
             }
         if (definition := held.get(spec_id)) is not None:
             return definition

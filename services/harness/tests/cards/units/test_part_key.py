@@ -138,3 +138,49 @@ def test_window_copies_of_a_v2_measure_key_as_one_part() -> None:
     assert keyed.startswith("part_")
     assert part_key(second, block=_v2_view(second), definition_of={second: copy_}.get) == keyed
     assert part_key(first, block=_v2_view(first)) == first
+
+
+# The route 6 definition of the dataset `dac2a_inclusive_spec_block.json` holds, as
+# dfo-apis imports its version 1 identity under the cutover taxonomy
+# (`dfo_apis.v2.edits.public_base`), over the window of a route 5 copy of it.
+_IMPORTED_DAC2A: dict[str, Any] = {
+    "facets": {"provenance": "provenance/ONEDAC2aBilateralAndImputedMultilateral"},
+    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {"provider": ["country/USA"], "recipient": ["country/KEN"]},
+    "shape": {
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net",
+        },
+        "stat_type": "measuredValue",
+    },
+    "window": {"from": 2010, "kind": "range", "to": 2023},
+}
+
+
+def _v1_dac2a_block() -> dict[str, Any]:
+    path = _ROOT / "services/harness/tests/fixtures/agents/dac2a_inclusive_spec_block.json"
+    return json.loads(path.read_text())
+
+
+def test_a_v1_identity_and_its_v2_definition_key_as_one_part() -> None:
+    """A version 1 dataset and a `/v2` copy of it, read with the definition dfo-apis
+    states for the copy, key as one part; a copy measuring another netting basis
+    keys as another."""
+    block = _v1_dac2a_block()
+    copied, other = "spec_" + "3" * 32, "spec_" + "4" * 32
+    gross = copy.deepcopy(_IMPORTED_DAC2A)
+    gross["shape"]["slots"]["nettingBasis"] = "Gross"
+
+    key = part_key(block["spec_id"], block=block)
+
+    assert key.startswith("part_")
+    assert (
+        part_key(copied, block=_v2_view(copied), definition_of={copied: _IMPORTED_DAC2A}.get) == key
+    )
+    assert part_key(other, block=_v2_view(other), definition_of={other: gross}.get) != key

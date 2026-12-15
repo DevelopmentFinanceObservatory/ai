@@ -774,41 +774,157 @@ def source_measure_key(source: SelectedSource) -> str | None:
 
 
 def identity_measure_key(identity: object, source: SelectedSource | None) -> str | None:
-    """The measure key of a part whose identity is `identity` and whose
-    source is `source`: the identity less its window and prices
-    (`_priceless`), with the currency `source_unit` reads (`None` with no
-    source). `None` when `identity` is no identity."""
-    priceless = _priceless({"definition": {"identity": identity}})
-    if priceless is None:
+    """The measure key of a part whose identity is `identity`, a version 1
+    identity or a version 2 definition, and whose source is `source`: what the
+    identity measures (`measure_of`), with the currency `source_unit` reads
+    (`None` with no source). `None` when `identity` is no identity."""
+    measure = measure_of(identity)
+    if measure is None:
         return None
     currency = source_unit(source).currency if source is not None else None
-    return json.dumps([priceless, currency], sort_keys=True)
+    return json.dumps([measure, currency], sort_keys=True)
 
 
-# The identity members stating a window or a requested unit, by identity version:
-# `requested_window` in a version 1 definition, `window` and `unit` in a version 2 one.
-_WINDOW_AND_UNIT = {1: frozenset({"requested_window"}), 2: frozenset({"window", "unit"})}
+# The version 1 shape fields by their version 2 name, the measurement qualifier
+# left out: it states the prices.
+_SHAPE_FIELDS = {
+    "measured_property": "measure",
+    "population_type": "population_type",
+    "stat_type": "stat_type",
+    "measurement_denominator": "measurement_denominator",
+}
+# The version 1 entity roles by their version 2 name.
+_ROLES = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
+# The members of a version 2 definition that state no part of its measure: its
+# window, the unit it asks for, and the taxonomy family its shape places in.
+_NOT_MEASURE = frozenset({"identity_version", "window", "unit", "family"})
+
+
+def measure_of(identity: object) -> dict[str, Any] | None:
+    """What `identity` measures, in one form for a version 1 identity and the
+    version 2 definition dfo-apis imports it to, so both read as one measure.
+
+    The form is the version 2 public definition's (`identity_version` 2), with
+    its window, its unit, its measurement qualifier and its unit facet left out,
+    since they state the window and the prices, and its taxonomy family, which
+    its shape places it in. A version 1 identity is written in that form as
+    dfo-apis' import writes it (`dfo_apis.stores.specs.definition.public_definition`):
+    shape fields and roles under their version 2 names, each bound slot and facet
+    as its public binding, an unbound slot left out. A role's places and a set
+    binding's refs are sorted, and an empty `slots`, `roles` or `facets` is left
+    out. A slot or facet is kept only where it names a value: the engine's named
+    values are the measure, and dfo-apis' import writes `absent` where a version 1
+    identity omits a property of its family, which the identity does not name.
+    `open_roles` with no `party_totals` keep their party totals, as the import
+    states. `None` when `identity` is no identity."""
+    if not isinstance(identity, Mapping):
+        return None
+    if identity.get("identity_version") == 2:
+        measure = {k: v for k, v in identity.items() if k not in _NOT_MEASURE}
+        shape = measure.get("shape")
+        if isinstance(shape, Mapping):
+            measure["shape"] = _v2_shape(shape)
+        facets = measure.pop("facets", None)
+    else:
+        measure = _v1_measure(identity)
+        facets = _v1_facets(identity.get("facets"))
+    if isinstance(facets, Mapping):
+        kept = {axis: _sorted_binding(value) for axis, value in facets.items() if axis != "unit"}
+        if kept := {axis: value for axis, value in kept.items() if _names(value)}:
+            measure["facets"] = kept
+    roles = measure.pop("roles", None)
+    if isinstance(roles, Mapping) and roles:
+        measure["roles"] = {
+            role: sorted(refs) if isinstance(refs, list) else refs for role, refs in roles.items()
+        }
+    if isinstance(open_roles := measure.get("open_roles"), list):
+        measure["open_roles"] = sorted(open_roles)
+        measure.setdefault("party_totals", "kept")
+    return measure
+
+
+def _v2_shape(shape: Mapping[str, Any]) -> dict[str, Any]:
+    """A version 2 shape with its measurement qualifier, each slot naming no value
+    (`_names`) and an empty `slots` left out."""
+    kept = {k: v for k, v in shape.items() if k not in ("measurement_qualifier", "slots")}
+    slots = shape.get("slots")
+    if isinstance(slots, Mapping) and (
+        bound := {
+            prop: _sorted_binding(binding) for prop, binding in slots.items() if _names(binding)
+        }
+    ):
+        kept["slots"] = bound
+    return kept
+
+
+def _v1_measure(identity: Mapping[str, Any]) -> dict[str, Any]:
+    """The version 1 identity `identity` in the version 2 public form, facets aside
+    (`measure_of`)."""
+    shape = identity.get("shape")
+    shape = shape if isinstance(shape, Mapping) else {}
+    if shape.get("kind") == "stat_var":
+        public: dict[str, Any] = {"variable": shape.get("id")}
+    else:
+        public = {name: shape[key] for key, name in _SHAPE_FIELDS.items() if key in shape}
+        slots = {
+            slot.get("property"): _v1_binding(slot.get("binding"))
+            for slot in identity.get("slots") or ()
+            if isinstance(slot, Mapping)
+        }
+        if bound := {prop: value for prop, value in slots.items() if _names(value)}:
+            public["slots"] = bound
+    measure: dict[str, Any] = {"shape": public}
+    entities = identity.get("entities")
+    if isinstance(entities, Mapping):
+        measure["roles"] = {_ROLES.get(role, role): refs for role, refs in entities.items()}
+    open_roles = identity.get("open_roles")
+    if isinstance(open_roles, list) and open_roles:
+        measure["open_roles"] = [_ROLES.get(role, role) for role in open_roles]
+    return measure
+
+
+def _v1_facets(facets: object) -> dict[str, Any] | None:
+    """Version 1 `facets` in the version 2 public form, by its axis names."""
+    if not isinstance(facets, Mapping):
+        return None
+    return {
+        "measurement_method" if axis == "measurementMethod" else axis: _v1_binding(binding)
+        for axis, binding in facets.items()
+        if isinstance(binding, Mapping) and "request" not in binding
+    }
+
+
+def _v1_binding(binding: object) -> object:
+    """A version 1 slot or facet binding in its version 2 public form; `None` for
+    one naming no value, unbound or absent (`_names`)."""
+    if not isinstance(binding, Mapping):
+        return None
+    match binding.get("state"):
+        case "unbound" | "absent":
+            return None
+        case "exact":
+            return {"exact": binding.get("ref")}
+        case "set":
+            return {"set": binding.get("refs")}
+    return binding.get("ref")
+
+
+def _names(binding: object) -> bool:
+    """Whether the public binding `binding` names a value: neither unbound nor absent."""
+    return binding is not None and binding != {"absent": True}
+
+
+def _sorted_binding(binding: object) -> object:
+    """`binding` with the refs of a set binding sorted."""
+    if isinstance(binding, Mapping) and isinstance(refs := binding.get("set"), list):
+        return {**binding, "set": sorted(refs)}
+    return binding
 
 
 def _priceless(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """A block's identity less its window, its unit facet and its measurement
-    qualifier, which state its prices; `None` when it states none. No facets
-    but the unit reads as no facets, since stating a unit by request gives an
-    identity with no facets a `facets` holding the unit alone
-    (`data_mcp.definitions.writes.unit_identity`). An identity version 2 definition
-    states its window as `window` and the unit it asks for as `unit`, both left out."""
-    identity = ((block or {}).get("definition") or {}).get("identity")
-    if not isinstance(identity, Mapping):
-        return None
-    left_out = _WINDOW_AND_UNIT[2 if identity.get("identity_version") == 2 else 1]
-    kept = {k: v for k, v in identity.items() if k not in left_out}
-    facets = kept.pop("facets", None)
-    if isinstance(facets, Mapping) and (others := {k: v for k, v in facets.items() if k != "unit"}):
-        kept["facets"] = others
-    shape = kept.get("shape")
-    if isinstance(shape, Mapping):
-        kept["shape"] = {k: v for k, v in shape.items() if k != "measurement_qualifier"}
-    return kept
+    """What the identity `block` states measures (`measure_of`); `None` when it
+    states none."""
+    return measure_of(((block or {}).get("definition") or {}).get("identity"))
 
 
 def source_unit(source: SelectedSource) -> UnitReading:

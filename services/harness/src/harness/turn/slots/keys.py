@@ -167,6 +167,15 @@ ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 ORCHESTRATOR_UNIT_DEFAULTS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_UNIT_DEFAULTS_KEY, load=view_of
 )
+# The definition dfo-apis stores for each `/v2` dataset a read this turn fetched
+# it for (`harness.plan.search.dataset_definition.read_dataset_definition`), by
+# its spec_id: a part's decisions on prices are keyed by what it measures
+# (`harness.turn.slots.units.definitions_on_record`), and the turn keeps each
+# with its identities (`harness.turn.conversation.store.writes.keep_turn_records`).
+ORCHESTRATOR_DEFINITIONS_KEY = "orchestrator:definitions"
+ORCHESTRATOR_DEFINITIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_DEFINITIONS_KEY, load=view_of
+)
 # The search readings of the conversation's earlier turns, with the warnings
 # of the spec_ids they name, the spec_ids whose block an earlier turn
 # stored, the decisions on prices those turns kept (`price_decisions`) and
