@@ -22,6 +22,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 2,
         "rows": 16,
         "rows_exact": true,
@@ -138,6 +139,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "provider",
+          "node": "country/USA",
+          "origin": "asked",
+          "text": "United States"
         }
       ],
       "warnings": [
@@ -166,6 +173,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 1,
         "rows": 8,
         "rows_exact": true,

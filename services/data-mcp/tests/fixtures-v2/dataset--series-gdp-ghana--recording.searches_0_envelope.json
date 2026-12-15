@@ -7,6 +7,7 @@
     {
       "coverage": {
         "from": 2010,
+        "kind": "exact",
         "rows": 13,
         "rows_exact": true,
         "series": 1,
@@ -95,6 +96,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/GHA",
+          "origin": "asked",
+          "text": "Ghana"
         }
       ]
     }

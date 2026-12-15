@@ -34,6 +34,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2021,
+        "kind": "breadth",
         "places": 54,
         "rows": 54,
         "rows_exact": true,

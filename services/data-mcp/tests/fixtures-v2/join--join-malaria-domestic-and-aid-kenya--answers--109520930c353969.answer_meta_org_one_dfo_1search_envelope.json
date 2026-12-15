@@ -4,6 +4,7 @@
     {
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "rows": 10,
         "rows_exact": true,
         "series": 1,
@@ -88,6 +89,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
         }
       ]
     }

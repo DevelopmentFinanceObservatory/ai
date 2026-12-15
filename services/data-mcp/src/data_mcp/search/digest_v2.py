@@ -7,7 +7,7 @@ register gives each v1 member the digest reads:
 
 - A part's variable is its `question`; its body follows its `status`.
 - A definite part's spec is its `dataset.id` and `sentence`. Its served years are
-  `coverage.from` to `coverage.to` where `coverage.rows_exact` holds, and they equal the
+  `coverage.from` to `coverage.to` where `coverage.kind` is `exact`, and they equal the
   years asked unless the part states a `year_unavailable` departure about `when:` (an
   open bound is asked, so a range open at one end reads as asked). Its confidence reads
   from a `loose_match` warning: `LOOSE` with one, `CLOSE` without, since v2 turns the v1
@@ -85,8 +85,25 @@ _WINDOW_DEPARTURE = ("year_unavailable", "when:")
 # data records no such distinction.
 _UNBOUND = "measure_not_applied"
 _NO_VOCABULARY = "measure_not_recognised"
-# The refusal code of a no-data part that never resolved the ask.
-_UNRESOLVED = "variable_not_resolved"
+# The refusal codes of a no-data part whose ask resolved to nothing: the codes the register's
+# `Unresolved.ask` row lists as unresolved.
+_UNRESOLVED = frozenset(
+    {
+        "source_not_resolved",
+        "source_ambiguous",
+        "source_code_not_held",
+        "source_code_ambiguous",
+        "source_code_shares_variable",
+        "entity_not_resolved",
+        "entity_ambiguous",
+        "entity_set_too_large",
+        "entity_role_not_admitted",
+        "variable_not_resolved",
+        "role_not_resolved",
+        "unit_not_resolved",
+        "timed_out",
+    }
+)
 _SOURCE_AXIS = "source"
 # The token kinds that name an entity, and the flow side of the two that sit on one.
 _ENTITY_KINDS = frozenset({"provider", "recipient", "place"})
@@ -123,10 +140,10 @@ def _answered_line(parts: Sequence[Mapping[str, Any]]) -> str:
 
 
 def _refused(part: Mapping[str, Any]) -> bool:
-    """Whether the part refused the ask: unsupported, or no data for an ask it never resolved."""
+    """Whether the part refused the ask: unsupported, or no data for an unresolved ask."""
     status = part.get("status")
     code = (part.get("refusal") or {}).get("code")
-    return status == "unsupported" or (status == "no_data" and code == _UNRESOLVED)
+    return status == "unsupported" or (status == "no_data" and code in _UNRESOLVED)
 
 
 def _part(part: Mapping[str, Any]) -> PartEntry:
@@ -206,7 +223,7 @@ def _measure(part: Mapping[str, Any]) -> MeasureEntry:
 def _served(part: Mapping[str, Any]) -> YearSpan | None:
     """The years an exact coverage serves, `(from, to)`; None for one that is not exact."""
     coverage = part.get("coverage") or {}
-    if not coverage.get("rows_exact"):
+    if coverage.get("kind") != "exact":
         return None
     return coverage.get("from"), coverage.get("to")
 
@@ -301,9 +318,10 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
     elected = (refusal.get("params") or {}).get("elected_count")
     nearest = [a for a in part.get("alternatives") or [] if a.get("relation") == "nearest"]
     sentence = part.get("sentence")
+    dataset = (part.get("dataset") or {}).get("id")
     return NoDataEntry(
         message=str(refusal.get("detail") or "") or None,
-        unresolved=code == _UNRESOLVED,
+        unresolved=code in _UNRESOLVED,
         reason=str(code) if code else None,
         unbound_qualifiers=tuple(
             UnboundQualifier(str(d["asked"]), d.get("code") == _NO_VOCABULARY)
@@ -319,15 +337,15 @@ def _no_data(part: Mapping[str, Any]) -> NoDataEntry:
             for a in nearest[:NEAREST_REAL_CAP]
         ),
         flagged=FlaggedMatch(
-            str((part.get("dataset") or {}).get("id") or ""),
+            str(dataset),
             str(sentence),
             tuple(
                 NamedEntity(str(t["text"]), _SIDES.get(str(t.get("kind"))))
                 for t in part.get("tokens") or []
-                if t.get("kind") in _ENTITY_KINDS and t.get("text")
+                if t.get("kind") in _ENTITY_KINDS and t.get("node") and t.get("text")
             ),
         )
-        if sentence
+        if sentence and dataset
         else None,
     )
 

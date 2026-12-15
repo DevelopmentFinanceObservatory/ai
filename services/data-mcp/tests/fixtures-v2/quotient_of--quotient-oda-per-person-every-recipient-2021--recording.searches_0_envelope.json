@@ -86,6 +86,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2021,
+        "kind": "exact",
         "places": 167,
         "rows": 167,
         "rows_exact": false,
@@ -110,6 +111,10 @@
         }
       ],
       "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -225,6 +230,10 @@
             "axis": "destination"
           },
           "severity": "warn"
+        },
+        {
+          "code": "sums_components",
+          "severity": "info"
         }
       ]
     },
@@ -242,6 +251,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "provenance/OECDDAC1"
+              }
+            }
+          },
           "label": "OECD DAC1",
           "node": "provenance/OECDDAC1",
           "relation": "scope"
@@ -250,6 +267,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/OECDRegionalDemography_Population"
+              }
+            }
+          },
           "label": "OECD Regional Demography Statistics Population",
           "node": "dc/base/OECDRegionalDemography_Population",
           "relation": "scope"
@@ -258,6 +283,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/EurostatData_Demographic_Balance_Crude_Rates"
+              }
+            }
+          },
           "label": "Regional Statistics by NUTS Classification",
           "node": "dc/base/EurostatData_Demographic_Balance_Crude_Rates",
           "relation": "scope"
@@ -266,6 +299,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/Denmark_Demographics"
+              }
+            }
+          },
           "label": "Denmark Demographics",
           "node": "dc/base/Denmark_Demographics",
           "relation": "scope"
@@ -274,6 +315,14 @@
           "active": false,
           "available": true,
           "axis": "source",
+          "edit": {
+            "base": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+            "set": {
+              "facets": {
+                "provenance": "dc/base/Rwanda_Census"
+              }
+            }
+          },
           "label": "Rwanda Census",
           "node": "dc/base/Rwanda_Census",
           "relation": "scope"
@@ -289,6 +338,7 @@
       ],
       "coverage": {
         "from": 2021,
+        "kind": "exact",
         "rows": 216,
         "rows_exact": true,
         "series": 216,

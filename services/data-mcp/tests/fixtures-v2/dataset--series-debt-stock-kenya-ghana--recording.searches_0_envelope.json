@@ -16,6 +16,7 @@
       ],
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 2,
         "rows": 16,
         "rows_exact": true,
@@ -118,6 +119,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
         },
         {
           "kind": "code",

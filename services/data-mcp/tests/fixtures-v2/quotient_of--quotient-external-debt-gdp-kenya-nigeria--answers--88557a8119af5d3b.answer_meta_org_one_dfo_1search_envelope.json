@@ -16,6 +16,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "rows": 132,
         "rows_exact": true,
         "series": 2,
@@ -104,6 +105,18 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
+        },
+        {
+          "kind": "place",
+          "node": "country/NGA",
+          "origin": "asked",
+          "text": "Nigeria"
         }
       ]
     }

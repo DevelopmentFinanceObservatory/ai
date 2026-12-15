@@ -135,6 +135,7 @@
       ],
       "coverage": {
         "from": 1990,
+        "kind": "exact",
         "places": 33,
         "rows": 3024,
         "rows_exact": true,
@@ -352,6 +353,7 @@
     {
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "rows": 10,
         "rows_exact": true,
         "series": 1,
@@ -436,6 +438,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
         }
       ],
       "warnings": [

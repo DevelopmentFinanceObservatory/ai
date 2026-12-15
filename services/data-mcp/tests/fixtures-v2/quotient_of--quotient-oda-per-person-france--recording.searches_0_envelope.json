@@ -5,6 +5,10 @@
   ],
   "parts": [
     {
+      "dataset": {
+        "href": "/v2/datasets/spec_f63b5cbfc992e875d6fea078da4b9109",
+        "id": "spec_f63b5cbfc992e875d6fea078da4b9109"
+      },
       "departures": [
         {
           "about": "how:financialFlowType",
@@ -108,6 +112,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "places": 1,
         "rows": 66,
         "rows_exact": true,
@@ -277,6 +282,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "rows": 66,
         "rows_exact": true,
         "series": 1,
@@ -351,6 +357,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/FRA",
+          "origin": "asked",
+          "text": "France"
         }
       ],
       "warnings": [

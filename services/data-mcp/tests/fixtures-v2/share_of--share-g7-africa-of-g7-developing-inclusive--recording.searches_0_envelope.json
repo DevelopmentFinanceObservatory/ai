@@ -6,6 +6,10 @@
   ],
   "parts": [
     {
+      "dataset": {
+        "href": "/v2/datasets/spec_f6baeca82f636fad45ffacb8b526b197",
+        "id": "spec_f6baeca82f636fad45ffacb8b526b197"
+      },
       "departures": [
         {
           "about": "how:crsTypeOfFlow",
@@ -93,6 +97,48 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "provider",
+          "node": "GroupOfSeven",
+          "origin": "asked",
+          "text": "Group of Seven"
+        },
+        {
+          "kind": "provider",
+          "node": "country/DEU",
+          "origin": "asked",
+          "text": "Germany"
+        },
+        {
+          "kind": "provider",
+          "node": "country/FRA",
+          "origin": "asked",
+          "text": "France"
+        },
+        {
+          "kind": "provider",
+          "node": "country/GBR",
+          "origin": "asked",
+          "text": "United Kingdom"
+        },
+        {
+          "kind": "provider",
+          "node": "country/ITA",
+          "origin": "asked",
+          "text": "Italy"
+        },
+        {
+          "kind": "provider",
+          "node": "country/JPN",
+          "origin": "asked",
+          "text": "Japan"
+        },
+        {
+          "kind": "provider",
+          "node": "country/USA",
+          "origin": "asked",
+          "text": "United States"
         }
       ],
       "warnings": [

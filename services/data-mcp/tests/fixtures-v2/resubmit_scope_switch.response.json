@@ -39,6 +39,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "rows": 88,
         "rows_exact": false,
         "series": 1,
@@ -93,6 +94,12 @@
           "kind": "text",
           "segment": "heading",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/IND",
+          "origin": "asked",
+          "text": "India"
         }
       ]
     }

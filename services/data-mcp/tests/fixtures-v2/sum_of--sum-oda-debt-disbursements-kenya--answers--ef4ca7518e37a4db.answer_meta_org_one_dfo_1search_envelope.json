@@ -9,6 +9,7 @@
     {
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 47,
         "rows": 374,
         "rows_exact": true,

@@ -115,6 +115,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1975,
+        "kind": "exact",
         "places": 1,
         "rows": 100,
         "rows_exact": false,
@@ -143,6 +144,10 @@
         }
       ],
       "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 2,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -244,6 +249,18 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "africa",
+          "origin": "asked",
+          "text": "Africa (DAC)"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "sums_components",
+          "severity": "info"
         }
       ]
     }

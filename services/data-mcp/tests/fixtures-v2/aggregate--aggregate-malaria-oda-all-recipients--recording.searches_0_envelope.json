@@ -46,6 +46,7 @@
       ],
       "coverage": {
         "from": 2000,
+        "kind": "breadth",
         "places": 89,
         "rows": 5548,
         "rows_exact": true,

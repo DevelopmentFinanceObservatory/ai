@@ -43,10 +43,6 @@ _VALID = [row for row in _MANIFEST["rows"] if row["status"] == "valid"]
 # itself is not compared.
 _DERIVED = "derived"
 
-# Members the digest reads that the register holds no row for, so v2 has no home to read.
-# Each is a register gap to settle in dfo-apis.
-_UNREGISTERED = frozenset({"flagged match's dataset"})
-
 # The register rows each digest entry reads, keyed by the entry's path in `DigestEntries`. The
 # longest key that prefixes a differing entry's path names its rows.
 _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
@@ -65,7 +61,7 @@ _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
     ".parts[].body.spec.spec_id": ("Spec.spec_id",),
     ".parts[].body.spec.sentence": ("ResolvedSpec.rendered_sentence",),
     ".parts[].body.spec.confidence": ("ResolvedSpec.confidence",),
-    # Served years print for an exact coverage only, which v2 states as `rows_exact`.
+    # Served years print for an exact coverage only, which v2 states as `coverage.kind`.
     ".parts[].body.spec.served": ("Coverage.kind", "Coverage.window", _DERIVED),
     ".parts[].body.spec.served_is_asked": ("BaseIdentity.requested_window", "Coverage.kind"),
     ".parts[].body.spec.has_data": ("Coverage.has_data",),
@@ -97,7 +93,7 @@ _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
     ".parts[].body.ambiguous_sources": ("NoData.ambiguous_sources",),
     ".parts[].body.checked": ("NoData.elected_count",),
     ".parts[].body.nearest": ("NoData.nearest_real",),
-    ".parts[].body.flagged": ("NoData.flagged_match", "flagged match's dataset"),
+    ".parts[].body.flagged": ("NoData.flagged_match", "Spec.spec_id"),
     ".parts[].body.flagged.entities": ("ResolvedEntity.label", "ResolvedSpec.entities"),
     ".parts[].body.code": ("Unsupported.code",),
     ".parts[].body.detail": ("Unsupported.detail",),
@@ -151,8 +147,6 @@ def _why(member: str, v1: Mapping[str, Any], v2: Mapping[str, Any]) -> str | Non
     """Why `member`'s row lets its entry differ on this pair, or None when the row is equal."""
     if member == _DERIVED:
         return "derived line"
-    if member in _UNREGISTERED:
-        return f"no register row: {member}"
     row = _BY_MEMBER.get(member)
     if row is None:
         return None

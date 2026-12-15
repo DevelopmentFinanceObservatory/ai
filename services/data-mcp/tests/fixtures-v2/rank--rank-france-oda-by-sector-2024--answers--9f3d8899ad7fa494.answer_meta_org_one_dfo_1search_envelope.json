@@ -38,6 +38,7 @@
       ],
       "coverage": {
         "from": 2024,
+        "kind": "breadth",
         "places": 147,
         "rows": 5276,
         "rows_exact": true,

@@ -120,6 +120,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "places": 1,
         "rows": 66,
         "rows_exact": false,
@@ -131,6 +132,10 @@
         "id": "spec_8f6d9c46ec3a86e490d482f406384ad9"
       },
       "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 2,
         "digest": "d536c3f6265b1284e5a849244295c0e9f725c37c3da66ce8a8164cba71d9c61b",
@@ -220,6 +225,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "splices_components",
+          "severity": "info"
         }
       ]
     }

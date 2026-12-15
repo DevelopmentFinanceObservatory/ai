@@ -5,24 +5,24 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "sequence",
+      "comparator": "id",
       "map": "",
       "member": "AmbiguousEntityGroup.candidates",
       "read_by": "ai sdk-python sdk-typescript",
       "v1_paths": "parts[].no_data.ambiguous_entities[].candidates",
       "v2_home": "parts[].candidates",
-      "v2_path": "parts[].candidates[].dataset.id"
+      "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].node"
     },
     {
       "blocked": "",
       "class": "A",
-      "comparator": "text",
+      "comparator": "value",
       "map": "",
       "member": "AmbiguousEntityGroup.text",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].no_data.ambiguous_entities[].text",
       "v2_home": "parts[].candidates (name ambiguity)",
-      "v2_path": "parts[].candidates[reason=name_ambiguous].label"
+      "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].text"
     },
     {
       "blocked": "",
@@ -190,15 +190,15 @@
       "v2_path": "parts[].candidates[].dataset.id"
     },
     {
-      "blocked": "",
+      "blocked": "derived",
       "class": "A",
-      "comparator": "value",
+      "comparator": "",
       "map": "",
       "member": "CandidateSet.truncated",
       "read_by": "ai sdk-python sdk-typescript",
       "v1_paths": "parts[].candidates.truncated",
-      "v2_home": "parts[].candidates_total",
-      "v2_path": "parts[].candidates_total"
+      "v2_home": "parts[].candidates_total beside the listed candidates: more readings exist when it exceeds them; tests/apis/v2/answer/test_expand.py::test_readings_run_in_resolver_order_up_to_the_cap holds the cases",
+      "v2_path": ""
     },
     {
       "blocked": "",
@@ -225,13 +225,13 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "map",
-      "map": "exact=true breadth=true/false/- bare=true/false/-",
+      "comparator": "value",
+      "map": "",
       "member": "Coverage.kind",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.coverage.kind",
-      "v2_home": "coverage.rows_exact (an exact count serves rows_exact true)",
-      "v2_path": "parts[].coverage.rows_exact"
+      "v2_home": "coverage.kind",
+      "v2_path": "parts[].coverage.kind"
     },
     {
       "blocked": "",
@@ -302,7 +302,7 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "text",
+      "comparator": "value",
       "map": "",
       "member": "Departure.asked",
       "read_by": "ai sdk-python sdk-typescript website",
@@ -445,8 +445,8 @@
     {
       "blocked": "",
       "class": "G",
-      "comparator": "value",
-      "map": "",
+      "comparator": "map",
+      "map": "true=group_total_differs false=-",
       "member": "EntityGroup.sum_differs",
       "read_by": "ai",
       "v1_paths": "parts[].entry.entity_groups{}.sum_differs",
@@ -674,26 +674,26 @@
       "v2_path": ""
     },
     {
-      "blocked": "",
+      "blocked": "step 4 route 6",
       "class": "A",
-      "comparator": "value",
+      "comparator": "",
       "map": "",
       "member": "MeasureAxisValue.axis",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.measure_axis_values[].axis",
-      "v2_home": "tokens (slot)",
-      "v2_path": "parts[].tokens[kind=slot].about"
+      "v2_home": "route 6 GET /v2/datasets/{id}: definition.shape",
+      "v2_path": ""
     },
     {
-      "blocked": "",
+      "blocked": "step 4 route 6",
       "class": "A",
-      "comparator": "id",
+      "comparator": "",
       "map": "",
       "member": "MeasureAxisValue.value",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.measure_axis_values[].value",
-      "v2_home": "tokens (slot).node",
-      "v2_path": "parts[].tokens[kind=slot].node"
+      "v2_home": "route 6 GET /v2/datasets/{id}: definition.shape",
+      "v2_path": ""
     },
     {
       "blocked": "",
@@ -720,13 +720,13 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "sequence",
+      "comparator": "id",
       "map": "",
       "member": "NoData.ambiguous_entities",
       "read_by": "ai website",
-      "v1_paths": "parts[].no_data.ambiguous_entities",
+      "v1_paths": "parts[].no_data.ambiguous_entities[].candidates",
       "v2_home": "parts[].candidates",
-      "v2_path": "parts[].candidates[].dataset.id"
+      "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].node"
     },
     {
       "blocked": "",
@@ -742,8 +742,8 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "value",
-      "map": "",
+      "comparator": "map",
+      "map": "unresolved=source_not_resolved/source_ambiguous/source_code_not_held/source_code_ambiguous/source_code_shares_variable/entity_not_resolved/entity_ambiguous/entity_set_too_large/entity_role_not_admitted/variable_not_resolved/role_not_resolved/unit_not_resolved/timed_out absent=rate_coverage_gap/no_matching_slice/binding_mismatch/denominator_not_available/no_observations/facet_not_available/role_incompatible/role_signature_incompatible/qualifier_not_bound",
       "member": "NoData.category",
       "read_by": "ai",
       "v1_paths": "parts[].no_data.category",
@@ -812,7 +812,7 @@
       "map": "",
       "member": "NoData.options",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "parts[].no_data.options",
+      "v1_paths": "parts[].no_data.options[].label",
       "v2_home": "parts[].refusal.alternatives (relation=edit; a re-ask is `ask`)",
       "v2_path": "parts[].refusal.alternatives[relation=edit].label"
     },
@@ -836,7 +836,7 @@
       "read_by": "ai website",
       "v1_paths": "parts[].no_data.unbound_qualifiers",
       "v2_home": "parts[].departures (asked, not served)",
-      "v2_path": "parts[].departures[code=measure_not_applied].asked"
+      "v2_path": "parts[].departures[code=measure_not_applied].asked | parts[].departures[code=measure_not_recognised].asked"
     },
     {
       "blocked": "",
@@ -861,15 +861,15 @@
       "v2_path": "parts[].refusal.alternatives[relation=edit].ask"
     },
     {
-      "blocked": "",
+      "blocked": "derived",
       "class": "A",
-      "comparator": "id",
+      "comparator": "",
       "map": "",
       "member": "NoDataOption.entity_choice",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].no_data.options[].entity_choice",
-      "v2_home": "refusal.alternatives[].node",
-      "v2_path": "parts[].refusal.alternatives[relation=edit].node"
+      "v2_home": "refusal.alternatives[relation=edit].ask.parts[].entities[].node: the option names the node the index chose; tests/apis/v2/answer/test_projection.py::test_an_ambiguous_name_offers_each_reading_as_a_new_question holds the cases",
+      "v2_path": ""
     },
     {
       "blocked": "",
@@ -885,13 +885,13 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "text",
+      "comparator": "value",
       "map": "",
       "member": "NoDataOption.mentions",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].no_data.options[].mentions",
       "v2_home": "refusal.alternatives[].label",
-      "v2_path": "parts[].refusal.alternatives[relation=edit].label"
+      "v2_path": "parts[].refusal.alternatives[relation=edit].ask.parts[].entities[].text"
     },
     {
       "blocked": "",
@@ -929,11 +929,11 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "value",
+      "comparator": "id",
       "map": "",
       "member": "OpenAxisValueCount.value",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "parts[].spec.resolved.open_axis_facts[].values[].value",
+      "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].values[].value",
       "v2_home": "parts[].open_axes[].values[].value",
       "v2_path": "parts[].open_axes[].values[].value"
     },
@@ -944,7 +944,7 @@
       "map": "",
       "member": "OpenConstraintAxisFact.property",
       "read_by": "ai website",
-      "v1_paths": "parts[].spec.resolved.open_axis_facts[].property",
+      "v1_paths": "parts[].spec.resolved.open_axis_facts[varies=true].property",
       "v2_home": "parts[].open_axes[].axis",
       "v2_path": "parts[].open_axes[].axis"
     },
@@ -984,13 +984,13 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "text",
+      "comparator": "value",
       "map": "",
       "member": "ParsedEntity.text",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].entry.form.entities[].text",
       "v2_home": "tokens[].text",
-      "v2_path": "parts[].tokens[].text"
+      "v2_path": "parts[].tokens[].text | parts[].refusal.alternatives[].ask.parts[].entities[].text"
     },
     {
       "blocked": "",
@@ -1215,11 +1215,11 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "sequence",
+      "comparator": "id",
       "map": "",
       "member": "Part.sources",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "parts[].sources",
+      "v1_paths": "parts[].sources[].key",
       "v2_home": "parts[].alternatives[relation=scope, axis=source]",
       "v2_path": "parts[].alternatives[relation=scope,axis=source].node"
     },
@@ -1303,13 +1303,13 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "id",
-      "map": "",
+      "comparator": "map",
+      "map": "default=source/- equivalent=source same_series=source",
       "member": "PartSource.kind",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].sources[].kind",
       "v2_home": "parts[].alternatives[relation=scope, axis=source] (the default row is the `edit` of the part's source departure, an equivalent that differs in measure has `about`)",
-      "v2_path": "parts[].alternatives[relation=scope,axis=source].node"
+      "v2_path": "parts[].alternatives[relation=scope,axis=source].axis"
     },
     {
       "blocked": "",
@@ -1390,14 +1390,14 @@
     },
     {
       "blocked": "",
-      "class": "A",
-      "comparator": "text",
+      "class": "R",
+      "comparator": "",
       "map": "",
       "member": "ProvenanceRef.source",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.trace.resolved_sources[].source",
-      "v2_home": "tokens (source).text",
-      "v2_path": "parts[].tokens[kind=source].text"
+      "v2_home": "route 14 GET /v2/graph/node/detail of the source token's node: the publisher is its source arc",
+      "v2_path": ""
     },
     {
       "blocked": "",
@@ -1599,30 +1599,30 @@
     },
     {
       "blocked": "",
-      "class": "A",
-      "comparator": "text",
+      "class": "R",
+      "comparator": "",
       "map": "",
       "member": "ResolvedFacet.source",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.facets{}.source",
-      "v2_home": "tokens (source).text",
-      "v2_path": "parts[].tokens[kind=source].text"
+      "v2_home": "route 14 GET /v2/graph/node/detail of the source token's node: the publisher is its source arc",
+      "v2_path": ""
+    },
+    {
+      "blocked": "",
+      "class": "A",
+      "comparator": "map",
+      "map": "bound=- unbound=measure_not_applied no_vocabulary=measure_not_recognised",
+      "member": "ResolvedQualifier.disposition",
+      "read_by": "ai website",
+      "v1_paths": "parts[].no_data.unbound_qualifiers[].disposition",
+      "v2_home": "departures[].code",
+      "v2_path": "parts[].departures[code=measure_not_applied].code | parts[].departures[code=measure_not_recognised].code"
     },
     {
       "blocked": "",
       "class": "A",
       "comparator": "value",
-      "map": "",
-      "member": "ResolvedQualifier.disposition",
-      "read_by": "ai website",
-      "v1_paths": "parts[].no_data.unbound_qualifiers[].disposition",
-      "v2_home": "departures[].code",
-      "v2_path": "parts[].departures[].code"
-    },
-    {
-      "blocked": "",
-      "class": "A",
-      "comparator": "text",
       "map": "",
       "member": "ResolvedQualifier.text",
       "read_by": "ai sdk-python sdk-typescript website",
@@ -1637,20 +1637,20 @@
       "map": "",
       "member": "ResolvedSpec.alternative_measures",
       "read_by": "ai website",
-      "v1_paths": "parts[].spec.resolved.alternative_measures",
+      "v1_paths": "parts[].spec.resolved.alternative_measures[].definition",
       "v2_home": "parts[].alternatives[relation=measure]",
-      "v2_path": "parts[].alternatives[relation=measure].label"
+      "v2_path": "parts[].alternatives[relation=measure].dataset.id"
     },
     {
       "blocked": "",
       "class": "A",
-      "comparator": "text",
+      "comparator": "value",
       "map": "",
       "member": "ResolvedSpec.concept_label",
       "read_by": "ai",
       "v1_paths": "parts[].spec.resolved.concept_label",
       "v2_home": "parts[].tokens (kind measure).text",
-      "v2_path": "parts[].tokens[kind=measure].text"
+      "v2_path": "parts[].question | parts[].tokens[].text"
     },
     {
       "blocked": "derived",
@@ -1692,7 +1692,7 @@
       "map": "",
       "member": "ResolvedSpec.entity_groups",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "parts[].spec.resolved.entity_groups",
+      "v1_paths": "parts[].spec.resolved.entity_groups{}.total parts[].spec.resolved.entity_groups{}.ref",
       "v2_home": "parts[].tokens (group token); members by route 6 GET /v2/datasets/{id}: definition",
       "v2_path": "parts[].tokens[].node"
     },
@@ -1719,26 +1719,26 @@
       "v2_path": "parts[].tokens[].node"
     },
     {
-      "blocked": "",
+      "blocked": "step 4 route 6",
       "class": "A",
-      "comparator": "value",
+      "comparator": "",
       "map": "",
       "member": "ResolvedSpec.inapplicable_slots",
       "read_by": "ai",
       "v1_paths": "parts[].spec.resolved.inapplicable_slots",
-      "v2_home": "parts[].open_axes (only axes that apply to the measure are listed)",
-      "v2_path": "parts[].open_axes[].axis"
+      "v2_home": "route 6 GET /v2/datasets/{id}: definition.shape.slots (the answer lists only the axes that apply)",
+      "v2_path": ""
     },
     {
-      "blocked": "",
+      "blocked": "step 4 route 6",
       "class": "A",
-      "comparator": "id",
+      "comparator": "",
       "map": "",
       "member": "ResolvedSpec.measure_label",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.measure_label",
-      "v2_home": "parts[].tokens (kind measure).text",
-      "v2_path": "parts[].tokens[kind=measure].node"
+      "v2_home": "route 6 GET /v2/datasets/{id}: definition.shape",
+      "v2_path": ""
     },
     {
       "blocked": "",
@@ -1782,7 +1782,7 @@
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.sentence_plan",
       "v2_home": "parts[].tokens",
-      "v2_path": "parts[].tokens[].text"
+      "v2_path": "parts[].tokens[segment!=].text"
     },
     {
       "blocked": "",
@@ -1886,8 +1886,8 @@
     {
       "blocked": "",
       "class": "g",
-      "comparator": "value",
-      "map": "",
+      "comparator": "map",
+      "map": "true=splices_components false=-",
       "member": "ResolvedStatVars.splices_components",
       "read_by": "ai",
       "v1_paths": "parts[].spec.resolved.stat_vars.splices_components",
@@ -1897,8 +1897,8 @@
     {
       "blocked": "",
       "class": "g",
-      "comparator": "value",
-      "map": "",
+      "comparator": "map",
+      "map": "true=sums_components false=-",
       "member": "ResolvedStatVars.sums_components",
       "read_by": "ai",
       "v1_paths": "parts[].spec.resolved.stat_vars.sums_components",
@@ -1974,13 +1974,13 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "text",
+      "comparator": "value",
       "map": "",
       "member": "ScopeChoice.options",
       "read_by": "ai sdk-python sdk-typescript",
-      "v1_paths": "parts[].spec.resolved.scope_choices.choices[].options",
+      "v1_paths": "parts[].spec.resolved.scope_choices.choices[].options[].label",
       "v2_home": "parts[].alternatives[relation=scope]",
-      "v2_path": "parts[].alternatives[relation=scope].label"
+      "v2_path": "parts[].alternatives[relation=scope,axis!=source].label"
     },
     {
       "blocked": "",
@@ -2038,15 +2038,15 @@
       "v2_path": "parts[].tokens[].kind"
     },
     {
-      "blocked": "",
+      "blocked": "derived",
       "class": "A",
-      "comparator": "id",
+      "comparator": "",
       "map": "",
       "member": "SentenceToken.entity_choice",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "sentence_plan[].entity_choice",
-      "v2_home": "parts[].candidates",
-      "v2_path": "parts[].candidates[].dataset.id"
+      "v2_home": "refusal.alternatives[relation=edit].ask.parts[].entities[].node: the option names the node the index chose; tests/apis/v2/answer/test_projection.py::test_an_ambiguous_name_offers_each_reading_as_a_new_question holds the cases",
+      "v2_path": ""
     },
     {
       "blocked": "",
@@ -2088,9 +2088,9 @@
       "map": "",
       "member": "SentenceToken.segment",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "sentence_plan[].segment",
+      "v1_paths": "sentence_plan[text!=,segment=heading].segment sentence_plan[text!=,segment=byline].segment",
       "v2_home": "parts[].tokens[].segment",
-      "v2_path": "parts[].tokens[].segment"
+      "v2_path": "parts[].tokens[segment!=].segment"
     },
     {
       "blocked": "",
@@ -2099,9 +2099,9 @@
       "map": "",
       "member": "SentenceToken.text",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "sentence_plan[].text",
+      "v1_paths": "sentence_plan[segment=heading].text sentence_plan[segment=byline].text",
       "v2_home": "tokens[].text",
-      "v2_path": "parts[].tokens[].text"
+      "v2_path": "parts[].tokens[segment=heading].text | parts[].tokens[segment=byline].text"
     },
     {
       "blocked": "",
@@ -2402,14 +2402,14 @@
     },
     {
       "blocked": "",
-      "class": "A",
-      "comparator": "text",
+      "class": "R",
+      "comparator": "",
       "map": "",
       "member": "SourceRef.label",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].spec.resolved.facets{}.source.label",
-      "v2_home": "tokens (source).text",
-      "v2_path": "parts[].tokens[kind=source].text"
+      "v2_home": "route 14 GET /v2/graph/node/detail of the source token's node: the publisher is its source arc",
+      "v2_path": ""
     },
     {
       "blocked": "step 4 route 6",
@@ -2451,8 +2451,8 @@
       "map": "",
       "member": "Spec.spec_id",
       "read_by": "ai sdk-python sdk-typescript website",
-      "v1_paths": "parts[].spec.spec_id",
-      "v2_home": "parts[].dataset.id",
+      "v1_paths": "parts[].spec.spec_id parts[].no_data.flagged_match.spec_id",
+      "v2_home": "parts[].dataset.id (a no_data part names the reading it elected)",
       "v2_path": "parts[].dataset.id"
     },
     {
@@ -2546,8 +2546,8 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "value",
-      "map": "",
+      "comparator": "map",
+      "map": "unresolved=source_not_resolved/source_ambiguous/source_code_not_held/source_code_ambiguous/source_code_shares_variable/entity_not_resolved/entity_ambiguous/entity_set_too_large/entity_role_not_admitted/variable_not_resolved/role_not_resolved/unit_not_resolved/timed_out absent=rate_coverage_gap/no_matching_slice/binding_mismatch/denominator_not_available/no_observations/facet_not_available/role_incompatible/role_signature_incompatible/qualifier_not_bound",
       "member": "Unresolved.ask",
       "read_by": "ai",
       "v1_paths": "parts[].no_data.category",
@@ -2634,13 +2634,13 @@
     {
       "blocked": "",
       "class": "A",
-      "comparator": "value",
+      "comparator": "id",
       "map": "",
       "member": "Warning.spec_id",
       "read_by": "ai sdk-python sdk-typescript website",
       "v1_paths": "parts[].warnings[].spec_id",
       "v2_home": "parts[].candidates[].warnings (a warning about one candidate sits on it)",
-      "v2_path": "parts[].candidates[].warnings[].code"
+      "v2_path": "parts[].dataset.id | parts[].candidates[].dataset.id"
     }
   ]
 }

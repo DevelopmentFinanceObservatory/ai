@@ -1,25 +1,26 @@
-"""Judge one consumer-equality register row on one pair of a v1 envelope and its v2 answer.
+"""Judge whether a v1 search answer and its v2 projection show a consumer the same entries.
 
-A mirror of dfo-apis's `scripts/consumer_equality.py` (`walk`, `outcome`, `v1_holds`), which
-the fixture generator runs to count each row in `tests/fixtures-v2/manifest.json`. The rows
-come from `tests/fixtures-v2/equality.json`. A row path is dotted segments: `[]` walks a list,
-`{}` a map's values, `[k=v,...]` keeps the items whose members equal those values, and
-`[k!=v]` the items whose member is not `v` (absent reads as empty). `a | b` in `v2_path`
-reads both. Comparators:
+A mirror of dfo-apis's `scripts/consumer_equality.py`, which the fixture generator runs to
+count each row in `tests/fixtures-v2/manifest.json`. The rows come from
+`tests/fixtures-v2/equality.json`. `outcome` applies one row to one pair of a v1 envelope and
+a v2 answer. `offered_sets` compares, per part, the things five surfaces offer, keyed by kind
+and id; `ai_digest_keys` and `digest_keys` below read the `ai_digest` surface.
 
-- `id`: every id the v1 side names is among the v2 ids; a label or text leaf names the id
-  of its object. A label beside an equal id that v2 words otherwise is `text_differs`.
-- `value`: every v1 value is among the v2 values; a false flag equals an absent member.
-- `sequence`: the ids or values in order, or the v2 list is the v1 list cut at the
-  contract's cap for the relation.
-- `text`: the same strings, as a set or joined.
-- `map`: each v1 value has a key in the row's map and one of its v2 values is at the path,
-  or nothing is for `-`.
+A consumer's mirror implements:
 
-`ai_digest_keys` mirrors `offered_sets(v1, v2)["ai_digest"]` there: per part, the things the
-digest offers, keyed by kind and id or code. `digest_keys` reads the same kinds from the
-digest's own entries (`data_mcp.search.digest.DigestEntries`), for the kinds those entries
-hold.
+- the path walker: `[]` and `{}` walk a list or a map, `[k=v,...]` keeps the items whose
+  members equal those values, `[k!=v]` keeps the items whose member is not `v` (an absent
+  member reads as empty, so `[k!=]` keeps the items that have `k`), and `a | b` reads both;
+- `id`: an object's id is its first string member among `_ID_KEYS` (`ref`, `node`, `id`,
+  `spec_id`, `dcid`, `key`, `measured_property`), followed into a nested object; a label
+  or text leaf stands for its object's id, or its `entity_refs`;
+- `value` as a subset: every v1 value is among the v2 values, and a false flag equals an
+  absent member;
+- `map`: each v1 value needs a key in the row's `map` and one of that key's v2 values at
+  the v2 path, `-` meaning nothing there;
+- `sequence` exact up to the contract's caps, and `text` exact or equal when joined;
+- rows whose `blocked` is `step 4 route 6`, `v1 route` or `derived` are counted, never
+  compared; a `derived` row names the test that holds its cases.
 """
 
 from __future__ import annotations
@@ -31,16 +32,19 @@ from typing import Any, Literal
 
 from data_mcp.search.digest import CandidatesEntry, DefiniteEntry, DigestEntries, NoDataEntry
 
+ROUTE_7 = "route 7"
+"""The `v2_path` of a row compared against route 7's option pages."""
+
 Outcome = Literal["equal", "different", "not_evidenced"]
 
-ROUTE_7 = "route 7"
-"""The `v2_path` of a row compared against route 7's option pages, which only dfo-apis runs."""
-
 CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6, "candidates": 10}
+"""The contract's caps: alternatives per relation (scope per axis) and candidates per part."""
 
-_ID_KEYS = ("ref", "node", "id", "spec_id", "dcid", "measured_property")
+_ID_KEYS = ("ref", "node", "id", "spec_id", "dcid", "key", "measured_property")
 _SEGMENT = re.compile(r"^(?P<name>[A-Za-z_]*)(?:(?P<all>\[\]|\{\})|\[(?P<where>[^\]]+)\])?$")
-_EMPTY: tuple[Any, ...] = (None, "", [], {})
+
+
+# ---------------------------------------------------------------- reading paths
 
 
 def _parse(segment: str) -> tuple[str, str | None, dict[str, str]]:
@@ -52,6 +56,8 @@ def _parse(segment: str) -> tuple[str, str | None, dict[str, str]]:
 
 
 def _keeps(item: Any, where: Mapping[str, str]) -> bool:
+    """Whether `item` holds every `k=v` of `where`; a key ending `!` (`k!=v`) keeps the items
+    whose member is not `v`, an absent member reading as empty."""
     if not isinstance(item, Mapping):
         return False
     for key, value in where.items():
@@ -65,8 +71,10 @@ def _keeps(item: Any, where: Mapping[str, str]) -> bool:
 
 
 def walk(value: Any, path: str) -> Iterator[tuple[Any, str, Any]]:
-    """Every leaf `path` reaches under `value`, as (parent object, key, value)."""
-    yield from _walk(value, path.split(".") if path else [], None, "")
+    """Every leaf `path` reaches under `value`, as (parent object, key, value). A leaf that
+    is a list yields once, as the list."""
+    segments = path.split(".") if path else []
+    yield from _walk(value, segments, None, "")
 
 
 def _walk(value: Any, segments: Sequence[str], parent: Any, key: str) -> Iterator[Any]:
@@ -81,20 +89,26 @@ def _walk(value: Any, segments: Sequence[str], parent: Any, key: str) -> Iterato
     if many is None:
         yield from _walk(child, rest, value, name)
         return
-    if many == "{}" and isinstance(child, Mapping):
-        items: Any = list(child.values())
-    elif isinstance(child, list | tuple):
-        items = child
-    else:
+    items = child.values() if many == "{}" and isinstance(child, Mapping) else child
+    if not isinstance(items, list | tuple) and not (many == "{}" and isinstance(child, Mapping)):
         return
-    for item in items:
+    for item in items or ():
         if not where or _keeps(item, where):
             yield from _walk(item, rest, value, name)
 
 
 def envelope_paths(row: Mapping[str, str]) -> list[str]:
-    """The row's v1 paths that read the envelope; a stream event's path reads none."""
+    """The row's v1 paths that read the envelope; a stream event's path (`event:...`) reads
+    no envelope."""
     return [p for p in row["v1_paths"].split() if all(_SEGMENT.match(s) for s in p.split("."))]
+
+
+def _split_parts(path: str) -> str | None:
+    """`path` under one part, or None when it does not start at `parts[]`."""
+    return path.removeprefix("parts[].") if path.startswith("parts[].") else None
+
+
+# ---------------------------------------------------------------- comparing
 
 
 def _canon(value: Any) -> str:
@@ -114,6 +128,8 @@ def _id_of(value: Any) -> str | None:
 
 
 def _v1_ids(leaves: Sequence[tuple[Any, str, Any]]) -> tuple[list[str], list[str]]:
+    """The ids the v1 leaves name, and their labels: a label or text leaf names the id of its
+    object (`ref`, `entity_refs`), any other leaf its own id."""
     ids: list[str] = []
     labels: list[str] = []
     for parent, key, value in leaves:
@@ -141,8 +157,11 @@ def _text_of(value: Any) -> str | None:
 def _flat(leaves: Sequence[tuple[Any, str, Any]]) -> list[Any]:
     out: list[Any] = []
     for _, _, value in leaves:
-        listed = isinstance(value, list) and value and not isinstance(value[0], int)
-        out += value if listed else [value]
+        out += (
+            value
+            if isinstance(value, list) and value and not isinstance(value[0], int)
+            else [value]
+        )
     return out
 
 
@@ -154,7 +173,8 @@ def _cap(v2_path: str) -> int | None:
 
 
 def parse_map(text: str) -> dict[str, frozenset[str]]:
-    """A row's `map` column: each v1 value and the v2 values it may become."""
+    """A row's `map` column: each v1 value and the v2 values it may become, `-` for no value
+    at the v2 path. `a=x/y b=-` reads as {"a": {"x", "y"}, "b": {"-"}}."""
     out: dict[str, frozenset[str]] = {}
     for pair in text.split():
         key, _, values = pair.partition("=")
@@ -171,6 +191,8 @@ def _map_key(value: Any) -> str:
 
 
 def _mapped(table: Mapping[str, frozenset[str]], v1_values: Sequence[Any], v2: set[str]) -> bool:
+    """Whether every v1 value has a key and one of its v2 values (or, for `-`, nothing) is at
+    the v2 path."""
     for value in v1_values:
         allowed = table.get(_map_key(value))
         if allowed is None or not (allowed & v2 or ("-" in allowed and not v2)):
@@ -184,47 +206,57 @@ def _compare(  # noqa: PLR0911 - one return per comparator outcome, as the sourc
     v2_paths: Sequence[str],
     v1: Any,
     v2: Any,
-    table: Mapping[str, frozenset[str]] | None,
+    table: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[Outcome, bool]:
+    """The outcome of one row within one scope (a part or the whole answer), and whether the
+    labels beside equal ids differ. `table` is the row's map, for the `map` comparator."""
     v1_leaves = [leaf for p in v1_paths for leaf in walk(v1, p)]
     v2_leaves = [leaf for p in v2_paths for leaf in walk(v2, p)]
-    v1_values = [v for v in _flat(v1_leaves) if v not in _EMPTY]
-    v2_values = [v for v in _flat(v2_leaves) if v not in _EMPTY]
+    v1_values = [v for v in _flat(v1_leaves) if v not in (None, "", [], {})]
+    v2_values = [v for v in _flat(v2_leaves) if v not in (None, "", [], {})]
     if comparator == "map":
         if not v1_values:
             return "not_evidenced", False
         mapped = _mapped(table or {}, v1_values, {_map_key(v) for v in v2_values})
         return ("equal" if mapped else "different"), False
     if comparator == "value" and not v2_values and all(v is False for v in v1_values):
+        # A false flag and an absent member say the same: the contract omits no-value members.
         v1_values = []
     if not v1_values:
+        # The v1 side shows nothing here, so there is no entry to compare.
         return "not_evidenced", False
     if not v2_values:
         return "different", False
     if comparator in ("value", "text") and any(isinstance(v, Mapping) for v in v1_values):
+        # The v1 member is a whole object, whose own members have rows of their own: the row
+        # says only that its home is filled.
         if comparator == "value" or not all(_text_of(v) for v in v1_values):
             return "equal", False
         v1_values = [_text_of(v) for v in v1_values]
         v2_values = [_text_of(v) if isinstance(v, Mapping) else v for v in v2_values]
     if comparator == "id":
         ids, labels = _v1_ids(v1_leaves)
-        if not ids:
-            return "different", False
         v2_ids = {_id_of(v) or _canon(v) for v in v2_values}
+        if not ids:
+            # The v1 side holds a label with no id beside it, or only v2 holds the member.
+            return "different", False
+        equal = set(ids) <= v2_ids
         texts = {
             _canon(leaf[2])
             for p in v2_paths
-            for suffix in (".text", ".label")
-            for leaf in walk(v2, re.sub(r"\.(node|id)$", suffix, p))
+            for leaf in walk(v2, re.sub(r"\.(node|id)$", ".text", p))
+        } | {
+            _canon(leaf[2])
+            for p in v2_paths
+            for leaf in walk(v2, re.sub(r"\.(node|id)$", ".label", p))
         }
-        equal = set(ids) <= v2_ids
         return ("equal" if equal else "different"), bool(labels) and not set(labels) <= texts
     if comparator == "sequence":
         left = [_id_of(v) or _canon(v) for v in v1_values]
         right = [_id_of(v) or _canon(v) for v in v2_values]
+        cap = _cap(" ".join(v2_paths))
         if right == left:
             return "equal", False
-        cap = _cap(" ".join(v2_paths))
         cut = cap is not None and len(left) > cap and right == left[:cap]
         return ("equal" if cut else "different"), False
     left_set = sorted(_canon(v) for v in v1_values)
@@ -232,31 +264,29 @@ def _compare(  # noqa: PLR0911 - one return per comparator outcome, as the sourc
     if comparator == "text":
         joined = "".join(map(_canon, v1_values)) == "".join(map(_canon, v2_values))
         return ("equal" if left_set == right_set or joined else "different"), False
+    # A value v2 adds beside the v1 values is a v2-only entry, not a difference.
     return ("equal" if set(left_set) <= set(right_set) else "different"), False
-
-
-def _in_parts(path: str) -> str | None:
-    return path.removeprefix("parts[].") if path.startswith("parts[].") else None
 
 
 def outcome(
     row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> tuple[Outcome, bool]:
-    """Row `row` on the pair: its outcome, and whether a label beside an equal id differs.
-    Parts compare index by index when every path starts at `parts[]` and both sides hold as
-    many parts; the pair is different when any part is."""
+    """Row `row` on the pair (v1 envelope, v2 answer): its outcome, and whether a label
+    beside an equal id differs. Parts are compared index by index when both paths start at
+    `parts[]` and both sides have as many parts; the pair is different when any part is."""
     v1_paths = envelope_paths(row)
     v2_paths = [p.strip() for p in row["v2_path"].split("|")]
     comparator = row["comparator"]
     table = parse_map(row.get("map") or "") if comparator == "map" else None
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
-    left = [_in_parts(p) for p in v1_paths]
-    right = [_in_parts(p) for p in v2_paths]
-    left_in = [p for p in left if p is not None]
-    right_in = [p for p in right if p is not None]
-    if len(left_in) == len(left) and len(right_in) == len(right) and len(v1_parts) == len(v2_parts):
+    in_parts = [_split_parts(p) for p in v1_paths], [_split_parts(p) for p in v2_paths]
+    if (
+        all(p is not None for p in in_parts[0])
+        and all(p is not None for p in in_parts[1])
+        and len(v1_parts) == len(v2_parts)
+    ):
         results = [
-            _compare(comparator, left_in, right_in, a, b, table)
+            _compare(comparator, in_parts[0], in_parts[1], a, b, table)  # ty: ignore[invalid-argument-type] - the `is not None` checks above narrow both lists
             for a, b in zip(v1_parts, v2_parts, strict=True)
         ]
     else:
@@ -271,13 +301,16 @@ def outcome(
 def v1_holds(row: Mapping[str, str], v1: Mapping[str, Any]) -> bool:
     """Whether the v1 envelope holds a value at any of the row's paths."""
     return any(
-        value not in _EMPTY for path in envelope_paths(row) for _, _, value in walk(v1, path)
+        value not in (None, "", [], {})
+        for path in envelope_paths(row)
+        for _, _, value in walk(v1, path)
     )
 
 
 # ---------------------------------------------------------------- offered sets
 
-Key = tuple[str, str]
+Key = tuple[str, str | None]
+SURFACES = ("measure_menu", "also_available", "no_data_callout", "why_panel", "ai_digest")
 
 
 def _spec_id(spec: Any) -> str | None:
@@ -287,24 +320,60 @@ def _spec_id(spec: Any) -> str | None:
     return spec.get("spec_id") or spec.get("id") or definition.get("spec_id")
 
 
-def _v1_digest(part: Mapping[str, Any]) -> list[Key]:
-    res = ((part.get("spec") or {}).get("resolved")) or {}
+def _spec(part: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The Spec a part states: its own, else the reading its no_data refusal elected."""
+    return part.get("spec") or (part.get("no_data") or {}).get("flagged_match") or {}
+
+
+def _resolved(part: Mapping[str, Any]) -> Mapping[str, Any]:
+    return _spec(part).get("resolved") or {}
+
+
+def _slot_key(slot: Mapping[str, Any]) -> str:
+    """The slot's binding ref, `axis:property`."""
+    key = slot.get("key") or {}
+    return f"{key.get('axis')}:{_id_of(key.get('property')) or ''}"
+
+
+def _slot_node(binding: Mapping[str, Any]) -> str | None:
+    """The node a slot binding names: its one value's node, else its set's group."""
+    value = (binding.get("value") or {}).get("ref")
+    return _id_of(value) if value else _id_of(binding.get("set_ref"))
+
+
+def _v1_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
+    res = _resolved(part)
     nd = part.get("no_data") or {}
+    unsupported = part.get("unsupported") or {}
     measure = [("measure", _spec_id(m)) for m in res.get("alternative_measures") or []][:3]
     related = [("related", _spec_id(m)) for m in res.get("related_measures") or []][:5]
-    unsupported = part.get("unsupported") or {}
-    callout: list[Key] = []
-    if code := nd.get("reason") or nd.get("category") or unsupported.get("code"):
-        callout.append(("refusal", code))
-    callout += [("nearest", _spec_id(n)) for n in nd.get("nearest_real") or []][:3]
+    readings = [("nearest", _spec_id(n)) for n in nd.get("nearest_real") or []][:3]
     if alternate := nd.get("alternate_match"):
-        callout.append(("alternate", _spec_id(alternate)))
-    assumptions = {("assumption", a.get("kind")) for a in part.get("assumptions") or []}
-    departures = {("departure", d.get("code")) for d in part.get("departures") or []}
+        readings.append(("alternate", _spec_id(alternate)))
+    code = nd.get("reason") or nd.get("category") or unsupported.get("code")
+    callout: list[Key] = [("refusal", code), *readings] if code else readings
+    plan = res.get("sentence_plan") or []
+    nodes = {ref for tok in plan for ref in tok.get("entity_refs") or []}
+    nodes |= {e["ref"] for e in res.get("entities") or [] if e.get("ref")}
+    nodes |= {g["ref"] for g in (res.get("entity_groups") or {}).values() if (g or {}).get("ref")}
+    nodes |= {f["ref"] for f in (res.get("facets") or {}).values() if f.get("ref")}
+    nodes |= {n for n in [_id_of((res.get("shape") or {}).get("measured_property"))] if n}
+    # A slot is a node of the panel where the sentence names it; the others are the
+    # measure's own partition, which the definition holds.
+    named = {tok.get("binding_ref") for tok in plan if tok.get("text")}
+    nodes |= {
+        n
+        for s in res.get("slots") or []
+        if _slot_key(s) in named and (n := _slot_node(s.get("binding") or {}))
+    }
+    assumptions = [("assumption", a.get("kind")) for a in part.get("assumptions") or []]
+    departures = [("departure", d.get("code")) for d in part.get("departures") or []]
+    sources = [("source", s.get("key")) for s in part.get("sources") or [] if s.get("key")]
+    why = sorted({("node", n) for n in nodes} | set(assumptions) | set(departures) | set(sources))
     candidates = [
         ("candidate", _spec_id(s)) for s in (part.get("candidates") or {}).get("specs") or []
     ]
-    datasets = [("dataset", _spec_id(part.get("spec")))] if part.get("spec") else []
+    datasets = [("dataset", _spec_id(_spec(part)))] if _spec(part) else []
     actives = [
         ("scope", f"{c.get('axis')}:{o.get('label')}")
         for c in (res.get("scope_choices") or {}).get("choices") or []
@@ -312,13 +381,29 @@ def _v1_digest(part: Mapping[str, Any]) -> list[Key]:
         if o.get("option_id") == c.get("active")
     ]
     warnings = [("warning", w.get("code")) for w in part.get("warnings") or []]
-    # The first callout entry is the refusal, which the digest does not offer.
-    keys = {*datasets, *candidates, *measure, *related, *callout[1:], *actives, *warnings}
-    return sorted(keys | departures | assumptions)
+    stat_vars = res.get("stat_vars") or {}
+    warnings += [
+        ("warning", code)
+        for code in ("sums_components", "splices_components")
+        if stat_vars.get(code)
+    ]
+    digest = sorted(
+        {*datasets, *candidates, *measure, *related, *readings, *actives, *warnings}
+        | set(departures)
+        | set(assumptions)
+    )
+    return {
+        "measure_menu": measure,
+        "also_available": related,
+        "no_data_callout": callout,
+        "why_panel": why,
+        "ai_digest": digest,
+    }
 
 
-def _v2_digest(part: Mapping[str, Any]) -> list[Key]:
+def _v2_part(part: Mapping[str, Any]) -> dict[str, list[Key]]:
     alternatives = part.get("alternatives") or []
+    refusal = part.get("refusal") or {}
 
     def ids(relation: str) -> list[Key]:
         return [
@@ -327,11 +412,18 @@ def _v2_digest(part: Mapping[str, Any]) -> list[Key]:
             if a.get("relation") == relation
         ]
 
-    refusal = part.get("refusal") or {}
-    callout: list[Key] = [("refusal", refusal["code"])] if refusal.get("code") else []
-    callout += ids("nearest") + ids("alternate")
-    assumptions = {("assumption", a.get("code")) for a in part.get("assumptions") or []}
-    departures = {("departure", d.get("code")) for d in part.get("departures") or []}
+    readings = ids("nearest") + ids("alternate")
+    code = refusal.get("code")
+    callout: list[Key] = [("refusal", code), *readings] if code else readings
+    nodes = {t["node"] for t in part.get("tokens") or [] if t.get("node")}
+    assumptions = [("assumption", a.get("code")) for a in part.get("assumptions") or []]
+    departures = [("departure", d.get("code")) for d in part.get("departures") or []]
+    sources = [
+        ("source", a["node"])
+        for a in alternatives
+        if a.get("relation") == "scope" and a.get("axis") == "source" and a.get("node")
+    ]
+    why = sorted({("node", n) for n in nodes} | set(assumptions) | set(departures) | set(sources))
     candidates = [
         ("candidate", (c.get("dataset") or {}).get("id")) for c in part.get("candidates") or []
     ]
@@ -342,29 +434,50 @@ def _v2_digest(part: Mapping[str, Any]) -> list[Key]:
         if a.get("relation") == "scope" and a.get("active") and a.get("axis") != "source"
     ]
     warnings = [("warning", w.get("code")) for w in part.get("warnings") or []]
-    keys = {
-        *datasets,
-        *candidates,
-        *ids("measure"),
-        *ids("related"),
-        *callout[1:],
-        *actives,
-        *warnings,
+    digest = sorted(
+        {
+            *datasets,
+            *candidates,
+            *ids("measure"),
+            *ids("related"),
+            *readings,
+            *actives,
+            *warnings,
+        }
+        | set(departures)
+        | set(assumptions)
+    )
+    return {
+        "measure_menu": ids("measure"),
+        "also_available": ids("related"),
+        "no_data_callout": callout,
+        "why_panel": why,
+        "ai_digest": digest,
     }
-    return sorted(keys | departures | assumptions)
+
+
+def offered_sets(
+    v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> dict[str, list[tuple[list[Key], list[Key]]]]:
+    """Per surface, per part in order, the keys v1 offers and the keys v2 offers. A surface is
+    the same on a part when the two lists are equal; ordered surfaces (the menus and the
+    callout) compare in order, the others are sorted."""
+    v1_parts = [_v1_part(p) for p in v1.get("parts") or []]
+    v2_parts = [_v2_part(p) for p in v2.get("parts") or []]
+    out: dict[str, list[tuple[list[Key], list[Key]]]] = {s: [] for s in SURFACES}
+    for index in range(max(len(v1_parts), len(v2_parts))):
+        left = v1_parts[index] if index < len(v1_parts) else {key: [] for key in SURFACES}
+        right = v2_parts[index] if index < len(v2_parts) else {key: [] for key in SURFACES}
+        for surface in SURFACES:
+            out[surface].append((list(left[surface]), list(right[surface])))
+    return out
 
 
 def ai_digest_keys(
     v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> list[tuple[list[Key], list[Key]]]:
-    """`offered_sets(v1, v2)["ai_digest"]`: per part in order, the keys v1 offers and the
-    keys v2 offers, each sorted. A part one side lacks offers nothing."""
-    left = [_v1_digest(p) for p in v1.get("parts") or []]
-    right = [_v2_digest(p) for p in v2.get("parts") or []]
-    count = max(len(left), len(right))
-    left += [[] for _ in range(count - len(left))]
-    right += [[] for _ in range(count - len(right))]
-    return list(zip(left, right, strict=True))
+    """`offered_sets(v1, v2)["ai_digest"]`."""
+    return offered_sets(v1, v2)["ai_digest"]
 
 
 def digest_keys(entries: DigestEntries) -> list[list[Key]]:

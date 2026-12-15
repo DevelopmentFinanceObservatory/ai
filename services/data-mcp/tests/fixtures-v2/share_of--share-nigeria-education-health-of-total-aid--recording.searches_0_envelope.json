@@ -214,6 +214,7 @@
         "held_back": [
           "2025 (partial)"
         ],
+        "kind": "exact",
         "places": 34,
         "rows": 2313,
         "rows_exact": true,
@@ -682,6 +683,7 @@
         "held_back": [
           "2025 (partial)"
         ],
+        "kind": "exact",
         "places": 30,
         "rows": 2803,
         "rows_exact": true,
@@ -968,6 +970,7 @@
       ],
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "places": 1,
         "rows": 65,
         "rows_exact": false,
@@ -1004,6 +1007,10 @@
         }
       ],
       "index": 2,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -1117,6 +1124,10 @@
           "code": "time_text_not_parsed",
           "detail": "time_text 'latest 10 years' did not match any recognised date grammar ('YYYY'; 'YYYY to YYYY'; 'YYYY-YYYY'; 'from YYYY to YYYY'; 'from YYYY until YYYY'; 'between YYYY and YYYY'; 'YYYY to latest'; 'from YYYY to the latest'; 'between YYYY and the latest'; 'since YYYY'; 'depuis YYYY'; 'desde YYYY'; 'latest'; 'the latest'; 'latest year available'; 'most recent'; 'current'; 'now'; 'last N years'; 'past N years'; 'in the last N years'; 'within the past N years'; 'last decade'; 'past decade'; 'over the last decade'; 'the past N decades'; 'recent years'; 'the last few years'; 'the past year'; 'the last year'; 'the last N months'; 'this decade'; 'the next N years'; 'the coming N years'; 'last year'; 'this year'; 'so far this year'; 'next year'; 'los últimos N años'; 'la última década'; 'las últimas N décadas'; 'los últimos años'; 'el último año'; 'los últimos N meses'; 'esta década'; 'los próximos N años'; 'el año pasado'; 'este año'; 'en lo que va del año'; 'el próximo año'; 'au cours des N dernières années'; 'les N derniers ans'; 'derniers N ans'; 'la dernière décennie'; 'ces dernières années'; 'la dernière année'; 'les N derniers mois'; 'cette décennie'; 'dans les N prochaines années'; \"l'année dernière\"; \"l'année passée\"; 'cette année'; \"depuis le début de l'année\"; \"l'année prochaine\", where YYYY is a four-digit year and N a count); treated as dateless.",
           "severity": "warn"
+        },
+        {
+          "code": "sums_components",
+          "severity": "info"
         }
       ]
     }

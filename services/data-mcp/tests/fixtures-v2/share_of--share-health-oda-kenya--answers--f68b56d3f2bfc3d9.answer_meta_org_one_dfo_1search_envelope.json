@@ -130,6 +130,7 @@
       ],
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 37,
         "rows": 1292,
         "rows_exact": true,

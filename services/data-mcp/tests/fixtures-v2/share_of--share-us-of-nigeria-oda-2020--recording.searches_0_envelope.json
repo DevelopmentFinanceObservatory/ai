@@ -108,6 +108,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2020,
+        "kind": "exact",
         "places": 1,
         "rows": 1,
         "rows_exact": false,
@@ -119,6 +120,10 @@
         "id": "spec_684d16ab771029210eb95fae78901bb3"
       },
       "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -220,6 +225,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "sums_components",
+          "severity": "info"
         }
       ]
     }

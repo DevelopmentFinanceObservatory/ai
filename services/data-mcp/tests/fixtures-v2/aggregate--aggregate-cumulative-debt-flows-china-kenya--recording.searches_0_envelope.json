@@ -7,6 +7,10 @@
   ],
   "parts": [
     {
+      "dataset": {
+        "href": "/v2/datasets/spec_e6bd3b4da126bdbba821db7e7a818c65",
+        "id": "spec_e6bd3b4da126bdbba821db7e7a818c65"
+      },
       "departures": [
         {
           "asked": "cumulative",

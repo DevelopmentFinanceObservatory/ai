@@ -25,6 +25,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2000,
+        "kind": "exact",
         "rows": 72,
         "rows_exact": true,
         "series": 3,
@@ -99,6 +100,24 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/EGY",
+          "origin": "asked",
+          "text": "Egypt"
+        },
+        {
+          "kind": "place",
+          "node": "country/ETH",
+          "origin": "asked",
+          "text": "Ethiopia"
+        },
+        {
+          "kind": "place",
+          "node": "country/NGA",
+          "origin": "asked",
+          "text": "Nigeria"
         }
       ]
     }

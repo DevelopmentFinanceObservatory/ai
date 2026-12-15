@@ -54,6 +54,7 @@
       "coverage": {
         "from": 2024,
         "gaps_known": true,
+        "kind": "breadth",
         "places": 51,
         "rows": 106,
         "rows_exact": true,

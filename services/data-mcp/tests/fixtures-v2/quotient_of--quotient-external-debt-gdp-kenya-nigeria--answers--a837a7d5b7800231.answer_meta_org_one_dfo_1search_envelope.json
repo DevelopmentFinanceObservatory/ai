@@ -11,6 +11,7 @@
       ],
       "coverage": {
         "from": 1970,
+        "kind": "exact",
         "places": 2,
         "rows": 110,
         "rows_exact": true,
@@ -113,6 +114,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "country/NGA",
+          "origin": "asked",
+          "text": "Nigeria"
         },
         {
           "kind": "code",

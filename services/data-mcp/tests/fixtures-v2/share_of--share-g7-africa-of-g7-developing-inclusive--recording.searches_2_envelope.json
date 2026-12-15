@@ -118,6 +118,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1970,
+        "kind": "exact",
         "places": 1,
         "rows": 55,
         "rows_exact": false,
@@ -129,6 +130,10 @@
         "id": "spec_39cbc53ea8b15dd75e7a7e63c3cf5173"
       },
       "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -238,6 +243,10 @@
           "code": "retrieval_score_weak",
           "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
           "severity": "info"
+        },
+        {
+          "code": "sums_components",
+          "severity": "info"
         }
       ]
     },
@@ -256,6 +265,7 @@
       "coverage": {
         "from": 1975,
         "gaps_known": true,
+        "kind": "exact",
         "places": 1,
         "rows": 50,
         "rows_exact": true,
@@ -382,6 +392,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "method",
+          "node": "Modelled",
+          "origin": "assumed",
+          "text": "modelled"
         }
       ]
     }

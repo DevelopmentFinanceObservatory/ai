@@ -14,6 +14,7 @@
       ],
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "rows": 1693,
         "rows_exact": true,
         "series": 214,

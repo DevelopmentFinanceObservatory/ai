@@ -19,6 +19,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "rows": 66,
         "rows_exact": true,
         "series": 1,
@@ -115,6 +116,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/GTM",
+          "origin": "asked",
+          "text": "Guatemala"
         }
       ],
       "warnings": [
@@ -154,6 +161,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "rows": 66,
         "rows_exact": true,
         "series": 1,
@@ -228,6 +236,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/GTM",
+          "origin": "asked",
+          "text": "Guatemala"
         }
       ],
       "warnings": [
@@ -262,6 +276,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "rows": 66,
         "rows_exact": true,
         "series": 1,
@@ -370,6 +385,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/GTM",
+          "origin": "asked",
+          "text": "Guatemala"
         }
       ],
       "warnings": [

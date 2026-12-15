@@ -22,6 +22,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2021,
+        "kind": "exact",
         "places": 123,
         "rows": 324,
         "rows_exact": true,
@@ -137,6 +138,18 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "country/TZA",
+          "origin": "asked",
+          "text": "Tanzania"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/UGA",
+          "origin": "asked",
+          "text": "Uganda"
         }
       ],
       "warnings": [

@@ -102,6 +102,7 @@
         "held_back": [
           "2025 (partial)"
         ],
+        "kind": "exact",
         "places": 75,
         "rows": 1852,
         "rows_exact": true,

@@ -152,6 +152,7 @@
       ],
       "coverage": {
         "from": 2020,
+        "kind": "exact",
         "places": 36,
         "rows": 1305,
         "rows_exact": true,

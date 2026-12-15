@@ -17,6 +17,7 @@
       ],
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 1,
         "rows": 8,
         "rows_exact": true,
@@ -155,6 +156,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "rows": 8,
         "rows_exact": true,
         "series": 1,
@@ -243,6 +245,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/GHA",
+          "origin": "asked",
+          "text": "Ghana"
         }
       ]
     }

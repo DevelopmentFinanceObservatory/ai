@@ -60,6 +60,10 @@
           ]
         }
       ],
+      "dataset": {
+        "href": "/v2/datasets/spec_05ef9128f896b1ba7dd7d24b8fc8277b",
+        "id": "spec_05ef9128f896b1ba7dd7d24b8fc8277b"
+      },
       "departures": [
         {
           "asked": "programmes",

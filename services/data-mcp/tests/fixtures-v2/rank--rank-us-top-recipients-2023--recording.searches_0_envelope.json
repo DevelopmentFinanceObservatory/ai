@@ -107,6 +107,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2023,
+        "kind": "exact",
         "places": 152,
         "rows": 152,
         "rows_exact": false,
@@ -118,6 +119,10 @@
         "id": "spec_37a5407f7d8434be976859753597979c"
       },
       "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -237,6 +242,10 @@
             "total_label": "developing countries (DAC)",
             "whole_of": ""
           },
+          "severity": "info"
+        },
+        {
+          "code": "sums_components",
           "severity": "info"
         }
       ]

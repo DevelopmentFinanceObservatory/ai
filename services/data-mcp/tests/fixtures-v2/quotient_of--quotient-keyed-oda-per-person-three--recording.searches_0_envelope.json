@@ -22,6 +22,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2021,
+        "kind": "exact",
         "places": 3,
         "rows": 3,
         "rows_exact": true,
@@ -151,6 +152,18 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "country/TZA",
+          "origin": "asked",
+          "text": "Tanzania"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/UGA",
+          "origin": "asked",
+          "text": "Uganda"
         }
       ],
       "warnings": [
@@ -185,6 +198,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2021,
+        "kind": "exact",
         "rows": 3,
         "rows_exact": true,
         "series": 3,
@@ -259,6 +273,24 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
+        },
+        {
+          "kind": "place",
+          "node": "country/TZA",
+          "origin": "asked",
+          "text": "Tanzania"
+        },
+        {
+          "kind": "place",
+          "node": "country/UGA",
+          "origin": "asked",
+          "text": "Uganda"
         }
       ]
     }

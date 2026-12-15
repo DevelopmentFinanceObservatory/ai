@@ -97,6 +97,7 @@
         "held_back": [
           "2025 (partial)"
         ],
+        "kind": "exact",
         "places": 89,
         "rows": 204,
         "rows_exact": false,
@@ -122,6 +123,10 @@
         }
       ],
       "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -222,6 +227,18 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "country/HTI",
+          "origin": "asked",
+          "text": "Haiti"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/SOM",
+          "origin": "asked",
+          "text": "Somalia"
         }
       ],
       "warnings": [
@@ -246,6 +263,10 @@
             "total_label": "official donors (DAC)",
             "whole_of": "official"
           },
+          "severity": "info"
+        },
+        {
+          "code": "sums_components",
           "severity": "info"
         }
       ]

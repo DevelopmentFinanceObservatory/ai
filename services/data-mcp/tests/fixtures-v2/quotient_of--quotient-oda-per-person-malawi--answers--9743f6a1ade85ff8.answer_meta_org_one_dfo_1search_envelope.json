@@ -22,6 +22,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2015,
+        "kind": "exact",
         "places": 91,
         "rows": 542,
         "rows_exact": true,

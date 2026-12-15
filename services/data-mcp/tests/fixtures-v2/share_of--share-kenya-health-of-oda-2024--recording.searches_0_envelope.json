@@ -254,6 +254,7 @@
           "2025 (partial)",
           "1992 to 2023 (latest year of 675 series)"
         ],
+        "kind": "exact",
         "places": 36,
         "rows": 252,
         "rows_exact": true,

@@ -59,6 +59,7 @@
       ],
       "coverage": {
         "from": 1994,
+        "kind": "breadth",
         "places": 146,
         "rows": 11176,
         "rows_exact": true,

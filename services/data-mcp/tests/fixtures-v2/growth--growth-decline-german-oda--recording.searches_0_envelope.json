@@ -34,6 +34,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2023,
+        "kind": "exact",
         "places": 1,
         "rows": 3,
         "rows_exact": true,

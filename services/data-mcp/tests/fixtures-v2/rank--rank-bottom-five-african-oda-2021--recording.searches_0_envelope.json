@@ -22,6 +22,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2021,
+        "kind": "exact",
         "places": 53,
         "rows": 53,
         "rows_exact": true,
@@ -175,6 +176,330 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "africa",
+          "origin": "asked",
+          "text": "Africa"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/BDI",
+          "origin": "asked",
+          "text": "Burundi"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/BEN",
+          "origin": "asked",
+          "text": "Benin"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/BFA",
+          "origin": "asked",
+          "text": "Burkina Faso"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/BWA",
+          "origin": "asked",
+          "text": "Botswana"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/CAF",
+          "origin": "asked",
+          "text": "Central African Republic"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/CIV",
+          "origin": "asked",
+          "text": "Ivory Coast"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/CMR",
+          "origin": "asked",
+          "text": "Cameroon"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/COD",
+          "origin": "asked",
+          "text": "Democratic Republic of the Congo"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/COG",
+          "origin": "asked",
+          "text": "Republic of the Congo"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/COM",
+          "origin": "asked",
+          "text": "Comoros"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/CPV",
+          "origin": "asked",
+          "text": "Cape Verde"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/DJI",
+          "origin": "asked",
+          "text": "Djibouti"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/DZA",
+          "origin": "asked",
+          "text": "Algeria"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/EGY",
+          "origin": "asked",
+          "text": "Egypt"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/ERI",
+          "origin": "asked",
+          "text": "Eritrea"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/ETH",
+          "origin": "asked",
+          "text": "Ethiopia"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/GAB",
+          "origin": "asked",
+          "text": "Gabon"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/GHA",
+          "origin": "asked",
+          "text": "Ghana"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/GIN",
+          "origin": "asked",
+          "text": "Guinea"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/GMB",
+          "origin": "asked",
+          "text": "The Gambia"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/GNB",
+          "origin": "asked",
+          "text": "Guinea-Bissau"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/GNQ",
+          "origin": "asked",
+          "text": "Equatorial Guinea"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/LBR",
+          "origin": "asked",
+          "text": "Liberia"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/LBY",
+          "origin": "asked",
+          "text": "Libya"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/LSO",
+          "origin": "asked",
+          "text": "Lesotho"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/MAR",
+          "origin": "asked",
+          "text": "Morocco"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/MDG",
+          "origin": "asked",
+          "text": "Madagascar"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/MLI",
+          "origin": "asked",
+          "text": "Mali"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/MOZ",
+          "origin": "asked",
+          "text": "Mozambique"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/MRT",
+          "origin": "asked",
+          "text": "Mauritania"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/MUS",
+          "origin": "asked",
+          "text": "Mauritius"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/MWI",
+          "origin": "asked",
+          "text": "Malawi"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/NAM",
+          "origin": "asked",
+          "text": "Namibia"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/NER",
+          "origin": "asked",
+          "text": "Niger"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/NGA",
+          "origin": "asked",
+          "text": "Nigeria"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/RWA",
+          "origin": "asked",
+          "text": "Rwanda"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/SDN",
+          "origin": "asked",
+          "text": "Sudan"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/SEN",
+          "origin": "asked",
+          "text": "Senegal"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/SLE",
+          "origin": "asked",
+          "text": "Sierra Leone"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/SOM",
+          "origin": "asked",
+          "text": "Somalia"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/SSD",
+          "origin": "asked",
+          "text": "South Sudan"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/STP",
+          "origin": "asked",
+          "text": "São Tomé and Príncipe"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/SWZ",
+          "origin": "asked",
+          "text": "Swaziland"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/SYC",
+          "origin": "asked",
+          "text": "Seychelles"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/TCD",
+          "origin": "asked",
+          "text": "Chad"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/TGO",
+          "origin": "asked",
+          "text": "Togo"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/TUN",
+          "origin": "asked",
+          "text": "Tunisia"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/TZA",
+          "origin": "asked",
+          "text": "Tanzania"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/UGA",
+          "origin": "asked",
+          "text": "Uganda"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/ZAF",
+          "origin": "asked",
+          "text": "South Africa"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/ZMB",
+          "origin": "asked",
+          "text": "Zambia"
+        },
+        {
+          "kind": "recipient",
+          "node": "country/ZWE",
+          "origin": "asked",
+          "text": "Zimbabwe"
         }
       ],
       "warnings": [

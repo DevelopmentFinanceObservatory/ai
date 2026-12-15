@@ -19,6 +19,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2010,
+        "kind": "exact",
         "places": 1,
         "rows": 15,
         "rows_exact": true,

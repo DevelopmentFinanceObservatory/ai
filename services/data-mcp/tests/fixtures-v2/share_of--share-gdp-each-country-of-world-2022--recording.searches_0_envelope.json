@@ -25,6 +25,7 @@
       ],
       "coverage": {
         "from": 2022,
+        "kind": "exact",
         "rows": 210,
         "rows_exact": true,
         "series": 210,
@@ -146,6 +147,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 2022,
+        "kind": "exact",
         "rows": 1,
         "rows_exact": true,
         "series": 1,
@@ -234,6 +236,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "Earth",
+          "origin": "asked",
+          "text": "World"
         }
       ]
     }

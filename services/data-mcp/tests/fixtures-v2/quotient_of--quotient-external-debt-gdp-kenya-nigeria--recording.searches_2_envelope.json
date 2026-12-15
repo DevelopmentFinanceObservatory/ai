@@ -7,6 +7,10 @@
   ],
   "parts": [
     {
+      "dataset": {
+        "href": "/v2/datasets/spec_ebf3befc3c17909a85b77c0d5c60568e",
+        "id": "spec_ebf3befc3c17909a85b77c0d5c60568e"
+      },
       "departures": [
         {
           "about": "where:",
@@ -107,6 +111,24 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/KEN",
+          "origin": "asked",
+          "text": "Kenya"
+        },
+        {
+          "kind": "place",
+          "node": "country/NGA",
+          "origin": "asked",
+          "text": "Nigeria"
+        },
+        {
+          "kind": "unit",
+          "node": "Percent",
+          "origin": "assumed",
+          "text": "Percent"
         }
       ],
       "warnings": [
@@ -148,6 +170,7 @@
       ],
       "coverage": {
         "from": 1970,
+        "kind": "exact",
         "places": 2,
         "rows": 110,
         "rows_exact": true,
@@ -250,6 +273,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "country/NGA",
+          "origin": "asked",
+          "text": "Nigeria"
         },
         {
           "kind": "code",

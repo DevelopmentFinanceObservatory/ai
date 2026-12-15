@@ -214,6 +214,7 @@
         "held_back": [
           "2025 (partial, served)"
         ],
+        "kind": "exact",
         "places": 1,
         "rows": 784,
         "rows_exact": true,
@@ -666,6 +667,7 @@
       "coverage": {
         "from": 2016,
         "gaps_known": true,
+        "kind": "exact",
         "places": 21,
         "rows": 925,
         "rows_exact": true,
@@ -967,6 +969,7 @@
       ],
       "coverage": {
         "from": 2016,
+        "kind": "exact",
         "places": 1,
         "rows": 9,
         "rows_exact": false,
@@ -1018,6 +1021,10 @@
         }
       ],
       "index": 2,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -1126,6 +1133,10 @@
           "code": "slot_defaulted",
           "detail": "The answer covers official development assistance of every aid type.",
           "severity": "warn"
+        },
+        {
+          "code": "sums_components",
+          "severity": "info"
         }
       ]
     }

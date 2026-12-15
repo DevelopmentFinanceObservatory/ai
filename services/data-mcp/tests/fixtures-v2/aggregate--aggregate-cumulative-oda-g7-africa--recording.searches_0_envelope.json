@@ -30,6 +30,7 @@
       ],
       "coverage": {
         "from": 1965,
+        "kind": "exact",
         "places": 1,
         "rows": 60,
         "rows_exact": true,
@@ -146,6 +147,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "africa",
+          "origin": "asked",
+          "text": "Africa"
         }
       ],
       "warnings": [

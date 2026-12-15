@@ -52,6 +52,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "rows": 66,
         "rows_exact": true,
         "series": 1,
@@ -126,6 +127,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "place",
+          "node": "country/FRA",
+          "origin": "asked",
+          "text": "France"
         }
       ]
     }

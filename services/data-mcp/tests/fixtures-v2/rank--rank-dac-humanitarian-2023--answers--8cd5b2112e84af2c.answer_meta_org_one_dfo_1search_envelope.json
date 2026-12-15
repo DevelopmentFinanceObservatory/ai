@@ -125,6 +125,7 @@
         "held_back": [
           "2025 (partial)"
         ],
+        "kind": "breadth",
         "places": 152,
         "rows": 3866,
         "rows_exact": true,
@@ -321,6 +322,192 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "provider",
+          "node": "country/AUT",
+          "origin": "asked",
+          "text": "Austria"
+        },
+        {
+          "kind": "provider",
+          "node": "country/BEL",
+          "origin": "asked",
+          "text": "Belgium"
+        },
+        {
+          "kind": "provider",
+          "node": "country/CAN",
+          "origin": "asked",
+          "text": "Canada"
+        },
+        {
+          "kind": "provider",
+          "node": "country/CHE",
+          "origin": "asked",
+          "text": "Switzerland"
+        },
+        {
+          "kind": "provider",
+          "node": "country/CZE",
+          "origin": "asked",
+          "text": "Czech Republic"
+        },
+        {
+          "kind": "provider",
+          "node": "country/DEU",
+          "origin": "asked",
+          "text": "Germany"
+        },
+        {
+          "kind": "provider",
+          "node": "country/DNK",
+          "origin": "asked",
+          "text": "Denmark"
+        },
+        {
+          "kind": "provider",
+          "node": "country/ESP",
+          "origin": "asked",
+          "text": "Spain"
+        },
+        {
+          "kind": "provider",
+          "node": "country/EST",
+          "origin": "asked",
+          "text": "Estonia"
+        },
+        {
+          "kind": "provider",
+          "node": "country/FIN",
+          "origin": "asked",
+          "text": "Finland"
+        },
+        {
+          "kind": "provider",
+          "node": "country/FRA",
+          "origin": "asked",
+          "text": "France"
+        },
+        {
+          "kind": "provider",
+          "node": "country/GBR",
+          "origin": "asked",
+          "text": "United Kingdom"
+        },
+        {
+          "kind": "provider",
+          "node": "country/GRC",
+          "origin": "asked",
+          "text": "Greece"
+        },
+        {
+          "kind": "provider",
+          "node": "country/HUN",
+          "origin": "asked",
+          "text": "Hungary"
+        },
+        {
+          "kind": "provider",
+          "node": "country/IRL",
+          "origin": "asked",
+          "text": "Ireland"
+        },
+        {
+          "kind": "provider",
+          "node": "country/ISL",
+          "origin": "asked",
+          "text": "Iceland"
+        },
+        {
+          "kind": "provider",
+          "node": "country/ITA",
+          "origin": "asked",
+          "text": "Italy"
+        },
+        {
+          "kind": "provider",
+          "node": "country/JPN",
+          "origin": "asked",
+          "text": "Japan"
+        },
+        {
+          "kind": "provider",
+          "node": "country/KOR",
+          "origin": "asked",
+          "text": "South Korea"
+        },
+        {
+          "kind": "provider",
+          "node": "country/LTU",
+          "origin": "asked",
+          "text": "Lithuania"
+        },
+        {
+          "kind": "provider",
+          "node": "country/LUX",
+          "origin": "asked",
+          "text": "Luxembourg"
+        },
+        {
+          "kind": "provider",
+          "node": "country/LVA",
+          "origin": "asked",
+          "text": "Latvia"
+        },
+        {
+          "kind": "provider",
+          "node": "country/NLD",
+          "origin": "asked",
+          "text": "Netherlands"
+        },
+        {
+          "kind": "provider",
+          "node": "country/NOR",
+          "origin": "asked",
+          "text": "Norway"
+        },
+        {
+          "kind": "provider",
+          "node": "country/NZL",
+          "origin": "asked",
+          "text": "New Zealand"
+        },
+        {
+          "kind": "provider",
+          "node": "country/POL",
+          "origin": "asked",
+          "text": "Poland"
+        },
+        {
+          "kind": "provider",
+          "node": "country/PRT",
+          "origin": "asked",
+          "text": "Portugal"
+        },
+        {
+          "kind": "provider",
+          "node": "country/SVK",
+          "origin": "asked",
+          "text": "Slovakia"
+        },
+        {
+          "kind": "provider",
+          "node": "country/SVN",
+          "origin": "asked",
+          "text": "Slovenia"
+        },
+        {
+          "kind": "provider",
+          "node": "country/SWE",
+          "origin": "asked",
+          "text": "Sweden"
+        },
+        {
+          "kind": "provider",
+          "node": "country/USA",
+          "origin": "asked",
+          "text": "United States of America"
         }
       ],
       "warnings": [

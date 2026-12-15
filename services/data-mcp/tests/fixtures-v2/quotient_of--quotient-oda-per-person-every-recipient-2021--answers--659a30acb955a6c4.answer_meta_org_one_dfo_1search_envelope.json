@@ -102,6 +102,7 @@
       ],
       "coverage": {
         "from": 2021,
+        "kind": "exact",
         "rows": 216,
         "rows_exact": true,
         "series": 216,

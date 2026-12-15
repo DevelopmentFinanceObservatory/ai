@@ -22,6 +22,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1960,
+        "kind": "exact",
         "places": 70,
         "rows": 2367,
         "rows_exact": true,

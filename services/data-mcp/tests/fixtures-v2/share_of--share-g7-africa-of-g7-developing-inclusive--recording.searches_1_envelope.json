@@ -117,6 +117,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1970,
+        "kind": "exact",
         "places": 2,
         "rows": 110,
         "rows_exact": false,
@@ -128,6 +129,10 @@
         "id": "spec_90e38569bc35ac9e483d94b8706e0e3e"
       },
       "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -230,12 +235,22 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "DACDevelopingCountries",
+          "origin": "asked",
+          "text": "developing countries (DAC)"
         }
       ],
       "warnings": [
         {
           "code": "retrieval_score_weak",
           "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        },
+        {
+          "code": "sums_components",
           "severity": "info"
         }
       ]
@@ -255,6 +270,7 @@
       "coverage": {
         "from": 1975,
         "gaps_known": true,
+        "kind": "exact",
         "places": 2,
         "rows": 100,
         "rows_exact": true,
@@ -381,6 +397,18 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "DACDevelopingCountries",
+          "origin": "asked",
+          "text": "developing countries (DAC)"
+        },
+        {
+          "kind": "method",
+          "node": "Modelled",
+          "origin": "assumed",
+          "text": "modelled"
         }
       ]
     },
@@ -496,6 +524,7 @@
       "alternatives_truncated": false,
       "coverage": {
         "from": 1970,
+        "kind": "exact",
         "places": 2,
         "rows": 110,
         "rows_exact": false,
@@ -507,6 +536,10 @@
         "id": "spec_90e38569bc35ac9e483d94b8706e0e3e"
       },
       "index": 2,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
@@ -609,12 +642,22 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "DACDevelopingCountries",
+          "origin": "asked",
+          "text": "developing countries (DAC)"
         }
       ],
       "warnings": [
         {
           "code": "binding_folded",
           "detail": "'net ODA' resolved to the same shape as an earlier part; folded into that part's spec.",
+          "severity": "info"
+        },
+        {
+          "code": "sums_components",
           "severity": "info"
         }
       ]
@@ -634,6 +677,7 @@
       "coverage": {
         "from": 1975,
         "gaps_known": true,
+        "kind": "exact",
         "places": 2,
         "rows": 100,
         "rows_exact": true,
@@ -760,6 +804,18 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "recipient",
+          "node": "DACDevelopingCountries",
+          "origin": "asked",
+          "text": "developing countries (DAC)"
+        },
+        {
+          "kind": "method",
+          "node": "Modelled",
+          "origin": "assumed",
+          "text": "modelled"
         }
       ],
       "warnings": [
