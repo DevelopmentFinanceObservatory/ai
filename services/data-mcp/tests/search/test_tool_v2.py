@@ -107,7 +107,7 @@ def _answering(answer: dict[str, Any]) -> tuple[list[httpx2.Request], Handler]:
 
 
 def test_the_contract_copy_is_the_one_the_fixtures_were_generated_from() -> None:
-    packaged = (json.dumps(_CONTRACT, indent=1) + "\n").encode()
+    packaged = (_TESTS / "contract-v2" / "openapi.json").read_bytes()
     assert hashlib.sha256(packaged).hexdigest() == _MANIFEST["contract_sha256"]
 
 
@@ -213,7 +213,7 @@ def test_every_search_part_field_reaches_its_v2_member() -> None:
                 ],
                 "time": "2015 to 2020",
                 "unit": "constant 2015 US dollars",
-                "open_roles": ["creditor"],
+                "open_roles": ["provider"],
                 "sources": [
                     {"text": "IDS", "node": "dc/s/WorldBankIDS"},
                     {"text": "CRS", "exclude": True},
@@ -239,6 +239,27 @@ def test_every_role_word_states_a_contract_role(word: str) -> None:
     )
 
     assert list(_ANSWER_REQUEST.iter_errors(body)) == []
+
+
+@pytest.mark.parametrize(
+    ("words", "roles"),
+    [
+        (["origin", "Creditor"], ["provider", "provider"]),
+        (["destination", "borrower"], ["recipient", "recipient"]),
+    ],
+)
+def test_open_role_words_map_to_flow_sides(words: list[str], roles: list[str]) -> None:
+    body = to_answer_request([SearchPart(variable="aid", open_roles=words)])
+
+    assert body["parts"][0]["open_roles"] == roles
+    assert list(_ANSWER_REQUEST.iter_errors(body)) == []
+
+
+def test_an_open_role_word_with_no_flow_side_refuses() -> None:
+    with pytest.raises(UnstatableArgumentError) as refused:
+        to_answer_request([SearchPart(variable="aid", open_roles=["sector"])])
+
+    assert refused.value.pointer == "/parts/0/open_roles/0"
 
 
 def test_a_field_with_no_member_refuses(monkeypatch: pytest.MonkeyPatch) -> None:

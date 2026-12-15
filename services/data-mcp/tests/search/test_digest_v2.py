@@ -190,11 +190,28 @@ def test_the_manifest_hashes_the_v1_envelopes_the_tests_hold() -> None:
     assert stale == []
 
 
+def _v1_warnings_only(left: Any, right: Any) -> Any:
+    """`right` with each part's warnings cut to the codes the same v1 part states.
+
+    The register compares warning codes as a subset (`Warning.code`): every v1 warning must be
+    among the v2 ones, and a warning only v2 states is not a difference.
+    """
+    if len(left.parts) != len(right.parts):
+        return right
+    parts = tuple(
+        dataclasses.replace(
+            b, warnings=tuple(w for w in b.warnings if w.code in {x.code for x in a.warnings})
+        )
+        for a, b in zip(left.parts, right.parts, strict=True)
+    )
+    return dataclasses.replace(right, parts=parts)
+
+
 @pytest.mark.parametrize("row", _VALID, ids=[row["v2"] for row in _VALID])
 def test_the_v2_answer_shows_the_entries_of_its_v1_envelope(row: dict[str, Any]) -> None:
     v1, v2 = _pair(row)
     left = collect(v1)
-    right = collect_v2(v2, skill_descriptions=_skill_descriptions(v1))
+    right = _v1_warnings_only(left, collect_v2(v2, skill_descriptions=_skill_descriptions(v1)))
     reasons: set[str] = set()
     unexplained: list[str] = []
     for path in sorted(set(_differences(left, right))):

@@ -130,6 +130,8 @@ _ARGUMENT_OF_ROW_MEMBER = {
     "sources": {member: field for field, member in SOURCE_MEMBERS.items()},
 }
 
+# The flow side a debt party sits on.
+_FLOW_SIDE = {"creditor": "provider", "debtor": "recipient"}
 # A `/v2` problem's `action`: retry the same request, fix it, or stop.
 _ACTIONS = frozenset({"retry", "fix", "stop"})
 # The members of a `/v2` problem `UpstreamError` names itself; the rest are extensions.
@@ -167,7 +169,10 @@ def _part(part: SearchPart, index: int) -> dict[str, Any]:
     if part.unit is not None:
         body["unit"] = part.unit
     if part.open_roles is not None:
-        body["open_roles"] = list(part.open_roles)
+        body["open_roles"] = [
+            _open_role(word, f"/parts/{index}/open_roles/{row}")
+            for row, word in enumerate(part.open_roles)
+        ]
     if part.sources is not None:
         body["sources"] = [
             _source(source, f"/parts/{index}/sources/{row}")
@@ -179,6 +184,19 @@ def _part(part: SearchPart, index: int) -> dict[str, Any]:
         body["separate"] = True
     _check_every_field_stated(part, PART_MEMBERS, pointer=f"/parts/{index}")
     return body
+
+
+def _open_role(word: str, pointer: str) -> str:
+    """The flow side a v1 role word lists member by member: `provider` or `recipient`, the
+    only values the route's `open_roles` takes, so a debt party reads as its flow side."""
+    role = ROLE_WORDS.get(word.casefold())
+    if role is None:
+        raise UnstatableArgumentError(
+            f"open role {word!r} names no flow side; use a word for the providing or "
+            "receiving side",
+            pointer=pointer,
+        )
+    return _FLOW_SIDE.get(role, role)
 
 
 def _entity(entity: SearchEntity, pointer: str) -> dict[str, Any]:

@@ -169,7 +169,7 @@
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the served series sums",
+   "x-members": "The components the series the part states sums",
    "where the answer lists them.": null
   },
   "splices_components": {
@@ -177,12 +177,12 @@
    "optional-params": [
     "members"
    ],
-   "x-members": "The components the served series splices end to end",
+   "x-members": "The components the series the part states splices end to end",
    "where the answer lists them.": null
   }
  },
  "x-assumption-codes": {
-  "description": "Assumption codes of a part or candidate. Every assumption has the edit that clears it (I-25). A code listed with a value shape has its value in that shape, and Assumption requires it.",
+  "description": "Assumption codes of a part or candidate. An assumption has the edit that clears it when an edit can (I-25). A code listed with a value shape has its value in that shape, and Assumption requires it.",
   "expanded_to_children": {
    "value": "a non-empty list of {id, label}, the children added to the group the words named"
   }
@@ -567,6 +567,96 @@
    "action": "fix",
    "in_answer": true
   },
+  "source_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_ambiguous": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_code_not_held": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_code_ambiguous": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "source_code_shares_variable": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_ambiguous": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_set_too_large": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "entity_role_not_admitted": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "variable_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "role_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "unit_not_resolved": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "qualifier_not_bound": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "no_matching_slice": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "binding_mismatch": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "denominator_not_available": {
+   "status": 200,
+   "action": "fix",
+   "in_answer": true
+  },
+  "no_observations": {
+   "status": 200,
+   "action": "stop",
+   "in_answer": true
+  },
+  "timed_out": {
+   "status": 200,
+   "action": "retry",
+   "in_answer": true
+  },
   "description_unavailable": {
    "status": 200,
    "action": "stop",
@@ -831,7 +921,30 @@
      "excluded_by_registry",
      "recipe_not_declared",
      "rate_coverage_gap",
-     "description_unavailable"
+     "description_unavailable",
+     "no_member_has_data_at_place",
+     "no_member_asserts_bound_properties",
+     "only_alternate_has_data",
+     "source_not_resolved",
+     "source_ambiguous",
+     "source_code_not_held",
+     "source_code_ambiguous",
+     "source_code_shares_variable",
+     "entity_not_resolved",
+     "entity_ambiguous",
+     "entity_set_too_large",
+     "entity_role_not_admitted",
+     "variable_not_resolved",
+     "role_not_resolved",
+     "unit_not_resolved",
+     "qualifier_not_bound",
+     "no_matching_slice",
+     "binding_mismatch",
+     "denominator_not_available",
+     "no_observations",
+     "timed_out",
+     "role_incompatible",
+     "role_signature_incompatible"
     ],
     "x-refusal-codes-edit": {
      "codes": [
@@ -1194,6 +1307,7 @@
      "not_found",
      "dataset_unknown",
      "dataset_not_carried_over",
+     "identity_quarantined",
      "internal_error",
      "service_unavailable"
     ],
@@ -1236,6 +1350,9 @@
      "404": {
       "$ref": "#/components/responses/Problem"
      },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
      "410": {
       "$ref": "#/components/responses/Problem"
      },
@@ -1274,7 +1391,7 @@
       "name": "role",
       "in": "query",
       "required": true,
-      "description": "provider, recipient and place list the part's entity options, with coverage and no parent. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A dataset whose definition cannot be described (a derived or party_totals definition) answers 404 not_found.",
+      "description": "provider, recipient and place list the part's entity options, with coverage, no parent, and the edit that picks each. source, unit and method list the facet options on provenance, unit and measurement method. Any other value is the property id of one of the dataset's constraint slots, and its options carry rows, rows_exact and parent. A value the dataset does not take answers 400 request_invalid, and the detail lists the values it does. A dataset whose definition cannot be described (a derived, party_totals or identity version 2 definition) answers 404 not_found.",
       "schema": {
        "type": "string"
       }
@@ -1498,7 +1615,13 @@
      "share_of_key_unmatched",
      "share_of_zero_denominator",
      "sum_of_no_key_matched",
-     "upstream_error"
+     "upstream_error",
+     "deadline_exceeded",
+     "identity_quarantined",
+     "rollup_not_summable",
+     "invalid_role_ref",
+     "role_incompatible",
+     "role_signature_incompatible"
     ],
     "responses": {
      "200": {
@@ -1628,6 +1751,9 @@
      "404": {
       "$ref": "#/components/responses/Problem"
      },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     },
      "410": {
       "$ref": "#/components/responses/Problem"
      },
@@ -1647,6 +1773,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "502": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "504": {
       "$ref": "#/components/responses/Problem"
      },
      "default": {
@@ -1924,6 +2053,7 @@
      "licence_not_redistributable",
      "provenance_unavailable",
      "too_many_rows",
+     "capacity_exhausted",
      "service_unavailable",
      "internal_error"
     ],
@@ -2081,6 +2211,7 @@
     "x-problem-codes": [
      "not_found",
      "request_invalid",
+     "unauthenticated",
      "rate_limited",
      "internal_error",
      "service_unavailable"
@@ -2111,6 +2242,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
       "$ref": "#/components/responses/Problem"
      },
      "429": {
@@ -3794,23 +3928,31 @@
          "node": "country/KEN"
         }
        ],
+       "alternatives": [
+        {
+         "relation": "nearest",
+         "label": "Agricultural land of Tanzania",
+         "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
+         "axis": "place",
+         "dataset": {
+          "id": "spec_5c020000000000000000000000000000",
+          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
+         }
+        }
+       ],
+       "alternatives_truncated": false,
        "refusal": {
-        "code": "population_empty",
+        "code": "no_member_has_data_at_place",
         "action": "fix",
-        "detail": "DFO elected 3 readings and none has data at Kenya. No other dataset serves this.",
+        "detail": "DFO elected 3 readings and none has data at Kenya.",
         "params": {
          "elected_count": 3
         },
-        "alternatives": [
+        "next": [
          {
-          "relation": "nearest",
-          "label": "Agricultural land of Tanzania",
-          "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
-          "axis": "place",
-          "dataset": {
-           "id": "spec_5c020000000000000000000000000000",
-           "href": "/v2/datasets/spec_5c020000000000000000000000000000"
-          }
+          "tool": "get_data",
+          "method": "GET",
+          "href": "/v2/datasets/spec_5c020000000000000000000000000000"
          }
         ]
        }
@@ -4669,7 +4811,7 @@
      },
      "node": {
       "$ref": "#/components/schemas/NodeId",
-      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property."
+      "description": "The graph node the token's words name, readable at routes 13 and 14. A provider, recipient or place token holds the entity, or the group's published total when the publisher states one. A measure token holds the measured property of the dataset's shape. Two measures can share a measured property, so the dataset id identifies the measure and this node does not. A slot token holds the value the slot binds, or the group a set of values was drawn from, and its `about` names the slot. A source, unit or method token holds the facet's value. A text, period or code token has no node, nor has a slot bound to a literal or to a set with no group, nor a measure whose shape asserts no measured property. A provider, recipient, place or source token with no node is a name DFO could not resolve."
      },
      "origin": {
       "type": "string",
@@ -4824,6 +4966,7 @@
    "Coverage": {
     "type": "object",
     "additionalProperties": false,
+    "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period states the latest period.",
     "properties": {
      "kind": {
       "type": "string",
@@ -5291,7 +5434,7 @@
      "relation",
      "label"
     ],
-    "description": "A ready edit or a new question, in a refusal or a 422 problem. No separate cap.",
+    "description": "A ready edit or a new question, in a refusal or a 422 problem. No separate cap. A unit choice that names a role's currency is an ask, because a definition's unit states a fixed currency.",
     "properties": {
      "relation": {
       "const": "edit"
@@ -5510,9 +5653,13 @@
      },
      "open_roles": {
       "type": "array",
-      "description": "The roles left open, per part.",
+      "description": "The roles the part asks for member by member, one series each. A role named in neither entities nor open_roles reads as the total over that role.",
       "items": {
-       "type": "string"
+       "type": "string",
+       "enum": [
+        "provider",
+        "recipient"
+       ]
       }
      },
      "entities": {
@@ -5702,14 +5849,7 @@
       "type": "string"
      },
      "definition": {
-      "oneOf": [
-       {
-        "$ref": "#/components/schemas/DefinitionBase"
-       },
-       {
-        "$ref": "#/components/schemas/DefinitionDerived"
-       }
-      ]
+      "$ref": "#/components/schemas/StoredDefinitionV2"
      },
      "members": {
       "$ref": "#/components/schemas/Members"
@@ -5792,186 +5932,998 @@
      "identity_version",
      "shape"
     ],
+    "not": {
+     "required": [
+      "unit",
+      "facets"
+     ],
+     "properties": {
+      "facets": {
+       "required": [
+        "unit"
+       ]
+      }
+     }
+    },
+    "if": {
+     "properties": {
+      "shape": {
+       "required": [
+        "variable"
+       ]
+      }
+     }
+    },
+    "then": {
+     "properties": {
+      "open_roles": {
+       "maxItems": 0
+      },
+      "family": false
+     }
+    },
     "properties": {
      "identity_version": {
-      "type": "integer",
-      "enum": [
-       1,
-       2
-      ]
-     },
-     "shape": {
-      "$ref": "#/components/schemas/DefinitionShape"
-     },
-     "roles": {
-      "$ref": "#/components/schemas/DefinitionRoles"
-     },
-     "open_roles": {
-      "$ref": "#/components/schemas/DefinitionOpenRoles"
-     },
-     "window": {
-      "$ref": "#/components/schemas/DefinitionWindow"
-     },
-     "unit": {
-      "$ref": "#/components/schemas/DefinitionUnit"
-     },
-     "facets": {
-      "$ref": "#/components/schemas/DefinitionFacets"
-     },
-     "party_totals": {
-      "$ref": "#/components/schemas/PartyTotals"
+      "const": 2
      },
      "family": {
       "type": "string",
-      "x-provisional": true,
-      "x-note": "The contract design says family is stated and hashed in every definition whose five-tuple is in the taxonomy. The form of its value is not given, and the canonical grammar is frozen in step 3."
-     }
-    }
-   },
-   "PartyTotals": {
-    "type": "string",
-    "enum": [
-     "kept",
-     "left_out"
-    ],
-    "description": "Whether group-total rows on an open party role, such as a G7 row beside its members, are kept or left out. It changes the rows, so it belongs to the definition. It is stated and hashed in every canonical definition that has an open party role (provider or recipient), and dropped from the hash where none is open. Route 5 writes the default into a posted definition that omits it. The default is left_out. An invalid value answers 400 request_invalid."
-   },
-   "DefinitionShape": {
-    "oneOf": [
-     {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "measure"
-      ],
-      "properties": {
-       "measure": {
-        "$ref": "#/components/schemas/NodeId"
-       },
-       "slots": {
+      "minLength": 1
+     },
+     "shape": {
+      "oneOf": [
+       {
         "type": "object",
-        "additionalProperties": {
-         "type": [
-          "string",
-          "null"
-         ]
+        "additionalProperties": false,
+        "required": [
+         "variable"
+        ],
+        "properties": {
+         "variable": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [
+         {
+          "required": [
+           "measure"
+          ]
+         },
+         {
+          "required": [
+           "population_type"
+          ]
+         },
+         {
+          "required": [
+           "stat_type"
+          ]
+         },
+         {
+          "required": [
+           "measurement_qualifier"
+          ]
+         },
+         {
+          "required": [
+           "measurement_denominator"
+          ]
+         }
+        ],
+        "properties": {
+         "measure": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         },
+         "population_type": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         },
+         "stat_type": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         },
+         "measurement_qualifier": {
+          "$ref": "#/components/schemas/DefinitionBase_node"
+         },
+         "measurement_denominator": {
+          "oneOf": [
+           {
+            "type": "object",
+            "required": [
+             "ref"
+            ],
+            "additionalProperties": false,
+            "properties": {
+             "ref": {
+              "$ref": "#/components/schemas/DefinitionBase_node"
+             }
+            }
+           },
+           {
+            "const": {
+             "unresolved": true
+            }
+           }
+          ]
+         },
+         "slots": {
+          "type": "object",
+          "maxProperties": 64,
+          "additionalProperties": {
+           "oneOf": [
+            {
+             "$ref": "#/components/schemas/DefinitionBase_binding"
+            },
+            {
+             "const": {
+              "absent": true
+             }
+            },
+            {
+             "type": "object",
+             "required": [
+              "exact"
+             ],
+             "additionalProperties": false,
+             "properties": {
+              "exact": {
+               "$ref": "#/components/schemas/DefinitionBase_node"
+              }
+             }
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     },
+     "roles": {
+      "type": "object",
+      "propertyNames": {
+       "$ref": "#/components/schemas/DefinitionBase_roleName"
+      },
+      "maxProperties": 16,
+      "additionalProperties": {
+       "$ref": "#/components/schemas/DefinitionBase_nodes"
+      }
+     },
+     "open_roles": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+       "$ref": "#/components/schemas/DefinitionBase_roleName"
+      }
+     },
+     "party_totals": {
+      "enum": [
+       "left_out",
+       "kept"
+      ]
+     },
+     "window": {
+      "type": "object",
+      "required": [
+       "kind"
+      ],
+      "if": {
+       "properties": {
+        "kind": {
+         "const": "range"
+        }
+       }
+      },
+      "then": {
+       "anyOf": [
+        {
+         "required": [
+          "from"
+         ],
+         "properties": {
+          "from": {
+           "type": "integer"
+          }
+         }
         },
-        "x-provisional": true,
-        "x-note": "The contract design says a slot whose value is null is unbound, as an omitted slot is, and that exclusion is always an explicit absent slot, but does not say how absent is written or how today's slot states (value, exact, set) are written. the contract design section 5, Dataset, lists this under what the identity rules must still state. A string is assumed."
+        {
+         "required": [
+          "to"
+         ],
+         "properties": {
+          "to": {
+           "type": "integer"
+          }
+         }
+        }
+       ]
+      },
+      "else": {
+       "properties": {
+        "from": {
+         "type": "null"
+        },
+        "to": {
+         "type": "null"
+        }
+       }
+      },
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "enum": [
+         "all",
+         "latest",
+         "range"
+        ]
+       },
+       "from": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "to": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "include": {
+        "type": "array",
+        "items": {
+         "enum": [
+          "partial",
+          "projected"
+         ]
+        }
        }
       }
      },
-     {
+     "unit": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-       "variable"
+       "currency",
+       "prices"
       ],
       "properties": {
-       "variable": {
-        "$ref": "#/components/schemas/NodeId"
+       "currency": {
+        "oneOf": [
+         {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+         },
+         {
+          "$ref": "#/components/schemas/DefinitionBase_role"
+         }
+        ]
+       },
+       "prices": {
+        "enum": [
+         "current",
+         "constant"
+        ]
+       },
+       "base_year": {
+        "type": "integer"
+       }
+      },
+      "if": {
+       "properties": {
+        "prices": {
+         "const": "constant"
+        }
+       }
+      },
+      "then": {
+       "required": [
+        "base_year"
+       ]
+      },
+      "else": {
+       "not": {
+        "required": [
+         "base_year"
+        ]
+       }
+      }
+     },
+     "facets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "provenance": {
+        "$ref": "#/components/schemas/DefinitionBase_binding"
+       },
+       "measurement_method": {
+        "$ref": "#/components/schemas/DefinitionBase_binding"
+       },
+       "unit": {
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/DefinitionBase_binding"
+         },
+         {
+          "type": "object",
+          "required": [
+           "national_currency"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "national_currency": {
+            "$ref": "#/components/schemas/DefinitionBase_role"
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "DefinitionBase_roleName": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 1024,
+    "pattern": "^[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb𑂽𑃍𓐰-𓐿𛲠-𛲣𝅳-𝅺󠀁󠀠-󠁿]+(?![\\s\\S])",
+    "not": {
+     "enum": [
+      "origin",
+      "destination",
+      "observationAbout"
+     ]
+    }
+   },
+   "DefinitionBase_role": {
+    "type": "object",
+    "required": [
+     "role"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "role": {
+      "enum": [
+       "provider",
+       "recipient",
+       "place"
+      ]
+     }
+    }
+   },
+   "DefinitionBase_node": {
+    "type": "string",
+    "minLength": 1
+   },
+   "DefinitionBase_nodes": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 1024,
+    "items": {
+     "$ref": "#/components/schemas/DefinitionBase_node"
+    }
+   },
+   "DefinitionBase_binding": {
+    "oneOf": [
+     {
+      "type": "null"
+     },
+     {
+      "$ref": "#/components/schemas/DefinitionBase_node"
+     },
+     {
+      "type": "object",
+      "required": [
+       "set"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "set": {
+        "$ref": "#/components/schemas/DefinitionBase_nodes"
        }
       }
      }
     ]
    },
-   "DefinitionRoles": {
-    "type": "object",
+   "StoredDerivedV2": {
     "additionalProperties": false,
-    "description": "OR within a role, AND across roles (I-09).",
     "properties": {
-     "provider": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/NodeId"
-      }
+     "identity_version": {
+      "const": 2,
+      "title": "Identity Version",
+      "type": "integer"
      },
-     "recipient": {
-      "type": "array",
-      "items": {
-       "$ref": "#/components/schemas/NodeId"
-      }
+     "inputs": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "pattern": "^spec_[a-f0-9]{32}$",
+         "type": "string"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_FixedInput"
+        }
+       ]
+      },
+      "maxProperties": 8,
+      "minProperties": 1,
+      "propertyNames": {
+       "minLength": 1
+      },
+      "title": "Inputs",
+      "type": "object"
      },
-     "place": {
-      "type": "array",
+     "steps": {
       "items": {
-       "$ref": "#/components/schemas/NodeId"
-      }
+       "discriminator": {
+        "mapping": {
+         "aggregate": "#/components/schemas/StoredDerivedV2_Aggregate",
+         "compare": "#/components/schemas/StoredDerivedV2_Compare",
+         "filter": "#/components/schemas/StoredDerivedV2_Filter",
+         "growth": "#/components/schemas/StoredDerivedV2_Growth",
+         "join": "#/components/schemas/StoredDerivedV2_Join",
+         "rank": "#/components/schemas/StoredDerivedV2_Rank",
+         "share": "#/components/schemas/StoredDerivedV2_Share"
+        },
+        "propertyName": "op"
+       },
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Rank"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Aggregate"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Share"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Growth"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Compare"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Join"
+        },
+        {
+         "$ref": "#/components/schemas/StoredDerivedV2_Filter"
+        }
+       ]
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
      }
-    }
-   },
-   "DefinitionOpenRoles": {
-    "type": "array",
-    "description": "One series per member with data.",
-    "items": {
-     "type": "string"
-    }
-   },
-   "DefinitionWindow": {
-    "type": "object",
-    "additionalProperties": false,
+    },
     "required": [
-     "kind"
+     "identity_version",
+     "inputs",
+     "steps"
     ],
-    "properties": {
-     "kind": {
-      "type": "string",
-      "enum": [
-       "all",
-       "latest",
-       "range"
-      ]
-     },
-     "from": {
-      "type": [
-       "integer",
-       "null"
-      ]
-     },
-     "to": {
-      "type": [
-       "integer",
-       "null"
-      ]
-     },
-     "include": {
-      "type": "array",
-      "x-provisional": true,
-      "x-note": "Items not defined. Presumably partial and projected markers (I-37)."
-     }
-    }
+    "title": "DerivedDefinition",
+    "type": "object"
    },
-   "DefinitionUnit": {
-    "type": "object",
+   "StoredDerivedV2_Aggregate": {
     "additionalProperties": false,
-    "description": "base_year exactly when prices are constant (I-45).",
     "properties": {
-     "currency": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
       "type": "string"
      },
-     "prices": {
-      "type": "string",
-      "enum": [
-       "current",
-       "constant"
-      ]
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
      },
-     "base_year": {
+     "op": {
+      "const": "aggregate",
+      "title": "Op",
+      "type": "string"
+     },
+     "by": {
+      "anyOf": [
+       {
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Level"
+       },
+       {
+        "items": {
+         "anyOf": [
+          {
+           "minLength": 1,
+           "type": "string"
+          },
+          {
+           "$ref": "#/components/schemas/StoredDerivedV2_Level"
+          }
+         ]
+        },
+        "minItems": 1,
+        "type": "array"
+       }
+      ],
+      "title": "By"
+     },
+     "operation": {
+      "enum": [
+       "sum",
+       "mean",
+       "max",
+       "min"
+      ],
+      "title": "Operation",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "by"
+    ],
+    "title": "Aggregate",
+    "type": "object"
+   },
+   "StoredDerivedV2_CodeSelection": {
+    "additionalProperties": false,
+    "properties": {
+     "column": {
+      "minLength": 1,
+      "title": "Column",
+      "type": "string"
+     },
+     "in": {
+      "items": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "minItems": 1,
+      "title": "In",
+      "type": "array"
+     }
+    },
+    "required": [
+     "column",
+     "in"
+    ],
+    "title": "CodeSelection",
+    "type": "object"
+   },
+   "StoredDerivedV2_Compare": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "compare",
+      "title": "Op",
+      "type": "string"
+     },
+     "of": {
+      "minLength": 1,
+      "title": "Of",
+      "type": "string"
+     },
+     "operation": {
+      "enum": [
+       "difference",
+       "sum"
+      ],
+      "title": "Operation",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "of"
+    ],
+    "title": "Compare",
+    "type": "object"
+   },
+   "StoredDerivedV2_Comparison": {
+    "additionalProperties": false,
+    "properties": {
+     "column": {
+      "minLength": 1,
+      "title": "Column",
+      "type": "string"
+     },
+     "comparison": {
+      "enum": [
+       ">",
+       ">=",
+       "<",
+       "<=",
+       "=",
+       "!="
+      ],
+      "title": "Comparison",
+      "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "title": "Value"
+     }
+    },
+    "required": [
+     "column",
+     "comparison",
+     "value"
+    ],
+    "title": "Comparison",
+    "type": "object"
+   },
+   "StoredDerivedV2_Filter": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "filter",
+      "title": "Op",
+      "type": "string"
+     },
+     "where": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Comparison"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_CodeSelection"
+       }
+      ],
+      "title": "Where"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "where"
+    ],
+    "title": "Filter",
+    "type": "object"
+   },
+   "StoredDerivedV2_FixedInput": {
+    "additionalProperties": false,
+    "properties": {
+     "dataset": {
+      "pattern": "^spec_[a-f0-9]{32}$",
+      "title": "Dataset",
+      "type": "string"
+     },
+     "version": {
+      "pattern": "^cv_[a-f0-9]{32}$",
+      "title": "Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "dataset",
+     "version"
+    ],
+    "title": "FixedInput",
+    "type": "object"
+   },
+   "StoredDerivedV2_Growth": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "growth",
+      "title": "Op",
+      "type": "string"
+     },
+     "period": {
+      "$ref": "#/components/schemas/StoredDerivedV2_Interval"
+     },
+     "operation": {
+      "enum": [
+       "difference",
+       "relative"
+      ],
+      "title": "Operation",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op"
+    ],
+    "title": "Growth",
+    "type": "object"
+   },
+   "StoredDerivedV2_Interval": {
+    "additionalProperties": false,
+    "properties": {
+     "from": {
+      "anyOf": [
+       {
+        "const": "latest",
+        "type": "string"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Latest"
+       }
+      ],
+      "title": "From"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "const": "latest",
+        "type": "string"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Latest"
+       }
+      ],
+      "title": "To"
+     }
+    },
+    "title": "Interval",
+    "type": "object"
+   },
+   "StoredDerivedV2_Join": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "join",
+      "title": "Op",
+      "type": "string"
+     },
+     "of": {
+      "minLength": 1,
+      "title": "Of",
+      "type": "string"
+     },
+     "by": {
+      "minLength": 1,
+      "title": "By",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "of",
+     "by"
+    ],
+    "title": "Join",
+    "type": "object"
+   },
+   "StoredDerivedV2_Last": {
+    "additionalProperties": false,
+    "properties": {
+     "last": {
+      "minimum": 1,
+      "title": "Last",
       "type": "integer"
      }
-    }
+    },
+    "required": [
+     "last"
+    ],
+    "title": "Last",
+    "type": "object"
    },
-   "DefinitionFacets": {
-    "type": "object",
-    "description": "null is a binding (I-10).",
-    "x-provisional": true,
-    "x-note": "The contract design shows provenance, measurement_method and unit. Whether other facet names are allowed is not stated, so the object is left open.",
-    "additionalProperties": {
-     "type": [
-      "string",
-      "null"
-     ]
-    }
+   "StoredDerivedV2_Latest": {
+    "additionalProperties": false,
+    "properties": {
+     "latest": {
+      "maximum": 0,
+      "title": "Latest",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "latest"
+    ],
+    "title": "Latest",
+    "type": "object"
+   },
+   "StoredDerivedV2_Level": {
+    "additionalProperties": false,
+    "properties": {
+     "role": {
+      "minLength": 1,
+      "title": "Role",
+      "type": "string"
+     },
+     "level": {
+      "minimum": 0,
+      "title": "Level",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "role",
+     "level"
+    ],
+    "title": "Level",
+    "type": "object"
+   },
+   "StoredDerivedV2_Rank": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "rank",
+      "title": "Op",
+      "type": "string"
+     },
+     "by": {
+      "const": "value",
+      "title": "By",
+      "type": "string"
+     },
+     "order": {
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "title": "Order",
+      "type": "string"
+     },
+     "limit": {
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "period": {
+      "anyOf": [
+       {
+        "const": "latest",
+        "type": "string"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Latest"
+       },
+       {
+        "$ref": "#/components/schemas/StoredDerivedV2_Last"
+       }
+      ],
+      "title": "Period"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "by"
+    ],
+    "title": "Rank",
+    "type": "object"
+   },
+   "StoredDerivedV2_Share": {
+    "additionalProperties": false,
+    "properties": {
+     "as": {
+      "minLength": 1,
+      "title": "As",
+      "type": "string"
+     },
+     "input": {
+      "minLength": 1,
+      "title": "Input",
+      "type": "string"
+     },
+     "op": {
+      "const": "share",
+      "title": "Op",
+      "type": "string"
+     },
+     "of": {
+      "minLength": 1,
+      "title": "Of",
+      "type": "string"
+     },
+     "by": {
+      "minLength": 1,
+      "title": "By",
+      "type": "string"
+     },
+     "operation": {
+      "enum": [
+       "share",
+       "quotient"
+      ],
+      "title": "Operation",
+      "type": "string"
+     }
+    },
+    "required": [
+     "as",
+     "input",
+     "op",
+     "of"
+    ],
+    "title": "Share",
+    "type": "object"
+   },
+   "StoredDefinitionV2": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/DefinitionBase"
+     },
+     {
+      "$ref": "#/components/schemas/StoredDerivedV2"
+     }
+    ]
    },
    "DefinitionSet": {
     "type": "object",
@@ -5979,27 +6931,25 @@
     "additionalProperties": false,
     "properties": {
      "shape": {
-      "$ref": "#/components/schemas/DefinitionShape"
+      "$ref": "#/components/schemas/DefinitionBase/properties/shape"
      },
      "roles": {
-      "$ref": "#/components/schemas/DefinitionRoles"
+      "$ref": "#/components/schemas/DefinitionBase/properties/roles"
      },
      "open_roles": {
-      "$ref": "#/components/schemas/DefinitionOpenRoles"
+      "$ref": "#/components/schemas/DefinitionBase/properties/open_roles"
      },
      "window": {
-      "$ref": "#/components/schemas/DefinitionWindow"
+      "$ref": "#/components/schemas/DefinitionBase/properties/window"
      },
      "unit": {
-      "$ref": "#/components/schemas/DefinitionUnit"
+      "$ref": "#/components/schemas/DefinitionBase/properties/unit"
      },
      "facets": {
-      "$ref": "#/components/schemas/DefinitionFacets"
+      "$ref": "#/components/schemas/DefinitionBase/properties/facets"
      },
      "party_totals": {
-      "$ref": "#/components/schemas/PartyTotals",
-      "x-provisional": true,
-      "x-note": "The contract design puts party_totals in the definition and lists the members of set as roles, open_roles, window, unit and facets. Whether set takes party_totals is not said. It is assumed, so a caller can change the choice by an edit."
+      "$ref": "#/components/schemas/DefinitionBase/properties/party_totals"
      }
     }
    },
@@ -6010,8 +6960,7 @@
      "inputs",
      "steps"
     ],
-    "x-provisional": true,
-    "x-note": "The contract design shows the derive request {\"derive\":{inputs,steps}} but not how a derived dataset's definition reads back on GET, nor whether it carries identity_version.",
+    "description": "An unversioned derive request. The stored definition also carries identity_version.",
     "x-bounds": "Derived inputs nest to a depth of at most 3. The build ceilings apply to the summed estimate of the whole tree.",
     "properties": {
      "inputs": {
@@ -6042,437 +6991,9 @@
       }
      },
      "steps": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 20,
-      "items": {
-       "$ref": "#/components/schemas/DeriveStep"
-      }
+      "$ref": "#/components/schemas/StoredDerivedV2/properties/steps"
      }
     }
-   },
-   "DeriveStep": {
-    "discriminator": {
-     "propertyName": "op"
-    },
-    "description": "One step of a derive, split by op. Each op takes the required and optional arguments of the table in the contract design section 5, Dataset, and no others. Every step also names itself with as.",
-    "x-note": "Each step schema defines its required and optional arguments.",
-    "oneOf": [
-     {
-      "$ref": "#/components/schemas/RankStep"
-     },
-     {
-      "$ref": "#/components/schemas/AggregateStep"
-     },
-     {
-      "$ref": "#/components/schemas/ShareStep"
-     },
-     {
-      "$ref": "#/components/schemas/GrowthStep"
-     },
-     {
-      "$ref": "#/components/schemas/CompareStep"
-     },
-     {
-      "$ref": "#/components/schemas/JoinStep"
-     },
-     {
-      "$ref": "#/components/schemas/FilterStep"
-     }
-    ]
-   },
-   "RankStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "by"
-    ],
-    "description": "Rank entities identified by the input roles by their measured value at the selected period.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "rank"
-     },
-     "input": {
-      "type": "string"
-     },
-     "by": {
-      "type": "string",
-      "const": "value",
-      "description": "Rank by measured value. The input roles identify the entities."
-     },
-     "order": {
-      "type": "string",
-      "enum": [
-       "asc",
-       "desc"
-      ]
-     },
-     "limit": {
-      "type": "integer",
-      "minimum": 1
-     },
-     "period": {
-      "$ref": "#/components/schemas/DerivePeriod"
-     }
-    }
-   },
-   "AggregateStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "by"
-    ],
-    "description": "One line per member of by, totalled over the other roles. A role at a level rolls its codes up to that level, and a sum that cannot be rolled up refuses 422 rollup_not_summable.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "aggregate"
-     },
-     "input": {
-      "type": "string"
-     },
-     "by": {
-      "description": "Roles, or a role at a level of its code hierarchy, such as {\"role\":\"sector\",\"level\":1}.",
-      "oneOf": [
-       {
-        "type": "string"
-       },
-       {
-        "$ref": "#/components/schemas/RoleAtLevel"
-       },
-       {
-        "type": "array",
-        "minItems": 1,
-        "x-provisional": true,
-        "x-note": "The contract design says by takes \"roles\" but shows only one role or one role at a level. A list of either is assumed.",
-        "items": {
-         "oneOf": [
-          {
-           "type": "string"
-          },
-          {
-           "$ref": "#/components/schemas/RoleAtLevel"
-          }
-         ]
-        }
-       }
-      ]
-     },
-     "operation": {
-      "type": "string",
-      "x-provisional": true,
-      "x-note": "The contract design names operation for aggregate but gives none of its values."
-     }
-    }
-   },
-   "RoleAtLevel": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "role",
-     "level"
-    ],
-    "properties": {
-     "role": {
-      "type": "string"
-     },
-     "level": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "A level of the role's code hierarchy."
-     }
-    }
-   },
-   "ShareStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "of"
-    ],
-    "description": "input as a percentage of of, matched on by. Keys that match nothing refuse share_of_key_unmatched unless operation is quotient.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "share"
-     },
-     "input": {
-      "type": "string"
-     },
-     "of": {
-      "type": "string"
-     },
-     "by": {
-      "type": "string"
-     },
-     "operation": {
-      "type": "string",
-      "enum": [
-       "share",
-       "quotient"
-      ],
-      "default": "share"
-     }
-    }
-   },
-   "GrowthStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input"
-    ],
-    "description": "One value per line of input, the change from from to to.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "growth"
-     },
-     "input": {
-      "type": "string"
-     },
-     "period": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "First to latest by default.",
-      "properties": {
-       "from": {
-        "$ref": "#/components/schemas/PeriodBound"
-       },
-       "to": {
-        "$ref": "#/components/schemas/PeriodBound"
-       }
-      }
-     },
-     "operation": {
-      "type": "string",
-      "enum": [
-       "difference",
-       "relative"
-      ]
-     }
-    }
-   },
-   "CompareStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "of"
-    ],
-    "description": "input less of, or the two added, period by period.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "compare"
-     },
-     "input": {
-      "type": "string"
-     },
-     "of": {
-      "type": "string"
-     },
-     "operation": {
-      "type": "string",
-      "enum": [
-       "difference",
-       "sum"
-      ],
-      "default": "difference"
-     }
-    }
-   },
-   "JoinStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "of",
-     "by"
-    ],
-    "description": "The rows of both, matched on the roles in by and the period.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "join"
-     },
-     "input": {
-      "type": "string"
-     },
-     "of": {
-      "type": "string"
-     },
-     "by": {
-      "type": "string"
-     }
-    }
-   },
-   "FilterStep": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "as",
-     "op",
-     "input",
-     "where"
-    ],
-    "description": "The rows of input that meet where. in keeps the listed codes.",
-    "properties": {
-     "as": {
-      "type": "string"
-     },
-     "op": {
-      "const": "filter"
-     },
-     "input": {
-      "type": "string"
-     },
-     "where": {
-      "x-provisional": true,
-      "x-note": "The contract design says where is a column, a comparison and a value, or in with a list of codes. The member names, the comparison values and the column of the in form are to be settled from today's engine in step 2.",
-      "oneOf": [
-       {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-         "column",
-         "comparison",
-         "value"
-        ],
-        "properties": {
-         "column": {
-          "type": "string"
-         },
-         "comparison": {
-          "type": "string",
-          "enum": [
-           ">",
-           ">=",
-           "<",
-           "<=",
-           "=",
-           "!="
-          ]
-         },
-         "value": {
-          "type": [
-           "string",
-           "number"
-          ]
-         }
-        }
-       },
-       {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-         "column",
-         "in"
-        ],
-        "properties": {
-         "column": {
-          "type": "string"
-         },
-         "in": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-           "type": "string"
-          }
-         }
-        }
-       }
-      ]
-     }
-    }
-   },
-   "DerivePeriod": {
-    "description": "A period of a step. Relative periods resolve at build time and are recorded in resolved_periods.",
-    "oneOf": [
-     {
-      "type": "string",
-      "const": "latest"
-     },
-     {
-      "type": "integer"
-     },
-     {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "latest"
-      ],
-      "properties": {
-       "latest": {
-        "type": "integer",
-        "maximum": 0
-       }
-      }
-     },
-     {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "last"
-      ],
-      "properties": {
-       "last": {
-        "type": "integer",
-        "minimum": 1
-       }
-      }
-     }
-    ]
-   },
-   "PeriodBound": {
-    "oneOf": [
-     {
-      "type": "string",
-      "const": "latest"
-     },
-     {
-      "type": "integer"
-     },
-     {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-       "latest"
-      ],
-      "properties": {
-       "latest": {
-        "type": "integer",
-        "maximum": 0
-       }
-      }
-     }
-    ]
    },
    "DatasetCreateRequest": {
     "oneOf": [
@@ -6501,16 +7022,7 @@
         "$ref": "#/components/schemas/SpecId"
        },
        "definition": {
-        "oneOf": [
-         {
-          "$ref": "#/components/schemas/DefinitionBase"
-         },
-         {
-          "$ref": "#/components/schemas/DefinitionDerived"
-         }
-        ],
-        "x-provisional": true,
-        "x-note": "The contract design says a caller posts the definition that GET returns with its id. A derived definition is allowed here on that reading."
+        "$ref": "#/components/schemas/StoredDefinitionV2"
        }
       }
      },
@@ -6700,7 +7212,7 @@
       "type": "string",
       "description": "Present when the version has more series than the body lists. Route 10 with this page_token lists the next ones.",
       "x-provisional": true,
-      "x-note": "The contract design says series beyond 500 are paged with page_token but names no member that carries the next token."
+      "x-note": "The contract design pages series beyond 500 with page_token but names no member for the next token. next_page_token is this contract's choice, the member name pagination uses elsewhere."
      },
      "preview": {
       "type": "array",

@@ -151,6 +151,10 @@
           "code": "skills_not_matchable",
           "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
           "severity": "warn"
+        },
+        {
+          "code": "sums_components",
+          "severity": "info"
         }
       ]
     }
