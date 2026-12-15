@@ -5,6 +5,9 @@ Studio calls data-mcp, analysis-mcp and presentation-mcp in process through a
 `harness.pipeline.surface.parent.ParentSurface` and for `McpResolver` and `McpExecutor` in
 `harness.studio.clients`), which sends its arguments as the child takes them and answers
 with the child's whole result. It implements `harness.pipeline.surface.parent.ChildCaller`.
+A call of data-mcp's `search` runs `data_mcp.server.harness_search`, the resolve route
+whatever data-mcp's `search_reads_v2_answer` says, since the harness's readers read the
+search envelope; outside clients reach the `search` data-mcp lists.
 The public `/mcp` surface runs its ops through its own executor
 (`harness.public_mcp.ops.executor.ChildExecutor`), which applies the public call helpers.
 """
@@ -15,6 +18,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from common.service.supplied_call import ProgressSink, supplying_call
+from data_mcp.server import harness_search
+from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
 from fastmcp.exceptions import DisabledError, FastMCPError, NotFoundError
 from fastmcp.server.telemetry import seam_span
@@ -31,11 +36,15 @@ class VouchedExecutor:
 
     Args:
         servers: The child servers it calls.
+        entries: The server each tool name named here runs on, in place of the one of
+            `servers` that serves it.
     """
 
-    def __init__(self, *, servers: Sequence[FastMCP]) -> None:
+    def __init__(
+        self, *, servers: Sequence[FastMCP], entries: Mapping[str, FastMCP] | None = None
+    ) -> None:
         self._servers = tuple(servers)
-        self._by_tool: dict[str, FastMCP] = {}
+        self._by_tool: dict[str, FastMCP] = dict(entries or {})
 
     async def raw_call(
         self,
@@ -97,5 +106,7 @@ def _wire_error(text: str) -> ToolResult:
 def vouched_executor(server: FastMCP) -> VouchedExecutor:
     """A `VouchedExecutor` over `server` alone: the harness's own calls in process
     (`harness.pipeline.surface.parent.ParentSurface` and `McpResolver` and `McpExecutor`
-    in `harness.studio.clients`)."""
-    return VouchedExecutor(servers=[server])
+    in `harness.studio.clients`). Over data-mcp, `search` runs on
+    `data_mcp.server.harness_search`."""
+    entries = {"search": harness_search} if server is data_mcp else None
+    return VouchedExecutor(servers=[server], entries=entries)

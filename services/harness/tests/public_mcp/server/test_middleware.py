@@ -18,15 +18,19 @@ from common.mcp.meta_keys import (
     EXPORT_META_KEY,
     HOST_KEYS,
     MOVES_META_KEY,
+    SEARCH_ANSWER_META_KEY,
     Audience,
 )
 from data_mcp.export.tool import export_data
+from data_mcp.search.answer_route import answer_result
+from data_mcp.search.digest import SOURCES_POINTER, render
+from data_mcp.search.digest_v2 import collect_v2
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from fastmcp.tools.base import ToolResult
-from harness.public_mcp.server.middleware import shape_result
+from harness.public_mcp.server.middleware import PUBLIC_SOURCES_POINTER, shape_result
 from mcp.types import TextContent
 
 _REQUEST_KEYS = sorted(key for key, audience in DECLARED.items() if audience is Audience.REQUEST)
@@ -70,6 +74,34 @@ def test_the_moves_pass_to_the_next_line() -> None:
     shaped = shape_result(_child_result({MOVES_META_KEY: {"moves": []}}), tool=None)
 
     assert shaped.meta == {MOVES_META_KEY: {"moves": []}}
+
+
+# A `/v2` answer whose one part found no data and offers nothing nearby, so its block
+# ends with the sources pointer, and which names a guide.
+_NO_DATA_ANSWER = {
+    "status": "no_data",
+    "parts": [{"status": "no_data", "question": "number of lighthouses"}],
+    "guides": ["oda-concepts"],
+}
+
+
+async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
+    """`search` read through the `/v2` answer route renders its digest again from the
+    answer and its guides' descriptions, with the pointer at `describe` in place of
+    data-mcp's pointer at `sources`."""
+    descriptions = {"oda-concepts": "Core ODA concepts.", "unnamed": "Not in the answer."}
+    child = answer_result(_NO_DATA_ANSWER, descriptions=descriptions)
+
+    shaped = shape_result(child, tool=await data_mcp.get_tool("search"))
+
+    (block,) = shaped.content
+    assert isinstance(block, TextContent)
+    assert SOURCES_POINTER in child.content[0].text  # type: ignore[union-attr]
+    expected = collect_v2(_NO_DATA_ANSWER, skill_descriptions=descriptions)
+    assert block.text == render(expected, sources_pointer=PUBLIC_SOURCES_POINTER)
+    assert PUBLIC_SOURCES_POINTER in block.text
+    assert "- oda-concepts: Core ODA concepts." in block.text
+    assert shaped.meta is None or SEARCH_ANSWER_META_KEY not in shaped.meta
 
 
 _SITE = "https://developmentfinance.org"

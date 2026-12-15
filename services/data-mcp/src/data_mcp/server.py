@@ -158,6 +158,25 @@ _add_declared(sources, title="List data sources")
 _add_declared(export_data, title="Export data as a file")
 mcp.tool(resolve_definition, version="1")
 
+# The server the harness's own in-process `search` runs on
+# (`harness.pipeline.surface.vouched.vouched_executor`): `search_tool.search_v1` under the
+# name `search`, behind `mcp`'s own middleware list, so a middleware added to `mcp` runs
+# on it too. The harness's readers read the search envelope, which `search` leaves out
+# with `Settings.search_reads_v2_answer` on. No client lists it, and it needs no lifespan
+# of its own: the harness runs `mcp`'s, which installs the stores and the upstream client
+# this tool reads.
+harness_search = FastMCP(name=mcp.name)
+harness_search.middleware = mcp.middleware
+harness_search.add_tool(
+    Tool.from_function(
+        search_tool.search_v1,
+        name="search",
+        version="1",
+        title="Search DFO data",
+        annotations=READ_ONLY_CATALOGUE,
+    )
+)
+
 # The public form of each tool the combined server lists differently from this
 # server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type
 # columns, and the harness asks for them per call. The combined server lists each field

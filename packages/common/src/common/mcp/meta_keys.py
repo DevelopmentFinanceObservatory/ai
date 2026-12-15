@@ -41,6 +41,12 @@ SEARCH_ENVELOPE_META_KEY = "org.one.dfo/search_envelope"
 # route (`data_mcp.search.result`).
 SEARCH_ANSWER_META_KEY = "org.one.dfo/search_answer"
 
+# The description of each guide `search`'s `/v2` answer names, as the Skills API list
+# serves it, beside `SEARCH_ANSWER_META_KEY` when it names one with a description
+# (`data_mcp.search.answer_route.answer_result`). The public parent renders the digest
+# again from the two.
+SEARCH_SKILL_DESCRIPTIONS_META_KEY = "org.one.dfo/search_skill_descriptions"
+
 # The conversation a caller searches in (`data_mcp.search.tool.SearchContext`), sent on
 # the request.
 SEARCH_CONTEXT_META_KEY = "org.one.dfo/search_context"
@@ -127,6 +133,7 @@ DECLARED: Mapping[str, Audience] = MappingProxyType(
     {
         SEARCH_ENVELOPE_META_KEY: Audience.HARNESS,
         SEARCH_ANSWER_META_KEY: Audience.HARNESS,
+        SEARCH_SKILL_DESCRIPTIONS_META_KEY: Audience.HARNESS,
         SEARCH_CONTEXT_META_KEY: Audience.REQUEST,
         MINT_ADMISSION_META_KEY: Audience.REQUEST,
         RESOLVED_PAYLOAD_META_KEY: Audience.HARNESS,

@@ -14,7 +14,7 @@ the answer lives in `data_mcp.search.digest`; the shared upstream client lives i
 `data_mcp.upstream.holder`. With `Settings.search_reads_v2_answer` on, the parts go
 to dfo-apis' `/v2` answer route instead (`data_mcp.search.answer_route`), and the
 result carries the `/v2` answer in `_meta` under `SEARCH_ANSWER_META_KEY` in place of
-the envelope.
+the envelope. `search_v1` takes the resolve route under either setting.
 """
 
 from __future__ import annotations
@@ -655,6 +655,16 @@ async def search(
     """
     if settings().search_reads_v2_answer:
         return await _search_v2(parts)
+    return await search_v1(parts)
+
+
+async def search_v1(
+    parts: Annotated[list[SearchPart], Field(min_length=1, max_length=MAX_PARTS)],
+) -> ToolResult:
+    """`search` through the Search API's resolve route, whatever
+    `Settings.search_reads_v2_answer` says: the result carries the envelope in `_meta`
+    under `SEARCH_ENVELOPE_META_KEY`. The harness's own in-process calls of `search` run
+    this (`data_mcp.server.harness_search`), since its readers read the envelope."""
     sent = _request_context()
     if sent is not None and not settings().search_sends_conversation_context:
         logger.debug("search context dropped: search_sends_conversation_context is off")

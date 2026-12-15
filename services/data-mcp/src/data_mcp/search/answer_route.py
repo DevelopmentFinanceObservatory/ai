@@ -34,7 +34,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_SKILL_DESCRIPTIONS_META_KEY
 from common.mcp.refusal import unparsed_detail
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
@@ -341,12 +341,17 @@ async def skill_descriptions(answer: Mapping[str, Any]) -> dict[str, str]:
 
 def answer_result(answer: Mapping[str, Any], *, descriptions: Mapping[str, str]) -> ToolResult:
     """The tool's result for `answer`: the digest in `content`, the small answer in
-    `structuredContent` (`structured_answer`), and the answer in `_meta`."""
+    `structuredContent` (`structured_answer`), and the answer in `_meta`, beside the
+    description of each guide it names that has one."""
     content = render(collect_v2(answer, skill_descriptions=descriptions))
+    meta: dict[str, Any] = {SEARCH_ANSWER_META_KEY: dict(answer)}
+    guides = {str(guide) for guide in answer.get("guides") or []}
+    if named := {key: text for key, text in descriptions.items() if key in guides}:
+        meta[SEARCH_SKILL_DESCRIPTIONS_META_KEY] = named
     return ToolResult(
         content=content,
         structured_content=structured_answer(answer),
-        meta={SEARCH_ANSWER_META_KEY: dict(answer)},
+        meta=meta,
         is_error=False,
     )
 

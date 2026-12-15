@@ -18,13 +18,16 @@ from common.mcp.meta_keys import (
     FRAME_REF_META_KEY,
     HOST_KEYS,
     MOVES_META_KEY,
+    SEARCH_ANSWER_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
+    SEARCH_SKILL_DESCRIPTIONS_META_KEY,
 )
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
 from data_mcp.definitions.registration import register_held_definition
 from data_mcp.definitions.writes import SPEC_ID_PATTERN
-from data_mcp.search.digest import render_digest
+from data_mcp.search.digest import render, render_digest
+from data_mcp.search.digest_v2 import collect_v2
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from fastmcp import FastMCP
 from fastmcp.exceptions import FastMCPError, NotFoundError, ResourceError, ValidationError
@@ -84,7 +87,7 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     `structuredContent`, with only the `_meta` keys whose audience is the host
     (`common.mcp.meta_keys.HOST_KEYS`) and the moves `NextLine` reads, a refusal with its envelope in `_meta`
     (`envelope_in_meta`), `search`'s digest rendered again from its
-    envelope for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
+    envelope or `/v2` answer for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
     digest ending with its frame line (`frame_reference_line`).
 
     The digest in `content` is the surface built for a model. A tool whose
@@ -94,7 +97,10 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     from the tool's declaration, and a new app tool needs no change here. A refusal
     carries no `structuredContent` from any tool, an app tool's included. `search` puts the whole upstream envelope in its result's
     `_meta` under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call
-    data-mcp in process, and the digest is rendered again from it. `get_data`
+    data-mcp in process, and the digest is rendered again from it. Read through the `/v2`
+    answer route, `search` puts the answer there under `SEARCH_ANSWER_META_KEY` in its
+    place, with its guides' descriptions under `SEARCH_SKILL_DESCRIPTIONS_META_KEY`, and
+    the digest is rendered again from those. `get_data`
     names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
     pair from is written here, last in the digest, before the `Next:` line
     `NextLine` appends.
@@ -107,17 +113,34 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
         return ToolResult(
             content=result.content, structured_content=result.structured_content, meta=meta
         )
-    envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
     content = list(result.content)
-    if tool is not None and tool.name == "search" and isinstance(envelope, Mapping):
-        digest = render_digest(envelope, sources_pointer=PUBLIC_SOURCES_POINTER)
-        content = [TextContent(type="text", text=digest)]
+    if tool is not None and tool.name == "search":
+        digest = _public_search_digest(result.meta or {})
+        if digest is not None:
+            content = [TextContent(type="text", text=digest)]
     pair = (result.meta or {}).get(FRAME_REF_META_KEY)
     first = content[0] if content else None
     if isinstance(pair, Mapping) and isinstance(first, TextContent):
         line = frame_reference_line(pair)
         content[0] = first.model_copy(update={"text": f"{first.text}\n\n{line}"})
     return ToolResult(content=content, meta=meta)
+
+
+def _public_search_digest(meta: Mapping[str, Any]) -> str | None:
+    """`search`'s digest from its result's `_meta`, with `PUBLIC_SOURCES_POINTER` as its
+    pointer to what DFO holds: from the envelope, else from the `/v2` answer and its
+    guides' descriptions; `None` when `meta` holds neither."""
+    envelope = meta.get(SEARCH_ENVELOPE_META_KEY)
+    if isinstance(envelope, Mapping):
+        return render_digest(envelope, sources_pointer=PUBLIC_SOURCES_POINTER)
+    answer = meta.get(SEARCH_ANSWER_META_KEY)
+    if not isinstance(answer, Mapping):
+        return None
+    descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
+    entries = collect_v2(
+        answer, skill_descriptions=descriptions if isinstance(descriptions, Mapping) else None
+    )
+    return render(entries, sources_pointer=PUBLIC_SOURCES_POINTER)
 
 
 def frame_reference_line(pair: Mapping[str, Any]) -> str:

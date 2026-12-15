@@ -89,12 +89,13 @@ from harness.pipeline.surface.context import (
     current_conversation_key,
     current_turn_id,
 )
-from harness.pipeline.surface.parent import CallDeadlines, CallerTurn
+from harness.pipeline.surface.parent import CallDeadlines, CallerTurn, ParentSurface
 from harness.pipeline.surface.tool_surface import (
     ProgressReport,
     current_spec_uses,
     transient,
 )
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
@@ -258,6 +259,54 @@ async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
     assert body["input"]["user_message"] == "aid to Africa\n(then: now Kenya)"
     assert body["input"]["carried_entries"] == [carried]
     assert digest["part_digests"]
+
+
+async def _in_process_search(caller: str) -> Mapping[str, Any] | None:
+    """The `_meta` of a `search` for aid that `caller` makes in process: `InProcessCalls`
+    (the Studio resolver) or the Studio surface (discovery and the planner's reads)."""
+    arguments = {"parts": [{"variable": "aid"}]}
+    if caller == "in_process_calls":
+        calls = resolver_.InProcessCalls(
+            "data-mcp", deadlines=studio_deadlines(settings=Settings())
+        )
+        return (await calls.call("search", arguments)).meta
+    surface = ParentSurface(servers=(data_mcp,), executor=vouched_executor)
+    return (await surface.call_tool(op="search", arguments=arguments)).meta
+
+
+@pytest.mark.parametrize("caller", ["in_process_calls", "studio_surface"])
+async def test_an_in_process_search_reads_the_resolve_route_with_the_v2_answer_on(
+    monkeypatch: pytest.MonkeyPatch, caller: str
+) -> None:
+    """With data-mcp's `search` reading the `/v2` answer route, the harness's own calls of
+    it still post the resolve route and carry its envelope, which their readers read."""
+    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "true")
+    monkeypatch.setenv("GET_DATA_READS_V2_VERSIONS", "true")
+    envelope = json.loads(
+        (
+            Path(__file__).parents[4]
+            / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
+        ).read_text()
+    )
+    paths: list[str] = []
+
+    def dfo_apis(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/api/search/resolve":
+            return httpx2.Response(200, json=envelope)
+        return httpx2.Response(404, json={})
+
+    client_holder.set_client(
+        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(dfo_apis))
+    )
+    _serve(monkeypatch, data_mcp)
+    try:
+        meta = await _in_process_search(caller)
+    finally:
+        client_holder.set_client(None)
+
+    assert paths == ["/api/search/resolve"]
+    assert (meta or {}).get(SEARCH_ENVELOPE_META_KEY) == envelope
 
 
 async def test_the_executor_refuses_an_analysis_tool_as_unknown(

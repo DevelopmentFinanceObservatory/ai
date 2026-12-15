@@ -21,6 +21,7 @@ from common.mcp.meta_keys import (
     SEARCH_ANSWER_META_KEY,
     SEARCH_CONTEXT_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
+    SEARCH_SKILL_DESCRIPTIONS_META_KEY,
 )
 from data_mcp.search import answer_route
 from data_mcp.search.answer_route import (
@@ -153,6 +154,7 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
     assert [p["status"] for p in result.structured_content["parts"]] == [
         p["status"] for p in answer["parts"]
     ]
+    assert result.meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY) == (descriptions or None)
     if answer.get("guides"):
         assert f"- {answer['guides'][0]}: {_DESCRIPTION}" in text_of(result)
     else:
