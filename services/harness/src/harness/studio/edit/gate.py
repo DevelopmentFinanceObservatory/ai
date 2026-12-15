@@ -122,7 +122,12 @@ async def gated_fetch(
     if isinstance(move, UnitMove):
         part = read.spec_id
         part_block = block_of(part)
-        keys = decision_keys([move.card.spec_id, part], block_of, conversation.unit_defaults())
+        keys = decision_keys(
+            [move.card.spec_id, part],
+            block_of,
+            conversation.unit_defaults(),
+            definition_of=conversation.held_definition,
+        )
         view[ORCHESTRATOR_PRICE_DECISIONS_KEY] = merged_decisions(
             view[ORCHESTRATOR_PRICE_DECISIONS_KEY],
             {key: decided(move.unit, source="user") for key in keys},

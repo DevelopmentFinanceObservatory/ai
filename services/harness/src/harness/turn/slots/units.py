@@ -28,7 +28,7 @@ from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import dataset_id, spec_block_view
-from harness.plan.state.plan_slots import earlier_block, earlier_blocks
+from harness.plan.state.plan_slots import earlier_block, earlier_blocks, recorded_identity
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import SelectedSource
@@ -197,13 +197,14 @@ def read_price_decision(
     spec_id key resolved as `resolve_part` resolves it."""
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     on_record: dict[str, Mapping[str, Any]] | None = None
+    definitions = definitions_on_record(state)
 
     def key_of(spec_id: str) -> str:
         # The blocks on record are read once a call, on the first raw key.
         nonlocal on_record
         if on_record is None:
             on_record = _blocks_on_record(state)
-        return part_key(spec_id, block=_block_in(on_record, spec_id))
+        return part_key(spec_id, block=_block_in(on_record, spec_id), definition_of=definitions)
 
     return read_decision(
         ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state), earlier, keys=keys, key_of=key_of
@@ -231,9 +232,11 @@ def resolve_part(
 ) -> Part:
     """The part `spec_id` is read as, for its decision on prices: keyed
     (`harness.cards.units.price_decisions.part_key`) by `block` when given, else the
-    block on record for it (`pin_block`), else `source`."""
+    block on record for it (`pin_block`), else `source`, a block keeping a `/v2` part
+    read with its dataset's definition on record (`definitions_on_record`)."""
     held = block or pin_block(state, spec_id)
-    return Part(part_key(spec_id, block=held, source=source), spec_id, held)
+    key = part_key(spec_id, block=held, source=source, definition_of=definitions_on_record(state))
+    return Part(key, spec_id, held)
 
 
 def prices_before_decisions(state: SessionState) -> bool:
@@ -276,7 +279,12 @@ def price_keys(state: SessionState, spec_ids: Iterable[str]) -> list[str]:
     """The part identities `spec_ids` stand for, each resolved as every
     reader of a decision resolves it (`resolve_part`), and the parts the
     series among them were linked to (`harness.cards.units.price_decisions.decision_keys`)."""
-    return decision_keys(spec_ids, lambda spec_id: pin_block(state, spec_id), unit_defaults(state))
+    return decision_keys(
+        spec_ids,
+        lambda spec_id: pin_block(state, spec_id),
+        unit_defaults(state),
+        definition_of=definitions_on_record(state),
+    )
 
 
 def user_prices(
@@ -442,6 +450,32 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
         if spec_id not in blocks and (block := source.spec_block(spec_id, earlier)) is not None:
             blocks[spec_id] = block
     return blocks
+
+
+def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, Any] | None]:
+    """A lookup of the definition on record for a dataset, which a block keeping a
+    `/v2` part states none of: the one dfo-apis stores for it that a source the
+    planner holds read (`PinSource.definition`, `held_sources`), else the identity a
+    search or plan in the conversation recorded for it (`recorded_identity`), which
+    for a version 1 dataset is the identity its spec_id hashes from. The held
+    sources are read once, at the first lookup; the lookup answers `None` when
+    nothing on record states the dataset's definition."""
+    held: dict[str, Mapping[str, Any]] | None = None
+
+    def lookup(spec_id: str) -> Mapping[str, Any] | None:
+        nonlocal held
+        if held is None:
+            held = {
+                one: source.definition
+                for one, source in held_sources(state).items()
+                if source.definition is not None
+            }
+        if (definition := held.get(spec_id)) is not None:
+            return definition
+        recorded = recorded_identity(spec_id)
+        return recorded.identity if recorded is not None else None
+
+    return lookup
 
 
 def counted_from(state: SessionState, pin: str) -> str | None:

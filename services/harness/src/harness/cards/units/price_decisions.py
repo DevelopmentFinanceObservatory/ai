@@ -26,9 +26,11 @@ from typing import Any, Literal, overload
 
 from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
+    answer_measure_key,
     measure_key,
     source_measure_key,
 )
+from harness.plan.search.alternatives import answered_part
 from harness.plan.terms.workflow import SelectedSource
 from harness.wire.units import UnitChoice
 
@@ -56,16 +58,29 @@ def part_key(
     *,
     block: Mapping[str, Any] | None = None,
     source: SelectedSource | None = None,
+    definition_of: Callable[[str], Mapping[str, Any] | None] | None = None,
 ) -> str:
     """The identity a decision on the part `spec_id` is keyed by: what it
     measures, its window and price basis left out, with the currency it is
     served in (`harness.pipeline.prices.measure_key`), as `part_<32 hex>`,
     read from `block` when held, else from `source`, the source a search or a
-    resolve stated for it. Two reads of one dataset over other windows, or in
-    another price basis, share it; datasets, measure-changing facets and
+    resolve stated for it. A block keeping a `/v2` part
+    (`harness.plan.search.alternatives.answered_part`) states no definition:
+    it is read with the definition on record for its dataset, which
+    `definition_of` looks up by spec_id only for such a block
+    (`harness.pipeline.prices.answer_measure_key`), so every window copy of one
+    `/v2` measure shares a key, and a `/v2` reading of a version 1 dataset keys
+    as its resolve block does. Two reads of one dataset over other windows, or
+    in another price basis, share it; datasets, measure-changing facets and
     currencies set it apart. `spec_id` itself for a part with no identity
     from either, which is never open to a price choice."""
-    if block:
+    answer = answered_part(block)
+    definition = (
+        definition_of(spec_id) if answer is not None and definition_of is not None else None
+    )
+    if answer is not None and definition is not None:
+        key = answer_measure_key(answer, definition)
+    elif block:
         key = measure_key(block)
     elif source is not None:
         key = source_measure_key(source)
@@ -94,17 +109,24 @@ def decision_keys(
     spec_ids: Iterable[str],
     block_of: Callable[[str], Mapping[str, Any] | None],
     links: Mapping[str, Iterable[Mapping[str, Any]]],
+    *,
+    definition_of: Callable[[str], Mapping[str, Any] | None],
 ) -> list[str]:
     """The identities `spec_ids` stand for (`part_key`, each block read
-    through `block_of`), each series a default served through also standing
+    through `block_of` and each dataset's definition on record through
+    `definition_of`), each series a default served through also standing
     for the parts its `links` name, once each."""
     keys: dict[str, None] = {}
+
+    def key(spec_id: str) -> str:
+        return part_key(spec_id, block=block_of(spec_id), definition_of=definition_of)
+
     for spec_id in spec_ids:
-        keys[part_key(spec_id, block=block_of(spec_id))] = None
+        keys[key(spec_id)] = None
         for link in links.get(spec_id) or ():
             part = link.get("part")
             if isinstance(part, str):
-                keys[part_key(part, block=block_of(part))] = None
+                keys[key(part)] = None
     return list(keys)
 
 

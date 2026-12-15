@@ -1188,6 +1188,14 @@ class ConversationState:
                 return block
         return None
 
+    def held_definition(self, spec_id: str) -> dict[str, Any] | None:
+        """The definition on record for the dataset `spec_id`, which a block keeping a
+        `/v2` part states none of (`harness.cards.units.price_decisions.part_key`): the
+        identity a search or plan of the conversation recorded for it
+        (`recorded_identity`), `None` when none did."""
+        recorded = self.recorded_identity(spec_id)
+        return dict(recorded.identity) if recorded is not None else None
+
     def unit_defaults(self) -> dict[str, list[dict[str, Any]]]:
         """The links of each series a `fetch` or a card change served by
         default, over the conversation: the earlier turns' and the open turn's
@@ -1200,12 +1208,16 @@ class ConversationState:
         as `harness.turn.slots.units.spec_price_decision` reads a turn's, by
         the one read rule (`harness.cards.units.price_decisions.read_decision`)."""
         earlier = self.earlier_decisions()[0]
-        for key in decision_keys([spec_id], self._held_block, self.unit_defaults()):
+        for key in decision_keys(
+            [spec_id], self._held_block, self.unit_defaults(), definition_of=self.held_definition
+        ):
             held = read_decision(
                 self.turn.price_decisions,
                 earlier,
                 keys=[key, spec_id],
-                key_of=lambda raw: part_key(raw, block=self._held_block(raw)),
+                key_of=lambda raw: part_key(
+                    raw, block=self._held_block(raw), definition_of=self.held_definition
+                ),
             )
             if held is not None:
                 return held[0]
@@ -1216,7 +1228,9 @@ class ConversationState:
         for this turn (`turn.price_decisions`,
         `harness.cards.units.price_decisions.decision_keys`), as
         `harness.turn.slots.units.user_prices` writes a turn's own."""
-        keys = decision_keys(spec_ids, self._held_block, self.unit_defaults())
+        keys = decision_keys(
+            spec_ids, self._held_block, self.unit_defaults(), definition_of=self.held_definition
+        )
         self.turn.price_decisions = merged_decisions(
             self.turn.price_decisions, {key: decided(unit, source="user") for key in keys}
         )

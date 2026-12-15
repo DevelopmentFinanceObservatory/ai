@@ -20,10 +20,11 @@ from data_mcp.definitions.writes import unit_identity, windowed_identity
 from harness.cards.units.offer import alternatives, definition_unit
 from harness.cards.units.price_decisions import part_key
 from harness.pipeline.prices import source_unit
+from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
 from harness.wire.units import UnitChoice
 
-from ...support.tools.orchestrator_tools import _sibling_part
+from ...support.tools.orchestrator_tools import _sibling_part, us_total_part
 
 _ROOT = Path(__file__).parents[5]
 # Where the recorded spec blocks are: the planner-entry recordings and the
@@ -107,3 +108,33 @@ def test_every_reading_of_a_part_keys_as_the_part(block: Mapping[str, Any]) -> N
     assert key.startswith("part_")
 
     assert {name: reading for name, reading in _readings(block) if reading != key} == {}
+
+
+# A `/v2` definition of US total ODA in current US dollars, as route 6 serves it.
+_V2_DEFINITION: dict[str, Any] = {
+    "identity_version": 2,
+    "shape": {"measure": "dcid:Amount", "population_type": "dcid:ODA"},
+    "roles": {"provider": ["country/USA"]},
+    "window": {"kind": "all"},
+    "unit": {"currency": "USD", "prices": "current"},
+}
+
+
+def _v2_view(dataset: str) -> dict[str, Any]:
+    """A route 4 part describing `dataset`, as the readers that read blocks hold it."""
+    part = us_total_part(dataset)
+    return spec_block_view(part, part=part)
+
+
+def test_window_copies_of_a_v2_measure_key_as_one_part() -> None:
+    """Two `/v2` datasets of one measure over other windows, each read with the
+    definition dfo-apis stores for it, key as one part; with no definition the
+    view keys by its own id, which every window copy changes."""
+    first, second = "spec_" + "1" * 32, "spec_" + "2" * 32
+    copy_ = {**_V2_DEFINITION, "window": {"kind": "range", "start_year": 2010, "end_year": 2022}}
+
+    keyed = part_key(first, block=_v2_view(first), definition_of={first: _V2_DEFINITION}.get)
+
+    assert keyed.startswith("part_")
+    assert part_key(second, block=_v2_view(second), definition_of={second: copy_}.get) == keyed
+    assert part_key(first, block=_v2_view(first)) == first
