@@ -1950,25 +1950,31 @@ def _window_pins(
     definition_lookup: Callable[[str], RecordedDefinition | None] | None,
     narrowed: Collection[str],
 ) -> tuple[Plan, list[WindowedPin]]:
-    """`plan` with each pin whose identity is on record moved to that identity over the requirement's own period.
+    """`plan` with each pin whose identity is on record moved to dfo-apis' copy of its dataset over the requirement's own period.
 
-    A pin's identity carries the years of the search that found it, the
+    A pin's dataset carries the years of the search that found it, the
     window of the question that search answered. A plan's retrieval mints
     the pinned spec_id as it is (`_retrieve_arguments` of
-    `harness.pipeline.compilation.program.arguments`). So a dataset requirement whose pin's identity
-    is over another period is pinned instead to that identity over its own
-    (`data_mcp.definitions.writes.windowed_identity`, the spec_id `get_data`'s
-    `scope.window` would mint), and so is the decision that fixes the pin.
+    `harness.pipeline.compilation.program.arguments`). So a dataset requirement whose pin
+    is over another period is pinned instead to the dataset route 5 stores for the edit
+    setting its window to the requirement's (`dataset_window`), and so is the decision
+    that fixes the pin. `minted` holds each such copy
+    (`harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT`) once
+    `harness.agents.planner.reads.source_reads.mint_window` posted the edit, with the
+    route 4 block describing it (`WindowedPin.block`), from which discovery reads its
+    source with no further call. No identity is built here. A pin whose definition on
+    record states `"identity_version": 2` is over the requirement's period when its
+    `window` is that window; a pin a conversation stored before then states its years
+    as `requested_window`.
 
-    The identity on record is the one a search in the conversation recorded
+    The definition on record is the one a search in the conversation recorded
     (`recorded_identity`), else the one `definition_lookup`
     answers, the discovery log's
     (`DiscoveryLog.recorded_definition`) under
     `admit`, else the one the pin's block in `shown` carries, which is how a
     pin compiled in code is on record (`identity_on_record`).
-    One of a `latest` window is copied like any other: the copy replaces the
-    window whole, as `get_data`'s scope surgery does, and the translator
-    confirms the copy through Search before it is retrieved.
+    One of a `latest` window is copied like any other: the edit replaces the
+    window whole.
 
     The pin of a requirement in `narrowed` answers a narrower question than
     the one asked (`_pin_verdicts`) and keeps its own window, since the
@@ -1976,13 +1982,13 @@ def _window_pins(
     refusal for an identity it lacks.
 
     A copy whose spec_id is itself a dataset on record in `shown`, the
-    same identity over the requirement's period, is that dataset: the
+    same dataset over the requirement's period, is that dataset: the
     requirement pins it, and it is recorded as no copy, so no later
     proposal reads it as the pin it was copied from. A decision is moved to
     a copy's slots only where no other decision holds them or moves to
     them, so two pins of one dataset over two windows never share a slot.
 
-    A requirement stating `period_end_open` is pinned to that identity over
+    A requirement stating `period_end_open` is pinned to a copy over
     a range with no end year (`_open_window`), which apis ends at the
     current year at every mint, so its retrieval reaches years published
     after the plan. `shown` are the blocks on record: the datasets the
@@ -1994,16 +2000,13 @@ def _window_pins(
     reads from its dataset's first year, since only a dataset on record
     has one (`_first_year_refusal`).
 
-    Returns the moved plan and every copy it pins, each a
-    `WindowedPin`. A copy states nothing Search stated for the
-    original's years; the translator reads those from Search's answer for
-    the copy when it honours the pin (`harness.pipeline.translation.discovery`).
+    Returns the moved plan and every copy it pins, each a `WindowedPin`.
 
     A window of fixed years that reaches a held-back run the plan licenses
     opts into its class with `include` (`licensed_include`, over
-    the runs the pin's block states), so the retrieval asks apis for those
-    rows. No other window carries it. The block is resolved by
-    `include_block` over `shown` and `copies`, the windowed copies
+    the runs the pin's block states), so the copy's window states it and the
+    retrieval asks apis for those rows. No other window carries it. The block is
+    resolved by `include_block` over `shown` and `copies`, the windowed copies
     the session holds, which are the blocks and copies translation discovery
     resolves it over, so the translator reads the `include` this wrote.
 
@@ -2013,18 +2016,14 @@ def _window_pins(
     since the translator reads a requirement's pin and ignores its
     decision's (`harness.pipeline.translation.discovery`).
 
-    A pin of a `/v2` dataset, whose definition on record states
-    `"identity_version": 2`, is copied by dfo-apis: its copy is the dataset route 5
-    stores for the edit setting its window (`dataset_window`), held in `minted`
-    (`harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT`) once
-    `harness.agents.planner.reads.source_reads.mint_window` posted it, so no identity is
-    built here. A copy dfo-apis refused leaves the pin its own window.
+    A copy dfo-apis refused leaves the pin its own window, as a pin with no
+    definition on record keeps it.
 
     Raises:
         RollingPlanError: If a pinned requirement stating `period_end_open`
-            has no identity on record.
-        WindowsUnminted: If a pin of a `/v2` dataset needs a copy over a window
-            `minted` holds no answer for, naming every such copy.
+            has no identity on record, or dfo-apis refused its copy.
+        WindowsUnminted: If a pin needs a copy over a window `minted` holds no
+            answer for, naming every such copy.
     """
     whole_history = split_of(plan).whole_history
     wanted: dict[str, WindowWanted] = {}

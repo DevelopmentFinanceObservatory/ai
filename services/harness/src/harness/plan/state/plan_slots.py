@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
 from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
+from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field
 
 from harness.plan.model.asks import AskBreakdown
@@ -514,18 +514,17 @@ class RecordedDefinition(Protocol):
 class WindowedPin(StrictModel):
     """A pinned dataset whose identity is on record, copied over a requirement's window.
 
-    `spec_id` and `identity` are the recorded identity of `windowed_from`
-    over that window (`data_mcp.definitions.writes.windowed_identity`), the
-    ones `get_data`'s `scope.window` would mint (`windowed_pin`). The window
-    is the requirement's period, or a range with no end year for a
-    requirement stating `period_end_open`. `groups` are the sets its places
-    were asked for as, posted again beside the copy.
+    The copy is the dataset dfo-apis' route 5 stores for the edit setting the window of
+    `windowed_from` (`dataset_window`): `spec_id` is its id, `identity` the definition
+    dfo-apis stores for it, and `block` the spec block of the route 4 answer describing
+    it (`harness.plan.search.answer.spec_block_view`), from which discovery reads its
+    source with no further call. The window is the requirement's period, or a range
+    with no end year for a requirement stating `period_end_open`.
 
-    A copy of a `/v2` dataset is the dataset dfo-apis' route 5 stores for the edit
-    setting the window (`dataset_window`): `spec_id` is its id, `identity` the
-    definition dfo-apis stores for it, and `block` the spec block of the route 4
-    answer describing it (`harness.plan.search.answer.spec_block_view`), from which
-    discovery reads its source with no further call. `block` is `None` for any other copy.
+    A copy a conversation stored before route 5 copied windows was built in the
+    harness from its origin's identity (`data_mcp.definitions.writes.windowed_identity`):
+    it holds no `block`, and `groups` are the sets its places were asked for as, posted
+    again beside the copy.
     """
 
     spec_id: SpecId
@@ -607,20 +606,6 @@ def block_identity(block: Mapping[str, Any]) -> Mapping[str, Any] | None:
     definition = block.get("definition")
     identity = definition.get("identity") if isinstance(definition, Mapping) else None
     return identity if isinstance(identity, Mapping) else None
-
-
-def windowed_pin(
-    spec_id: str, recorded: RecordedDefinition, window: Mapping[str, Any]
-) -> WindowedPin:
-    """The dataset `spec_id`, whose definition is `recorded`, over `window` in place of its own years."""
-    copy_id, copied = windowed_identity(recorded.identity, window)
-    return WindowedPin(
-        spec_id=copy_id,
-        identity=copied,
-        windowed_from=spec_id,
-        groups=recorded.groups,
-        resolved_sources=getattr(recorded, "resolved_sources", ()),
-    )
 
 
 def windowed_origins(state: SessionState) -> dict[str, str]:

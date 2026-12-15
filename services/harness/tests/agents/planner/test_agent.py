@@ -31,9 +31,8 @@ from typing import Any, cast, override
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.server import mcp as data_mcp
@@ -303,7 +302,7 @@ from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
-from testkit.harness.data_mcp_definitions import DataMcpDefinitions
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions, described_part
 from testkit.harness.turn_driver import unconnected_store
 
 from ...support.agents.basis_alignment import (
@@ -385,6 +384,7 @@ from ...support.agents.planner_agent import (
     _unit_answered,
     _us_2023,
     _us_block,
+    held_window,
 )
 from ...support.agents.planner_tools import (
     PlannerTool,
@@ -394,7 +394,7 @@ from ...support.agents.planner_tools import (
     serve_planner_tool,
     session_call,
 )
-from ...support.agents.route5_wholes import SETTLED_BY, route5_whole
+from ...support.agents.route5_wholes import SETTLED_BY, definition_of, route5_whole, window_copy_id
 from ...support.agents.session_events import (
     merged,
     model_response,
@@ -3240,6 +3240,12 @@ _AID_2020_2024 = {
     "requested_window": {"kind": "range", "start_year": 2020, "end_year": 2024},
 }
 _AID_2020_2024_SPEC = spec_id_for(canonicalize(_AID_2020_2024))
+# Route 5's copy of `_AID_SPEC`'s dataset over 2020-2024, as `route5_wholes` stores it,
+# and the version 2 definition it stores for it.
+_AID_2020_2024_WINDOW = {"kind": "range", "from": 2020, "to": 2024}
+_AID_BLOCK = {"spec_id": _AID_SPEC, "definition": {"identity": _AID_IDENTITY}}
+_AID_COPY_SPEC = window_copy_id(_AID_BLOCK, _AID_2020_2024_WINDOW)
+_AID_COPY = {**definition_of(_AID_BLOCK), "window": _AID_2020_2024_WINDOW}
 
 
 @pytest.fixture
@@ -3316,7 +3322,7 @@ def test_a_version_2_pin_is_copied_over_the_plans_period_by_route_5(
     for the edit setting its window to that period, and pins the dataset route 5
     stored. Where route 5 refused it, the proposal is taken with the pin as stated, as
     for a pin with no identity on record."""
-    tools = planner_tools()
+    tools = planner_tools(mints_windows=False)
     ctx = _FakeToolContext()
     decision = pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)
     dataset = requirement(source_spec_id=_AID_V2_SPEC, period=Period(start=2024, end=2024))
@@ -3353,7 +3359,7 @@ def test_a_version_2_pin_of_a_period_with_no_end_year_route_5_refuses_has_no_ide
     """A version 2 pin read from a year with no end year is asked of route 5 over a
     range stating no `to`; where route 5 refuses it, the requirement names no dataset
     whose years can be read."""
-    tools = planner_tools()
+    tools = planner_tools(mints_windows=False)
     ctx = _FakeToolContext()
     dataset = requirement(source_spec_id=_AID_V2_SPEC, period_end_open=True)
     decision = pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)
@@ -3373,12 +3379,6 @@ def test_a_version_2_pin_of_a_period_with_no_end_year_route_5_refuses_has_no_ide
         "no_source_on_record",
         [dataset.id],
     )
-
-
-async def test_a_first_year_read_of_a_version_2_identity_is_not_served() -> None:
-    """Search issues a version 2 identity's unwindowed copy, so the read makes no call."""
-    async with asyncio.timeout(1.0):
-        assert await read_full_history(_SilentSurface(), _AID_V2_IDENTITY) is None
 
 
 @pytest.mark.usefixtures("aid_on_record")
@@ -3420,7 +3420,7 @@ def test_a_recorded_pin_over_two_periods_is_copied_over_each(
 @pytest.mark.usefixtures("aid_on_record")
 @pytest.mark.parametrize(
     ("pin", "copies"),
-    [(_AID_2020_2024_SPEC, {}), (_AID_SPEC, {_AID_2020_2024_SPEC: _AID_SPEC})],
+    [(_AID_2020_2024_SPEC, {}), (_AID_SPEC, {_AID_COPY_SPEC: _AID_SPEC})],
     ids=["recorded-over-the-period", "recorded-over-every-year"],
 )
 def test_a_recorded_pin_is_copied_over_the_requirements_period_only_when_its_window_differs(
@@ -3430,7 +3430,8 @@ def test_a_recorded_pin_is_copied_over_the_requirements_period_only_when_its_win
     copies: dict[str, str],
 ) -> None:
     """A pin recorded over the requirement's own period is retrieved as it
-    stands; one recorded over other years is copied over that period."""
+    stands; one recorded over other years is pinned to route 5's copy over that
+    period."""
     tools = planner_tools()
     ctx = _FakeToolContext()
 
@@ -3446,7 +3447,7 @@ def test_a_recorded_pin_is_copied_over_the_requirements_period_only_when_its_win
     assert plan is not None
     (pinned,) = plan.evidence_requirements
     assert isinstance(pinned, DatasetRequirement)
-    assert pinned.source_spec_id == _AID_2020_2024_SPEC
+    assert pinned.source_spec_id == next(iter(copies), _AID_2020_2024_SPEC)
     assert {
         spec_id: copy.windowed_from for spec_id, copy in WINDOWED_PINS_SLOT.read(ctx.state).items()
     } == copies
@@ -3454,11 +3455,11 @@ def test_a_recorded_pin_is_copied_over_the_requirements_period_only_when_its_win
 
 @pytest.mark.usefixtures("aid_on_record")
 @pytest.mark.parametrize(
-    ("pin", "also_shown"),
+    ("pin", "also_shown", "held"),
     [
-        (_AID_2020_2024_SPEC, ()),
-        (_AID_SPEC, ()),
-        (_AID_SPEC, (_AID_2020_2024_SPEC,)),
+        (_AID_2020_2024_SPEC, False, _AID_2020_2024_SPEC),
+        (_AID_SPEC, False, _AID_COPY_SPEC),
+        (_AID_SPEC, True, _AID_COPY_SPEC),
     ],
     ids=["not-moved", "moved-to-a-copy", "moved-to-a-dataset-on-record"],
 )
@@ -3466,16 +3467,19 @@ def test_the_verdict_on_a_pin_names_the_pin_its_requirement_holds_after_windowin
     pinning_decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
     pin: str,
-    also_shown: tuple[str, ...],
+    also_shown: bool,
+    held: str,
 ) -> None:
     """The verdict recorded with the plan names the requirement's pin once admission
-    moved it over the requirement's period, a minted copy or, where the copy is
+    moved it over the requirement's period, route 5's copy or, where that copy is
     a dataset the planner was shown and so no copy, that dataset, so the
     translator compares it with the pin it reads."""
     ctx = _FakeToolContext()
-    PIN_SOURCES_SLOT.write(
-        ctx.state, {spec_id: PinSource(settled=True) for spec_id in (pin, *also_shown)}
-    )
+    shown = {pin: PinSource(settled=True)}
+    if also_shown:
+        block = {"spec_id": _AID_COPY_SPEC, "definition": {"identity": _AID_COPY}}
+        shown[_AID_COPY_SPEC] = PinSource(block=block, settled=True)
+    PIN_SOURCES_SLOT.write(ctx.state, shown)
 
     result = _propose_pinned(
         planner_tools(),
@@ -3489,14 +3493,12 @@ def test_the_verdict_on_a_pin_names_the_pin_its_requirement_holds_after_windowin
     assert plan is not None
     (pinned,) = plan.evidence_requirements
     assert isinstance(pinned, DatasetRequirement)
-    assert pinned.source_spec_id == _AID_2020_2024_SPEC
+    assert pinned.source_spec_id == held
     assert {
         verdict.requirement_id: (verdict.spec_id, verdict.narrowed)
         for verdict in PIN_VERDICTS_SLOT.read(ctx.state).values()
-    } == {pinned.id: (_AID_2020_2024_SPEC, False)}
-    assert (_AID_2020_2024_SPEC in WINDOWED_PINS_SLOT.read(ctx.state)) is (
-        not also_shown and pin == _AID_SPEC
-    )
+    } == {pinned.id: (held, False)}
+    assert (held in WINDOWED_PINS_SLOT.read(ctx.state)) is (not also_shown and pin == _AID_SPEC)
 
 
 # --- the envelope's own spec_id, synthesized into a Decision ---------------------------
@@ -3762,9 +3764,8 @@ async def test_an_amendment_re_pins_an_aid_requirement_to_the_measure_offered_be
     """ "Use net disbursements": the patch pins the sibling spec_id the plan
     section names, the measure decision follows it with no decision of the
     model's, and the pin is windowed to the requirement's years as the
-    elected one was. The translator reads the copy from Search's answer for
-    its identity, recorded from the block that offered it, with no search
-    by measure words."""
+    elected one was. The translator reads the copy from the route 4 block route 5
+    described it with, with no call and no search by measure words."""
     tools = planner_tools()
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
@@ -3815,18 +3816,14 @@ async def test_an_amendment_re_pins_an_aid_requirement_to_the_measure_offered_be
         "net disbursements",
     )
 
-    answered = {
-        **_FRANCE_KENYA,
-        "spec_id": copy.spec_id,
-        "definition": {"schema_version": 1, "spec_id": copy.spec_id, "identity": copy.identity},
-    }
-    surface = _ResolveOnly(DataMcpDefinitions(InMemoryDefinitionStore(), served=[answered]))
+    assert copy.block is not None
+    surface = _ResolveOnly(DataMcpDefinitions())
     discover_source = build_discover_source(surface=cast(ToolSurface, surface))
     result = await discover_source(requirement_id="aid", state=ctx.state)
 
     assert result["status"] == "definite", result
     assert surface.other_calls == []
-    assert surface.resolving.calls == [{"spec_id": copy.spec_id, "identity": copy.identity}]
+    assert surface.resolving.calls == []
     assert [record.tool for record in load_log(ctx.state).records] == ["pin"]
 
 
@@ -11302,10 +11299,15 @@ def test_two_pins_of_one_dataset_over_one_period_keep_their_own_decisions(
 ) -> None:
     """One requirement pins Guatemala's GDP over every year, the other the same
     dataset over 1960-2024, both read over 1960-2024, each with the measure decision
-    code wrote for its pin. The first's copy over 1960-2024 is the second's dataset,
-    so both pin that dataset and no copy is recorded, and each decision keeps its pin
-    and slot."""
+    code wrote for its pin. Route 5's copy of the first over 1960-2024 is the second's
+    dataset, so both pin that dataset and no copy is recorded, and each decision keeps
+    its pin and slot."""
     every, period = _GDP_ALL["spec_id"], _GDP_1960_2024["spec_id"]
+    window = {"kind": "range", "from": 1960, "to": 2024}
+    copy = WindowedPin(
+        spec_id=period, identity=_GDP_1960_2024["identity"], windowed_from=every, block={}
+    )
+    minted = MintedWindow(origin=every, window=window, windowed=copy)
     pins = (every, period)
     plan = Plan(
         question="q",
@@ -11329,11 +11331,16 @@ def test_two_pins_of_one_dataset_over_one_period_keep_their_own_decisions(
     )
     shown = {pin: PinSource(settled=True) for pin in pins}
 
-    windowed, minted = _window_pins(
-        plan, shown=shown, copies={}, minted={}, definition_lookup=None, narrowed=()
+    windowed, copies = _window_pins(
+        plan,
+        shown=shown,
+        copies={},
+        minted={minted.key: minted},
+        definition_lookup=None,
+        narrowed=(),
     )
 
-    assert minted == []
+    assert copies == []
     assert [
         (r.source_spec_id, r.decision_ids)
         for r in windowed.evidence_requirements
@@ -11356,8 +11363,8 @@ def test_propose_plan_pins_a_recorded_identity_over_the_requirements_period(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
     """An earlier turn's search over every year with data, pinned for 1960-2024, is
-    pinned instead to its identity over 1960-2024. That is the spec_id a fresh
-    search would mint for it, so no search is needed to find it."""
+    pinned instead to route 5's copy of its dataset over 1960-2024, so no search is
+    needed to find it."""
     tools = planner_tools()
     ctx = _FakeToolContext()
     _show(ctx, _GDP_ALL["spec_id"], earlier_turn=True)
@@ -11365,19 +11372,13 @@ def test_propose_plan_pins_a_recorded_identity_over_the_requirements_period(
     result = _propose_gdp(tools, ctx, decision(), requirements, Period(start=1960, end=2024))
 
     assert result["outcome"] == Outcome.OK.value, result
-    copied = _GDP_1960_2024["spec_id"]
-    assert copied == "spec_25c18e1a4d45b9f8455974bf3f055da5"
+    (copy,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
     plan = load_plan(ctx.state)
-    assert _source_pin(plan) == copied
+    assert _source_pin(plan) == copy.spec_id != _GDP_ALL["spec_id"]
     assert plan is not None
     assert plan.decisions == (decision(),)
-    assert WINDOWED_PINS_SLOT.read(ctx.state) == {
-        copied: WindowedPin(
-            spec_id=copied,
-            identity=_GDP_1960_2024["identity"],
-            windowed_from=_GDP_ALL["spec_id"],
-        )
-    }
+    assert copy.windowed_from == _GDP_ALL["spec_id"]
+    assert copy.identity["window"] == {"kind": "range", "from": 1960, "to": 2024}
 
 
 @pytest.mark.usefixtures("gdp_on_record")
@@ -11402,11 +11403,10 @@ def test_an_amendment_reasons_about_a_recorded_pin_by_the_spec_id_shown(
     )
 
     assert second["outcome"] == Outcome.OK.value, second
-    copied, _ = windowed_identity(
-        _GDP_ALL["identity"], {"kind": "range", "start_year": 2000, "end_year": 2024}
-    )
-    assert _source_pin(load_plan(ctx.state)) == copied
-    assert list(WINDOWED_PINS_SLOT.read(ctx.state)) == [copied]
+    (copy,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
+    assert _source_pin(load_plan(ctx.state)) == copy.spec_id
+    assert copy.windowed_from == _GDP_ALL["spec_id"]
+    assert copy.identity["window"] == {"kind": "range", "from": 2000, "to": 2024}
 
 
 def test_propose_plan_keeps_a_pin_with_no_identity_on_record(
@@ -17312,18 +17312,16 @@ def test_a_period_rolling_at_its_end_is_pinned_from_its_own_start_with_no_end_ye
     )
 
     assert result["outcome"] == Outcome.OK.value, result
-    window = {"kind": "range", "start_year": 2015}
-    opened, identity = windowed_identity(_AID_IDENTITY, window)
+    (opened,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
     plan = load_plan(ctx.state)
     assert plan is not None
     pinned, growth = plan.evidence_requirements
     assert isinstance(pinned, DatasetRequirement)
-    assert (pinned.source_spec_id, pinned.period) == (opened, Period(start=2015, end=2024))
+    assert (pinned.source_spec_id, pinned.period) == (opened.spec_id, Period(start=2015, end=2024))
     assert isinstance(growth, GrowthRequirement)
     assert growth.rolling == RollingWindow(window_end=RelativePeriod(offset=0))
-    assert WINDOWED_PINS_SLOT.read(ctx.state) == {
-        opened: WindowedPin(spec_id=opened, identity=identity, windowed_from=_AID_SPEC)
-    }
+    assert opened.windowed_from == _AID_SPEC
+    assert opened.identity["window"] == {"kind": "range", "from": 2015}
 
 
 @pytest.mark.usefixtures("gdp_on_record")
@@ -17368,15 +17366,15 @@ def test_a_period_rolling_from_its_start_is_pinned_from_the_first_year_the_datas
     )
 
     assert result["outcome"] == Outcome.OK.value, result
-    opened, identity = windowed_identity(
-        _GDP_ALL["identity"], {"kind": "range", "start_year": 1960}
-    )
+    (opened,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
     plan = load_plan(ctx.state)
     assert plan is not None
-    assert plan.evidence_requirements[0].source_spec_id == opened  # type: ignore[union-attr]
-    held = WindowedPin(spec_id=opened, identity=identity, windowed_from=pin)
-    assert WINDOWED_PINS_SLOT.read(ctx.state) == {opened: held}
-    assert "end_year" not in ctx.state[WINDOWED_PINS_STATE_KEY][0]["identity"]["requested_window"]
+    assert plan.evidence_requirements[0].source_spec_id == opened.spec_id  # type: ignore[union-attr]
+    assert opened.windowed_from == pin
+    assert ctx.state[WINDOWED_PINS_STATE_KEY][0]["identity"]["window"] == {
+        "kind": "range",
+        "from": 1960,
+    }
 
 
 @pytest.mark.usefixtures("gdp_on_record")
@@ -17704,7 +17702,7 @@ def _windows(ctx: _FakeToolContext, plan: Plan) -> dict[str, object]:
     """The `requested_window` each dataset requirement of `plan` is retrieved over."""
     copies = WINDOWED_PINS_SLOT.read(ctx.state)
     return {
-        requirement.id: copies[requirement.source_spec_id].identity["requested_window"]
+        requirement.id: held_window(copies[requirement.source_spec_id].identity)
         for requirement in plan.evidence_requirements
         if isinstance(requirement, DatasetRequirement) and requirement.source_spec_id
     }
@@ -18269,7 +18267,7 @@ def test_a_pin_offered_for_a_copy_s_whole_history_reads_the_origin_s_stated_year
         read = plan.requirement(step_id)
         assert isinstance(read, DatasetRequirement) and read.source_spec_id is not None
         windows[step_id] = (
-            held[read.source_spec_id].identity["requested_window"]
+            held_window(held[read.source_spec_id].identity)
             if read.source_spec_id in held
             else _EVERY_YEAR_GROSS_IDENTITY["requested_window"]
         )
@@ -18347,7 +18345,9 @@ _AID_EVERY_YEAR_ID, _AID_EVERY_YEAR = windowed_identity(_AID_2020_2024, {"kind":
 
 
 class _DefinitionReads:
-    """A tool surface whose `resolve_definition` answers `_AID_2020_2024` over no window, held from 1995."""
+    """A tool surface whose `resolve_definition` answers route 5's edit setting
+    `_AID_2020_2024`'s window to every year with the route 4 part describing that
+    dataset, `_AID_EVERY_YEAR_ID`, held from 1995."""
 
     def __init__(self) -> None:
         self.calls: list[Mapping[str, object]] = []
@@ -18361,13 +18361,13 @@ class _DefinitionReads:
         del on_progress
         assert op == "resolve_definition", op
         self.calls.append(arguments)
-        block = {
-            "spec_id": _AID_EVERY_YEAR_ID,
-            "definition": {"identity": _AID_EVERY_YEAR},
-            "resolved": {"download": {"rows": 870, "window": {"start_year": 1995}}},
-        }
-        part = {"status": "definite", "spec": block}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        part = described_part(_AID_EVERY_YEAR_ID, "education aid", rows=870, years=(1995, 2024))
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [part]}})
+
+
+# The first-year read `propose_plan` makes of `_AID_2020_2024_SPEC`: route 5's edit
+# setting its window to every year.
+_FIRST_YEAR_READ = {"spec_id": _AID_2020_2024_SPEC, "set": {"window": {"kind": "all"}}}
 
 
 @pytest.fixture(params=["searched", "discovered"])
@@ -18441,8 +18441,11 @@ async def test_a_second_proposal_reads_no_first_year_the_turn_already_holds(
     )
 
     assert first["outcome"] == second["outcome"] == Outcome.OK.value, (first, second)
-    assert reads.calls == [{"spec_id": _AID_EVERY_YEAR_ID, "identity": _AID_EVERY_YEAR}]
-    opened, _ = windowed_identity(_AID_2020_2024, {"kind": "range", "start_year": 1995})
+    assert reads.calls == [_FIRST_YEAR_READ]
+    opened = window_copy_id(
+        {"spec_id": _AID_2020_2024_SPEC, "definition": {"identity": _AID_2020_2024}},
+        {"kind": "range", "from": 1995},
+    )
     plan = load_plan(ctx.state)
     assert plan is not None
     assert plan.evidence_requirements[0].source_spec_id == opened  # type: ignore[union-attr]
@@ -18492,7 +18495,7 @@ async def test_first_year_reads_name_each_read_propose_plan_can_still_make(
 
     assert proposed["outcome"] == Outcome.OK.value, proposed
     assert before == [_AID_2020_2024]
-    assert reads.calls == [{"spec_id": _AID_EVERY_YEAR_ID, "identity": _AID_EVERY_YEAR}]
+    assert reads.calls == [_FIRST_YEAR_READ]
     assert first_year_reads(ctx.state) == []
 
 
@@ -19998,11 +20001,11 @@ def test_a_dropped_ask_comes_back_only_by_the_users_amendment(
         (_AID_SPEC, (), None, None),
         (
             _AID_SPEC,
-            (_AID_2020_2024_SPEC,),
+            (_AID_COPY_SPEC,),
             None,
-            {"spec_id": _AID_SPEC, "retrieved": _AID_2020_2024_SPEC},
+            {"spec_id": _AID_SPEC, "retrieved": _AID_COPY_SPEC},
         ),
-        (_AID_SPEC, (_AID_2020_2024_SPEC,), "definition_not_held", None),
+        (_AID_SPEC, (_AID_COPY_SPEC,), "definition_not_held", None),
     ],
     ids=[
         "shown",

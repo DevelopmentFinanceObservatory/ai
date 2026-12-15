@@ -115,7 +115,6 @@ from harness.plan.state.plan_slots import (
     current_discovery_time_left,
     current_earlier_blocks,
     current_recorded_identity,
-    dataset_window,
 )
 from harness.plan.state.source_saves import save_read_sources, save_searched_sources
 from harness.plan.state.standing import (
@@ -148,7 +147,7 @@ from testkit.harness.data_mcp_definitions import (
     serving_apis,
 )
 
-from ...support.agents.route5_wholes import described, stored_definition
+from ...support.agents.route5_wholes import described, minted_id, stored_definition
 from ...support.pipeline.unreachable_surface import unreachable_surface
 from ...support.plan.requirement_builders import aggregate_of, growth_of, share_of, sum_of
 from .conftest import _spec
@@ -1188,23 +1187,18 @@ def _two_dataset_context_pinning(
 
 def _stub_dataset(block: dict[str, Any], *, edited_from: str | None = None) -> StubDataset:
     """`block`, a Spec block recorded from Search, as dfo-apis' route 4 describes its
-    dataset and route 6 stores it (`described`, `stored_definition`), made by route 5's
-    edit setting `edited_from`'s window to its own where given."""
-    identity = block["definition"]["identity"]
-    window = dataset_window(identity["requested_window"])
-    # `stored_definition` states a range's end year; the window states one only where
-    # the block's does.
-    unwindowed = {
-        **block,
-        "definition": {
-            **block["definition"],
-            "identity": {**identity, "requested_window": {"kind": "all"}},
-        },
-    }
+    dataset and route 6 stores it (`described`, `stored_definition`). Where `edited_from`
+    is given, the dataset is the one route 5 stores for the edit setting `edited_from`'s
+    window to `block`'s, under the id dfo-apis mints for that definition
+    (`minted_id`), which is no id the harness computes."""
+    definition = stored_definition(block)
+    if edited_from is None:
+        return StubDataset(part=described(block), definition=definition)
+    minted = minted_id(definition)
     return StubDataset(
-        part=described(block),
-        definition={**stored_definition(unwindowed), "window": window},
-        made_by=({"base": edited_from, "set": {"window": window}},) if edited_from else (),
+        part=described({**block, "spec_id": minted}),
+        definition=definition,
+        made_by=({"base": edited_from, "set": {"window": definition["window"]}},),
     )
 
 
@@ -1394,7 +1388,11 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
         _shown(context, spec_id, shown)
     origin = _KENYA_OVER["2015-2023"]
     resolving = DataMcpDefinitions(
-        served=[_stub_dataset(origin), _stub_dataset(answered, edited_from=origin["spec_id"])]
+        served=[
+            _stub_dataset(origin),
+            _stub_dataset(answered),
+            _stub_dataset(answered, edited_from=origin["spec_id"]),
+        ]
     )
 
     try:
@@ -1425,6 +1423,42 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
     assert log.sources["annual_debt_service"][spec_id].coverage_window == Period(
         start=2010, end=2023
     )
+
+
+async def test_a_version_2_pin_with_nothing_on_record_is_read_from_the_dataset_dfo_apis_stores(
+    surface: ParentSurface,
+    search_calls: list[dict[str, Any]],
+    draft: DraftFactory,
+    pinning_decision: DecisionFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+) -> None:
+    """A pin of a `/v2` dataset no search in the session recorded, such as a series a
+    fetch stored, is read from route 4's describe of it with the definition route 6
+    stores for it, which states the requirement's years: no `search` call, and the
+    source is the pin's own."""
+    spec_id = f"spec_{'e' * 32}"
+    stored = _stub_dataset({**_KENYA_OVER["2010-2023"], "spec_id": spec_id})
+    assert stored.definition["identity_version"] == 2
+    context = context_holding(
+        draft(
+            decisions=[pinning_decision(spec_id)],
+            evidence_requirements=[
+                requirement(source_spec_id=spec_id, period=Period(start=2010, end=2023)),
+                derived_requirement(),
+            ],
+        )
+    )
+    resolving = DataMcpDefinitions(served=[stored])
+
+    async with serving_apis(resolving.search):
+        result = await _discover(_SearchAndResolve(surface, resolving), context)
+
+    assert search_calls == []
+    assert resolving.calls == [{"spec_id": spec_id}]
+    assert result["status"] == "definite", result
+    assert set(load_log(context.state).sources["annual_debt_service"]) == {spec_id}
 
 
 @pytest.mark.parametrize(
@@ -1751,9 +1785,8 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
             named_years=(2015,),
         )
     )
-    resolving = DataMcpDefinitions(
-        served=[_stub_dataset(searched), _stub_dataset(licensed, edited_from=searched["spec_id"])]
-    )
+    stored = _stub_dataset(licensed, edited_from=searched["spec_id"])
+    resolving = DataMcpDefinitions(served=[_stub_dataset(searched), stored])
     surface = _SearchAnswering(
         {
             "schema_version": 1,
@@ -1773,8 +1806,8 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
         }
     ]
     assert result["status"] == "definite"
-    assert [found["spec_id"] for found in result["sources"]] == [licensed["spec_id"]]
-    assert set(load_log(context.state).sources["annual_debt_service"]) == {licensed["spec_id"]}
+    assert [found["spec_id"] for found in result["sources"]] == [stored.id]
+    assert set(load_log(context.state).sources["annual_debt_service"]) == {stored.id}
 
 
 async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_search_bound(
@@ -1812,18 +1845,14 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     )
     pinless = plan.evidence_requirements[0]
     assert isinstance(pinless, DatasetRequirement)
-    resolving = DataMcpDefinitions(
-        served=[
-            _stub_dataset(searched_block),
-            _stub_dataset(licensed, edited_from=searched_block["spec_id"]),
-        ]
-    )
+    stored = _stub_dataset(licensed, edited_from=searched_block["spec_id"])
+    resolving = DataMcpDefinitions(served=[_stub_dataset(searched_block), stored])
 
     outcome = await _licensed_outcome(resolving, searched, plan=plan, requirement=pinless)
 
     (source,) = outcome.sources
     (block,) = outcome.blocks
-    assert source.spec_id == licensed["spec_id"]
+    assert source.spec_id == stored.id
     assert source.bound_refs == searched.sources[0].bound_refs
     assert source_from_spec_block(block).bound_refs == searched.sources[0].bound_refs
     assert source.resolved_sources == searched.sources[0].resolved_sources
@@ -4813,16 +4842,15 @@ async def test_a_stated_drop_is_read_off_the_search_and_not_the_licensed_resolve
     envelope, licensed = _constant_over_a_partial_year()
     searched = envelope["parts"][0]["spec"]
     context = context_holding(_g7_africa_plan())
-    resolving = DataMcpDefinitions(
-        served=[_stub_dataset(searched), _stub_dataset(licensed, edited_from=searched["spec_id"])]
-    )
+    stored = _stub_dataset(licensed, edited_from=searched["spec_id"])
+    resolving = DataMcpDefinitions(served=[_stub_dataset(searched), stored])
     surface = _SearchAnswering(envelope, resolving)
 
     result = await _discover(surface, context, "g7_africa_aid")
 
     assert [call["spec_id"] for call in resolving.calls] == [searched["spec_id"]]
     assert result["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value, result
-    assert result["detail"]["spec_id"] == licensed["spec_id"]
+    assert result["detail"]["spec_id"] == stored.id
     log = load_log(context.state)
     keys = _requirement_keys(context, "g7_africa_aid")
     assert log.selectable(requirement_keys=keys, pinned={}) == {}

@@ -842,7 +842,7 @@ def _whole_refusal(exc: EditNotAppliedError, *, part_pin: str, axis: str) -> dic
 
 
 async def mint_window(wanted: WindowWanted) -> SourceRead:
-    """dfo-apis' copy of the `/v2` dataset `wanted.spec_id` over `wanted.window`, held in
+    """dfo-apis' copy of the dataset `wanted.spec_id` over `wanted.window`, held in
     `harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT` for admission
     (`harness.agents.planner.submit.chain._window_pins`) to pin.
 

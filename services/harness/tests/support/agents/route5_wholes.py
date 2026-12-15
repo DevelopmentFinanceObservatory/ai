@@ -9,6 +9,12 @@ asks it for the part's whole as the resolve route took it, then answers the whol
 the `whole` route 5 states (`DatasetWhole`, read from `derived`), the describe with a
 `/v2` part listing the whole's scope options, and a refusal as route 5's 422 problem with
 its cause and each alternative as a ready edit.
+
+It also answers the edit setting the window of a dataset the session holds, or of one
+whose definition a search in the conversation recorded
+(`harness.agents.planner.reads.source_reads.mint_window`): the dataset's definition over
+that window, stored under the id of a version 2 dataset it already knows with that
+definition, else under `minted_id`'s, as dfo-apis stores one dataset per definition.
 """
 
 from __future__ import annotations
@@ -27,6 +33,7 @@ from common.materialisation.records.record_lookup import (
     set_record_lookup,
 )
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from harness.pipeline.translation.discovery.log import load_log
 from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import open_entity_axes_of
@@ -37,6 +44,7 @@ from harness.plan.search.groups import (
     wire_groups,
 )
 from harness.plan.search.scope_choices import option_axis, part_scope
+from harness.plan.state.plan_slots import dataset_window, recorded_identity, requested_window
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 
@@ -65,43 +73,93 @@ class Route5Wholes:
         self.state = state
         self.posts: list[dict[str, Any]] = []
         self.wholes: dict[str, dict[str, Any]] = {}
+        self.definitions: dict[str, dict[str, Any]] = {}
 
     async def handle(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content) if request.content else {}
         if request.url.path == "/v2/datasets" and "whole" in body:
             self.posts.append(body)
             return await self._whole(body["base"], body["whole"])
-        if request.url.path == "/v2/datasets" and body.get("base") in self.wholes:
+        window = (
+            (body.get("set") or {}).get("window")
+            if set(body.get("set") or {}) == {"window"}
+            else None
+        )
+        if request.url.path == "/v2/datasets" and isinstance(window, Mapping):
             self.posts.append(body)
-            return self._windowed(body["base"], (body.get("set") or {}).get("window") or {})
+            return self._windowed(str(body.get("base")), window)
         if request.url.path == "/v2/search/resolve" and body.get("base") in self.wholes:
             block = self.wholes[body["base"]]
             return httpx2.Response(200, json={"release": RELEASE, "parts": [described(block)]})
         dataset = request.url.path.removeprefix("/v2/datasets/")
         if request.method == "GET" and dataset in self.wholes:
-            definition = stored_definition(self.wholes[dataset])
+            definition = self.definitions.get(dataset) or stored_definition(self.wholes[dataset])
             return httpx2.Response(200, json={"id": dataset, "definition": definition})
         return _problem(404, "dataset_unknown", "fix")
 
     def _windowed(self, base: str, window: Mapping[str, Any]) -> httpx2.Response:
-        """Route 5's answer to the edit setting the window of `base`, a whole it stored, to
-        `window`: the whole's block over that range, stored under an id of its own."""
-        block = json.loads(json.dumps(self.wholes[base]))
-        spec_id = (
-            "spec_"
-            + hashlib.sha256(json.dumps([base, dict(window)], sort_keys=True).encode()).hexdigest()[
-                :32
-            ]
-        )
-        block["spec_id"] = spec_id
-        identity = block["definition"]["identity"]
-        identity["requested_window"] = {
-            "kind": "range",
-            "start_year": window["from"],
-            **({"end_year": window["to"]} if window.get("to") is not None else {}),
-        }
-        self.wholes[spec_id] = block
+        """Route 5's answer to the edit setting the window of `base` to `window`: the
+        definition of `base` over `window`, stored under the id of the dataset that
+        definition is. `base` is a whole this double stored, a dataset the session holds
+        a block for, or one whose definition a search in the conversation recorded; any
+        other base is refused with route 5's 404."""
+        block = self._block_of(base)
+        if block is None:
+            return _problem(404, "dataset_unknown", "fix")
+        definition = {**self._definition_of(base, block), "window": dict(window)}
+        spec_id = next(
+            (held for held, stored in self._stored().items() if stored == definition), None
+        ) or minted_id(definition)
+        copy = json.loads(json.dumps(block))
+        copy["spec_id"] = spec_id
+        copy.setdefault("definition", {}).setdefault("identity", {})
+        copy["definition"]["identity"]["requested_window"] = requested_window(window)
+        self.wholes.setdefault(spec_id, copy)
+        self.definitions.setdefault(spec_id, definition)
         return httpx2.Response(201, json={"id": spec_id, "kind": "base"})
+
+    def _known(self) -> dict[str, Mapping[str, Any]]:
+        """Each dataset's block this double can describe: the session's held blocks,
+        then the wholes and copies it stored."""
+        known: dict[str, Mapping[str, Any]] = {}
+        for spec_id, source in held_sources(self.state).items():
+            block = source.spec_block(spec_id)
+            if isinstance(block, Mapping):
+                known[spec_id] = block
+        return {**known, **self.wholes}
+
+    def _stored(self) -> dict[str, dict[str, Any]]:
+        """The version 2 definition of each dataset this double knows as one: the copies
+        it stored, and each held block whose identity is a version 2 definition. A
+        version 1 dataset is no route 5 answer, since route 5 stores version 2
+        definitions alone."""
+        stored = {
+            spec_id: dict(identity)
+            for spec_id, block in self._known().items()
+            if (identity := (block.get("definition") or {}).get("identity") or {}).get(
+                "identity_version"
+            )
+            == 2
+        }
+        return {**stored, **self.definitions}
+
+    def _block_of(self, spec_id: str) -> Mapping[str, Any] | None:
+        """The block of `spec_id` (`_known`), else a block stating only the identity a
+        search in the conversation, or discovery's log, recorded for it."""
+        block = self._known().get(spec_id)
+        if block is not None:
+            return block
+        recorded = recorded_identity(spec_id) or load_log(self.state).recorded_definition(spec_id)
+        if recorded is None:
+            return None
+        return {"spec_id": spec_id, "definition": {"identity": dict(recorded.identity)}}
+
+    def _definition_of(self, spec_id: str, block: Mapping[str, Any]) -> dict[str, Any]:
+        """The definition route 6 stores for `spec_id`: the one this double stored, the
+        block's own where it is a version 2 definition, else `stored_definition`'s."""
+        if spec_id in self.definitions:
+            return dict(self.definitions[spec_id])
+        return definition_of(block)
 
     async def _whole(self, base: str, whole: Mapping[str, Any]) -> httpx2.Response:
         """Search's whole of `base` on `whole["axis"]`, asked of `surface` as the
@@ -329,6 +387,33 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def minted_id(definition: Mapping[str, Any]) -> str:
+    """The id route 5 stores `definition`, a version 2 definition, under: one id per
+    definition, which no harness code computes."""
+    digest = hashlib.sha256(json.dumps(definition, sort_keys=True).encode()).hexdigest()
+    return f"spec_{digest[:32]}"
+
+
+def definition_of(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The definition route 6 stores for the dataset of `block`: its identity where that
+    is a version 2 definition, else `stored_definition`'s, beside a digest of the
+    version 1 identity's other members (`identity`), so two version 1 datasets whose
+    identities `stored_definition` reads alike stay two datasets."""
+    identity = (block.get("definition") or {}).get("identity") or {}
+    if identity.get("identity_version") == 2:
+        return dict(identity)
+    unwindowed = {key: value for key, value in identity.items() if key != "requested_window"}
+    digest = hashlib.sha256(json.dumps(unwindowed, sort_keys=True).encode()).hexdigest()
+    return {**stored_definition(block), "identity": digest[:32]}
+
+
+def window_copy_id(block: Mapping[str, Any], window: Mapping[str, Any]) -> str:
+    """The id route 5 answers the edit setting the window of the dataset of `block` to
+    `window`, a version 2 window, with, where no dataset this double knows already is
+    that definition."""
+    return minted_id({**definition_of(block), "window": dict(window)})
+
+
 def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
     """The definition route 6 stores for the dataset of `block`, a spec block, as
     identity version 2: its shape, the parties its identity binds on each role, the
@@ -353,11 +438,7 @@ def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
             if isinstance(value, str)
         },
         "roles": {role: list(refs) for role, refs in (identity.get("entities") or {}).items()},
-        "window": (
-            {"kind": "range", "from": window["start_year"], "to": window["end_year"]}
-            if window.get("kind") == "range"
-            else {"kind": window.get("kind") or "all"}
-        ),
+        "window": dataset_window(window),
     }
     if open_roles:
         definition["open_roles"] = open_roles

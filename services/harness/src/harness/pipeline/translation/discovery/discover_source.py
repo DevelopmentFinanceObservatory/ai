@@ -182,6 +182,7 @@ from harness.plan.state.plan_slots import (
     WindowedPin,
     aligned_pins,
     dataset_window,
+    requested_window,
     retrieves_period,
     scope_unread,
 )
@@ -475,7 +476,9 @@ async def _recorded_source(
     (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`), or
     the one on record for the pin itself (`harness.plan.state.plan_slots.identity_on_record`:
     a search in the conversation, this session's discovery, or the block of
-    the pin the planner was shown) when its window is that period, or
+    the pin the planner was shown), else for a `/v2` dataset the definition dfo-apis
+    stores for it (`_version_2_definition`), when its window (`_identity_window`) is
+    that period, or
     a range with no end year for a requirement stating `period_end_open`,
     from `first_year` where the plan reads its dataset's whole history
     (`harness.plan.state.plan_slots.retrieves_period`). It
@@ -501,18 +504,14 @@ async def _recorded_source(
     if copy is not None and copy.block is not None:
         return _minted_copy_source(records, copy, requirement=requirement, revision=revision)
     recorded = copy or definition_on_record(spec_id, held=on_record, log=records.log)
-    identity = recorded.identity if recorded is not None else None
+    identity = recorded.identity if recorded is not None else await _version_2_definition(spec_id)
     # The block admission's `_window_pins` read the `include` against.
     block = include_block(spec_id, blocks=on_record, copies=records.copies)
-    if (
-        recorded is None
-        or identity is None
-        or not retrieves_period(
-            identity.get("requested_window"),
-            requirement,
-            first_year=first_year,
-            include=licensed_include(requirement, plan, block),
-        )
+    if identity is None or not retrieves_period(
+        _identity_window(identity),
+        requirement,
+        first_year=first_year,
+        include=licensed_include(requirement, plan, block),
     ):
         return None
     try:
@@ -562,6 +561,27 @@ async def _recorded_source(
         )
     except (PartNotResolvedError, ValueError):
         return None
+
+
+async def _version_2_definition(spec_id: str) -> Mapping[str, Any] | None:
+    """The definition dfo-apis stores for `spec_id` where it is a `/v2` dataset, such as
+    a series a fetch stored, read from route 6 (`read_dataset_definition`): dfo-apis
+    describes such a dataset on route 4 with no record of a search in the session.
+    `None` for any other dataset, or where dfo-apis did not serve it."""
+    definition = await read_dataset_definition(spec_id)
+    if definition is None or definition.get("identity_version") != 2:
+        return None
+    return definition
+
+
+def _identity_window(identity: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The years `identity` is over, as an identity's `requested_window`: a `/v2`
+    definition's `window` read back (`requested_window`), else its own
+    `requested_window`."""
+    if identity.get("identity_version") == 2:
+        return requested_window(identity.get("window"))
+    window = identity.get("requested_window")
+    return window if isinstance(window, Mapping) else None
 
 
 def _minted_copy_source(
