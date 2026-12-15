@@ -31,7 +31,6 @@ import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.writes import unit_identity, windowed_identity
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
@@ -200,9 +199,7 @@ def _driver(
         tool_surface=tool_surface if tool_surface is not None else ScriptedSurface(),
         executor=ScriptedExecutor(),
         planner=planner,
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search)
-        if search is not None
-        else None,
+        definition_surface=DataMcpDefinitions(search=search) if search is not None else None,
     )
     before = given(specs=specs, state=state) if specs or state else None
     return TurnDriver(engine, graph=opening_graph(nodes, before=before))
@@ -3331,7 +3328,7 @@ async def test_a_unit_row_switch_after_a_scope_switch_keeps_the_scope_switched_t
     state = _unit_scoped_state(plan, scope, pin)
     node = switch_module.switch_node(
         planner=cast(Any, _UnitRevisingPlanner()),
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
     )
 
     by_scope = await node.run(
@@ -3434,7 +3431,7 @@ async def test_a_unit_row_switch_after_a_scope_and_a_count_switch_keeps_both(
     state = _unit_scoped_state(plan, scope, pin)
     node = switch_module.switch_node(
         planner=cast(Any, _UnitRevisingPlanner()),
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
     )
     by_scope = await node.run(
         node_ctx(state=state),
@@ -3558,7 +3555,7 @@ async def test_a_unit_row_offers_what_the_series_a_scope_switch_read_converts_in
     state = _unit_scoped_state(plan, scope, pin)
     node = switch_module.switch_node(
         planner=cast(Any, _UnitRevisingPlanner()),
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
     )
     ctx = node_ctx(state=state)
 

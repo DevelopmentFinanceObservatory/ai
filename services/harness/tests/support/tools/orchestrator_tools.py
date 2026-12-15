@@ -4,6 +4,7 @@ the tools tests and the Studio price and unit tests share."""
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -22,9 +23,15 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY
+from testkit.harness.data_mcp_definitions import (
+    DataMcpDefinitions,
+    SearchStub,
+    StubDataset,
+    described_part,
+    problem,
+)
 
 from .. import drawn_cards
-from ..search_results import search_result_parts
 
 SPEC_LIFE = "spec_" + "b" * 32
 REF = {"spec_id": SPEC_LIFE, "content_version": "cv_1"}
@@ -186,43 +193,121 @@ _TREND = {"window": {"kind": "range", "start_year": 2010, "end_year": 2022}}
 _CONSTANT_2024 = {"currency": "USD", "prices": "constant", "base_year": 2024}
 
 
+def _unit_ref(unit: Mapping[str, Any]) -> str:
+    """The unit node a `/v2` part names for `unit`, a route 5 `set.unit`."""
+    if unit.get("prices") == "constant":
+        return f"Constant{unit['currency']}_{unit['base_year']}"
+    return f"Currency{unit['currency']}"
+
+
+def us_total_part(dataset_id: str, *, unit_ref: str = "CurrencyUSD") -> dict[str, Any]:
+    """The route 4 part describing `dataset_id` as `_US_TOTAL`'s series, its unit the node
+    `unit_ref` names."""
+    part = described_part(
+        dataset_id, _US_TOTAL["resolved"]["rendered_sentence"], rows=14, years=(2010, 2023)
+    )
+    part["names"] = [
+        {"kind": "provider", "label": "United States", "node": "country/USA", "role": "asked"},
+        {"kind": "unit", "label": unit_ref, "node": unit_ref, "role": "asked"},
+    ]
+    return part
+
+
+def _stored_id(edit: Mapping[str, Any]) -> str:
+    """The id the double stores `edit`'s dataset under: a hash of the body."""
+    digest = hashlib.sha256(json.dumps(edit, sort_keys=True).encode()).hexdigest()
+    return f"spec_{digest[:32]}"
+
+
+def _block_unit_ref(block: Mapping[str, Any]) -> str:
+    """The unit node `block`, a resolve envelope's spec block or definition, binds."""
+    identity = block.get("identity") or (block.get("definition") or {}).get("identity") or {}
+    unit = (identity.get("facets") or {}).get("unit") or {}
+    if isinstance(unit.get("request"), Mapping):
+        return _unit_ref(unit["request"])
+    facet = ((block.get("resolved") or {}).get("facets") or {}).get("unit") or {}
+    return str(unit.get("ref") or facet.get("ref") or "CurrencyUSD")
+
+
 class _UnitSearch:
-    """data-mcp's `resolve_definition` for a part read in another unit: each
-    identity posted is answered with `_US_TOTAL` under the posted spec_id and
-    identity, served in the unit ref the identity binds where it binds one,
-    or refused with `refusal`, or not called, raising `raises`."""
+    """data-mcp's `resolve_definition` for a part read in another unit, run in process
+    (`DataMcpDefinitions`) over dfo-apis' `/v2` routes (`SearchStub`).
+
+    Route 4 describes each block held (`hold`), `_US_TOTAL` and the constant reading
+    `_sibling_part` offers among them, as `us_total_part` in the unit the block binds.
+    Route 5 stores each edit of a held dataset (`{base, set: {unit?, facets?}}`) as a
+    dataset of its own, described as `_US_TOTAL`'s series in the unit it sets, else its
+    base's, or refuses an edit setting a unit with `refusal` (`{"code", "retryable"?}`)
+    as a problem; a call raises `raises` before reaching data-mcp.
+
+    `posted` holds each call's arguments, `stored` the id route 5 stored for each edit,
+    in order, and `search` the routes' own record (`SearchStub.posted`)."""
 
     def __init__(
         self, *, refusal: dict[str, Any] | None = None, raises: Exception | None = None
     ) -> None:
         self.refusal = refusal
         self.raises = raises
-        self.posted: list[dict[str, Any]] = []
+        self.stored: list[str] = []
+        self.search = SearchStub(edits=self._edit)
+        self._surface = DataMcpDefinitions(search=self.search)
+        self.hold(_US_TOTAL)
+        self.hold(_sibling_part())
+
+    def hold(self, block: Mapping[str, Any]) -> None:
+        """Hold `block`'s dataset, and each other measure it offers, for route 4 to
+        describe in the unit each binds."""
+        offered = (block.get("resolved") or {}).get("alternative_measures") or ()
+        held = [block, *offered]
+        for one in held:
+            definition = one.get("definition") or {}
+            spec_id = one.get("spec_id") or definition.get("spec_id")
+            if spec_id and spec_id not in self.search.datasets:
+                self.search.hold(
+                    StubDataset(
+                        part=us_total_part(spec_id, unit_ref=_block_unit_ref(one)),
+                        definition=definition,
+                    )
+                )
+
+    @property
+    def posted(self) -> list[dict[str, Any]]:
+        return self._surface.calls
+
+    def _edit(self, body: Mapping[str, Any]) -> StubDataset | dict[str, Any] | None:
+        edit_set = body.get("set") or {}
+        unit = edit_set.get("unit")
+        if isinstance(unit, Mapping) and self.refusal is not None:
+            retryable = self.refusal.get("retryable") is True or (
+                self.refusal.get("retry_mode") == "retry_after_delay"
+            )
+            return problem(
+                503 if retryable else 422,
+                str(self.refusal["code"]),
+                "retry" if retryable else "fix",
+                str(self.refusal.get("message") or "Search does not serve this unit here."),
+            )
+        base = self.search.datasets[str(body["base"])]
+        unit_ref = (
+            _unit_ref(unit)
+            if isinstance(unit, Mapping)
+            else next(n["node"] for n in base.part["names"] if n["kind"] == "unit")
+        )
+        stored = _stored_id(body)
+        self.stored.append(stored)
+        return StubDataset(
+            part=us_total_part(stored, unit_ref=unit_ref),
+            definition=dict(edit_set),
+            made_by=(dict(body),),
+        )
 
     async def list_tools(self) -> list[Any]:
         return []
 
     async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
-        del op, on_progress
         if self.raises is not None:
             raise self.raises
-        self.posted.append(dict(arguments))
-        if self.refusal is not None:
-            return ToolCallResult(is_error=True, structured_content=self.refusal, text="refused")
-        spec = copy.deepcopy(_US_TOTAL)
-        spec["spec_id"] = arguments["spec_id"]
-        spec["definition"] = {
-            **spec["definition"],
-            "spec_id": arguments["spec_id"],
-            "identity": arguments["identity"],
-        }
-        ref = ((arguments["identity"].get("facets") or {}).get("unit") or {}).get("ref")
-        if ref is not None:
-            spec["resolved"]["facets"]["unit"]["ref"] = ref
-        part = {"status": "definite", "variable_text": "US total ODA", "spec": spec}
-        return ToolCallResult(
-            is_error=False, **search_result_parts({"status": "resolved", "parts": [part]})
-        )
+        return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def _searched_parts(
@@ -233,6 +318,8 @@ async def _searched_parts(
     """The tools, calling `get_data` on `executor`, after one search
     answered by a part for each of `blocks`."""
     executor = executor or FakeExecutor()
+    for block in blocks:
+        definition_surface.hold(block)
     envelope = {
         "status": "resolved",
         "parts": [
@@ -252,13 +339,9 @@ async def _searched_parts(
 
 
 def _unit_requests(search: _UnitSearch) -> list[dict[str, Any]]:
-    """The identities `search` was posted that request a unit: a part read in
-    another unit, apart from a definition on record read again."""
-    return [
-        posted
-        for posted in search.posted
-        if ((posted["identity"].get("facets") or {}).get("unit") or {}).get("request")
-    ]
+    """The route 5 edits `search` was posted that set a unit: a part read in another
+    unit, apart from a definition on record described again."""
+    return [body for body in search.search.edited() if (body.get("set") or {}).get("unit")]
 
 
 def _next_turn(conversation: ConversationState, state: Any, turn: int) -> OrchestratorCall:

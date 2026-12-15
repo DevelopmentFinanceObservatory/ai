@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import AsyncGenerator, Generator, Iterable, Mapping
+from collections.abc import AsyncGenerator, Callable, Generator, Iterable, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -148,7 +148,9 @@ class SearchStub:
     the dataset (`StubDataset.part`), stamped `RELEASE`; with a question, the next of
     `questions`, in order. `POST /v2/datasets` answers an edit or a whole that one of
     `datasets` is made by with that dataset's id, 201, and any other edit of a held base
-    with the 422 `requested_option_unavailable`. `GET /v2/datasets/{id}` answers the
+    with the 422 `requested_option_unavailable`, unless `edits` answers it: with a dataset,
+    which the stub then holds as made by that edit, or with a problem body, which refuses
+    the edit at its `status`. `GET /v2/datasets/{id}` answers the
     dataset with its `definition`. An id the stub holds no dataset under is refused with
     the contract's 404 `dataset_unknown` on every route.
 
@@ -168,8 +170,10 @@ class SearchStub:
         answer: Mapping[str, Mapping[str, Any]] | None = None,
         refuse: Mapping[str, Mapping[str, Any]] | None = None,
         delay_s: Mapping[str, float] | None = None,
+        edits: Callable[[Mapping[str, Any]], StubDataset | Mapping[str, Any] | None] | None = None,
     ) -> None:
         self.datasets: dict[str, StubDataset] = {}
+        self._edits = edits
         self._made: dict[str, str] = {}
         for dataset in datasets:
             self.hold(dataset)
@@ -187,6 +191,10 @@ class SearchStub:
         """Hold `dataset` beside the stub's others, made by its `made_by` bodies."""
         self.datasets[dataset.id] = dataset
         self._made |= {_edit_key(edit): dataset.id for edit in dataset.made_by}
+
+    def edited(self) -> list[dict[str, Any]]:
+        """Each route 5 body posted, in order."""
+        return [body for path, body in self.posted if path == DATASETS_PATH]
 
     def described(self) -> list[str]:
         """The id each `{"base": id}` describe asked for, in order."""
@@ -251,6 +259,12 @@ class SearchStub:
         if (refused := self._refused(base)) is not None:
             return refused
         made = self._made.get(_edit_key(body))
+        minted = self._edits(body) if made is None and self._edits is not None else None
+        if isinstance(minted, StubDataset):
+            self.hold(minted)
+            self._made[_edit_key(body)] = made = minted.id
+        elif minted is not None:
+            return _problem_response(minted)
         if made is None:
             return _problem_response(
                 problem(

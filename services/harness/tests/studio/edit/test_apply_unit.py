@@ -28,7 +28,6 @@ from common.apis.errors import LiveApisError
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from common.mcp.refusal import RetryMode
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.memory import InMemoryDefinitionStore
 from dfo_frame_grammar import Frame
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import FrameColumns
@@ -6162,7 +6161,7 @@ async def _count_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
         text_part("Net, it was less."),
         resolver=CannedSearch(ENVELOPE),
         executor=ScriptedExecutor([*first_turn_results(), *_card_on(net_ref, "cmp_01unit0002")]),
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
         engine=pg_engine,
     )
     async with app_client(app) as client:
@@ -6196,7 +6195,7 @@ async def _scope_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
         executor=ScriptedExecutor(
             [*_card_on(first_ref, "cmp_01chip0001"), *_card_on(switched_ref, "cmp_01chip0002")]
         ),
-        definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
+        definition_surface=DataMcpDefinitions(search=search),
         engine=pg_engine,
     )
     async with app_client(app) as client:

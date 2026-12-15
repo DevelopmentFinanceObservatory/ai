@@ -188,6 +188,7 @@ from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
     described_part,
+    serving_apis,
 )
 from testkit.harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from testkit.harness.scripted_genai import ScriptedGenai, call_part, empty_reply, reply, text_part
@@ -217,7 +218,7 @@ from ...support.db.legacy_plans import (
     whole_over_the_sector,
 )
 from ...support.graph.graph_turns import agent_read
-from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer
+from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer, switch_datasets
 from ...support.graph.seed_resolution import KENYA
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import hold_root
@@ -11108,13 +11109,8 @@ def _first_answer_chip(scope: dict[str, Any], choice_id: str, option_id: str) ->
     }
 
 
-_OPTION_REFUSED = {
-    "code": "requested_option_unavailable",
-    "title": "Requested Option Unavailable",
-    "detail": "Scope entry 1 cannot apply to this part: option_unknown.",
-    "pointer": "/input/entries/0/scope_entries/1",
-    "retryable": False,
-}
+# The dataset US health aid to Africa's reading reads, which a chip edits.
+_PIN = _hashed_scope()["compiled"]["spec_id"]
 
 
 def _chip_app(
@@ -11129,12 +11125,16 @@ def _chip_app(
     `breakdown`) and answers, then runs `script`; Search answers a chip moving
     its sector to CRS 120 and 130. The search finds health aid each of
     `searches` times it is called. With `refuse`, Search refuses the chip.
-    Returns the app, the scope and the Search stub."""
+    Returns the app, the scope and the Search stub, which the turns reach as the
+    process's dfo-apis client while `serving_apis` serves it."""
     scope = _hashed_scope()
-    search = (
-        SearchStub(refuse={scope["id"]: _OPTION_REFUSED})
+    base, switched = switch_datasets(scope)
+    # Unmade by any edit, the switched dataset leaves route 5 refusing the chip's edit
+    # with `requested_option_unavailable`.
+    search = SearchStub(
+        [base, StubDataset(part=switched.part, definition=switched.definition)]
         if refuse
-        else SearchStub(answer={scope["id"]: _switched_answer(scope)[1]})
+        else [base, switched]
     )
     app = build_app(
         search_call("health aid"),
@@ -11186,11 +11186,11 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
     fetched it, with that fetch's places, years and reading, so it changes the
     sector alone."""
     executor = ScriptedExecutor()
-    app, scope, _ = _chip_app(
+    app, scope, search = _chip_app(
         plain_text_part("Now with population."), executor=executor, fetches=fetches
     )
     sector = f"{scope['id']}:sector"
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Ghana and Kenya")
         )
@@ -11222,7 +11222,7 @@ async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() ->
         ((sector, "sector:999"), "switch_option_unavailable"),
         ((basis, "measure_basis:net"), "switch_option_unavailable"),
     ]
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body("health aid to Africa"))
         answers = [
             await client.post(
@@ -11259,7 +11259,7 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
     app, scope, search = _chip_app(
         plain_text_part("Now with population."), plain_text_part("Glad to help.")
     )
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )
@@ -11283,7 +11283,9 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
         "turn": 1,
         "spec_id": scope["compiled"]["spec_id"],
     }
-    assert len(search.posted) == 1
+    assert search.edited() == [
+        {"base": scope["compiled"]["spec_id"], "options": ["sector:120+130"]}
+    ]
     assert len(app.state.model.requests) == 5  # search, fetch, answer; the chip; thanks
     text = frame_of(applied, "message.complete")["text"]
     assert text.startswith("Now with population.\n\nCounted as: ")
@@ -11534,7 +11536,7 @@ async def test_a_chip_search_refuses_is_recorded_as_not_applied(
     """The turn keeps the chip it was asked to apply, and with no reading
     Search compiled for it, the chip is recorded as not applied."""
     app, _, search = _chip_app(plain_text_part("That could not be counted."), refuse=True)
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )
@@ -11545,7 +11547,7 @@ async def test_a_chip_search_refuses_is_recorded_as_not_applied(
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
-    assert len(search.posted) == 1
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert "spec_id" not in turns[1]["applied_choice"]
     assert "scope_choice.not_applied" in events
     assert "scope_choice.applied" not in events
@@ -11558,7 +11560,7 @@ async def test_a_chip_whose_fetch_is_refused_is_recorded_as_not_applied(
     chip is recorded as not applied and its step fails."""
     executor = _RefusingOne(_switched_answer(_hashed_scope())[0])
     app, _, search = _chip_app(plain_text_part("That could not be counted."), executor=executor)
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )
@@ -11569,7 +11571,7 @@ async def test_a_chip_whose_fetch_is_refused_is_recorded_as_not_applied(
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
-    assert len(search.posted) == 1
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert [call["args"]["spec_id"] for call in executor.calls if call["tool"] == "get_data"][
         -1
     ] == executor.spec_id
@@ -11596,7 +11598,7 @@ async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
         plain_text_part("Now with population."),
         searches=2,
     )
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         africa = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )
@@ -11620,7 +11622,9 @@ async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
     assert refused.status_code == 422
     assert refused.json()["constraint_id"] == "scope_choice_stale"
     assert refused.json()["pointer"] == "/apply_choice"
-    assert len(search.posted) == 1
+    assert search.edited() == [
+        {"base": scope["compiled"]["spec_id"], "options": ["sector:120+130"]}
+    ]
     assert frame_events(applied)[-1] == "done"
     assert turns[2]["applied_choice"]["spec_id"] == _switched_answer(scope)[0]
 
@@ -11675,7 +11679,7 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
     the region, an option the new reading still offers, so the reading alone
     marks the chip stale."""
     app, scope, search = _chip_app(*_plan())
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Africa")
         )

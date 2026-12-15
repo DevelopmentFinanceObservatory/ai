@@ -16,10 +16,12 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
 - the recorded mint manifests (data-mcp's `mint_composite_kenya_education.json` and
   `mint_crs_health_every_party.json`, and `mint_manifest_*.json` here), as `get_data`'s
   digest (`data_mcp.get_data.statistics_digest.compose_get_data_digest`);
-- dfo-apis' recorded problem documents, parsed as data-mcp's client parses them: the
+- dfo-apis' problem documents, parsed as data-mcp's client parses them: the
   datasets service's (data-mcp's `failed_operation_problems.json`) as `get_data` and
-  `export_data` refuse them, and Search's (data-mcp's `resubmit_scope_switch.json` and
-  `share_wholes_through_search.json` here) as `search` refuses them. `/mcp` serves these
+  `export_data` refuse them, and Search's (route 5's refusal of a unit edit,
+  `public_mcp/route5_unit_request_unsupported.json`, copied unchanged from dfo-apis'
+  `contract/v2/fixtures/T08.json`, and `share_wholes_through_search.json` here) as
+  `search` refuses them. `/mcp` serves these
   three tools' refusals with their envelope in `_meta` (`shape_result`).
 
 A name counts where a refusal's envelope (`envelope_of`) holds it in `fix.tool` or
@@ -213,8 +215,10 @@ def _problems(path: Path) -> Iterator[tuple[str, Mapping[str, Any]]]:
 
 
 def _search_problems() -> Iterator[tuple[str, Mapping[str, Any]]]:
-    switch = json.loads((_DATA_FIXTURES / "definitions" / "resubmit_scope_switch.json").read_text())
-    yield "resubmit_scope_switch", switch["refusal"]
+    yield (
+        "route5_unit_request_unsupported",
+        json.loads((_FIXTURES / "public_mcp" / "route5_unit_request_unsupported.json").read_text()),
+    )
     wholes = json.loads((_FIXTURES / "turn" / "share_wholes_through_search.json").read_text())
     for case, answers in wholes.items():
         if isinstance(answers, Mapping) and "refused" in answers:

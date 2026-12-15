@@ -14,18 +14,15 @@ entries a later search posts as `carried_entries`. Search attaches each to
 a part by axis and concept and reports those it drops in
 `PartScope.dropped_entries`; the harness never matches an entry to a part.
 
-A switch on the plan card moves one choice to another option.
-`switch_entries` builds the entries the switch posts over the part's base
-identity, and `moved_choices` names each other choice the compiled answer
-moved with it.
+`switch_entries` builds the entries a switch of one choice to another option posts
+over the part's base identity, which the planner-entry evals' house policy compiles.
 
 `ServedScope` is how the figures a retrieval served were counted, read from
 its `get_data` manifest (`served_facts`): the entities bound on each role,
 the measure basis and the components. `harness.cards.records.chips.basis_line`
 states the turn's choices in their options' labels, correcting each from
-it where the served figures hold another option. `REASON_COPY` holds that
-line's words for reason codes, the ones the search digest uses
-(`data_mcp.search.scope`).
+it where the served figures hold another option, in the words
+`data_mcp.search.scope.REASON_COPY` gives each reason code, as the search digest does.
 """
 
 from __future__ import annotations
@@ -36,7 +33,6 @@ from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.apis.composite import manifest_components, year_spans, years_of
 from data_mcp.search.scope import (
-    REASON_COPY,
     ChoiceOrigin,
     ChoiceProvenance,
     OptionId,
@@ -664,45 +660,6 @@ def switch_entries(scope: PartScope, *, choice: ScopeChoice, option_id: str) -> 
             origin=ChoiceOrigin(choice_id=choice.id),
         ),
     ]
-
-
-def moved_choices(before: PartScope, after: PartScope, *, switched: str) -> list[dict[str, str]]:
-    """Each choice of `before`, other than the one on axis `switched`, whose active option `after` moved.
-
-    Each is `{choice_id, from_label, to_label, reason}`: the option it held,
-    the one it holds now, and why, as a sentence. The reason is the option
-    it held being limited now (`REASON_COPY`), else Search's default
-    following the switch.
-    """
-    now = {choice.axis: choice for choice in after.choices}
-    moved: list[dict[str, str]] = []
-    for choice in before.choices:
-        changed = now.get(choice.axis)
-        if choice.axis == switched or changed is None or changed.active == choice.active:
-            continue
-        held, holds = choice.active_option, changed.active_option
-        if held is None or holds is None:
-            continue
-        kept = next(
-            (option for option in changed.options if option.option_id == choice.active), None
-        )
-        code = kept.availability.code if kept is not None else "option_not_covered"
-        moved.append(
-            {
-                "choice_id": changed.id,
-                "from_label": held.label,
-                "to_label": holds.label,
-                "reason": _sentence(REASON_COPY[code])
-                if code in REASON_COPY
-                else "Search counts it this way with the option you chose.",
-            }
-        )
-    return moved
-
-
-def _sentence(clause: str) -> str:
-    """`clause` as a sentence: its first letter capitalised and a full stop after it."""
-    return f"{clause[:1].upper()}{clause[1:]}."
 
 
 class ServedRole(StrictModel):

@@ -8930,9 +8930,9 @@ async def test_a_trend_fetch_of_current_money_serves_constant_prices_by_default(
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    (posted,) = search.posted
-    assert posted["identity"]["facets"]["unit"]["request"] == _CONSTANT_2024
-    constant = posted["spec_id"]
+    (posted,) = _unit_requests(search)
+    assert posted == {"base": _US_TOTAL_ID, "set": {"unit": _CONSTANT_2024}}
+    (constant,) = search.stored
     assert constant != _US_TOTAL_ID
     assert _fetched_ids(executor) == [constant]
     assert found["spec_id"] == again["spec_id"] == _US_TOTAL_ID
@@ -8980,10 +8980,10 @@ async def test_a_defaulted_unit_is_no_reading_and_no_choice_of_the_users() -> No
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
     await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    (posted,) = search.posted
+    (series,) = search.stored
 
     readings = [r["spec_id"] for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]]
-    assert posted["spec_id"] not in readings
+    assert series not in readings
     assert (units_served(ctx.state), held_._answered_parts(ctx)) == ({}, {})
     assert unit_settled(ctx.state) == set()
     assert (spec_price_decision(ctx.state, _US_TOTAL_ID) or {}).get("source") == "default"
@@ -9022,9 +9022,8 @@ async def test_a_part_searched_in_an_earlier_turn_defaults_to_constant_prices() 
     found = await tools["fetch"](_US_TOTAL_ID, second, scope=_TREND)
 
     (posted,) = _unit_requests(search)
-    assert posted["identity"] == _in_unit(_US_TOTAL["definition"]["identity"])
-    assert not posted.get("scope_entries")
-    assert _fetched_ids(executor) == [posted["spec_id"]]
+    assert posted == {"base": _US_TOTAL_ID, "set": {"unit": _CONSTANT_2024}}
+    assert _fetched_ids(executor) == search.stored
     assert found["spec_id"] == _US_TOTAL_ID
     assert found["unit_served"]["source"] == "default"
 
@@ -9044,9 +9043,10 @@ async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_th
 
     assert (chosen["spec_id"], "unit_served" in chosen) == (_US_TOTAL_ID, False)
     (posted,) = _unit_requests(search)
+    assert posted["base"] == _US_BILATERAL["spec_id"]
     assert other["spec_id"] == _US_BILATERAL["spec_id"]
     assert other["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, posted["spec_id"]]
+    assert _fetched_ids(executor) == [_US_TOTAL_ID, *search.stored]
 
 
 def test_a_turn_that_only_defaulted_a_unit_opens_a_prior_ledger() -> None:
@@ -9291,34 +9291,38 @@ _PROVENANCE = {"provenance": {"ref": "provenance/OECDDAC1"}}
         "replaces-the-part-s-facets",
     ],
 )
-async def test_a_defaulted_fetch_posts_the_compiled_identity_and_sends_no_facets(
+async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
     part: dict[str, Any], facets: dict[str, Any] | None
 ) -> None:
-    """A fetch over several years defaulted to constant prices resolves the
-    series from the part's compiled identity, or on the sibling route the
-    constant reading's, with the scope's facets in place of its own and the
-    unit stated, and no scope entries, under the spec_id that identity
-    hashes to. `get_data` gets the series with the scope's window and no
-    facets, and the part's reading keeps the model's arguments."""
+    """A fetch over several years defaulted to constant prices posts route 5 the
+    part's dataset with the unit set, or on the sibling route the constant reading's
+    dataset, with the scope's facets set, and reads the series as the dataset route 5
+    stored (the sibling itself when no facet is set). `get_data` gets the series
+    with the scope's window and no facets, and the part's reading keeps the model's
+    arguments."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_parts(search, part)
     scope = {**_TREND, **({"facets": facets} if facets is not None else {})}
 
     found = await tools["fetch"](part["spec_id"], ctx, scope=scope)
 
+    bound = {axis: facet["ref"] for axis, facet in (facets or {}).items()}
     alternatives = part["resolved"].get("alternative_measures") or ()
     if alternatives:
         (alternative,) = alternatives
-        identity = alternative["definition"]["identity"]
-        expected = _in_unit(identity, facets, identity["facets"]["unit"])
+        base = alternative["definition"]["spec_id"]
+        expected = {"base": base, "set": {"facets": bound}} if bound else None
     else:
-        expected = _in_unit(part["definition"]["identity"], facets)
-    (posted,) = search.posted
-    assert posted["identity"] == expected
-    assert posted["spec_id"] == spec_id_for(canonicalize(expected))
-    assert not posted.get("scope_entries")
+        unit = {"unit": _CONSTANT_2024}
+        expected = {
+            "base": part["spec_id"],
+            "set": {**unit, **({"facets": bound} if bound else {})},
+        }
+    assert search.search.edited() == ([expected] if expected else [])
+    series = search.stored[0] if expected else base
+    assert search.search.described()[-1] == series
     ((_, args),) = [call for call in executor.calls if call[0] == "get_data"]
-    assert args["spec_id"] == posted["spec_id"] == _served_series(ctx.state, found)
+    assert args["spec_id"] == series == _served_series(ctx.state, found)
     assert args["scope"] == {"window": _TREND["window"]}
     (reading,) = [
         SearchReading.model_validate(r)
@@ -9367,7 +9371,7 @@ async def test_a_series_whose_mint_refuses_serves_the_part_as_searched(
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    series = search.posted[0]["spec_id"]
+    series = search.stored[0]
     asked = [series, series] if code in _RESOLVE_AGAIN_CODES else [series]
     assert series not in json.dumps(found)
     assert _fetched_ids(executor) == [*asked, _US_TOTAL_ID]
@@ -9406,7 +9410,7 @@ async def test_a_series_get_data_that_raises_serves_the_part_as_searched(
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    assert _fetched_ids(executor) == [search.posted[0]["spec_id"], _US_TOTAL_ID]
+    assert _fetched_ids(executor) == [search.stored[0], _US_TOTAL_ID]
     assert found["frames"]
     assert found["unit_served"]["source"] == "default_refused"
 
@@ -9423,7 +9427,7 @@ async def test_a_part_refused_after_its_series_failed_is_the_models_refusal() ->
 
     assert (found["spec_id"], found["code"]) == (_US_TOTAL_ID, "entity_not_found")
     assert found["unit_served"]["source"] == "default_refused"
-    assert search.posted[0]["spec_id"] not in json.dumps(found)
+    assert search.stored[0] not in json.dumps(found)
 
 
 @pytest.mark.parametrize("left", [0.0, 5.0], ids=["none-left", "some-left"])
@@ -9449,7 +9453,7 @@ async def test_a_series_failure_fetches_the_part_within_what_is_left_of_the_turn
     finally:
         current_turn_budget.reset(token)
 
-    series = search.posted[0]["spec_id"]
+    series = search.stored[0]
     assert found["unit_served"]["source"] == "default_refused"
     if left:
         assert _fetched_ids(executor) == [series, _US_TOTAL_ID]
@@ -9510,7 +9514,7 @@ async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     conversation.close_turn(final_text="Here it is.")
     conversation.begin_turn()
 
-    series = search.posted[0]["spec_id"]
+    series = search.stored[0]
     assert _served_series(ctx.state, found) == series
     frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
     surfaces = {
@@ -9660,7 +9664,7 @@ async def test_a_trend_fetch_search_cannot_resolve_just_now_serves_the_part_for_
     assert again["unit_served"]["source"] == "default_refused"
     assert next_turn["unit_served"]["source"] == "default"
     assert len(search.posted) == 2
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, search.posted[1]["spec_id"]]
+    assert _fetched_ids(executor) == [_US_TOTAL_ID, search.stored[0]]
 
 
 # --- one unit per part, decided by its first fetch -------------------------
@@ -9759,10 +9763,7 @@ async def test_a_value_facet_fetch_of_a_part_is_served_through_its_series() -> N
 
     assert found["unit_served"]["source"] == later["unit_served"]["source"] == "default"
     (posted,) = _unit_requests(search)
-    assert posted["identity"]["facets"]["provenance"] == {
-        "state": "value",
-        "ref": "provenance/OECDDAC1",
-    }
+    assert posted["set"]["facets"] == {"provenance": "provenance/OECDDAC1"}
     assert _US_TOTAL_ID not in _fetched_ids(executor)
 
 
@@ -9846,7 +9847,7 @@ async def test_an_empty_default_series_on_a_first_fetch_is_the_part_s_empty_resu
     empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
     assert (empty["code"], empty["unit_served"]["source"]) == ("empty_result", "default")
-    assert _fetched_ids(executor) == [search.posted[0]["spec_id"]]
+    assert _fetched_ids(executor) == [search.stored[0]]
     decision = spec_price_decision(ctx.state, _US_TOTAL_ID) or {}
     assert (decision.get("source"), decision.get("unit")) == ("default", _CONSTANT_2024)
 
@@ -9877,7 +9878,7 @@ async def test_an_empty_series_refusal_names_the_part_never_the_series() -> None
 
     empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    series = search.posted[0]["spec_id"]
+    series = search.stored[0]
     assert empty["code"] == "empty_result"
     assert _fetched_ids(executor) == [series]
     assert series not in json.dumps(empty)
@@ -9903,7 +9904,7 @@ async def test_a_conversation_with_an_old_turn_takes_no_default_but_keeps_a_new_
     assert "unit_served" not in trend
     assert undecided is None
     assert _unit_requests(search)
-    series = search.posted[-1]["spec_id"]
+    series = search.stored[-1]
     assert _fetched_ids(executor) == [_US_TOTAL_ID, series]
     assert "unit_served" not in picked
     assert (spec_price_decision(ctx.state, _US_TOTAL_ID) or {}).get("unit") == _CONSTANT_2024
@@ -10062,7 +10063,7 @@ async def test_a_series_refusal_on_a_decided_part_is_its_own_unless_it_names_the
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    series = search.posted[0]["spec_id"]
+    series = search.stored[0]
     assert _fetched_ids(executor) == [series]
     assert series not in json.dumps(found)
     if own:
@@ -10088,11 +10089,9 @@ async def test_a_unit_picked_mid_turn_reads_a_series_in_it_over_the_same_facets(
 
     again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    requested = [
-        posted["identity"]["facets"]["unit"]["request"] for posted in _unit_requests(search)
-    ]
+    requested = [posted["set"]["unit"] for posted in _unit_requests(search)]
     assert requested == [_CONSTANT_2024, picked]
-    series = [posted["spec_id"] for posted in search.posted]
+    series = search.stored
     assert len(set(series)) == 2
     assert _fetched_ids(executor) == series
     assert first["unit_served"]["source"] == "default"
@@ -10169,7 +10168,7 @@ async def test_a_stale_series_is_resolved_again_in_the_same_fetch(code: str) -> 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_LATER_TREND)
 
-    series = search.posted[0]["spec_id"]
+    series = search.stored[0]
     assert found["unit_served"]["source"] == later["unit_served"]["source"] == "default"
     assert len(search.posted) == 2
     assert _fetched_ids(executor) == [series, series, series]
@@ -10185,9 +10184,9 @@ async def test_a_headline_after_a_constant_trend_is_served_in_constant_prices() 
 
     headline = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_ONE_YEAR)
 
-    (posted,) = search.posted
+    (series,) = search.stored
     assert headline["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [posted["spec_id"], posted["spec_id"]]
+    assert _fetched_ids(executor) == [series, series]
 
 
 async def test_a_first_fetch_of_one_year_keeps_a_later_trend_as_searched() -> None:
@@ -10284,10 +10283,10 @@ async def test_two_fetches_of_one_part_at_once_decide_once(first: str) -> None:
 
     ids = _fetched_ids(executor)
     if first == "trend":
-        (posted,) = search.posted
+        (series,) = search.stored
         assert found["trend"]["unit_served"]["source"] == "default"
         assert found["headline"]["unit_served"]["source"] == "default"
-        assert ids == [posted["spec_id"], posted["spec_id"]]
+        assert ids == [series, series]
     else:
         assert search.posted == []
         assert "unit_served" not in found["headline"]
@@ -10364,4 +10363,4 @@ async def test_a_describe_refusal_names_the_part_not_its_series() -> None:
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
     assert found["frames_unavailable"] == [f"{_US_TOTAL_ID} not held."]
-    assert search.posted[0]["spec_id"] not in json.dumps(found)
+    assert search.stored[0] not in json.dumps(found)
