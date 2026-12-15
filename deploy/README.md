@@ -526,6 +526,10 @@ When `--count` exits 1, read its summary's `blocking`. A conversation `in_card` 
 
 Every run surveys each conversation it covers, and one that is busy stops even a dry run with exit 3. On prod a user mid-turn in any conversation can hold an unscoped run back; a run with one `--conversation` for each of the count's `candidates` surveys only those, and a busy one among them still exits 3.
 
+## Cited-frame export
+
+`python -m harness.cited_frames_export --bucket BUCKET` writes the frame pairs the stored conversations cite to `gs://BUCKET/exports/conversation-frames/v1/<UTC timestamp>.jsonl`, create-only, for dfo-apis' cited-frame backfill, which reads it pinned by its SHA-256. It reads every card's lineage (`conversation_card_lineage`), every open turn's frame lineage (`turn_frame_lineage`) and the frames registry each turn's state keeps, closed turns included, in one read-only transaction. The first line is a header (`export_version`, `generated_at`, `conversations`, `pairs`), and each later line is one pair: `spec_id`, `content_version`, `roles` (`served`, `requested`, `member` or `fetched`), `conversations` and `last_seen`. The export holds no principal, conversation id or message text. It prints the object's URL, the pair count and the SHA-256. A row it cannot decode is printed to stderr and refuses the run with exit 1, and nothing is written. Run it on the serving image with the service's database settings, under an identity with object create on the frame bucket's `exports/conversation-frames/` prefix.
+
 ## Langfuse export
 
 `python -m harness.langfuse_export` loads the Langfuse observations of one environment into the BigQuery table `observations`, day-partitioned on `start_time`. It runs as the Cloud Run job named by `JOB_LANGFUSE_EXPORT` on this image, and `build-deploy.yml` points that job at each new image in an Environment that sets the var. It reads these settings from the environment or `.env` and exits 2 naming any that is unset:

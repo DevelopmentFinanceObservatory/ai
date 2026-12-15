@@ -148,6 +148,7 @@ exhaustive_ignores = [
     "settings",
     "wiring",
     "langfuse_export",
+    "cited_frames_export",
 ]
 
 [[tool.importlinter.contracts]]
@@ -171,6 +172,7 @@ forbidden_modules = [
     "harness.wiring",
     "harness.cli",
     "harness.langfuse_export",
+    "harness.cited_frames_export",
 ]
 
 [[tool.importlinter.contracts]]
