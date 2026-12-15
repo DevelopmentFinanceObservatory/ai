@@ -464,7 +464,9 @@ class Parts:
     series so. `priced` are the parts the user chose prices for,
     `fetched` the part each series fetched for a part in a currency the
     user chose is fetched for, by that series, and `held` the currency a
-    whole unit the user chose holds each part to (`priced_by`).
+    whole unit the user chose holds each part to (`priced_by`). `definitions`
+    looks up the version 2 definition on record for a dataset, which a part's
+    measure is read from (`measure`); `None` reads the definitions the blocks state.
 
     A part's series are the part, each series fetched for it, each series
     its block offers in its place, another count or other prices, and each
@@ -481,6 +483,7 @@ class Parts:
     priced: Collection[str] = ()
     fetched: Mapping[str, str] = field(default_factory=dict)
     held: Mapping[str, str] = field(default_factory=dict)
+    definitions: Callable[[str], Mapping[str, Any] | None] | None = None
 
     @classmethod
     def of_shown(
@@ -490,6 +493,7 @@ class Parts:
         block_of: Callable[[str], Mapping[str, Any] | None],
         *,
         pinned: Collection[str] = (),
+        definitions: Callable[[str], Mapping[str, Any] | None] | None = None,
     ) -> Parts:
         """The parts of the datasets `shown` to the planner, read through
         `source_of` and `block_of`: each settled one is a reading of its own
@@ -500,7 +504,8 @@ class Parts:
         source translation's discovery found that a referral offers in place
         of a pin (`harness.plan.state.standing.held_sources`), is a reading of its own too,
         its measure read off the block `block_of` holds for it. So the
-        user's prices choice on that measure holds it."""
+        user's prices choice on that measure holds it. `definitions` looks up the
+        version 2 definition on record for a dataset (`measure`)."""
         compiled = [
             spec_id
             for spec_id in dict.fromkeys(pinned)
@@ -518,6 +523,7 @@ class Parts:
                 ),
                 *compiled,
             ],
+            definitions=definitions,
         )
 
     def priced_by(self, choices: Mapping[str, PricesChoice]) -> Parts:
@@ -661,29 +667,37 @@ class Parts:
         """The series of `part` measuring what `pin` measures in current prices:
         the part when its block offers `pin` as its count in other prices, else
         the part or the count it offers, and no other reading owns
-        (`owner_of`), whose identity, prices left out (`_priceless`), equals
+        (`owner_of`), whose measure (`measure`) equals
         the pin's; `None` when none does."""
         if self.unit_offered(part, pin):
             return part
-        wanted = _priceless(self.definition_of(pin))
+        wanted = self.measure(pin)
         if wanted is None:
             return None
         return next(
             (
                 one
                 for one in self.offered(part, counts_only=True)
-                if one != pin
-                and self.owner_of(one) in (part, None)
-                and _priceless(self.definition_of(one)) == wanted
+                if one != pin and self.owner_of(one) in (part, None) and self.measure(one) == wanted
             ),
             None,
         )
 
     def measures_alike(self, one: str, other: str) -> bool:
         """Whether `one` and `other` measure the same thing, window, unit and
-        prices left out (`_priceless`): their identities are both known and equal."""
-        identity = _priceless(self.definition_of(one))
-        return identity is not None and identity == _priceless(self.definition_of(other))
+        prices left out (`measure`): both are known and equal."""
+        measure = self.measure(one)
+        return measure is not None and measure == self.measure(other)
+
+    def measure(self, spec_id: str) -> dict[str, Any] | None:
+        """What `spec_id` measures, its window and prices left out (`measure_of`): the
+        version 2 definition on record for its dataset (`definitions`), such as the one
+        dfo-apis imports a version 1 dataset to, else the version 2 definition its
+        block or offered entry states (`definition_of`). `None` when neither states one."""
+        held = self.definitions(spec_id) if self.definitions is not None else None
+        if held is None:
+            held = ((self.definition_of(spec_id) or {}).get("definition") or {}).get("identity")
+        return measure_of(held)
 
     def definition_of(self, spec_id: str) -> Mapping[str, Any] | None:
         """What states `spec_id`'s definition: its own block, or else the entry a
@@ -711,9 +725,9 @@ class Parts:
     def same_measure(self, series: str, currency: str | None) -> list[str]:
         """Each shown series but `series` measuring what `series` measures, in
         `currency` and any prices: its identity equals the one of `series`
-        (`definition_of`) with the prices left out (`_priceless`), so
+        (`measure`), so
         provenance and measurement method match, and its unit states `currency`."""
-        wanted = _priceless(self.definition_of(series))
+        wanted = self.measure(series)
         if wanted is None:
             return []
         return [
@@ -726,8 +740,8 @@ class Parts:
 
     @cached_property
     def _identities(self) -> dict[str, dict[str, Any] | None]:
-        """Each shown series' identity with its prices left out (`_priceless`)."""
-        return {spec_id: _priceless(self.block_of(spec_id)) for spec_id in self.shown}
+        """What each shown series measures, its prices left out (`measure`)."""
+        return {spec_id: self.measure(spec_id) for spec_id in self.shown}
 
     def constant_found(
         self, series: str, currency: str | None, *, part: str
@@ -749,7 +763,9 @@ def measure_key(block: Mapping[str, Any]) -> str | None:
     """What `block` measures, its window and prices left out, with its currency,
     as one comparable key: two parts with equal keys measure the same thing,
     as `Parts.same_measure` reads it, and take one prices choice. `None` when
-    the block states no identity (`identity_measure_key`)."""
+    the block states no identity version 2 definition (`identity_measure_key`);
+    a version 1 block keys through the definition dfo-apis imports it to
+    (`harness.cards.units.price_decisions.part_key`)."""
     identity = (block.get("definition") or {}).get("identity")
     return identity_measure_key(identity, readable_source(block))
 
@@ -774,60 +790,47 @@ def source_measure_key(source: SelectedSource) -> str | None:
 
 
 def identity_measure_key(identity: object, source: SelectedSource | None) -> str | None:
-    """The measure key of a part whose identity is `identity`, a version 1
-    identity or a version 2 definition, and whose source is `source`: what the
-    identity measures (`measure_of`), with the currency `source_unit` reads
-    (`None` with no source). `None` when `identity` is no identity."""
+    """The measure key of a part whose definition is `identity`, an identity
+    version 2 definition, and whose source is `source`: what the definition
+    measures (`measure_of`), with the currency `source_unit` reads, or with no
+    source the currency the definition's `unit` requests (`None` with none).
+    `None` when `identity` is no version 2 definition."""
     measure = measure_of(identity)
     if measure is None:
         return None
-    currency = source_unit(source).currency if source is not None else None
+    if source is not None:
+        currency = source_unit(source).currency
+    else:
+        requested = requested_unit_of(identity) if isinstance(identity, Mapping) else None
+        currency = requested.currency if requested is not None else None
     return json.dumps([measure, currency], sort_keys=True)
 
 
-# The version 1 shape fields by their version 2 name, the measurement qualifier
-# left out: it states the prices.
-_SHAPE_FIELDS = {
-    "measured_property": "measure",
-    "population_type": "population_type",
-    "stat_type": "stat_type",
-    "measurement_denominator": "measurement_denominator",
-}
-# The version 1 entity roles by their version 2 name.
-_ROLES = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
 # The members of a version 2 definition that state no part of its measure: its
-# window, the unit it asks for, and the taxonomy family its shape places in.
+# window, the unit it asks for, and the taxonomy family its shape places it in.
 _NOT_MEASURE = frozenset({"identity_version", "window", "unit", "family"})
 
 
-def measure_of(identity: object) -> dict[str, Any] | None:
-    """What `identity` measures, in one form for a version 1 identity and the
-    version 2 definition dfo-apis imports it to, so both read as one measure.
+def measure_of(definition: object) -> dict[str, Any] | None:
+    """What the identity version 2 definition `definition` measures: the definition
+    with its window, its unit, its measurement qualifier and its unit facet left out,
+    since they state the window and the prices, and its taxonomy family, which its
+    shape places it in. A slot or facet is kept only where it names a value, a role's
+    places and a set binding's refs are sorted, and an empty `slots`, `roles` or
+    `facets` is left out, so two definitions stating one measure in another order
+    read as one.
 
-    The form is the version 2 public definition's (`identity_version` 2), with
-    its window, its unit, its measurement qualifier and its unit facet left out,
-    since they state the window and the prices, and its taxonomy family, which
-    its shape places it in. A version 1 identity is written in that form as
-    dfo-apis' import writes it (`dfo_apis.stores.specs.definition.public_definition`):
-    shape fields and roles under their version 2 names, each bound slot and facet
-    as its public binding, an unbound slot left out. A role's places and a set
-    binding's refs are sorted, and an empty `slots`, `roles` or `facets` is left
-    out. A slot or facet is kept only where it names a value: the engine's named
-    values are the measure, and dfo-apis' import writes `absent` where a version 1
-    identity omits a property of its family, which the identity does not name.
-    `open_roles` with no `party_totals` keep their party totals, as the import
-    states. `None` when `identity` is no identity."""
-    if not isinstance(identity, Mapping):
+    A version 1 identity reads as no measure: dfo-apis' import gives the version 2
+    definition it measures as (`harness.turn.slots.units.record_imported_definitions`),
+    which the harness does not restate. `None` when `definition` is no version 2
+    definition."""
+    if not isinstance(definition, Mapping) or definition.get("identity_version") != 2:
         return None
-    if identity.get("identity_version") == 2:
-        measure = {k: v for k, v in identity.items() if k not in _NOT_MEASURE}
-        shape = measure.get("shape")
-        if isinstance(shape, Mapping):
-            measure["shape"] = _v2_shape(shape)
-        facets = measure.pop("facets", None)
-    else:
-        measure = _v1_measure(identity)
-        facets = _v1_facets(identity.get("facets"))
+    measure = {k: v for k, v in definition.items() if k not in _NOT_MEASURE}
+    shape = measure.get("shape")
+    if isinstance(shape, Mapping):
+        measure["shape"] = _v2_shape(shape)
+    facets = measure.pop("facets", None)
     if isinstance(facets, Mapping):
         kept = {axis: _sorted_binding(value) for axis, value in facets.items() if axis != "unit"}
         if kept := {axis: value for axis, value in kept.items() if _names(value)}:
@@ -839,7 +842,6 @@ def measure_of(identity: object) -> dict[str, Any] | None:
         }
     if isinstance(open_roles := measure.get("open_roles"), list):
         measure["open_roles"] = sorted(open_roles)
-        measure.setdefault("party_totals", "kept")
     return measure
 
 
@@ -857,58 +859,6 @@ def _v2_shape(shape: Mapping[str, Any]) -> dict[str, Any]:
     return kept
 
 
-def _v1_measure(identity: Mapping[str, Any]) -> dict[str, Any]:
-    """The version 1 identity `identity` in the version 2 public form, facets aside
-    (`measure_of`)."""
-    shape = identity.get("shape")
-    shape = shape if isinstance(shape, Mapping) else {}
-    if shape.get("kind") == "stat_var":
-        public: dict[str, Any] = {"variable": shape.get("id")}
-    else:
-        public = {name: shape[key] for key, name in _SHAPE_FIELDS.items() if key in shape}
-        slots = {
-            slot.get("property"): _v1_binding(slot.get("binding"))
-            for slot in identity.get("slots") or ()
-            if isinstance(slot, Mapping)
-        }
-        if bound := {prop: value for prop, value in slots.items() if _names(value)}:
-            public["slots"] = bound
-    measure: dict[str, Any] = {"shape": public}
-    entities = identity.get("entities")
-    if isinstance(entities, Mapping):
-        measure["roles"] = {_ROLES.get(role, role): refs for role, refs in entities.items()}
-    open_roles = identity.get("open_roles")
-    if isinstance(open_roles, list) and open_roles:
-        measure["open_roles"] = [_ROLES.get(role, role) for role in open_roles]
-    return measure
-
-
-def _v1_facets(facets: object) -> dict[str, Any] | None:
-    """Version 1 `facets` in the version 2 public form, by its axis names."""
-    if not isinstance(facets, Mapping):
-        return None
-    return {
-        "measurement_method" if axis == "measurementMethod" else axis: _v1_binding(binding)
-        for axis, binding in facets.items()
-        if isinstance(binding, Mapping) and "request" not in binding
-    }
-
-
-def _v1_binding(binding: object) -> object:
-    """A version 1 slot or facet binding in its version 2 public form; `None` for
-    one naming no value, unbound or absent (`_names`)."""
-    if not isinstance(binding, Mapping):
-        return None
-    match binding.get("state"):
-        case "unbound" | "absent":
-            return None
-        case "exact":
-            return {"exact": binding.get("ref")}
-        case "set":
-            return {"set": binding.get("refs")}
-    return binding.get("ref")
-
-
 def _names(binding: object) -> bool:
     """Whether the public binding `binding` names a value: neither unbound nor absent."""
     return binding is not None and binding != {"absent": True}
@@ -919,12 +869,6 @@ def _sorted_binding(binding: object) -> object:
     if isinstance(binding, Mapping) and isinstance(refs := binding.get("set"), list):
         return {**binding, "set": sorted(refs)}
     return binding
-
-
-def _priceless(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """What the identity `block` states measures (`measure_of`); `None` when it
-    states none."""
-    return measure_of(((block or {}).get("definition") or {}).get("identity"))
 
 
 def source_unit(source: SelectedSource) -> UnitReading:

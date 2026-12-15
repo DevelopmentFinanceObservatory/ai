@@ -1,19 +1,25 @@
-"""Reads a `/v2` dataset's stored definition from dfo-apis.
+"""Reads a `/v2` dataset's stored definition, and the currencies it converts to, from dfo-apis.
 
 A route 4 answer names a part's dataset by id and states no definition. The
 definition is dfo-apis' own record of the dataset, read from its route 6
 (`GET /v2/datasets/{id}`) through the process's dfo-apis client
 (`common.materialisation.records.record_lookup.record_lookup_client`), the one other
-reads of dfo-apis by the process share.
+reads of dfo-apis by the process share. A version 1 dataset's definition is the one
+dfo-apis' import gives it (`import_definition`, route 5's `{"import": ...}`), and the
+currencies a dataset converts to are route 7's `role=currency` options
+(`read_currency_offer`).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from common.apis.errors import LiveApisError
 from common.materialisation.records.record_lookup import record_lookup_client
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -34,3 +40,131 @@ async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:
     except LiveApisError as exc:
         logger.warning("dfo-apis did not serve the definition of %s: %r", dataset_id, exc)
         return None
+
+
+async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The identity version 2 definition dfo-apis imports the version 1 dataset `spec_id`,
+    whose identity is `identity`, to (`LiveApisClient.import_dataset`): the one its id
+    map holds for it, else its cutover importer's, which route 5 stores.
+
+    `None` when the process holds no dfo-apis client, or dfo-apis refused the import
+    (such as `no_family` or `placement_error` for a definition its importer holds) or
+    answered outside the contract, each logged as a warning with the problem.
+    """
+    client = record_lookup_client()
+    if client is None:
+        return None
+    try:
+        dataset = await client.import_dataset(definition=identity)
+    except LiveApisError as exc:
+        logger.warning("dfo-apis did not import %s: %r", spec_id, exc)
+        return None
+    return dataset["definition"]
+
+
+class YearSpan(BaseModel):
+    """The first and last years of a span, as route 7 states them."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", populate_by_name=True)
+
+    start: int = Field(alias="from")
+    end: int = Field(alias="to")
+
+
+class ConversionPrices(BaseModel):
+    """One price basis a currency converts a dataset at: the years a request at it shows
+    (`coverage`), at constant prices the base years it converts at (`base_years`) and
+    the one a request naming none completes to (`base_year`), and the route 5 edit
+    stating it (`edit`), absent where route 5 refuses it."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    coverage: YearSpan
+    base_years: YearSpan | None = None
+    base_year: int | None = None
+    edit: dict[str, Any] | None = None
+
+
+class CurrencyOption(BaseModel):
+    """A currency route 7 lists for a dataset (`role=currency`): `id`, its ISO 4217 code,
+    `label`, its plural noun, `roles`, the roles whose one bound entity has it as
+    national currency, and its conversion at `current` and `constant` prices, each
+    absent where none converts."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    id: str
+    label: str
+    roles: tuple[str, ...] = ()
+    current: ConversionPrices | None = None
+    constant: ConversionPrices | None = None
+
+
+async def read_currency_offer(dataset_id: str) -> tuple[CurrencyOption, ...] | None:
+    """Each currency dfo-apis converts the `/v2` dataset `dataset_id` to, read from
+    route 7 (`LiveApisClient.read_currency_options`), in its order.
+
+    `None` when the process holds no dfo-apis client, or dfo-apis refused the read or
+    answered outside the contract, each logged as a warning: the dataset then has no
+    conversion offer on record.
+    """
+    client = record_lookup_client()
+    if client is None:
+        return None
+    try:
+        items = await client.read_currency_options(dataset_id=dataset_id)
+        return tuple(CurrencyOption.model_validate(item) for item in items)
+    except LiveApisError as exc:
+        logger.warning("dfo-apis did not list the currencies of %s: %r", dataset_id, exc)
+    except ValidationError as exc:
+        logger.warning("dfo-apis listed the currencies of %s unreadably: %s", dataset_id, exc)
+    return None
+
+
+class PartRecords(BaseModel):
+    """What dfo-apis stores for the datasets of a `/v2` answer's definite parts, by
+    dataset id: each one's definition (`read_dataset_definition`) and the currencies it
+    converts to (`read_currency_offer`), each left out where dfo-apis served none."""
+
+    model_config = ConfigDict(frozen=True)
+
+    definitions: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    currencies: dict[str, tuple[CurrencyOption, ...]] = Field(default_factory=dict)
+
+    def currencies_json(self) -> dict[str, list[dict[str, Any]]]:
+        """`currencies` as route 7 states them, each item as JSON."""
+        return {
+            key: [item.model_dump(mode="json", by_alias=True, exclude_none=True) for item in items]
+            for key, items in self.currencies.items()
+        }
+
+
+async def read_part_records(parts: Sequence[Mapping[str, Any]]) -> PartRecords:
+    """`PartRecords` of the `definite` parts among `parts`, `/v2` parts, each dataset read
+    once, both reads of every dataset at once: two calls a dataset, route 6 and route 7."""
+    ids = list(
+        dict.fromkeys(
+            str(dataset["id"])
+            for part in parts
+            if part.get("status") == "definite"
+            and isinstance(dataset := part.get("dataset"), Mapping)
+            and isinstance(dataset.get("id"), str)
+            and dataset["id"]
+        )
+    )
+    if not ids:
+        return PartRecords()
+    definitions, offers = await asyncio.gather(
+        asyncio.gather(*(read_dataset_definition(one) for one in ids)),
+        asyncio.gather(*(read_currency_offer(one) for one in ids)),
+    )
+    return PartRecords(
+        definitions={
+            one: definition
+            for one, definition in zip(ids, definitions, strict=True)
+            if definition is not None
+        },
+        currencies={
+            one: offer for one, offer in zip(ids, offers, strict=True) if offer is not None
+        },
+    )

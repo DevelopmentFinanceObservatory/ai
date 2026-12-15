@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal
@@ -28,6 +29,7 @@ from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import dataset_id, spec_block_view
+from harness.plan.search.dataset_definition import import_definition
 from harness.plan.state.plan_slots import earlier_block, earlier_blocks, recorded_identity
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
@@ -35,6 +37,7 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.turn.events import APPROVE_UNIT_OFFERS_SLOT
 from harness.turn.slots.keys import (
     ORCHESTRATOR_DEFINITIONS_SLOT,
+    ORCHESTRATOR_IMPORTED_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
@@ -454,15 +457,18 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
 
 
 def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, Any] | None]:
-    """A lookup of the definition on record for a dataset, which a block keeping a
-    `/v2` part states none of: the one dfo-apis stores for it that a fetch this turn
-    read (`ORCHESTRATOR_DEFINITIONS_KEY`) or a source the planner holds read
-    (`PinSource.definition`, `held_sources`), else the identity a
-    search or plan in the conversation recorded for it (`recorded_identity`), which
-    for a version 1 dataset is the identity its spec_id hashes from. The held
-    sources are read once, at the first lookup; the lookup answers `None` when
-    nothing on record states the dataset's definition."""
+    """A lookup of the identity version 2 definition on record for a dataset, which a
+    part's decisions on prices are keyed by (`part_key`): the one dfo-apis stores for
+    a `/v2` dataset that a fetch or search this turn read (`ORCHESTRATOR_DEFINITIONS_KEY`)
+    or a source the planner holds read (`PinSource.definition`, `held_sources`), the one
+    dfo-apis imports a version 1 dataset to (`ORCHESTRATOR_IMPORTED_KEY`,
+    `record_imported_definitions`), else a version 2 definition a search or plan in the
+    conversation recorded for it (`recorded_identity`). The held sources are read once,
+    at the first lookup; the lookup answers `None` when nothing on record states the
+    dataset's version 2 definition, a version 1 dataset dfo-apis refused to import or
+    was not asked to import among them."""
     held: dict[str, Mapping[str, Any]] | None = None
+    imported = ORCHESTRATOR_IMPORTED_SLOT.read(state)
 
     def lookup(spec_id: str) -> Mapping[str, Any] | None:
         nonlocal held
@@ -477,10 +483,69 @@ def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, A
             }
         if (definition := held.get(spec_id)) is not None:
             return definition
+        if spec_id in imported:
+            return imported[spec_id]
         recorded = recorded_identity(spec_id)
-        return recorded.identity if recorded is not None else None
+        if recorded is not None and recorded.identity.get("identity_version") == 2:
+            return recorded.identity
+        return None
 
     return lookup
+
+
+def _version_1_identity(state: SessionState, spec_id: str) -> Mapping[str, Any] | None:
+    """The version 1 identity on record for `spec_id`: the one its block on record states
+    (`pin_block`), else the one a search or plan in the conversation recorded for it
+    (`recorded_identity`); `None` for a `/v2` dataset or one with none on record."""
+    block = pin_block(state, spec_id)
+    if block is not None and answered_part(block) is not None:
+        return None
+    identity = ((block or {}).get("definition") or {}).get("identity")
+    if not isinstance(identity, Mapping):
+        recorded = recorded_identity(spec_id)
+        identity = recorded.identity if recorded is not None else None
+    if not isinstance(identity, Mapping) or identity.get("identity_version") == 2:
+        return None
+    return identity
+
+
+async def record_imported_definitions(
+    state: SessionState, spec_ids: Iterable[str] | None = None
+) -> int:
+    """Read from dfo-apis the identity version 2 definition each version 1 dataset of
+    `spec_ids` imports to (`harness.plan.search.dataset_definition.import_definition`),
+    and hold it under the dataset's spec_id for the turn (`ORCHESTRATOR_IMPORTED_KEY`),
+    so its part keys stay synchronous (`definitions_on_record`). `None` (all) reads every
+    dataset on record: the blocks this turn's searches and the planner's held sources
+    hold, and the ones the earlier turns' ledger names.
+
+    A dataset is asked once a turn, all at once: one already held, or with a version 2
+    definition on record, or no version 1 identity on record (`_version_1_identity`),
+    is not asked. One dfo-apis refuses to import is held as `None`, logged, and its part
+    keyed by its spec_id. Returns the number of datasets asked."""
+    if spec_ids is None:
+        spec_ids = [
+            *_blocks_on_record(state),
+            *(ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("spec_ids") or ()),
+        ]
+    imported = ORCHESTRATOR_IMPORTED_SLOT.read(state)
+    on_record = definitions_on_record(state)
+    asked: dict[str, Mapping[str, Any]] = {}
+    for spec_id in dict.fromkeys(spec_ids):
+        if spec_id in imported or on_record(spec_id) is not None:
+            continue
+        if (identity := _version_1_identity(state, spec_id)) is not None:
+            asked[spec_id] = identity
+    if not asked:
+        return 0
+    answers = await asyncio.gather(
+        *(import_definition(spec_id, identity) for spec_id, identity in asked.items())
+    )
+    ORCHESTRATOR_IMPORTED_SLOT.write(
+        state,
+        {**ORCHESTRATOR_IMPORTED_SLOT.read(state), **dict(zip(asked, answers, strict=True))},
+    )
+    return len(asked)
 
 
 def counted_from(state: SessionState, pin: str) -> str | None:

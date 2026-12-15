@@ -109,6 +109,9 @@ _VERSION_DEFINITION_PATH = "/api/datasets/{spec_id}/{content_version}/definition
 _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
 _DATASET_PATH = "/v2/datasets/{dataset_id}"
 _DATASETS_PATH = "/v2/datasets"
+_DATASET_OPTIONS_PATH = "/v2/datasets/{dataset_id}/options"
+# The most options route 7 lists a page.
+_OPTIONS_PAGE_SIZE = 500
 _ANSWER_PATH = "/v2/search/resolve"
 _RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
@@ -375,6 +378,62 @@ class LiveApisClient:
         if not isinstance(definition, dict) or definition.get("identity_version") != 2:
             raise invalid(response, "dataset")
         return definition
+
+    async def import_dataset(self, *, definition: Mapping[str, Any]) -> dict[str, Any]:
+        """The identity version 2 dataset dfo-apis imports the identity version 1
+        `definition` to, posted to `/v2` route 5 as `{"import": definition}`, which answers
+        the dataset with its `id` and its `definition`, stating `"identity_version": 2`:
+        200 for a version 1 id its id map holds, and for one already imported, else 201.
+        The import runs dfo-apis' cutover importer and makes no model call.
+
+        Raises:
+            LiveApisError: apis refused the import, a 422 `no_family`, `placement_error`,
+                `pinned_variable` or `merge_unverified` for a definition its importer
+                holds included, or answered a body outside the contract
+                (`response_invalid`).
+        """
+        response = await self._send("POST", _DATASETS_PATH, json={"import": dict(definition)})
+        dataset = json_object(response, "dataset")
+        imported = dataset.get("definition")
+        if (
+            text(dataset.get("id")) is None
+            or not isinstance(imported, dict)
+            or imported.get("identity_version") != 2
+        ):
+            raise invalid(response, "dataset")
+        return dataset
+
+    async def read_currency_options(self, *, dataset_id: str) -> list[dict[str, Any]]:
+        """Each currency dfo-apis' unit conversion converts the dataset `dataset_id` to,
+        read from `/v2` route 7 (`GET /v2/datasets/{id}/options?role=currency`), every
+        page of it: each item is `{id, label}`, the ISO 4217 code and its plural noun,
+        with `roles` naming the roles whose one bound entity has it as national
+        currency, and `current` and `constant`, its conversion at each price basis
+        (`coverage`, at constant prices `base_years` and `base_year`, and the `edit`
+        stating it), where it converts. An identity version 1 id the id map holds
+        answers 308 to its version 2 dataset, which the call follows.
+
+        Raises:
+            LiveApisError: apis refused the call, `not_found` for a derived dataset
+                included, or answered a body outside the contract (`response_invalid`):
+                a page with no `items` list or an item that is no object.
+        """
+        path = _DATASET_OPTIONS_PATH.format(dataset_id=segment(dataset_id))
+        items: list[dict[str, Any]] = []
+        token: str | None = None
+        while True:
+            params: dict[str, Any] = {"role": "currency", "page_size": _OPTIONS_PAGE_SIZE}
+            if token is not None:
+                params["page_token"] = token
+            response = await self._send("GET", path, params=params, follow_redirects=True)
+            page = json_object(response, "options page")
+            listed = page.get("items")
+            if not isinstance(listed, list) or not all(isinstance(i, dict) for i in listed):
+                raise invalid(response, "options page")
+            items.extend(listed)
+            token = text(page.get("next_page_token"))
+            if token is None:
+                return items
 
     async def post_dataset_edit(self, *, edit: Mapping[str, Any]) -> dict[str, Any]:
         """The dataset `edit` stores, posted as it is to `/v2` route 5

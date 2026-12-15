@@ -56,6 +56,7 @@ def answer_digest(
     skill_descriptions: Mapping[str, str],
     request_parts: Sequence[Mapping[str, Any]] | None = None,
     definitions: Mapping[str, Mapping[str, Any]] | None = None,
+    currencies: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """The digest a `harness.tools.search.Resolver` returns for a `/v2` answer.
 
@@ -68,7 +69,11 @@ def answer_digest(
     (`harness.plan.search.dataset_definition.read_dataset_definition`), by dataset id,
     where the caller read them: a definite part's `window` is then the window its
     definition asked for, completed from its coverage (`answer_window`), and the served
-    years alone otherwise.
+    years alone otherwise. The digest holds them under `definitions`, and `currencies`,
+    the currencies dfo-apis converts each dataset to as route 7 lists them
+    (`harness.plan.search.dataset_definition.read_currency_offer`, each item as JSON),
+    under `currencies`, so `harness.turn.slots.searches.store_search` holds both beside
+    the parts' blocks.
 
     `request_parts` are the parts the search asked, in order, where the caller sent
     them. The answer states no `separate`: a part's summary is marked `separate` where
@@ -116,6 +121,12 @@ def answer_digest(
         {"id": guide, "description": " ".join(skill_descriptions.get(guide, "").split())}
         for guide in (str(g) for g in answer.get("guides") or ())
     ]
+    if definitions:
+        digest["definitions"] = {key: dict(value) for key, value in definitions.items()}
+    if currencies:
+        digest["currencies"] = {
+            key: [dict(item) for item in value] for key, value in currencies.items()
+        }
     return digest
 
 

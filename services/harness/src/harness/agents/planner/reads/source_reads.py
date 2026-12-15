@@ -89,7 +89,7 @@ from harness.plan.search.alternatives import (
     settled_after_edit,
 )
 from harness.plan.search.answer import dataset_id
-from harness.plan.search.dataset_definition import read_dataset_definition
+from harness.plan.search.dataset_definition import read_dataset_definition, read_part_records
 from harness.plan.search.dataset_edit import (
     APIS_UNAVAILABLE,
     OPTION_UNAVAILABLE,
@@ -1034,7 +1034,7 @@ async def _held_answer(
 
     A `definite` part is shown to the planner as a source of its own holding the part
     (`PinSource.answer`) and the definition dfo-apis stores for its dataset
-    (`PinSource.definition`, `read_dataset_definition`), with the codes of its warnings
+    (`PinSource.definition`, `PinSource.currencies`, `read_part_records`), with the codes of its warnings
     and the answer's, and its digest's spec block marking the axes the planner's words
     settled as the planner's (`mark_searched_axes`), and held as
     a `SearchedPin` holding the part and its digest
@@ -1065,10 +1065,12 @@ async def _held_answer(
         searched = searched.model_copy(update={"status": STATED_DROP_STATUS})
     # The planner's words settled each axis they stated, so none reads as the user's.
     mark_searched_axes(digest, spec_id=spec_id)
+    records = await read_part_records([part])
     shown = PinSource(
         answer=dict(part),
         block=digest["spec_block"],
-        definition=await read_dataset_definition(spec_id),
+        definition=records.definitions.get(spec_id),
+        currencies=records.currencies.get(spec_id),
         warnings=warning_codes(digest["warnings"]),
         settled=True,
         asked_roles=unpinned.asked_roles,

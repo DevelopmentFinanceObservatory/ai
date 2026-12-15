@@ -71,6 +71,7 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import PRICE_AXIS, block_picks, offers, paired, store_search
 from harness.turn.slots.units import (
     count_block,
+    record_imported_definitions,
     record_unit_read,
     record_unit_served,
     settle_unit,
@@ -192,6 +193,8 @@ def orchestrate_node(
         hand_back = AgentHandBack.model_validate(node_input) if node_input is not None else None
         if hand_back is None:
             ctx.emit(AgentStatus(text="Reading your question"))
+            # The earlier turns' version 1 datasets key by their imports this turn.
+            await record_imported_definitions(ctx.state)
         else:
             ctx.emit(AgentStatus(text=hand_back.status, failure=hand_back.failure))
         opening: Opening | None = None

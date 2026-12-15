@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from harness.cards.records.search import SETTLED_STATUSES
 from harness.cards.records.text import SearchReading
+from harness.cards.units.price_decisions import part_key
 from harness.pipeline.contracts import HarnessCode, measure_choice
-from harness.pipeline.prices import measure_key
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import MAX_PLAN_ASKS
 from harness.plan.model.text import MAX_ASK_CHARS
@@ -42,7 +42,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
-from harness.turn.slots.units import open_parts, prices_forms
+from harness.turn.slots.units import definitions_on_record, open_parts, prices_forms
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -268,7 +268,7 @@ def _questions_refusal(
     part that is none of `parts`, the spec_ids of the readings whose prices
     are open (`harness.turn.slots.units.open_parts`), asks one part's unit, or
     the units of two parts measuring the same thing over other windows
-    (equal `measures`, `harness.pipeline.prices.measure_key`), in two
+    (equal `measures`, `harness.cards.units.price_decisions.part_key`), in two
     questions, asks a unit no currency serves in both prices for the parts
     it covers (`units`, `harness.turn.slots.asks.unit_asks`), offers a spec_id
     no search result this turn named (`_named_spec_ids`), or offers one
@@ -420,11 +420,16 @@ def build_ask_user(ctx: ToolContext) -> FunctionType:
         forms = prices_forms(call.state)
         questions = [prices_question(question, parts, forms) for question in questions]
         blocks = ORCHESTRATOR_SPECS_SLOT.read(call.state)
+        definitions = definitions_on_record(call.state)
         refused = _questions_refusal(
             questions,
             _named_spec_ids(call),
             parts,
-            {part: measure_key(blocks[part]) for part in parts if part in blocks},
+            {
+                part: part_key(part, block=blocks[part], definition_of=definitions)
+                for part in parts
+                if part in blocks
+            },
             unit_asks(questions, call.state),
         )
         if refused:

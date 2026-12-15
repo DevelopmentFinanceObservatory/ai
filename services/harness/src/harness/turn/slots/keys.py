@@ -176,6 +176,23 @@ ORCHESTRATOR_DEFINITIONS_KEY = "orchestrator:definitions"
 ORCHESTRATOR_DEFINITIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_DEFINITIONS_KEY, load=view_of
 )
+# The identity version 2 definition dfo-apis imports each version 1 dataset on record
+# to, by its version 1 spec_id, `None` where dfo-apis refused the import
+# (`harness.turn.slots.units.record_imported_definitions`): a version 1 part's
+# decisions on prices are keyed by what its import measures. Held for the turn only,
+# since the definition does not hash to the version 1 spec_id it is held under.
+ORCHESTRATOR_IMPORTED_KEY = "orchestrator:imported"
+ORCHESTRATOR_IMPORTED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_IMPORTED_KEY, load=view_of
+)
+# The currencies dfo-apis converts each `/v2` dataset a search this turn settled on
+# to, by its dataset id (`harness.plan.search.dataset_definition.read_currency_offer`),
+# each a `CurrencyOption` as JSON, read beside the dataset's definition
+# (`ORCHESTRATOR_DEFINITIONS_KEY`).
+ORCHESTRATOR_CURRENCIES_KEY = "orchestrator:currencies"
+ORCHESTRATOR_CURRENCIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_CURRENCIES_KEY, load=view_of
+)
 # The search readings of the conversation's earlier turns, with the warnings
 # of the spec_ids they name, the spec_ids whose block an earlier turn
 # stored, the decisions on prices those turns kept (`price_decisions`) and
