@@ -25,7 +25,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.errors import LiveApisError
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from common.mcp.refusal import RetryMode
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
@@ -6246,3 +6246,87 @@ async def test_a_card_drawn_on_a_chips_or_seeds_dataset_offers_its_units(
     assert created["provenance"]["inputs"][0]["spec_id"] == spec_id
     assert created["unit_change"]["spec_id"] == spec_id
     assert created["unit_change"]["offer"]["start"] == _CURRENT
+
+
+# A recorded route 4 answer (`answer-definite-fetch`): one definite CRS part.
+_V2_DRAWN_PART: dict[str, Any] = json.loads(
+    (
+        Path(__file__).parents[2]
+        / "fixtures"
+        / "answers_v2"
+        / "answer-definite-fetch.exchanges_0_response_json.json"
+    ).read_text()
+)["parts"][0]
+
+
+class _DrawnSearch:
+    """data-mcp's `resolve_definition`: each call recorded, answered with the recorded
+    part describing the dataset `stored`."""
+
+    def __init__(self, stored: str) -> None:
+        self.stored = stored
+        self.posted: list[dict[str, Any]] = []
+
+    async def call_tool(self, *, op: str, arguments: Any, on_progress: Any = None) -> Any:
+        del op, on_progress
+        self.posted.append(dict(arguments))
+        part = {**_V2_DRAWN_PART, "dataset": {"id": self.stored}}
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [part]}})
+
+
+async def test_a_changed_cards_retrieval_is_read_from_the_edit_setting_its_window_and_roles() -> (
+    None
+):
+    """The retrieval a change of years or places drew, served under a version 2
+    definition, is read again as the dataset route 5 stores for the card's own dataset
+    with that definition's window and roles set, under the retrieval's id."""
+    drawn = "spec_" + "d" * 32
+    card_dataset = _V2_DRAWN_PART["dataset"]["id"]
+    served = {
+        "identity_version": 2,
+        "shape": {"measure": "amount"},
+        "roles": {"recipient": ["country/UGA"]},
+        "window": {"kind": "range", "from": 2015, "to": 2020},
+    }
+    search = _DrawnSearch(drawn)
+
+    read = await reads_.drawn_readings(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        spec_id=drawn,
+        identity=served,
+        origin={"spec_id": card_dataset},
+        reading=lambda: None,
+        variable="ODA",
+    )
+
+    assert search.posted == [
+        {
+            "spec_id": card_dataset,
+            "set": {
+                "window": served["window"],
+                "open_roles": [],
+                "roles": served["roles"],
+            },
+        }
+    ]
+    assert read is not None
+    readings, block = read
+    assert block["spec_id"] == drawn
+    assert [reading["spec_id"] for reading in readings] == [drawn]
+
+
+async def test_a_changed_cards_retrieval_another_dataset_answers_records_no_reading() -> None:
+    """A route 5 edit that stores another dataset than the retrieval the card drew
+    leaves the turn with no reading of it."""
+    search = _DrawnSearch("spec_" + "e" * 32)
+
+    read = await reads_.drawn_readings(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        spec_id="spec_" + "d" * 32,
+        identity={"identity_version": 2, "shape": {"measure": "amount"}},
+        origin={"spec_id": _V2_DRAWN_PART["dataset"]["id"]},
+        reading=lambda: None,
+        variable="ODA",
+    )
+
+    assert read is None

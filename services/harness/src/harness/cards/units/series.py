@@ -9,15 +9,15 @@ its spec_id alone, and resolved again only on a `RESOLVE_AGAIN` refusal.
 `series_args` makes the `get_data` arguments of a series, for `fetch` and for
 a card change alike.
 
-The series identity is the part's compiled identity (`definition.identity`,
-which `get_data` of the part mints from), or on the `sibling` route the
-constant reading's identity Search offered beside it. A scope's facets
-replace that identity's facets whole, as `get_data` replaces a definition's
-(`datasets_api.surgery.apply_scope_surgery` in dfo-apis), and then the unit
-is stated. No reading and no scope entries are posted, so Search answers the
-identity posted, and its answer is accepted only under the spec_id that
-identity hashes to. The `get_data` scope keeps the entities and window and
-drops the facets, which the identity already binds.
+The series is a dataset dfo-apis stores for a route 5 edit of the part's dataset
+(`unit_edit`): the ready edit of the unit alternative the part's `/v2` answer lists in
+that unit (`harness.plan.search.alternatives.unit_alternatives`), else
+`{base, set: {unit}}` stating the unit, with a scope's facets set beside it. On the
+`sibling` route it is the constant reading Search offered beside the part, a dataset
+of its own. data-mcp's `resolve_definition` posts the edit and describes the dataset
+it stores on route 4 (`edited_part`), so the series' spec_id is the one dfo-apis
+names. The harness builds no identity. The `get_data` scope keeps the entities and
+window and drops the facets, which the series binds.
 """
 
 from __future__ import annotations
@@ -27,10 +27,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from data_mcp.definitions.writes import EditNeedsServer, edited_spec_id, unit_identity
 from data_mcp.refusals.codes import ToolErrorCode
+from pydantic import ValidationError
 
-from harness.cards.units.offer import served_unit, unit_offer, unit_phrase, unit_words
+from harness.cards.units.offer import (
+    ref_unit,
+    served_unit,
+    unit_offer,
+    unit_phrase,
+    unit_words,
+)
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import (
@@ -39,7 +45,8 @@ from harness.pipeline.translation.discovery.pins import (
     resolved_spec,
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition
-from harness.plan.search.groups import readable_wire_groups
+from harness.plan.search.alternatives import answered_part, unit_alternatives
+from harness.plan.search.groups import mapping
 from harness.plan.state.plan_slots import scope_unread
 from harness.wire.units import UnitChoice
 
@@ -131,41 +138,100 @@ def ref_facets(facets: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return {axis: {"ref": facet_ref(facet)} for axis, facet in facets.items()}
 
 
-def series_identity(
-    identity: Mapping[str, Any],
-    *,
-    facets: Mapping[str, Any] | None,
-    unit: UnitChoice | Mapping[str, Any],
-) -> tuple[str, dict[str, Any]]:
-    """`identity` with `facets`, a scope's facets by axis, each `{"ref": ...}`
-    or the ref itself as a string (`facet_ref`), in place of its own when
-    given, and the unit stated: `unit` as a request
-    (`data_mcp.definitions.writes.unit_identity`), or, given as a facet
-    binding, that binding. Returns the spec_id it hashes to and the identity.
+def unit_request(unit: UnitChoice | Mapping[str, Any]) -> dict[str, Any]:
+    """`unit` as the `unit` member of a `/v2` definition, which route 5's `set` replaces
+    whole: `{"currency", "prices"}`, with `base_year` exactly when prices are constant.
 
     Raises:
-        ValueError: If `unit` is not a unit Search states.
-        EditNeedsServer: If `identity` is a version 2 identity, a `ValueError`.
+        ValueError: If `unit` is not a unit Search states: no upper-case ISO 4217
+            currency, prices neither `current` nor `constant`, or a base year where the
+            prices do not take one.
     """
-    edited = dict(identity)
-    if facets is not None:
-        edited["facets"] = {
-            axis: {"state": "value", "ref": facet_ref(facet)} for axis, facet in facets.items()
-        }
-    if isinstance(unit, UnitChoice):
-        return unit_identity(edited, unit.model_dump(mode="json", exclude_none=True))
-    edited["facets"] = {**(edited.get("facets") or {}), "unit": dict(unit)}
-    return edited_spec_id(edited), edited
+    try:
+        choice = unit if isinstance(unit, UnitChoice) else UnitChoice.model_validate(unit)
+    except ValidationError as exc:
+        raise ValueError(str(exc)) from exc
+    if len(choice.currency) != 3 or not choice.currency.isalpha() or not choice.currency.isupper():
+        raise ValueError(
+            f"a unit's currency is an upper-case ISO 4217 code, not {choice.currency!r}"
+        )
+    return choice.model_dump(mode="json", exclude_none=True)
 
 
-def sibling_identity(block: Mapping[str, Any], spec_id: str) -> Mapping[str, Any] | None:
-    """The identity of `spec_id` among `block`'s `resolved.alternative_measures`."""
-    for alternative in (block.get("resolved") or {}).get("alternative_measures") or ():
-        definition = alternative.get("definition") if isinstance(alternative, Mapping) else None
-        if isinstance(definition, Mapping) and definition.get("spec_id") == spec_id:
-            identity = definition.get("identity")
-            return identity if isinstance(identity, Mapping) else None
-    return None
+def offered_unit(edit: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The unit a unit alternative's ready `edit` stores its dataset in, as `unit_request`
+    states one: the `unit` it sets, else the unit its `facets.unit` ref names
+    (`harness.cards.units.offer.ref_unit`); `None` when it sets neither."""
+    edit_set = mapping(edit.get("set"))
+    stated = mapping(edit_set.get("unit"))
+    if stated:
+        return dict(stated)
+    ref = mapping(edit_set.get("facets")).get("unit")
+    unit = ref_unit(ref) if isinstance(ref, str) else None
+    return unit.model_dump(mode="json", exclude_none=True) if unit is not None else None
+
+
+def facet_set(facets: Mapping[str, Any] | None) -> dict[str, str]:
+    """A scope's `facets` other than the unit, each bound to the ref it names
+    (`facet_ref`), as route 5's `set.facets` binds them."""
+    return {axis: facet_ref(facet) for axis, facet in (facets or {}).items() if axis != "unit"}
+
+
+def unit_edit(
+    block: Mapping[str, Any],
+    unit: UnitChoice | Mapping[str, Any],
+    *,
+    facets: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The route 5 edit that stores the dataset of `block`, a part's spec block, in
+    `unit`, with `facets`, a scope's facets by axis, bound beside it (`facet_set`).
+
+    It is the ready edit of the unit alternative in `unit` that the `/v2` part `block`
+    keeps lists (`harness.plan.search.alternatives.unit_alternatives`, `offered_unit`),
+    posted as dfo-apis offers it. A part that lists none in `unit`, and a block of the
+    resolve route, take `{base, set: {unit}}`, `base` the block's dataset.
+
+    Raises:
+        ValueError: If `unit` is not a unit Search states (`unit_request`), or `block`
+            names no dataset.
+    """
+    request = unit_request(unit)
+    part = answered_part(block)
+    offered = next(
+        (
+            alternative.edit
+            for alternative in (unit_alternatives(part) if part is not None else ())
+            if alternative.edit is not None and offered_unit(alternative.edit) == request
+        ),
+        None,
+    )
+    base = block.get("spec_id")
+    if offered is None and not isinstance(base, str):
+        raise ValueError("the part names no dataset")
+    edit = dict(offered) if offered is not None else {"base": base, "set": {"unit": request}}
+    if bound := facet_set(facets):
+        edit_set = dict(mapping(edit.get("set")))
+        edit_set["facets"] = {**mapping(edit_set.get("facets")), **bound}
+        edit["set"] = edit_set
+    return edit
+
+
+async def edited_part(surface: ToolSurface, edit: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The route 4 part describing the dataset route 5 stores for `edit`, posted whole
+    through data-mcp's `resolve_definition`: `base` as its `spec_id`, `options` as its
+    `scope_options`, `set` and `clear` as they are. An edit of `base` alone describes
+    that dataset.
+
+    Raises:
+        DefinitionNotResolvedError: As `resolve_definition` raises it.
+    """
+    return await resolve_definition(
+        surface,
+        spec_id=str(edit["base"]),
+        scope_options=tuple(edit.get("options") or ()),
+        set=mapping(edit.get("set")) or None,
+        clear=tuple(edit.get("clear") or ()),
+    )
 
 
 async def resolve_series(
@@ -181,55 +247,37 @@ async def resolve_series(
     fetched over `scope`, a `get_data` scope, and the link that ties it to
     `part` (`Served.link`).
 
-    The identity posted is the part's compiled identity, or with `sibling`
-    the identity of that constant reading among the part's
-    `resolved.alternative_measures`, with the scope's facets in place of its
-    own and the unit stated (`series_identity`): `unit` as a request, or the
-    sibling's own unit binding. The part's named sets are posted beside it,
-    and no scope entries. The block is Search's own part's, marked
-    `scope_unread` as any block a resolve posting no entries is, with the
-    rows and source constraints of the search that served `part_block`
-    where they still name its parties
-    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`).
+    The series is the dataset route 5 stores for `unit_edit` of `part_block` in
+    `unit`, the scope's facets set beside it, or with `sibling` the dataset of that
+    constant reading among the part's `resolved.alternative_measures`, with the
+    scope's facets set on it where it names any. Its block is the route 4 part
+    describing that dataset (`edited_part`), marked `scope_unread` as any block a
+    resolve posting no entries is.
 
     Returns:
-        `Served` when Search answers that identity under the spec_id it
-        hashes to; else `Refused`, `retryable` when Search or data-mcp could
-        not be reached. A call the turn had no time left to make
-        (`not_issued`) is not retryable.
+        `Served` when Search describes one dataset for the edit; else `Refused`,
+        `retryable` when Search or data-mcp could not be reached. A call the turn
+        had no time left to make (`not_issued`) is not retryable.
     """
-    definition = part_block.get("definition")
-    identity = definition.get("identity") if isinstance(definition, Mapping) else None
-    stated: UnitChoice | Mapping[str, Any] = unit
-    if sibling is not None:
-        identity = sibling_identity(part_block, sibling)
-        stated = ((identity or {}).get("facets") or {}).get("unit") or {}
-    groups = readable_wire_groups(part_block)
-    if not isinstance(identity, Mapping) or not stated or groups is None:
-        return Refused("Search's record of the part could not be read.", retryable=False)
     facets = scope.get("facets") if scope is not None else None
+    if sibling is not None:
+        bound = facet_set(facets)
+        edit: dict[str, Any] = {"base": sibling, **({"set": {"facets": bound}} if bound else {})}
+    else:
+        try:
+            edit = unit_edit(part_block, unit, facets=facets)
+        except ValueError as exc:
+            return Refused(f"That unit is not one Search states: {exc}.", retryable=False)
     try:
-        spec_id, posted = series_identity(identity, facets=facets, unit=stated)
-    except ValueError as exc:
-        reason = (
-            "Search cannot restate the part in another unit."
-            if isinstance(exc, EditNeedsServer)
-            else f"That unit is not one Search states: {exc}."
-        )
-        return Refused(reason, retryable=False)
-    try:
-        resolved = await resolve_definition(
-            surface, spec_id=spec_id, identity=posted, named_by=part_block, groups=groups
-        )
-        block = scope_unread(resolved_spec(resolved, spec_id=spec_id))
+        block = scope_unread(resolved_spec(await edited_part(surface, edit)))
     except DefinitionNotResolvedError as exc:
-        logger.info("series in unit not resolved: %s code=%s: %s", spec_id, exc.code, exc)
+        logger.info("series in unit not resolved: %s code=%s: %s", part, exc.code, exc)
         # A call the turn had no time left to make is not retried.
         if exc.retryable and not exc.not_issued:
             return Refused("Search could not be reached just now.", retryable=True)
         return Refused(str(exc), retryable=False)
     except PartNotResolvedError as exc:
-        logger.info("series in unit not answered as itself: %s: %s", spec_id, exc)
+        logger.info("series in unit not answered as one dataset: %s: %s", part, exc)
         return Refused(PART_FAULTS[exc.fault], retryable=False)
     link = {
         "part": part,
@@ -237,7 +285,7 @@ async def resolve_series(
         "sibling": sibling,
         "facets": ref_facets(facets),
     }
-    return Served(spec_id, block, series_scope(scope), link)
+    return Served(str(block["spec_id"]), block, series_scope(scope), link)
 
 
 def series_args(served: Served, args: Mapping[str, Any]) -> dict[str, Any]:

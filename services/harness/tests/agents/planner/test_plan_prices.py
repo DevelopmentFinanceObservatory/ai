@@ -21,9 +21,9 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.writes import unit_identity, windowed_identity
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.surface import child_executor
 from harness.agents.planner.submit.pins import statement
@@ -36,11 +36,10 @@ from harness.cards.units.price_decisions import (
     decided,
     part_identity,
 )
-from harness.cards.units.series import Served, resolve_series, series_identity
+from harness.cards.units.series import Served, resolve_series
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import resolver_digest
-from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
@@ -60,6 +59,7 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     Unit,
 )
+from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
@@ -1168,53 +1168,17 @@ def _dac_origin() -> dict[str, Any]:
     ]
 
 
-def _dac_group(block: Mapping[str, Any] | None) -> str | None:
-    """The registry id of the set "DAC countries" names on `block`, `None` when it names none."""
-    assert block is not None
-    donors = Entity(name="DAC countries", role="donor", members=True)
-    group = resolve_group(donors, source_from_spec_block(block))
-    return group.group_id if group is not None else None
-
-
-class _SeriesEcho:
-    """data-mcp's `resolve_definition`, answering each identity posted with
-    `origin`'s spec under the posted spec_id and identity, as Search answers
-    an identity with no words: no rows bound."""
-
-    def __init__(self, origin: Mapping[str, Any]) -> None:
-        self.spec = {key: value for key, value in origin.items() if not key.startswith("_")}
-        self.posted: list[dict[str, Any]] = []
-
-    async def list_tools(self) -> list[Any]:
-        return []
-
-    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
-        del op, on_progress
-        self.posted.append(dict(arguments))
-        spec = copy.deepcopy(self.spec)
-        spec["spec_id"] = arguments["spec_id"]
-        spec["definition"] = {
-            **spec["definition"],
-            "spec_id": arguments["spec_id"],
-            "identity": arguments["identity"],
-        }
-        part = {"status": "definite", "spec": spec}
-        return ToolCallResult(
-            is_error=False, **search_result_parts({"status": "resolved", "parts": [part]})
-        )
-
-
 _CONSTANT_USD = UnitChoice.model_validate(_CONSTANT_2024)
 
 
-async def test_a_series_serving_a_group_part_by_default_names_the_set_its_search_named() -> None:
-    """The series serving the DAC part in constant 2024 US dollars, which a
-    fetch takes by default (`harness.cards.units.series.resolve_series`), is Search's
-    answer for an identity with no words. Its block keeps the rows the part's
-    search bound, so "DAC countries" names the set on it."""
+async def test_a_series_of_a_resolve_route_part_sets_the_unit_on_its_dataset() -> None:
+    """The series serving the DAC part, a block of the resolve route, in constant 2024
+    US dollars (`harness.cards.units.series.resolve_series`) is the dataset route 5
+    stores for `{base, set: {unit}}` on the part's dataset, under the id dfo-apis
+    names."""
     origin = _dac_origin()
-    assert _dac_group(origin) == "groups/OECD.DAC"
-    surface = _SeriesEcho(origin)
+    stored = "spec_" + "e" * 32
+    surface = _EditEcho(stored)
 
     served = await resolve_series(
         surface,  # ty: ignore[invalid-argument-type] -- the one tool a series read calls
@@ -1224,44 +1188,117 @@ async def test_a_series_serving_a_group_part_by_default_names_the_set_its_search
         scope=None,
     )
 
+    assert surface.posted == [{"spec_id": origin["spec_id"], "set": {"unit": _CONSTANT_2024}}]
     assert isinstance(served, Served)
-    assert [posted["spec_id"] for posted in surface.posted] == [served.spec_id]
-    assert served.spec_id != origin["spec_id"]
-    assert _dac_group(served.block) == "groups/OECD.DAC"
+    assert served.spec_id == stored
 
 
-async def test_a_plan_read_moved_to_a_series_keeps_its_parts_rows_on_the_block_it_holds() -> None:
-    """A plan reads the DAC part in constant 2024 US dollars, so its read moves
-    to the series serving it (`harness.turn.price_gate._series_source`), resolved
-    for an identity with no words. The block held for the series, which a
-    later pin of it reads, keeps the rows the part's search bound, so "DAC
-    countries" names the set on it."""
-    origin = _dac_origin()
-    assert _dac_group(origin) == "groups/OECD.DAC"
-    source = source_from_spec_block(origin)
-    part = Part(key=origin["spec_id"], spec_id=origin["spec_id"], block=origin)
-    read = _PlanRead(
-        requirement=_dataset(pin=origin["spec_id"], measure="humanitarian aid"),
+class _EditEcho:
+    """data-mcp's `resolve_definition`: each route 5 edit posted is recorded, and
+    answered with the recorded `/v2` part describing `stored`."""
+
+    def __init__(self, stored: str) -> None:
+        self.stored = stored
+        self.posted: list[dict[str, Any]] = []
+
+    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
+        del op, on_progress
+        self.posted.append(dict(arguments))
+        part = copy.deepcopy(_V2_PART)
+        part["dataset"] = {"id": self.stored, "href": f"/v2/datasets/{self.stored}"}
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [part]}})
+
+
+# A recorded route 4 part (`answer-definite-fetch`), and the unit alternative dfo-apis
+# lists beside it for its constant 2024 reading, with the ready edit between them.
+_V2_PART: dict[str, Any] = json.loads(
+    (
+        Path(__file__).parents[2]
+        / "fixtures"
+        / "answers_v2"
+        / "answer-definite-fetch.exchanges_0_response_json.json"
+    ).read_text()
+)["parts"][0]
+_V2_CONSTANT_EDIT = {"base": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
+
+
+def _v2_read(*, by_window: Mapping[str, Any] | None = None) -> _PlanRead:
+    """A plan's read of the recorded `/v2` part, whose block lists its constant 2024
+    unit alternative, over the source's `by_window` where given."""
+    part_json = {
+        **_V2_PART,
+        "alternatives": [
+            *_V2_PART["alternatives"],
+            {
+                "relation": "scope",
+                "axis": "unit",
+                "label": "Constant 2024 US dollars",
+                "active": False,
+                "available": True,
+                "edit": _V2_CONSTANT_EDIT,
+            },
+        ],
+    }
+    block = spec_block_view(part_json, part=part_json)
+    source = source_from_spec_block(block)
+    if by_window is not None:
+        source = source.model_copy(
+            update={"identity": {"identity_version": 2, "window": dict(by_window)}}
+        )
+    spec_id = _V2_PART["dataset"]["id"]
+    part = Part(key=spec_id, spec_id=spec_id, block=block)
+    return _PlanRead(
+        requirement=_dataset(pin=spec_id, measure="ODA"),
         source=source,
         unit=PartUnit(part=part, decision=None, held_under=None, verdict=Unread(), wanted=None),
         stated=None,
     )
 
+
+async def test_a_plan_read_moved_to_a_series_posts_the_parts_unit_edit() -> None:
+    """A plan reads a `/v2` part in constant 2024 US dollars, so its read moves to the
+    series serving it (`harness.turn.price_gate._series_source`): the dataset route 5
+    stores for the ready edit of the part's unit alternative in that unit, posted as
+    dfo-apis offers it, under the id dfo-apis names."""
+    stored = "spec_" + "c" * 32
+    surface = _EditEcho(stored)
+
     moved = await _series_source(
         {},
-        read,
+        _v2_read(),
         _CONSTANT_USD,
-        _SeriesEcho(origin),  # ty: ignore[invalid-argument-type] -- the one tool a series read calls
+        surface,  # ty: ignore[invalid-argument-type] -- the one tool a series read calls
         because=_Why(),
         decision=None,
-        by_request=True,
     )
 
+    assert surface.posted == [
+        {"spec_id": _V2_PART["dataset"]["id"], "set": {"unit": _CONSTANT_2024}}
+    ]
     assert not isinstance(moved, UnitNotServed)
-    _, served, on_record = moved
+    source, served, on_record = moved
     assert not on_record
-    assert served.spec_id != origin["spec_id"]
-    assert _dac_group(served.block) == "groups/OECD.DAC"
+    assert source.spec_id == served.spec_id == stored
+
+
+async def test_a_plan_read_back_in_its_searched_unit_sets_the_sources_window() -> None:
+    """A read whose source is the part over other years, back in the unit the part is
+    searched in, is the part with the source's window set on route 5."""
+    surface = _EditEcho("spec_" + "d" * 32)
+    window = {"kind": "range", "from": 2015, "to": 2020}
+
+    moved = await _series_source(
+        {},
+        _v2_read(by_window=window),
+        _CURRENT_CHOICE,
+        surface,  # ty: ignore[invalid-argument-type] -- the one tool a series read calls
+        because=_Why(),
+        decision=None,
+        searched=_CURRENT_CHOICE,
+    )
+
+    assert surface.posted == [{"spec_id": _V2_PART["dataset"]["id"], "set": {"window": window}}]
+    assert not isinstance(moved, UnitNotServed)
 
 
 async def test_a_moved_pin_replaces_the_copy_it_held() -> None:
@@ -1307,7 +1344,9 @@ async def test_a_later_round_of_the_entry_reuses_a_resolved_series() -> None:
 def _in_unit(block: Mapping[str, Any], unit: UnitChoice) -> dict[str, Any]:
     """`block` as Search states the series requesting `unit`."""
     restated = json.loads(json.dumps(block))
-    spec_id, identity = series_identity(block["definition"]["identity"], facets=None, unit=unit)
+    spec_id, identity = unit_identity(
+        block["definition"]["identity"], unit.model_dump(mode="json", exclude_none=True)
+    )
     restated["definition"]["identity"] = identity
     restated["spec_id"] = restated["definition"]["spec_id"] = spec_id
     return restated

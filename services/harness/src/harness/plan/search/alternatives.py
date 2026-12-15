@@ -12,6 +12,8 @@ that option, which a switch posts as it is
 
 `part_alternatives` reads them, grouped by axis in the part's order, into
 `PartAlternatives`; every reader of how a `/v2` part was counted reads it there.
+`unit_alternatives` reads the part's unit options, each other unit with its ready
+`edit`.
 `stated_drops` reads the options the part's words stated that it did not apply, and
 `measure_named_by_words` whether its words named its measure.
 """
@@ -147,6 +149,32 @@ def part_alternatives(part: Mapping[str, Any]) -> PartAlternatives:
             AxisAlternatives(axis=axis, options=tuple(options.values()))
             for axis, options in grouped.items()
         )
+    )
+
+
+class UnitAlternative(StrictModel):
+    """One option of a part's unit axis as a `/v2` part lists it: its `label`, whether
+    the part is served in it (`active`), and on an option that is not active the route 5
+    `edit` that stores the part's dataset in that unit."""
+
+    label: str
+    active: bool = False
+    edit: dict[str, Any] | None = None
+
+
+def unit_alternatives(part: Mapping[str, Any]) -> tuple[UnitAlternative, ...]:
+    """The unit options `part`, a `/v2` part, lists, in its order: each scope
+    alternative on the `unit` axis that states a `label`."""
+    return tuple(
+        UnitAlternative(
+            label=label,
+            active=alternative.get("active") is True,
+            edit=dict(edit) if (edit := mapping(alternative.get("edit"))) else None,
+        )
+        for alternative in sequence(part.get("alternatives"))
+        if alternative.get("relation") == "scope"
+        and alternative.get("axis") == "unit"
+        and (label := text(alternative.get("label"))) is not None
     )
 
 

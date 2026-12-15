@@ -13,10 +13,12 @@ import httpx2
 import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.agents.planner.reads.source_reads import _Compiled, _edited_on
 from harness.agents.planner.submit.alignment.pins import Realignment
 from harness.cards.records.text import SearchReading
-from harness.graph.nodes.switch import SwitchFailedError, _edited, _EditTarget
+from harness.graph.nodes.switch import SwitchFailedError, _described, _edited, _EditTarget
+from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.alternatives import (
     SETTLED_AXES_BLOCK_KEY,
     SWITCHED,
@@ -60,7 +62,9 @@ async def requests() -> AsyncIterator[list[httpx2.Request]]:
 
 def _target() -> _EditTarget:
     reading = SearchReading(text="ODA", status="definite", spec_id=_PART["dataset"]["id"])
-    return _EditTarget(pin=_PART["dataset"]["id"], reading=reading, part=_PART)
+    return _EditTarget(
+        pin=_PART["dataset"]["id"], reading=reading, dataset=_PART["dataset"]["id"], part=_PART
+    )
 
 
 async def test_a_switch_posts_the_alternatives_edit_and_holds_the_described_part(
@@ -110,3 +114,42 @@ async def test_an_alignment_compiles_its_input_through_the_options_edit(
     assert json.loads(post.content) == option.edit
     assert compiled.spec_id == _AFTER["parts"][0]["dataset"]["id"]
     assert compiled.answer == _AFTER
+
+
+class _Describe:
+    """data-mcp's `resolve_definition` describing a dataset as `_PART`, each call recorded."""
+
+    def __init__(self) -> None:
+        self.posted: list[dict[str, Any]] = []
+
+    async def call_tool(
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
+    ) -> ToolCallResult:
+        del on_progress
+        assert op == "resolve_definition"
+        self.posted.append(dict(arguments))
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [_PART]}})
+
+
+async def test_a_source_of_the_resolve_route_is_described_before_its_edit_is_posted(
+    requests: list[httpx2.Request],
+) -> None:
+    old = "spec_" + "0" * 32
+    reading = SearchReading(text="ODA", status="definite", spec_id=old)
+    surface = _Describe()
+
+    target = await _described(
+        _EditTarget(pin=old, reading=reading, dataset=old),
+        surface,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        label="all providers",
+    )
+    edited = await _edited(
+        target, axis="provider", option_id="provider:inclusive", label="all providers"
+    )
+
+    assert surface.posted == [{"spec_id": old}]
+    option = part_alternatives(_PART).option("provider:inclusive")
+    assert option is not None
+    (post, _) = requests
+    assert json.loads(post.content) == option.edit
+    assert edited.target.pin == old

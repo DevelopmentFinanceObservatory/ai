@@ -30,12 +30,11 @@ from harness.cards.units.changes import (
     kept_card,
     scope_needs_years,
     years_held,
-    years_identity,
 )
 from harness.cards.units.moves import ChangeMove, UnitMove
 from harness.cards.units.series import Served, default_entry
 from harness.cards.units.switch import UnitResubmitted, scope_years
-from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
@@ -288,9 +287,9 @@ async def with_years(
     """`card` with the years its spec holds over the places its scope names,
     read from Search (`harness.cards.units.switch.scope_years`) when its scope names
     other places than the spec's block and the card holds none for them: one
-    Search read of the card's spec over those places, with the facets and
-    `include` its fetch binds (`harness.cards.units.changes.years_identity`), made only
-    after a change that leaves the card on other places than its block's. A
+    route 5 edit of the card's spec setting those places as its roles, described on
+    route 4, made only after a change that leaves the card on other places than its
+    block's. A
     read that fails leaves the card with no years, and it offers none
     (`harness.cards.units.changes.card_changes`)."""
     block = read.specs.get(read.spec_id) or stored_block(
@@ -309,7 +308,7 @@ async def with_years(
         == {r: sorted(v) for r, v in entities.items()}
     ):
         return card
-    years = await scope_years(surface, identity=years_identity(card, block))
+    years = await scope_years(surface, base=card.spec_id, roles=entities)
     if years is None:
         return replace(card, years=None)
     first, last, gaps = years
@@ -360,6 +359,23 @@ def served_retrieval(lineage: CardLineage | None) -> tuple[str, Mapping[str, Any
 DRAWN_READ_DEADLINE_S = 10.0
 
 
+def drawn_edit(*, spec_id: str, identity: Mapping[str, Any], base: str | None) -> dict[str, Any]:
+    """The route 5 edit that stores the retrieval `spec_id` a changed card drew, served
+    with `identity`, from `base`, the dataset of the card's own block: `base` with the
+    retrieval's `window`, `roles` and `open_roles` set, which is what a change of years
+    or places moves. A retrieval served under a version 1 identity, or a card with no
+    block dataset, is the stored dataset `spec_id` alone, which route 4 describes."""
+    if identity.get("identity_version") != 2 or base is None:
+        return {"base": spec_id}
+    edit_set: dict[str, Any] = {
+        "window": dict(identity.get("window") or {"kind": "all"}),
+        "open_roles": list(identity.get("open_roles") or ()),
+    }
+    if roles := identity.get("roles"):
+        edit_set["roles"] = {role: list(refs) for role, refs in roles.items()}
+    return {"base": base, "set": edit_set}
+
+
 async def drawn_readings(
     surface: ToolSurface,
     *,
@@ -369,27 +385,23 @@ async def drawn_readings(
     reading: Callable[[], SearchReading | None],
     variable: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
-    """The readings, as JSON, and the block of the part Search answers for
-    `identity`, the one a changed card's retrieval is served under as
-    `spec_id`: one `resolve_definition` call within
-    `DRAWN_READ_DEADLINE_S`, its part read as `_part_readings` reads one,
-    named `variable` and asked as `reading` gives. `None`, with a warning
-    naming `spec_id` and the reason, when Search refuses it, cannot answer in
-    time, or answers a part that is not `definite` under `spec_id` with its
-    identity (`resolved_spec`), or when anything else raises: the card has
-    landed, so no fault here fails the turn.
-
-    The block and the readings hold the rows and source constraints of the
-    search that served `origin`, the block of the card's own spec, where they
-    still name the parties Search answers for `identity`
-    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`): a change of years
-    keeps them all, and a change of places drops the rows of the side it moves."""
+    """The readings, as JSON, and the block of the part Search answers for the
+    retrieval a changed card drew, served under `spec_id` with `identity`: one
+    `resolve_definition` call within `DRAWN_READ_DEADLINE_S` posting `drawn_edit` from
+    `origin`, the block of the card's own spec, its part read as `_part_readings` reads
+    one, named `variable` and asked as `reading` gives. `None`, with a warning naming
+    `spec_id` and the reason, when Search refuses it, cannot answer in time, or answers
+    a part that is not `definite` under `spec_id` (`resolved_spec`), or when anything
+    else raises: the card has landed, so no fault here fails the turn. A retrieval
+    edited from a version 1 dataset is described under the id dfo-apis names for it."""
+    base = origin.get("spec_id")
+    edit = drawn_edit(
+        spec_id=spec_id, identity=identity, base=base if isinstance(base, str) else None
+    )
     try:
         async with asyncio.timeout(DRAWN_READ_DEADLINE_S):
-            part = await resolve_definition(
-                surface, spec_id=spec_id, identity=identity, named_by=origin
-            )
-        resolved = resolved_spec(part, spec_id=spec_id)
+            part = await resolve_definition(surface, spec_id=edit["base"], set=edit.get("set"))
+        resolved = resolved_spec(part, spec_id=spec_id if "set" in edit else None)
         return _part_readings(part, reading=reading(), variable=variable), dict(resolved)
     except TimeoutError:
         logger.warning(
@@ -430,7 +442,7 @@ def _part_readings(
 ) -> list[dict[str, Any]]:
     """The readings, as JSON, of `part`, a part Search answered, named
     `variable` and asked as `reading` was, when given."""
-    digest = resolver_digest({"parts": [dict(part)]})
+    digest = answer_digest({"parts": [dict(part)]}, skill_descriptions={})
     for read in digest.get("part_digests") or ():
         read["variable"] = variable
     if reading is not None:
