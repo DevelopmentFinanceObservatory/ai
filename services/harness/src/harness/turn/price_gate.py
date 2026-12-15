@@ -22,7 +22,6 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast
 
 from common.mcp.refusal import RetryMode
-from data_mcp.definitions.writes import windowed_identity
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
@@ -43,14 +42,14 @@ from harness.cards.units.series import (
     Refused,
     Served,
     default_entry,
+    edited_part,
     ref_facets,
     refused_entry,
     resolve_series,
     searched_entry,
     series_args,
-    series_identity,
     series_scope,
-    sibling_identity,
+    unit_edit,
 )
 from harness.pipeline.compilation.unit_pairs import unit_groups
 from harness.pipeline.contracts import HarnessCode, measure_choice, settled_window
@@ -58,7 +57,6 @@ from harness.pipeline.prices import source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
-from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.model.decisions import is_scope_choice, is_search_pin, pin_slot_moves
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
@@ -66,6 +64,7 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.plan_slots import (
     WINDOWED_PINS_SLOT,
     WindowedPin,
+    dataset_window,
     scope_unread,
     windowed_origins,
 )
@@ -998,6 +997,19 @@ def _not_served(
     )
 
 
+def _source_window(identity: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The window `identity`, a source's definition, reads, as the `window` of a `/v2`
+    definition (`harness.plan.state.plan_slots.dataset_window`); `None` when it states
+    none."""
+    if not identity:
+        return None
+    if identity.get("identity_version") == 2:
+        window = identity.get("window")
+        return dict(window) if isinstance(window, Mapping) else None
+    requested = identity.get("requested_window")
+    return dataset_window(requested) if isinstance(requested, Mapping) else None
+
+
 def _series_wanted(
     read: _PlanRead,
     unit: UnitChoice,
@@ -1005,39 +1017,35 @@ def _series_wanted(
     searched: UnitChoice | None,
     *,
     by_request: bool = False,
-) -> tuple[str, dict[str, Any], str | None]:
-    """The spec_id and identity of the series serving `read`'s part in
-    `unit` over its source's window, and the constant reading it is read
-    as: the one its block offers in `unit` on the `sibling` route
-    (`_sibling_for`, over the part's `decision`), else the source's identity
-    requesting `unit` (`harness.cards.units.series.series_identity`). In the part's
-    `searched` unit it is the part itself over the read's window, and
-    `by_request` takes the request whatever the part offers.
+) -> tuple[dict[str, Any], str | None]:
+    """The route 5 edit that stores the series serving `read`'s part in `unit` over its
+    source's window, and the constant reading it is read as. In the part's `searched`
+    unit it is the part itself with the source's window set. On the `sibling` route it
+    is the reading the part's block offers in `unit` (`_sibling_for`, over the part's
+    `decision`), its window set the same way. Else it is the source's dataset in `unit`
+    (`harness.cards.units.series.unit_edit`): the ready edit of the part's unit
+    alternative in `unit` where the source is the part itself, else `{base, set:
+    {unit}}`. `by_request` takes the request whatever the part offers. An edit of a
+    `base` alone is that dataset as it stands.
 
     Raises:
-        ValueError: If no reading is offered in `unit` and the source states
-            no identity, or `unit` is not one Search states.
+        ValueError: If `unit` is not one Search states, or the source names no dataset.
     """
-    identity = read.source.identity or {}
-    window: Any = identity.get("requested_window")
+    window = _source_window(read.source.identity)
+    windowed = {"set": {"window": window}} if window is not None else {}
     if unit == searched and read.block:
         # Back to the part as searched, over the read's years: a read whose
         # source is a series in another unit, a pricing copy among them.
-        origin = (read.block.get("definition") or {}).get("identity") or {}
-        if isinstance(window, Mapping):
-            return (*windowed_identity(origin, window), None)
-        return read.part.spec_id, dict(origin), None
+        return {"base": read.part.spec_id, **windowed}, None
     sibling = (
         _sibling_for(read.block, decision or {}, unit) if read.block and not by_request else None
     )
-    offered = sibling_identity(read.block, sibling) if read.block and sibling else None
-    if offered is not None and sibling is not None:
-        if isinstance(window, Mapping):
-            return (*windowed_identity(offered, window), sibling)
-        return sibling, dict(offered), sibling
-    if not identity:
-        raise ValueError("the source states no identity")
-    return (*series_identity(identity, facets=None, unit=unit), None)
+    if sibling is not None:
+        return {"base": sibling, **windowed}, sibling
+    own = read.source.spec_id == read.part.spec_id and read.block and not by_request
+    return unit_edit(
+        read.block if own and read.block else {"spec_id": read.source.spec_id}, unit
+    ), None
 
 
 async def _series_source(
@@ -1052,23 +1060,20 @@ async def _series_source(
     by_request: bool = False,
 ) -> tuple[SelectedSource, Served, bool] | UnitNotServed:
     """`read`'s source as the series serving its part in `unit`
-    (`_series_wanted`): from the block on record for that series with no
-    call (`own_block`), else from data-mcp's `resolve_definition`, which a
-    translation asks once a turn
-    (`harness.pipeline.translation.discovery.resolution.resolving_once`), so a later round of the
-    planner entry reads the part it answered with no second call. The source is the series' own
-    (`moved_source`), and the flag says whether it is a dataset on record. A block Search answered
-    states the rows and source constraints of the search that served the
-    part's block (`_PlanRead.block`) where they still name its parties
-    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`). `UnitNotServed`
-    when none serves it, naming why it is read in `unit` (`_not_served`)."""
+    (`_series_wanted`): a dataset as it stands is read from the block on record for it
+    with no call (`own_block`); every other series is the dataset route 5 stores for
+    its edit, which data-mcp's `resolve_definition` posts and describes
+    (`harness.cards.units.series.edited_part`) once a turn
+    (`harness.pipeline.translation.discovery.resolution.resolving_once`), so a later
+    round of the planner entry reads the part it answered with no second call. The
+    source is the series' own (`moved_source`), and the flag says whether it is a
+    dataset on record. `UnitNotServed` when none serves it, naming why it is read in
+    `unit` (`_not_served`)."""
     try:
-        spec_id, identity, sibling = _series_wanted(
-            read, unit, decision, searched, by_request=by_request
-        )
+        edit, sibling = _series_wanted(read, unit, decision, searched, by_request=by_request)
     except ValueError as exc:
         return _not_served(read, unit, because, str(exc), by_request=by_request)
-    held = own_block(state, spec_id)
+    held = own_block(state, str(edit["base"])) if edit.keys() == {"base"} else None
     source: SelectedSource | None = None
     kept: Mapping[str, Any] | None = None
     if held is not None:
@@ -1077,14 +1082,7 @@ async def _series_source(
     on_record = source is not None
     if source is None:
         try:
-            found = await resolve_definition(
-                surface,
-                spec_id=spec_id,
-                identity=identity,
-                named_by=read.block,
-                groups=read.source.groups,
-            )
-            resolved = resolved_spec(found, spec_id=spec_id)
+            resolved = resolved_spec(await edited_part(surface, edit))
             source = moved_source(read.source, resolved)
         except DefinitionNotResolvedError as exc:
             return _not_served(
@@ -1102,7 +1100,7 @@ async def _series_source(
             return _not_served(read, unit, because, str(exc), by_request=by_request)
         kept = scope_unread(resolved)
     link = _wanted_link(read.part.spec_id, None, unit, sibling)
-    return source, Served(spec_id, kept, None, link), on_record
+    return source, Served(source.spec_id, kept, None, link), on_record
 
 
 def _repinned(plan: Plan, pins: Mapping[str, str]) -> Plan:

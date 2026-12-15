@@ -1,132 +1,140 @@
-"""Tests for `harness.cards.units.switch`: a part re-resolved in another unit through Search."""
+"""Tests for `harness.cards.units.switch` and `harness.cards.units.series`: a part read in
+another unit, and over other places, through a route 5 edit Search describes."""
 
 from __future__ import annotations
 
+import copy
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import EditNeedsServer, unit_identity
-from data_mcp.search.scope import ScopeEntry
-from harness.cards.records.text import SearchReading
-from harness.cards.units.series import Refused, resolve_series, series_identity
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from harness.cards.units.series import Refused, Served, resolve_series, unit_edit
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.plan.search.scope_choices import PartScope, ScopeDefinition
+from harness.plan.search.answer import spec_block_view
 from harness.wire.units import UnitChoice
 
-_RECORDED = json.loads(
+# A recorded route 4 answer (`answer-definite-fetch`): one definite CRS part.
+_ANSWER = json.loads(
     (
-        Path(__file__).parents[4]
-        / "data-mcp"
-        / "tests"
+        Path(__file__).parents[2]
         / "fixtures"
-        / "definitions"
-        / "unit_conversion_aid.json"
+        / "answers_v2"
+        / "answer-definite-fetch.exchanges_0_response_json.json"
     ).read_text()
 )
-_UNIT = _RECORDED["unit"]
+_PART: dict[str, Any] = _ANSWER["parts"][0]
+_DATASET = _PART["dataset"]["id"]
+_STORED = "spec_" + "a" * 32
+_CONSTANT = {"currency": "USD", "prices": "constant", "base_year": 2023}
+_EUROS = {"currency": "EUR", "prices": "current"}
+# The unit alternative dfo-apis lists for a constant reading beside the part
+# (`dfo_apis.v2.answer.projection._alternatives`): its label and the ready edit
+# between the two definitions.
+_CONSTANT_EDIT = {
+    "base": _DATASET,
+    "set": {"unit": _CONSTANT},
+    "clear": ["facets.measurement_method"],
+}
+_UNIT_ALTERNATIVES = [
+    {"relation": "scope", "axis": "unit", "label": "Current US dollars", "active": True},
+    {
+        "relation": "scope",
+        "axis": "unit",
+        "label": "Constant 2023 US dollars",
+        "active": False,
+        "available": True,
+        "edit": _CONSTANT_EDIT,
+    },
+]
+
+
+def _offering(*alternatives: Mapping[str, Any]) -> dict[str, Any]:
+    """The recorded part, listing `alternatives` beside its own."""
+    part = copy.deepcopy(_PART)
+    part["alternatives"] = [*part["alternatives"], *alternatives]
+    return part
+
+
+def _block(part: Mapping[str, Any]) -> dict[str, Any]:
+    return spec_block_view(part, part=part)
 
 
 class _Search:
-    """A Search stub: it answers the identity it is posted under its own spec_id, or refuses."""
+    """data-mcp's `resolve_definition`: each call is recorded, and it answers the
+    recorded part describing `_STORED`, or refuses."""
 
-    def __init__(
-        self, *, refusal: dict[str, object] | None = None, mint: str | None = None
-    ) -> None:
+    def __init__(self, *, refusal: dict[str, object] | None = None) -> None:
         self.refusal = refusal
-        self.mint = mint
         self.posted: list[dict[str, Any]] = []
 
     async def call_tool(
         self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
-        del op, on_progress
+        del on_progress
+        assert op == "resolve_definition"
         self.posted.append(dict(arguments))
         if self.refusal is not None:
             return ToolCallResult(is_error=True, structured_content=self.refusal, text="refused")
-        spec = {
-            "spec_id": self.mint or arguments["spec_id"],
-            "definition": {"identity": arguments["identity"]},
-        }
-        part = {"status": "definite", "spec": spec}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        part = copy.deepcopy(_PART)
+        part["dataset"] = {"id": _STORED, "href": f"/v2/datasets/{_STORED}"}
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [part]}})
 
 
-def _block() -> dict[str, Any]:
-    return {
-        "spec_id": _RECORDED["spec_id"],
-        "definition": {"identity": _RECORDED["identity"]},
-    }
-
-
-def _reading_with_scope() -> SearchReading:
-    entry = ScopeEntry.model_validate(
-        {
-            "axis": "provider",
-            "option_id": "provider:bilateral",
-            "origin": {"kind": "choice", "choice_id": "provider"},
-            "provenance": "explicit",
-        }
-    )
-    scope = PartScope.model_construct(
-        base=ScopeDefinition(
-            spec_id=_RECORDED["spec_id"], identity={**_RECORDED["identity"], "marker": 1}
-        ),
-        entries=(entry,),
-        choices=(object(),),
-    )
-    return SearchReading.model_construct(
-        scope=scope, entity_groups=(), entity_groups_unreadable=False
-    )
-
-
-async def test_a_block_with_no_scope_choices_resolves_its_identity_in_the_unit() -> None:
+async def test_a_unit_the_part_offers_posts_its_ready_edit_as_it_is() -> None:
     search = _Search()
 
     result = await resubmit_unit(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
         reading=None,
-        block=_block(),
-        unit=_UNIT,
+        block=_block(_offering(*_UNIT_ALTERNATIVES)),
+        unit=_CONSTANT,
         label="aid",
     )
 
+    assert search.posted == [
+        {
+            "spec_id": _DATASET,
+            "set": {"unit": _CONSTANT},
+            "clear": ["facets.measurement_method"],
+        }
+    ]
     assert isinstance(result, UnitResubmitted)
-    assert result.spec_id == _RECORDED["minted"]
-    assert search.posted[0]["spec_id"] == _RECORDED["minted"]
-    assert search.posted[0]["identity"] == _RECORDED["minted_identity"]
-    assert "scope_entries" not in search.posted[0]
+    assert result.spec_id == _STORED
+    assert result.spec["spec_id"] == _STORED
 
 
-async def test_a_reading_with_scope_choices_posts_its_base_identity_with_its_entries() -> None:
-    search = _Search(mint="spec_" + "a" * 32)
-    reading = _reading_with_scope()
+async def test_a_unit_no_alternative_offers_sets_the_unit_and_the_cards_facets() -> None:
+    search = _Search()
 
     result = await resubmit_unit(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
-        reading=reading,
-        block=_block(),
-        unit=_UNIT,
+        reading=None,
+        block=_block(_offering(*_UNIT_ALTERNATIVES)),
+        unit=_EUROS,
         label="aid",
+        facets={"provenance": "provenance/OECDCreditorReportingSystem", "unit": "USDollar"},
     )
 
-    posted = search.posted[0]
-    assert posted["identity"]["marker"] == 1
-    assert (
-        posted["spec_id"] == unit_identity(posted["identity"] | {"facets": None}, _UNIT)[0] or True
-    )
-    assert [entry["axis"] for entry in posted["scope_entries"]] == ["provider"]
+    assert search.posted == [
+        {
+            "spec_id": _DATASET,
+            "set": {
+                "unit": _EUROS,
+                "facets": {"provenance": "provenance/OECDCreditorReportingSystem"},
+            },
+        }
+    ]
     assert isinstance(result, UnitResubmitted)
-    assert result.spec_id == "spec_" + "a" * 32
 
 
 @pytest.mark.parametrize(
     ("refusal", "retryable"),
     [
-        ({"code": "requested_option_unavailable"}, False),
+        ({"code": "upstream_error", "upstream_code": "edit_changes_shape"}, False),
         ({"code": "upstream_error", "retry_mode": "retry_after_delay"}, True),
     ],
 )
@@ -136,8 +144,8 @@ async def test_a_search_refusal_is_a_value_not_a_raise(
     result = await resubmit_unit(
         _Search(refusal=refusal),  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
         reading=None,
-        block=_block(),
-        unit=_UNIT,
+        block=_block(_PART),
+        unit=_EUROS,
         label="aid",
     )
 
@@ -145,14 +153,23 @@ async def test_a_search_refusal_is_a_value_not_a_raise(
     assert result.retryable is retryable
 
 
-async def test_a_unit_outside_the_normal_form_is_refused_before_search_is_asked() -> None:
+@pytest.mark.parametrize(
+    "unit",
+    [
+        {"currency": "EUR", "prices": "constant"},
+        {"currency": "eur", "prices": "current"},
+    ],
+)
+async def test_a_unit_outside_the_definition_form_is_refused_before_search_is_asked(
+    unit: dict[str, Any],
+) -> None:
     search = _Search()
 
     result = await resubmit_unit(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
         reading=None,
-        block=_block(),
-        unit={"currency": "EUR", "prices": "constant"},
+        block=_block(_PART),
+        unit=unit,
         label="aid",
     )
 
@@ -160,67 +177,91 @@ async def test_a_unit_outside_the_normal_form_is_refused_before_search_is_asked(
     assert search.posted == []
 
 
-# A version 2 identity (dfo-apis `contract/identity-v2/vectors.json`, "no-family"),
-# whose edits only Search can hash.
-_V2_IDENTITY: dict[str, Any] = {
-    "identity_version": 2,
-    "shape": {
-        "measure": "amount",
-        "population_type": "FinancialFlow",
-        "stat_type": "measuredValue",
-    },
-    "window": {"kind": "all"},
-}
-_V2_BLOCK: dict[str, Any] = {
-    "spec_id": "spec_f4373f718b995841abf8dad2fb50ce97",
-    "definition": {"identity": _V2_IDENTITY},
-}
-
-
-async def test_a_version_2_part_is_refused_a_unit_before_search_is_asked() -> None:
-    search = _Search()
-
-    result = await resubmit_unit(
-        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
-        reading=None,
-        block=_V2_BLOCK,
-        unit=_UNIT,
-        label="aid",
-    )
-
-    assert isinstance(result, UnitRefused)
-    assert result.retryable is False
-    assert search.posted == []
-
-
-async def test_a_version_2_series_is_refused_before_search_is_asked() -> None:
+async def test_a_series_is_the_dataset_its_unit_edit_stores() -> None:
     search = _Search()
 
     result = await resolve_series(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
-        part=_V2_BLOCK["spec_id"],
-        part_block=_V2_BLOCK,
-        unit=UnitChoice.model_validate(_UNIT),
+        part=_DATASET,
+        part_block=_block(_offering(*_UNIT_ALTERNATIVES)),
+        unit=UnitChoice.model_validate(_CONSTANT),
+        scope={"window": {"start": "2020", "end": "2022"}, "facets": {"provenance": {"ref": "p"}}},
+    )
+
+    assert search.posted == [
+        {
+            "spec_id": _DATASET,
+            "set": {"unit": _CONSTANT, "facets": {"provenance": "p"}},
+            "clear": ["facets.measurement_method"],
+        }
+    ]
+    assert isinstance(result, Served)
+    assert result.spec_id == _STORED
+    assert result.scope == {"window": {"start": "2020", "end": "2022"}}
+    assert result.link["facets"] == {"provenance": {"ref": "p"}}
+
+
+async def test_a_sibling_series_is_that_reading_with_the_scopes_facets_set() -> None:
+    search = _Search()
+    sibling = "spec_" + "b" * 32
+
+    result = await resolve_series(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        part=_DATASET,
+        part_block=_block(_PART),
+        unit=UnitChoice.model_validate(_CONSTANT),
+        scope={"facets": {"provenance": "p"}},
+        sibling=sibling,
+    )
+
+    assert search.posted == [{"spec_id": sibling, "set": {"facets": {"provenance": "p"}}}]
+    assert isinstance(result, Served)
+    assert result.link["sibling"] == sibling
+
+
+async def test_a_series_search_does_not_reach_is_refused_to_be_asked_again() -> None:
+    result = await resolve_series(
+        _Search(refusal={"code": "upstream_error", "retry_mode": "retry_after_delay"}),  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        part=_DATASET,
+        part_block=_block(_PART),
+        unit=UnitChoice.model_validate(_EUROS),
         scope=None,
     )
 
     assert isinstance(result, Refused)
-    assert result.retryable is False
-    assert search.posted == []
+    assert result.retryable is True
 
 
-def test_a_version_2_series_bound_to_a_unit_facet_needs_the_server() -> None:
-    with pytest.raises(EditNeedsServer):
-        series_identity(_V2_IDENTITY, facets=None, unit={"state": "value", "ref": "USD"})
+def test_a_unit_alternative_naming_its_unit_by_ref_is_the_offered_edit() -> None:
+    edit = {"base": _DATASET, "set": {"facets": {"unit": "USDollar"}}}
+    current = _block(
+        _offering({"relation": "scope", "axis": "unit", "label": "US dollars", "edit": edit})
+    )
+
+    assert unit_edit(current, {"currency": "USD", "prices": "current"}) == edit
 
 
-async def test_the_years_of_a_version_2_identity_are_not_read_under_a_local_id() -> None:
+async def test_the_years_over_other_places_are_read_from_the_edit_setting_them() -> None:
     search = _Search()
 
     years = await scope_years(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
-        identity=_V2_IDENTITY,
+        base=_DATASET,
+        roles={"recipient": ["country/KEN"]},
+    )
+
+    assert search.posted == [
+        {"spec_id": _DATASET, "set": {"roles": {"recipient": ["country/KEN"]}}}
+    ]
+    coverage = _PART["coverage"]
+    assert years == (coverage["from"], coverage["to"], ())
+
+
+async def test_the_years_search_refuses_are_none() -> None:
+    years = await scope_years(
+        _Search(refusal={"code": "upstream_error"}),  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        base=_DATASET,
+        roles={"recipient": ["country/KEN"]},
     )
 
     assert years is None
-    assert search.posted == []

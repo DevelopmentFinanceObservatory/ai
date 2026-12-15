@@ -13,19 +13,18 @@ from common.apis.errors import LiveApisError
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.definitions.writes import unit_identity
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 from harness.cards.frames.provenance import CARD_LINEAGE_KEY, CardLineage, ProvenanceInput
 from harness.cards.units import card as card_unit
 from harness.cards.units.card import UnitCard
 from harness.cards.units.moves import ChangeMove
-from harness.cards.units.series import series_identity
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.turn.slots.frames import frame_id_for
 from harness.wire.units import (
     CardChanges,
     PlaceOption,
     PlacesOffer,
-    UnitChoice,
     WindowChange,
     WindowOffer,
 )
@@ -406,10 +405,13 @@ BASE_IDENTITY = ENVELOPE["parts"][0]["spec"]["definition"]["identity"]
 
 def default_series(facets: Mapping[str, Any] | None = None) -> str:
     """The series a trend fetch of the France to Kenya part over `facets`
-    serves it through in constant 2023 US dollars, the default
-    (`harness.cards.units.series.series_identity`)."""
-    identity = ENVELOPE["parts"][0]["spec"]["definition"]["identity"]
-    series, _ = series_identity(
-        identity, facets=facets, unit=UnitChoice.model_validate(CONSTANT_2023)
-    )
+    serves it through in constant 2023 US dollars, the default: the part's identity
+    with `facets` in place of its own and the unit stated."""
+    identity = dict(ENVELOPE["parts"][0]["spec"]["definition"]["identity"])
+    if facets is not None:
+        identity["facets"] = {
+            axis: {"state": "value", "ref": facet["ref"] if isinstance(facet, Mapping) else facet}
+            for axis, facet in facets.items()
+        }
+    series, _ = unit_identity(identity, CONSTANT_2023)
     return series

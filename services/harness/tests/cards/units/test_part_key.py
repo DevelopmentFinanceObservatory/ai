@@ -16,10 +16,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.writes import unit_identity, windowed_identity
 from harness.cards.units.offer import alternatives, definition_unit
 from harness.cards.units.price_decisions import part_key
-from harness.cards.units.series import series_identity, sibling_identity
 from harness.pipeline.prices import source_unit
 from harness.plan.search.envelope import source_from_spec_block
 from harness.wire.units import UnitChoice
@@ -83,14 +82,13 @@ def _readings(block: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
         unit = UnitChoice.model_validate(
             {"currency": currency, "prices": "constant", "base_year": 2022}
         )
-        series = series_identity(identity, facets=None, unit=unit)[1]
+        series = unit_identity(identity, unit.model_dump(mode="json", exclude_none=True))[1]
         yield "unit-request", part_key(spec_id, block=_as(block, series))
     for sibling, definition in alternatives(block).items():
         if definition_unit(definition) is None:
             # Another measure Search offers beside the part, not a reading of it.
             continue
-        offered = sibling_identity(block, sibling)
-        assert offered is not None
+        offered = definition["identity"]
         yield f"sibling {sibling}", part_key(spec_id, block=_as(block, offered))
 
 
