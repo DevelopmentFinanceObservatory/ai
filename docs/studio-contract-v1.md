@@ -140,7 +140,7 @@ union). `GET /api/studio/state` takes query parameters and no body.
   re-render from the current manifest and retry. Removing a block does not
   delete the component; it stays addressable.
 
-`/turn` reads at most 6,356,992 bytes of body, `/composition` 1,048,576 bytes, and `/cancel` and `/resume` 4,096 bytes each. A longer body is refused with 413 `resource_exhausted` before it is parsed. A `remove` or `pin` operation takes about 60 bytes, so a `/composition` body holds about 17,000 of them.
+`/turn` reads at most 180,736 bytes of body, `/composition` 1,048,576 bytes, and `/cancel` and `/resume` 4,096 bytes each. A longer body is refused with 413 `resource_exhausted` before it is parsed. A `remove` or `pin` operation takes about 60 bytes, so a `/composition` body holds about 17,000 of them.
 
 ## The SSE stream
 
@@ -344,54 +344,44 @@ same words.
 ## Seeds from Search
 
 `TurnRequest.seed_spec` is a list of 1 to `MAX_SEEDS` (6) `Seed`s, each
-`{spec, operations}`, or `null`. The reserved single
+`{dataset_id, operations}`, or `null`. The reserved single
 `{spec_id, content_version}` reference shape still parses and seeds
-nothing, since a
-reference carries no Spec block to start from: the turn runs from the
-question, and the `seed` node reports the reference in a failed step,
-`seed_reference_unused`.
+nothing: the turn runs from the question, and the `seed` node reports the
+reference in a failed step, `seed_reference_unused`.
 
-- `spec` is a definite part's Search API Spec block (`SeedSpec`), capped
-  at `MAX_SEED_SPEC_BYTES` as posted. The harness keeps its `spec_id`,
-  its `definition`, and `resolved.entity_groups`, the sets a role's
-  places were asked for as, which it posts again beside the identity when
-  it resolves the seed. It keeps a set only on a role the identity binds
-  and with a name of 1 to 120 characters, drops any other set, and drops
-  every other member as it reads the seed. A client may leave `resolved`
-  out.
+- `dataset_id` is a definite part's dataset id, `spec_` and 32 lowercase
+  hex digits, as the Search API's `/v2` part names it (`dataset.id`).
 - `operations` are the question's operations on it (`SeedOperation`):
   `{verb, phrase, over, target_year}`, with no other member, at most
-  `MAX_SEED_OPERATIONS` (8) of them. `target_year` is the year a forecast
-  projects to, 1000 to 2200, set on a `forecast` alone.
+  `MAX_SEED_OPERATIONS` (8) of them, each phrase at most 200 characters.
+  `target_year` is the year a forecast projects to, 1000 to 2200, set on a
+  `forecast` alone. They are the one thing the harness reads of a seed that
+  the Search API cannot give from the id.
 
-A seed is browser input, so every member the harness keeps is bounded
-(`harness.wire.seed`'s and `harness.wire.requests`'s `MAX_SEED_*`, each stating the Search API limit it
-comes from). The harness reads nothing else of it. Every label,
-sentence, coverage count, headline, slot and summability flag a seeded
-turn uses comes from the Search API's own answer for the seed's
-identity, which is held to the same bounds (`SpecBlock`). A seed or an
-answer past a bound is refused whole.
+A seed carries no other member: one with any other, a Spec block among
+them, is refused. Every label, sentence, coverage count and definition a
+seeded turn uses comes from the Search API's own description of the
+dataset.
 
 The wire holds the items unparsed, and the route refuses a body past
 `MAX_TURN_REQUEST_BYTES` before parsing it. A seeded request cannot
 carry an `edit` `component_ref`. The workflow's `seed` node, the first of
 every turn, reads each item once as a `Seed` (`harness.graph.seeds.take_seeds`),
 so one the harness cannot use fails its own `seed-<n>` step
-(`seed_invalid`, `identity_mismatch`, or `seed_duplicate` for a `spec_id`
-an earlier usable seed names) and the others go on.
+(`seed_invalid`, or `seed_duplicate` for a `dataset_id` an earlier usable
+seed names) and the others go on.
 
-The node then resolves every usable seed's identity again, all at once:
-one `resolve_definition` call per seed to data-mcp, in process, which posts the identity alone to the Search API's
-`dataset_resubmit` door and stores the definition Search answers with,
-so the `get_data` that retrieves the seed reads it wherever data-mcp
-runs. The turn waits for the slowest answer. A seed data-mcp or Search
-could not be reached for fails its step (`service_unavailable`); when
-that leaves no seed, the `seeds` step fails too. A seed whose identity
-Search refuses, no longer resolves to a definite part, or resolves to
-another `spec_id`, or whose answer the harness cannot read, is dropped:
-its step fails as `seed_dropped`, with the reason and a request to
-search for it again. The `seeds` step is recorded on every turn that
-posts a list of seeds, counting the seeds kept, none included.
+The node then describes every usable seed's dataset, all at once: one
+`resolve_definition` call per seed to data-mcp, in process, which posts
+the id alone to the Search API's route 4 (`{"base": id}`), and a read of
+the definition route 6 stores for it. The turn waits for the slowest
+answer. A seed data-mcp or Search could not be reached for fails its step
+(`service_unavailable`); when that leaves no seed, the `seeds` step fails
+too. A seed whose id Search refuses, no longer describes as a definite
+part, or describes as another dataset, or whose answer the harness cannot
+read, is dropped: its step fails as `seed_dropped`, with the reason and a
+request to search for it again. The `seeds` step is recorded on every turn
+that posts a list of seeds, counting the seeds kept, none included.
 
 The seeds kept become definite parts of one search, read from Search's
 answer, so the turn's agent holds them as it holds any search result,

@@ -183,11 +183,10 @@ def seed_node(
 
         The seeds slot (`TurnInput.seeds`) holds them as `seeds_slot` kept
         them. Each seed is taken once (`take_seeds`), and each one taken is
-        described again by its spec_id, all at once: route 4's part through
+        described by its dataset id, all at once: route 4's part through
         `definition_surface` and the definition route 6 stores for it
         (`resolve_seed`), held as a pin's source (`answered_source`). So every
-        fact the turn reads of it is dfo-apis' current answer, not the
-        browser's block.
+        fact the turn reads of it is dfo-apis' current answer.
 
         The seeds kept are stored as `search` stores the definite parts of a
         `/v2` answer (`store_search` of their `answer_digest`, with origin
@@ -258,7 +257,7 @@ def seed_node(
                     assert source.answer is not None
                     parts.append(source.answer)
                     if source.definition is not None:
-                        definitions[item.seed.spec.spec_id] = source.definition
+                        definitions[item.seed.dataset_id] = source.definition
                     operations.append(
                         [
                             operation.model_dump(mode="json", exclude_none=True)

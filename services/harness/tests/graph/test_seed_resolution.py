@@ -1,8 +1,8 @@
 """A seeded turn reads every fact about a seed from dfo-apis' own description of its dataset.
 
-The browser hands over a Spec block. `harness.graph`'s `seed` node keeps its
-spec_id, identity and operations, describes the dataset again by its spec_id
-through data-mcp's `resolve_definition` (route 4's `{"base": id}`), reads the
+The browser hands over a dataset id and the question's operations. `harness.graph`'s
+`seed` node describes the dataset by its id through data-mcp's
+`resolve_definition` (route 4's `{"base": id}`), reads the
 definition route 6 stores for it, and stores the described part as a definite
 search part the orchestrator's agent fetches or plans from. These tests run
 data-mcp in process over a `SearchStub` serving recorded route 4 answers and the
@@ -100,19 +100,20 @@ def _dataset(name: str, *, window: Mapping[str, Any] | None = None) -> StubDatas
     )
 
 
-def _forged_kenya() -> dict[str, Any]:
-    """Kenya's Spec block as the browser might post it, with every fact it could restate
-    changed: its `resolved` names Uganda, with other counts, and its identity binds
-    Uganda. The spec_id is Kenya's."""
-    forged = copy.deepcopy(KENYA.seed_spec)
-    forged["definition"]["identity"]["roles"] = {"recipient": ["country/UGA"]}
-    forged["resolved"] = {
-        "rendered_sentence": "Gross ODA disbursements to Uganda",
-        "entities": [{"role": "recipient", "ref": "country/UGA", "label": "Uganda"}],
-        "coverage": {"dimensions": [{"label": "recipients", "count": 1}]},
-        "headline": {"year": 2019, "observations": 7},
+def _v1_block(dataset: StubDataset) -> dict[str, Any]:
+    """`dataset` handed over in the shape seeds took before they were a dataset id: a
+    version 1 Spec block naming Uganda, with its definition."""
+    return {
+        "spec": {
+            "spec_id": dataset.id,
+            "definition": {
+                "schema_version": 1,
+                "spec_id": dataset.id,
+                "identity": {"entities": {"recipient": ["country/UGA"]}},
+            },
+            "resolved": {"rendered_sentence": "Gross ODA disbursements to Uganda"},
+        }
     }
-    return forged
 
 
 class _Steps:
@@ -301,16 +302,14 @@ async def test_a_single_reference_seed_spec_fails_its_step_and_the_agent_reads_t
     assert turn.read.endswith(f"\n{QUESTION}")
 
 
-async def test_a_label_the_browser_changed_is_never_read_and_search_names_the_entity(
+async def test_a_seed_is_dfo_apis_description_of_its_dataset_id(
     pg_engine: AsyncEngine,
 ) -> None:
-    """The browser's block for Kenya names Uganda, in its `resolved` and in its
-    identity. dfo-apis' description of the dataset names Kenya, so the stored block and
-    the part the agent reads do, nothing in session state or the agent's request says
-    Uganda, and the describe posts the spec_id alone."""
+    """The describe posts the dataset id alone, and the stored block and the part the
+    agent reads are dfo-apis' description of the dataset, which names Kenya."""
     surface = DataMcpDefinitions(served=[KENYA])
 
-    turn = await _run(pg_engine, seeds([_forged_kenya()]), surface)
+    turn = await _run(pg_engine, seeds([KENYA]), surface)
 
     assert turn.steps["seeds"]["outcome"] == "ok"
     stored = turn.state[ORCHESTRATOR_SPECS_KEY][KENYA.id]
@@ -319,8 +318,6 @@ async def test_a_label_the_browser_changed_is_never_read_and_search_names_the_en
     }
     (part,) = turn.parts
     assert part["resolved"] == KENYA.part["sentence"]
-    assert "Uganda" not in json.dumps(turn.state)
-    assert "Uganda" not in turn.read
     assert surface.search.posted == [("/v2/search/resolve", {"base": KENYA.id})]
     assert surface.search.read == [KENYA.id]
 
@@ -455,10 +452,10 @@ async def test_seeds_resolve_together_and_the_turn_waits_for_the_slowest(
     assert max(delay_s.values()) <= added < 0.7 * sum(delay_s.values())
 
 
-async def test_a_seed_is_described_by_its_spec_id_alone() -> None:
-    """`resolve_seed` describes the dataset by its spec_id, with no edit, and holds the
+async def test_a_seed_is_described_by_its_dataset_id_alone() -> None:
+    """`resolve_seed` describes the dataset by its id, with no edit, and holds the
     definition route 6 stores for it beside the part."""
-    (taken,) = take_seeds(seeds([_forged_kenya()]), record_step=None)
+    (taken,) = take_seeds(seeds([KENYA]), record_step=None)
     surface = DataMcpDefinitions(served=[KENYA])
 
     async with serving_apis(surface.search):
@@ -469,53 +466,26 @@ async def test_a_seed_is_described_by_its_spec_id_alone() -> None:
     assert answer.definition == KENYA.definition
 
 
-def _forged(seed_spec: Mapping[str, Any]) -> dict[str, Any]:
-    """A Spec block whose version 1 identity does not hash to the spec_id it names."""
-    forged = copy.deepcopy(dict(seed_spec))
-    forged["definition"]["identity"] = {"identity_version": "spec1", "seed": "forged"}
-    return forged
-
-
-def _misnamed(seed_spec: Mapping[str, Any], spec_id: str) -> dict[str, Any]:
-    """`seed_spec` whose definition names `spec_id`, another seed's."""
-    misnamed = copy.deepcopy(dict(seed_spec))
-    misnamed["definition"]["spec_id"] = spec_id
-    return misnamed
-
-
-def _undefined(seed_spec: Mapping[str, Any]) -> dict[str, Any]:
-    """`seed_spec` with no definition."""
-    return {key: value for key, value in seed_spec.items() if key != "definition"}
-
-
 @pytest.mark.parametrize(
-    ("bad", "code"),
+    "bad",
     [
-        pytest.param(
-            lambda good: _forged(_dataset("kenya").seed_spec), "identity_mismatch", id="forged"
-        ),
-        pytest.param(
-            lambda good: _misnamed(_dataset("kenya").seed_spec, good.id),
-            "seed_invalid",
-            id="misnamed",
-        ),
-        pytest.param(
-            lambda good: _undefined(_dataset("kenya").seed_spec), "seed_invalid", id="undefined"
-        ),
+        pytest.param(lambda: _v1_block(_dataset("kenya")), id="version-1-spec-block"),
+        pytest.param(lambda: {"dataset_id": "kenya"}, id="not-a-dataset-id"),
+        pytest.param(lambda: {}, id="no-dataset-id"),
     ],
 )
 async def test_a_seed_that_cannot_be_read_fails_its_own_step_and_the_other_reaches_the_agent(
-    pg_engine: AsyncEngine, bad: Any, code: str
+    pg_engine: AsyncEngine, bad: Any
 ) -> None:
-    """A seed whose identity does not hash to its spec_id, whose definition names
-    another spec_id, or that carries no definition fails its own step before
-    anything is described; the seed beside it reaches the agent."""
+    """A seed in the version 1 Spec block shape, one whose id is not a dataset id, and
+    one with no id fail their own step before anything is described; the seed beside
+    it reaches the agent."""
     good = _dataset("education")
     surface = DataMcpDefinitions(served=[good, _dataset("kenya")])
 
-    turn = await _run(pg_engine, seeds([good, bad(good)]), surface)
+    turn = await _run(pg_engine, seeds([good, bad()]), surface)
 
-    assert turn.steps["seed-1"]["refusal"]["code"] == code
+    assert turn.steps["seed-1"]["refusal"]["code"] == "seed_invalid"
     assert turn.steps["seeds"]["summary"] == "received 1 of 2 dataset(s) from Search"
     assert [part["spec_id"] for part in turn.parts] == [good.id]
     assert list(turn.state[ORCHESTRATOR_SPECS_KEY]) == [good.id]
@@ -525,9 +495,7 @@ async def test_a_seed_that_cannot_be_read_fails_its_own_step_and_the_other_reach
 async def test_a_turn_with_no_seed_it_can_read_reaches_the_agent_with_the_question_alone(
     pg_engine: AsyncEngine,
 ) -> None:
-    turn = await _run(
-        pg_engine, seeds([_undefined(_dataset("education").seed_spec)]), DataMcpDefinitions()
-    )
+    turn = await _run(pg_engine, seeds([_v1_block(_dataset("education"))]), DataMcpDefinitions())
 
     assert turn.steps["seed-0"]["refusal"]["code"] == "seed_invalid"
     assert turn.visited[:2] == ["seed", "orchestrate"]
@@ -535,19 +503,15 @@ async def test_a_turn_with_no_seed_it_can_read_reaches_the_agent_with_the_questi
     assert ORCHESTRATOR_SEARCHES_KEY not in turn.state
 
 
-@pytest.mark.parametrize("contradicts", [False, True], ids=["a-copy", "another-block"])
-async def test_a_seed_naming_an_earlier_seed_s_spec_id_fails_its_own_step_and_the_first_stands(
+@pytest.mark.parametrize("contradicts", [False, True], ids=["a-copy", "other-operations"])
+async def test_a_seed_naming_an_earlier_seed_s_dataset_fails_its_own_step_and_the_first_stands(
     pg_engine: AsyncEngine, contradicts: bool
 ) -> None:
-    """One spec_id is one seed: a repeat is refused whether it copies the first
-    or carries another `resolved` block and other operations under the same id."""
+    """One dataset id is one seed: a repeat is refused whether it copies the first
+    or carries other operations under the same id."""
     first = _dataset("education")
-    repeat = copy.deepcopy(first.seed_spec)
-    operations: Sequence[Mapping[str, Any]] = ()
-    if contradicts:
-        repeat["resolved"] = {"rendered_sentence": "another reading"}
-        operations = (RANK,)
-    slot = [*seeds([first], operations=()), *seeds([repeat], operations=operations)]
+    operations: Sequence[Mapping[str, Any]] = (RANK,) if contradicts else ()
+    slot = [*seeds([first], operations=()), *seeds([first], operations=operations)]
 
     turn = await _run(pg_engine, slot, DataMcpDefinitions(served=[first]))
 
@@ -652,7 +616,7 @@ async def _chip_seed_written(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str,
     blocks, sets the applied chip, writes one key back unchanged, and fetches
     through a `fetch` that writes the raw turn state, as the orchestrator's
     `fetch` tool does. Returns the node's state and the events it emitted."""
-    kept = {KENYA.id: KENYA.seed_spec}
+    kept = {KENYA.id: copy.deepcopy(KENYA.part)}
     state: dict[str, Any] = {
         "surface": "studio",
         APPLY_CHOICE_STATE_KEY: {"choice_id": "c", "option_id": "o", "spec_id": "s"},
@@ -667,7 +631,7 @@ async def _chip_seed_written(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str,
 
     async def apply(ctx: NodeCtx[Any], *, fetch: Any, **_: Any) -> dict[str, str]:
         water = _dataset("water")
-        ctx.state[ORCHESTRATOR_SPECS_KEY] = {**kept, water.id: water.seed_spec}
+        ctx.state[ORCHESTRATOR_SPECS_KEY] = {**kept, water.id: water.part}
         ctx.state[ORCHESTRATOR_APPLIED_KEY] = {"spec_id": water.id}
         ctx.state["untouched"] = ctx.state["untouched"]
         await fetch(spec_id=water.id, call=OrchestratorCall(state=ctx.state, turn_id="t"))
@@ -707,6 +671,6 @@ async def test_the_seed_nodes_written_keys_are_copies(monkeypatch: pytest.Monkey
 
     water = _dataset("water").id
     state["fetched"]["frames"].append({"n": 2})
-    state[ORCHESTRATOR_SPECS_KEY][water]["definition"]["spec_id"] = "moved"
+    state[ORCHESTRATOR_SPECS_KEY][water]["dataset"]["id"] = "moved"
     assert written.state["fetched"] == {"frames": [{"n": 1}]}
-    assert written.state[ORCHESTRATOR_SPECS_KEY][water] == _dataset("water").seed_spec
+    assert written.state[ORCHESTRATOR_SPECS_KEY][water] == _dataset("water").part

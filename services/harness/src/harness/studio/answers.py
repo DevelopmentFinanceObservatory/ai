@@ -557,7 +557,7 @@ def turn_opening(
     seeds: list[Any] | dict[str, Any] | None = None
     if isinstance(body.seed_spec, list):
         # Each seed as the `seed` node takes it, or the refusal its
-        # step fails with: no posted Spec block enters the turn.
+        # step fails with.
         seeds = seeds_slot(body.seed_spec)
     elif body.seed_spec is not None:
         # One reference, the reserved shape: `graph.seed` reports it unused.

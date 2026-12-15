@@ -100,17 +100,9 @@ class StubDataset:
         return str(self.part["dataset"]["id"])
 
     @property
-    def seed_spec(self) -> dict[str, Any]:
-        """The Spec block a browser hands this dataset over with: its id, and its stored
-        definition as the definition's identity."""
-        return {
-            "spec_id": self.id,
-            "definition": {
-                "schema_version": 1,
-                "spec_id": self.id,
-                "identity": dict(self.definition),
-            },
-        }
+    def seed(self) -> dict[str, Any]:
+        """The seed a browser hands this dataset over with, before its operations: its id."""
+        return {"dataset_id": self.id}
 
 
 def described_part(
