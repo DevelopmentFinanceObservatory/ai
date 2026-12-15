@@ -217,6 +217,7 @@ from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     MAX_PLAN_ROUNDS,
     MINTED_WINDOWS_SLOT,
+    MINTED_WINDOWS_STATE_KEY,
     OPTIONAL_DECLINES_SLOT,
     PIN_SOURCES_SLOT,
     PIN_SOURCES_STATE_KEY,
@@ -5565,23 +5566,45 @@ async def test_a_share_whose_unpinned_input_search_settles_on_a_refused_spec_is_
     instead. Every pin and refusal is stored in the shape a build reading only
     the base fields loads, a compile from a search part that dropped the roles
     asked (`warned`) included."""
-    surface = (
-        BasisCompiles(
-            searched={
-                "status": "definite",
-                "spec": basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
-                "warnings": [{"code": "role_text_not_recognised"}] if warned else [],
-            }
+
+    def compiles() -> BasisCompiles:
+        return (
+            BasisCompiles(
+                searched={
+                    "status": "definite",
+                    "spec": basis_block(
+                        TOTAL, narrow=False, active="measure_basis:grant_equivalent"
+                    ),
+                    "warnings": [{"code": "role_text_not_recognised"}] if warned else [],
+                }
+            )
+            if compiled
+            else BasisCompiles(
+                searched={
+                    "status": "definite",
+                    "spec": basis_block(TOTAL, narrow=False, active="measure_basis:gross"),
+                }
+            )
         )
-        if compiled
-        else BasisCompiles(
-            searched={
-                "status": "definite",
-                "spec": basis_block(TOTAL, narrow=False, active="measure_basis:gross"),
-            }
+
+    surface = compiles()
+    refused = TOTAL
+    if compiled:
+        # The executor refuses the dataset the plan retrieves: dfo-apis' copy of the
+        # compile over the total's period, or the compile itself where the part the
+        # search answered dropped the roles asked, which keeps its own window.
+        probe = _FakeToolContext()
+        _show_blocks(probe, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+        propose_once = planner_tools(surface=compiles())["propose_plan"]
+        probed = await _share_of_health(
+            functools.partial(call_planner_tool, propose_once), probe, decision(), total=None
         )
-    )
-    refused = TOTAL_GROSS if compiled else TOTAL
+        assert probed["outcome"] == Outcome.OK.value, probed
+        (pin,) = aligned_pins(probe.state)
+        assert pin.spec_id == TOTAL_GROSS
+        total = load_plan(probe.state).requirement("total")  # type: ignore[union-attr]
+        assert isinstance(total, DatasetRequirement) and total.source_spec_id is not None
+        refused = total.source_spec_id
     propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
     ctx = _FakeToolContext()
     _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
@@ -5594,6 +5617,7 @@ async def test_a_share_whose_unpinned_input_search_settles_on_a_refused_spec_is_
             PIN_SOURCES_STATE_KEY,
             SEARCHED_PINS_STATE_KEY,
             ALIGNED_PINS_STATE_KEY,
+            MINTED_WINDOWS_STATE_KEY,
             SPEC_SEARCHED_STATE_KEY,
         ):
             if key in earlier.state:

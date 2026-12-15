@@ -244,7 +244,9 @@ def us_total_part(
     dataset_id: str, *, unit_ref: str = "CurrencyUSD", provider: str = "country/USA"
 ) -> dict[str, Any]:
     """The route 4 part describing `dataset_id` as `_US_TOTAL`'s series, one StatVar it
-    serves, its unit the node `unit_ref` names and its provider `provider`."""
+    serves, its unit the node `unit_ref` names and its provider `provider`, listing on
+    its unit axis the unit it is served in, then current and constant 2024 US dollars
+    where it is served in neither (`_unit_rows`)."""
     part = described_part(
         dataset_id, _US_TOTAL["resolved"]["rendered_sentence"], rows=14, years=(2010, 2023)
     )
@@ -255,7 +257,49 @@ def us_total_part(
         {"about": "origin:", "kind": "provider", "label": label, "node": provider, "role": "asked"},
         {"about": "unit:", "kind": "unit", "label": unit_ref, "node": unit_ref, "role": "asked"},
     ]
+    part["alternatives"] = [*part.get("alternatives", ()), *_unit_rows(dataset_id, unit_ref)]
     return part
+
+
+def _ref_unit(unit_ref: str) -> dict[str, Any]:
+    """The unit a unit node `unit_ref` names, as a route 5 `set.unit` states it
+    (`_unit_ref` read back)."""
+    if unit_ref.startswith("Constant"):
+        currency, _, year = unit_ref.removeprefix("Constant").partition("_")
+        return {"currency": currency, "prices": "constant", "base_year": int(year)}
+    return {"currency": unit_ref.removeprefix("Currency"), "prices": "current"}
+
+
+def _unit_rows(dataset_id: str, unit_ref: str) -> list[dict[str, Any]]:
+    """The unit options route 4 lists on a US dollar series served in the unit
+    `unit_ref` names, as dfo-apis' answer projection lists them: the served unit first
+    and active, then current and constant 2024 US dollars, each other one with the
+    ready route 5 edit storing the dataset in it."""
+    served = _ref_unit(unit_ref)
+    offered = [served] + [
+        unit
+        for unit in ({"currency": "USD", "prices": "current"}, _CONSTANT_2024)
+        if unit != served
+    ]
+    rows = []
+    for unit in offered:
+        label = (
+            f"Constant {unit['base_year']} US dollars"
+            if unit["prices"] == "constant"
+            else "Current US dollars"
+        )
+        row: dict[str, Any] = {
+            "relation": "scope",
+            "axis": "unit",
+            "label": label,
+            "active": unit is served,
+            "available": True,
+            "params": {"unit": {**unit, "noun": "US dollars"}},
+        }
+        if unit is not served:
+            row["edit"] = {"base": dataset_id, "set": {"unit": dict(unit)}}
+        rows.append(row)
+    return rows
 
 
 def _block_provider(block: Mapping[str, Any]) -> str:

@@ -42,6 +42,7 @@ caller's.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import logging
 from collections import Counter
@@ -716,20 +717,25 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     if isinstance(held, dict):
         return held
     blocked = (
-        (
-            None
-            if user_spoke or pick is not None
-            else _user_decision_refused(
-                previous, settled, requirements_after, removed=removed_decisions
-            )
+        None
+        if user_spoke or pick is not None
+        else _user_decision_refused(
+            previous, settled, requirements_after, removed=removed_decisions
         )
-        or _shared_decision_contradicted(contradicted, proposer)
-        or _measure_fixed_by_pin(
-            patch.decisions, requirements_after, decisions_after, measures, proposer
-        )
-    )
+    ) or _shared_decision_contradicted(contradicted, proposer)
     if blocked is not None:
         return blocked
+    # The pins are checked once no read is pending that moves them: a pin wanting
+    # dfo-apis' copy over its window (`WindowsUnminted`) is admitted again once the
+    # copy is minted, and checked then.
+    pins_checked = functools.partial(
+        _measure_fixed_by_pin,
+        patch.decisions,
+        requirements_after,
+        decisions_after,
+        measures,
+        proposer,
+    )
     if held is not None:
         settled = [*(d for d in settled if d.slot != held.slot), held]
     # Each requirement alignment moves is pinned to its compile last, its
@@ -836,6 +842,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     except WindowsUnminted as exc:
         return windows_unminted(exc.wanted, proposer)
     except (ValidationError, ValueError) as exc:
+        if (fixed := pins_checked()) is not None:
+            return fixed
         # The plan-level rules: unique slots and ids, every citation naming
         # a decision, every decision cited, the length and count limits on
         # each field, a non-blank question, and the size limit on the whole. A removal naming an item
@@ -850,15 +858,19 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 unknown, shown=on_record, read=read, definition_lookup=definition_lookup
             )
         return _invalid_data(exc, proposer)
-    blocked = _refused_spec_retrieved(plan, written, refused) or unrecordable(
-        plan,
-        view,
-        referral=referral,
-        stated=stated,
-        statement=statement(stated, to_origin={}, alignments=entries),
-        previous=previous,
-        proposer=proposer,
-        sources=sources,
+    blocked = (
+        pins_checked()
+        or _refused_spec_retrieved(plan, written, refused)
+        or unrecordable(
+            plan,
+            view,
+            referral=referral,
+            stated=stated,
+            statement=statement(stated, to_origin={}, alignments=entries),
+            previous=previous,
+            proposer=proposer,
+            sources=sources,
+        )
     )
     if blocked is not None:
         return blocked

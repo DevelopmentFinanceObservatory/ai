@@ -853,10 +853,16 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     it (`WindowedPin.identity`). Where dfo-apis refuses the edit, or its answer or
     definition cannot be read, it holds no copy and why, and the pin keeps its own
     window. The read is never refused.
+
+    A copy held is recorded as settled at the time the edit was posted
+    (`harness.plan.state.plan_slots.record_spec_searched`): dfo-apis answered the
+    definition it stores now, which lifts an executor's refusal of the copy that a
+    refreshed definition recovers from.
     """
     edit = {"base": wanted.spec_id, "set": {"window": dict(wanted.window)}}
     copy: WindowedPin | None = None
     reason: str | None = None
+    posted_at = datetime.now(UTC)
     try:
         answer = await edited_answer(edit)
     except EditNotAppliedError as exc:
@@ -886,6 +892,8 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
         held = MINTED_WINDOWS_SLOT.read(into)
         held[minted.key] = minted
         MINTED_WINDOWS_SLOT.write(into, held.values())
+        if copy is not None:
+            record_spec_searched(into, copy.spec_id, posted_at)
 
     return hold
 
