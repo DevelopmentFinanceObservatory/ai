@@ -72,9 +72,17 @@ def _skill_descriptions(v1: Mapping[str, Any]) -> dict[str, str]:
 def offered(
     v1: Mapping[str, Any], v2: Mapping[str, Any]
 ) -> tuple[list[list[eq.Key]], list[list[eq.Key]]]:
-    """The digest's offered keys per part, from the v1 envelope and from the v2 answer."""
+    """The digest's offered keys per part, from the v1 envelope and from the v2 answer.
+
+    Warnings compare as the register's `Warning.code` row does: every v1 warning must be
+    among the v2 warnings, and a warning only v2 states is not a difference."""
     left = eq.digest_keys(collect(v1))
     right = eq.digest_keys(collect_v2(v2, skill_descriptions=_skill_descriptions(v1)))
+    if len(left) == len(right):
+        right = [
+            [key for key in b if key[0] != "warning" or key in a]
+            for a, b in zip(left, right, strict=True)
+        ]
     return left, right
 
 
