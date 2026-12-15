@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.search.digest import collect, render
+from data_mcp.search.digest import DefiniteEntry, NoDataEntry, collect, render
 from data_mcp.search.digest_v2 import collect_v2
 
 from ..support import consumer_equality as eq
@@ -250,3 +250,67 @@ def test_each_register_row_counts_as_the_manifest_counts_it(row: dict[str, str])
             "not_evidenced": expected["not_evidenced"],
         }
     assert _counts(row) == expected
+
+
+def _edit(label: str, *entities: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "relation": "edit",
+        "label": label,
+        "ask": {"parts": [{"text": "aid", "entities": list(entities)}]},
+    }
+
+
+def test_an_entity_the_caller_pinned_is_not_listed_as_ambiguous() -> None:
+    pinned = {"text": "Congo", "role": "provider", "node": "country/COD"}
+    answer = {
+        "status": "no_data",
+        "parts": [
+            {
+                "status": "no_data",
+                "question": "aid",
+                "refusal": {
+                    "code": "entity_ambiguous",
+                    "alternatives": [
+                        _edit(
+                            "Guinea",
+                            pinned,
+                            {"text": "Guinea", "role": "recipient", "node": "country/GIN"},
+                        ),
+                        _edit(
+                            "Guinea-Bissau",
+                            pinned,
+                            {"text": "Guinea", "role": "recipient", "node": "country/GNB"},
+                        ),
+                    ],
+                },
+            }
+        ],
+    }
+
+    (part,) = collect_v2(answer).parts
+    assert isinstance(part.body, NoDataEntry)
+    ambiguous = part.body.ambiguous_entities
+
+    assert [(a.text, [c.dcid for c in a.candidates]) for a in ambiguous] == [
+        ("Guinea", ["country/GIN", "country/GNB"])
+    ]
+
+
+def test_a_served_span_reads_as_asked_only_when_the_request_gave_a_time() -> None:
+    part = {
+        "status": "definite",
+        "question": "aid",
+        "dataset": {"id": "spec_" + "1" * 32},
+        "sentence": "Aid.",
+        "coverage": {"kind": "exact", "from": 2000, "to": 2023},
+    }
+    answer = {"status": "definite", "parts": [part]}
+
+    def asked(**kwargs: Any) -> bool:
+        (entry,) = collect_v2(answer, **kwargs).parts
+        assert isinstance(entry.body, DefiniteEntry)
+        return entry.body.spec.served_is_asked
+
+    assert asked() is True
+    assert asked(years_asked=[True]) is True
+    assert asked(years_asked=[False]) is False

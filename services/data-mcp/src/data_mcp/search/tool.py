@@ -19,7 +19,9 @@ the envelope. `search_v1` takes the resolve route under either setting.
 
 from __future__ import annotations
 
+import inspect
 import logging
+import re
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Self
 
@@ -658,6 +660,52 @@ async def search(
     return await search_v1(parts)
 
 
+_V1_AMBIGUOUS_ENTITY = (
+    "When an entity's words could mean several places or parties, the digest lists each "
+    "such entity with its candidates' dcids: ask the user which one is meant, then "
+    "resend that row with the candidate's `dcid`, keeping its `text` and `role`."
+)
+_V2_AMBIGUOUS_ENTITY = (
+    "When an entity's words could mean several places or parties, search answers with "
+    "a candidates part that holds one dataset per meaning, each sentence naming the "
+    "place or party it reads: choose by spec_id, and ask the user when the choice is "
+    "theirs. Where it refuses the entity instead, the digest lists the entity with its "
+    "candidates' dcids: ask the user which one is meant, then resend that row with the "
+    "candidate's `dcid`, keeping its `text` and `role`."
+)
+_V1_STRUCTURED_CONTENT = (
+    "Structured content repeats each part's status and spec_ids, and the skill ids, "
+    "for hosts that read it."
+)
+_V2_STRUCTURED_CONTENT = (
+    _V1_STRUCTURED_CONTENT
+    + " A definite part's coverage line names the years served (\"data for 2000 to "
+    '2023") when the call sent no `time` for that part or the data differs from the '
+    "years sent, and names none when the data covers the years sent. A `time` open at "
+    'one end, such as "since 2010", counts as sent.'
+)
+
+
+def _swap(doc: str, old: str, new: str) -> str:
+    """`doc` with the sentence `old`, however its lines wrap, replaced by `new`."""
+    pattern = re.compile(r"\s+".join(re.escape(word) for word in old.split()))
+    if len(pattern.findall(doc)) != 1:
+        raise ValueError(f"the search docstring does not hold exactly one: {old[:40]!r}")
+    return pattern.sub(lambda _: new, doc)
+
+
+def search_description() -> str | None:
+    """The `search` tool's listed description for the current settings: `None` (the
+    docstring) with `Settings.search_reads_v2_answer` off, and with it on the docstring
+    worded for the `/v2` answer, which answers an ambiguous name with a candidates part
+    and states the rule for the served years."""
+    if not settings().search_reads_v2_answer or search.__doc__ is None:
+        return None
+    doc = inspect.cleandoc(search.__doc__)
+    doc = _swap(doc, _V1_AMBIGUOUS_ENTITY, _V2_AMBIGUOUS_ENTITY)
+    return _swap(doc, _V1_STRUCTURED_CONTENT, _V2_STRUCTURED_CONTENT)
+
+
 async def search_v1(
     parts: Annotated[list[SearchPart], Field(min_length=1, max_length=MAX_PARTS)],
 ) -> ToolResult:
@@ -713,7 +761,7 @@ async def _search_v2(parts: Sequence[SearchPart]) -> ToolResult:
         return answer
     descriptions = await answer_route.skill_descriptions(answer)
     try:
-        return answer_route.answer_result(answer, descriptions=descriptions)
+        return answer_route.answer_result(answer, descriptions=descriptions, parts=parts)
     except (AttributeError, KeyError, TypeError) as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(

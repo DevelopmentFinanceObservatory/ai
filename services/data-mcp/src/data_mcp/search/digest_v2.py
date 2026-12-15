@@ -7,9 +7,11 @@ register gives each v1 member the digest reads:
 
 - A part's variable is its `question`; its body follows its `status`.
 - A definite part's spec is its `dataset.id` and `sentence`. Its served years are
-  `coverage.from` to `coverage.to` where `coverage.kind` is `exact`, and they equal the
-  years asked unless the part states a `year_unavailable` departure about `when:` (an
-  open bound is asked, so a range open at one end reads as asked). Its confidence reads
+  `coverage.from` to `coverage.to` where `coverage.kind` is `exact`. They equal the years
+  asked when the request gave a `time` (`years_asked`) and the part states no
+  `year_unavailable` departure about `when:`; an open bound is asked, so a range open at
+  one end reads as asked. A request with no `time` asked no years, so its digest names the
+  served years, as v1's does. Its confidence reads
   from a `loose_match` warning: `LOOSE` with one, `CLOSE` without, since v2 turns the v1
   grade into that flag.
 - A spec's measure is the text of the sentence's `measure` token; its publisher codes are
@@ -24,7 +26,9 @@ register gives each v1 member the digest reads:
   and its flagged match the part's `sentence`, `dataset` and entity tokens.
 - An unsupported part reads `refusal.code`, `detail` and `pointer`.
 - Ambiguous entities are the `node`s the refusal's `edit` alternatives set on an entity,
-  grouped by the entity's position in the ask, each with the alternative's label.
+  grouped by the entity's position in the ask, each with the alternative's label. Only a
+  position whose node differs across the alternatives is ambiguous: the alternatives echo
+  an entity the caller pinned with the same node each time.
 - Departures print their `detail`; warnings their `detail`, filtered for a model as v1's
   are. A part's warning names the part's dataset. The answer's own `warnings` are the trailer.
 - Skills are the answer's `guides`. Their descriptions come from the skills routes,
@@ -122,14 +126,23 @@ _NOT_LISTED = frozenset(
 
 
 def collect_v2(
-    answer: Mapping[str, Any], *, skill_descriptions: Mapping[str, str] | None = None
+    answer: Mapping[str, Any],
+    *,
+    skill_descriptions: Mapping[str, str] | None = None,
+    years_asked: Sequence[bool] | None = None,
 ) -> DigestEntries:
     """Read a `/v2` answer into the entries the digest shows. `skill_descriptions` maps a
-    guide id to its description, as the skills routes serve it."""
+    guide id to its description, as the skills routes serve it. `years_asked` says, per part
+    in order, whether the request gave a `time`; a part it does not cover, or every part
+    when it is `None`, counts as asked."""
     parts = answer.get("parts") or []
     descriptions = skill_descriptions or {}
+    asked = list(years_asked or ())
     return DigestEntries(
-        parts=tuple(_part(part) for part in parts),
+        parts=tuple(
+            _part(part, years_asked=asked[index] if index < len(asked) else True)
+            for index, part in enumerate(parts)
+        ),
         answered=_answered_line(parts) if answer.get("status") == "mixed" else None,
         skills=tuple(
             SkillEntry(str(guide), descriptions.get(str(guide), ""))
@@ -145,15 +158,15 @@ def _answered_line(parts: Sequence[Mapping[str, Any]]) -> str:
     return f"Answered {answered} of {len(parts)} parts."
 
 
-def _refused(part: Mapping[str, Any]) -> bool:
+def part_refused(part: Mapping[str, Any]) -> bool:
     """Whether the part refused the ask: unsupported, or no data for an unresolved ask."""
     status = part.get("status")
     code = (part.get("refusal") or {}).get("code")
     return status == "unsupported" or (status == "no_data" and code in _UNRESOLVED)
 
 
-def _part(part: Mapping[str, Any]) -> PartEntry:
-    refused = _refused(part)
+def _part(part: Mapping[str, Any], *, years_asked: bool) -> PartEntry:
+    refused = part_refused(part)
     listed = [w for w in part.get("warnings") or [] if w.get("code") not in _NOT_LISTED]
     warnings = for_model(listed, refused=refused)
     warned = {code for w in warnings if (code := w.get("code"))}
@@ -161,7 +174,7 @@ def _part(part: Mapping[str, Any]) -> PartEntry:
     question = part.get("question")
     return PartEntry(
         variable_text=str(question) if question else None,
-        body=_body(part),
+        body=_body(part, years_asked=years_asked),
         sources=tuple(
             SourceAsked(text=str(t.get("text")), excluded=True, ref=t.get("node"), label=None)
             for t in _tokens(part, "source")
@@ -183,10 +196,10 @@ def _part(part: Mapping[str, Any]) -> PartEntry:
     )
 
 
-def _body(part: Mapping[str, Any]) -> PartBody:
+def _body(part: Mapping[str, Any], *, years_asked: bool) -> PartBody:
     status = part.get("status")
     if status == "definite":
-        return _definite(part)
+        return _definite(part, years_asked=years_asked)
     if status == "candidates":
         candidates = part.get("candidates") or []
         total = part.get("candidates_total")
@@ -240,7 +253,7 @@ def _served_is_asked(part: Mapping[str, Any]) -> bool:
     )
 
 
-def _definite(part: Mapping[str, Any]) -> DefiniteEntry:
+def _definite(part: Mapping[str, Any], *, years_asked: bool) -> DefiniteEntry:
     served = _served(part)
     alternatives = part.get("alternatives") or []
     measure = _measure(part)
@@ -249,7 +262,7 @@ def _definite(part: Mapping[str, Any]) -> DefiniteEntry:
         sentence=str(part.get("sentence") or ""),
         confidence=_confidence(part.get("warnings") or []),
         served=served,
-        served_is_asked=served is not None and _served_is_asked(part),
+        served_is_asked=served is not None and years_asked and _served_is_asked(part),
         has_data=True,
         measure=measure,
     )
@@ -363,7 +376,8 @@ def _ambiguous_entities(refusal: Mapping[str, Any]) -> tuple[AmbiguousEntity, ..
     An edit alternative is one reading of the ask: it sets `node` on the entity that was
     ambiguous and labels the reading. A wording is the entity's position in the ask, so
     two ends sharing a text stay two; its candidates are the distinct nodes in
-    alternative order.
+    alternative order. A position that holds one node in every alternative is an entity the
+    caller pinned, which the alternatives echo, so it is left out.
     """
     groups: dict[tuple[int, int], tuple[str, str | None, dict[str, str]]] = {}
     for alternative in refusal.get("alternatives") or []:
@@ -388,6 +402,7 @@ def _ambiguous_entities(refusal: Mapping[str, Any]) -> tuple[AmbiguousEntity, ..
             more=max(len(nodes) - CANDIDATE_CAP, 0),
         )
         for text, role, nodes in groups.values()
+        if len(nodes) > 1
     )
 
 

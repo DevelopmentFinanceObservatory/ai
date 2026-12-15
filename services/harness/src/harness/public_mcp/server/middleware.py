@@ -21,6 +21,7 @@ from common.mcp.meta_keys import (
     SEARCH_ANSWER_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_SKILL_DESCRIPTIONS_META_KEY,
+    SEARCH_YEARS_ASKED_META_KEY,
 )
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
@@ -99,7 +100,8 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     `_meta` under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call
     data-mcp in process, and the digest is rendered again from it. Read through the `/v2`
     answer route, `search` puts the answer there under `SEARCH_ANSWER_META_KEY` in its
-    place, with its guides' descriptions under `SEARCH_SKILL_DESCRIPTIONS_META_KEY`, and
+    place, with its guides' descriptions under `SEARCH_SKILL_DESCRIPTIONS_META_KEY` and,
+    per part, whether the request gave a `time` under `SEARCH_YEARS_ASKED_META_KEY`, and
     the digest is rendered again from those. `get_data`
     names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
     pair from is written here, last in the digest, before the `Next:` line
@@ -137,8 +139,11 @@ def _public_search_digest(meta: Mapping[str, Any]) -> str | None:
     if not isinstance(answer, Mapping):
         return None
     descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
+    asked = meta.get(SEARCH_YEARS_ASKED_META_KEY)
     entries = collect_v2(
-        answer, skill_descriptions=descriptions if isinstance(descriptions, Mapping) else None
+        answer,
+        skill_descriptions=descriptions if isinstance(descriptions, Mapping) else None,
+        years_asked=[a is True for a in asked] if isinstance(asked, list) else None,
     )
     return render(entries, sources_pointer=PUBLIC_SOURCES_POINTER)
 

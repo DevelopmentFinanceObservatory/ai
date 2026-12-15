@@ -22,6 +22,7 @@ from common.mcp.meta_keys import (
     SEARCH_CONTEXT_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_SKILL_DESCRIPTIONS_META_KEY,
+    SEARCH_YEARS_ASKED_META_KEY,
 )
 from data_mcp.search import answer_route
 from data_mcp.search.answer_route import (
@@ -35,7 +36,7 @@ from data_mcp.search.answer_route import (
 )
 from data_mcp.search.digest import render
 from data_mcp.search.digest_v2 import collect_v2
-from data_mcp.search.tool import SearchEntity, SearchPart, SearchSource
+from data_mcp.search.tool import SearchEntity, SearchPart, SearchSource, search_description
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
@@ -249,19 +250,70 @@ def test_a_field_with_no_member_refuses(monkeypatch: pytest.MonkeyPatch) -> None
     assert refused.value.pointer == "/parts/0/time"
 
 
-async def test_a_role_word_with_no_v2_role_refuses_before_any_call() -> None:
-    seen, handler = _answering({"parts": []})
+_DEFINITE = {
+    "status": "definite",
+    "parts": [
+        {
+            "status": "definite",
+            "question": "aid",
+            "dataset": {"id": "spec_" + "1" * 32},
+            "sentence": "Aid to Kenya.",
+            "coverage": {"kind": "exact", "from": 2000, "to": 2023},
+        }
+    ],
+}
+
+
+async def test_a_role_word_with_no_v2_role_goes_without_a_role_and_warns_as_v1_does() -> None:
+    seen, handler = _answering(_DEFINITE)
 
     result = await _call(
-        handler,
-        [{"variable": "aid"}, {"variable": "aid", "entities": [{"text": "Kenya", "role": "via"}]}],
+        handler, [{"variable": "aid", "entities": [{"text": "Kenya", "role": "via"}]}]
     )
 
-    assert seen == []
-    assert result.is_error is True
+    body = json.loads(next(r for r in seen if r.url.path == "/v2/search/resolve").content)
+    assert body == {"parts": [{"text": "aid", "entities": [{"text": "Kenya"}]}]}
+    assert result.is_error is False
+    assert "'via'" in text_of(result)
     assert result.structured_content is not None
-    assert result.structured_content["code"] == "request_invalid"
-    assert "/parts/1/entities/0/role" in json.dumps(result.structured_content)
+    (warning,) = result.structured_content["parts"][0]["warnings"]
+    assert warning["code"] == "role_text_not_recognised"
+    assert result.meta is not None
+    answered = result.meta[SEARCH_ANSWER_META_KEY]["parts"][0]["warnings"]
+    assert [w["code"] for w in answered] == ["role_text_not_recognised"]
+
+
+@pytest.mark.parametrize(("time", "names_years"), [(None, True), ("2000 to 2023", False)])
+async def test_the_digest_names_the_served_years_when_the_call_sent_no_time(
+    time: str | None, names_years: bool
+) -> None:
+    _, handler = _answering(_DEFINITE)
+    part: dict[str, Any] = {"variable": "aid"}
+    if time is not None:
+        part["time"] = time
+
+    result = await _call(handler, [part])
+
+    assert ("data for 2000 to 2023" in text_of(result)) is names_years
+    assert result.meta is not None
+    assert result.meta[SEARCH_YEARS_ASKED_META_KEY] == [time is not None]
+
+
+def test_the_listed_description_words_the_v2_answer_with_the_setting_on() -> None:
+    on = search_description()
+
+    assert on is not None
+    assert "candidates part" in on
+    assert "data for 2000 to 2023" in on
+    assert "ask the user which one is meant" in on
+
+
+def test_the_listed_description_is_the_docstring_with_the_setting_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "false")
+
+    assert search_description() is None
 
 
 async def test_a_conversation_context_is_dropped_with_a_warning(
@@ -360,3 +412,25 @@ async def test_with_the_setting_off_the_tool_asks_the_v1_door(
     assert result.meta is not None
     assert SEARCH_ENVELOPE_META_KEY in result.meta
     assert SEARCH_ANSWER_META_KEY not in result.meta
+
+
+def test_a_refused_part_structures_no_departures_and_only_its_refusal_warnings() -> None:
+    answer = {
+        "status": "unsupported",
+        "parts": [
+            {
+                "status": "unsupported",
+                "question": "aid",
+                "departures": [{"code": "year_unavailable", "detail": "no 2030"}],
+                "warnings": [
+                    {"code": "role_text_not_recognised", "detail": "role unknown"},
+                    {"code": "empty_result", "detail": "a near reading"},
+                ],
+            }
+        ],
+    }
+
+    (part,) = answer_route.structured_answer(answer)["parts"]
+
+    assert "departures" not in part
+    assert [w["code"] for w in part["warnings"]] == ["role_text_not_recognised"]

@@ -47,6 +47,12 @@ SEARCH_ANSWER_META_KEY = "org.one.dfo/search_answer"
 # again from the two.
 SEARCH_SKILL_DESCRIPTIONS_META_KEY = "org.one.dfo/search_skill_descriptions"
 
+# Per part of `search`'s `/v2` request, whether it gave a `time`, beside
+# `SEARCH_ANSWER_META_KEY`: the digest names the served years of a part that asked none
+# (`data_mcp.search.answer_route.years_asked`). The public parent renders the digest
+# again with it.
+SEARCH_YEARS_ASKED_META_KEY = "org.one.dfo/search_years_asked"
+
 # The conversation a caller searches in (`data_mcp.search.tool.SearchContext`), sent on
 # the request.
 SEARCH_CONTEXT_META_KEY = "org.one.dfo/search_context"
@@ -134,6 +140,7 @@ DECLARED: Mapping[str, Audience] = MappingProxyType(
         SEARCH_ENVELOPE_META_KEY: Audience.HARNESS,
         SEARCH_ANSWER_META_KEY: Audience.HARNESS,
         SEARCH_SKILL_DESCRIPTIONS_META_KEY: Audience.HARNESS,
+        SEARCH_YEARS_ASKED_META_KEY: Audience.HARNESS,
         SEARCH_CONTEXT_META_KEY: Audience.REQUEST,
         MINT_ADMISSION_META_KEY: Audience.REQUEST,
         RESOLVED_PAYLOAD_META_KEY: Audience.HARNESS,

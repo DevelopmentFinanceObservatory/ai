@@ -25,6 +25,7 @@ from data_mcp.export.tool import export_data
 from data_mcp.search.answer_route import answer_result
 from data_mcp.search.digest import SOURCES_POINTER, render
 from data_mcp.search.digest_v2 import collect_v2
+from data_mcp.search.tool import SearchPart
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
@@ -102,6 +103,28 @@ async def test_a_v2_search_digest_points_at_describe_on_mcp() -> None:
     assert PUBLIC_SOURCES_POINTER in block.text
     assert "- oda-concepts: Core ODA concepts." in block.text
     assert shaped.meta is None or SEARCH_ANSWER_META_KEY not in shaped.meta
+
+
+async def test_a_v2_search_digest_names_the_served_years_of_a_part_that_sent_no_time() -> None:
+    answer = {
+        "status": "definite",
+        "parts": [
+            {
+                "status": "definite",
+                "question": "aid",
+                "dataset": {"id": "spec_" + "1" * 32},
+                "sentence": "Aid.",
+                "coverage": {"kind": "exact", "from": 2000, "to": 2023},
+            }
+        ],
+    }
+    child = answer_result(answer, descriptions={}, parts=[SearchPart(variable="aid")])
+
+    shaped = shape_result(child, tool=await data_mcp.get_tool("search"))
+
+    (block,) = shaped.content
+    assert isinstance(block, TextContent)
+    assert "data for 2000 to 2023" in block.text
 
 
 _SITE = "https://developmentfinance.org"

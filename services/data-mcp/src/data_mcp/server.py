@@ -137,9 +137,12 @@ mcp.add_middleware(ResultBoundMiddleware())
 healthz = add_healthz(mcp)
 
 
-def _add_declared(fn: Callable[..., object], *, title: str) -> None:
-    """Register `fn` as a tool whose listed schema is `declared_tool`'s."""
-    tool = Tool.from_function(fn, version="1", title=title, annotations=READ_ONLY_CATALOGUE)
+def _add_declared(fn: Callable[..., object], *, title: str, description: str | None = None) -> None:
+    """Register `fn` as a tool whose listed schema is `declared_tool`'s, described by its
+    docstring unless `description` is given."""
+    tool = Tool.from_function(
+        fn, version="1", title=title, description=description, annotations=READ_ONLY_CATALOGUE
+    )
     mcp.add_tool(declared_tool(tool))
 
 
@@ -150,7 +153,9 @@ def _add_declared(fn: Callable[..., object], *, title: str) -> None:
 # structured result is the full `Manifest`, and deriving and validating that
 # schema on every call is a risk left untaken here. `resolve_definition` is the
 # harness's: the combined server outside clients reach leaves it out (`harness.public_mcp.combined`).
-_add_declared(search_tool.search, title="Search DFO data")
+_add_declared(
+    search_tool.search, title="Search DFO data", description=search_tool.search_description()
+)
 _add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")
 _add_declared(get_skill, title="Load a skill")

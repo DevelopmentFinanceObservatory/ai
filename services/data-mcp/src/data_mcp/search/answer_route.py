@@ -4,8 +4,9 @@ With `Settings.search_reads_v2_answer` on, `data_mcp.search.tool.search` sends i
 here in place of the `/api/search/resolve` parsed door. `to_answer_request` writes the
 route's `parts` body, one v2 part per `SearchPart`, member by member (`PART_MEMBERS`,
 `ENTITY_MEMBERS`, `SOURCE_MEMBERS`). An entity's role word becomes the route's role
-(`ROLE_WORDS`); a word outside that table has no v2 role, so the call refuses
-`request_invalid` at that row's `role` before anything is sent. The conversation context
+(`ROLE_WORDS`); a word outside that table has no v2 role, so its row goes without one,
+as the v1 door reads it, and the digest carries v1's `role_text_not_recognised` warning on
+that part (`unrecognised_role_warnings`). The conversation context
 (`SearchContext`) has no v2 member: a call that carries one logs the drop and marks its
 span, and asks with the parts alone.
 
@@ -20,11 +21,10 @@ not depend on the answer. dfo-apis writes a definition row for every dataset id 
 answer names, so nothing is registered in data-mcp's definition store, and `get_data`
 reads those ids through the `/v2` version routes (`Settings.get_data_reads_v2_versions`).
 
-One digest line reads differently from the v1 path. The coverage line prints the served
-years ("data for 2000 to 2023") only where the answer states a `year_unavailable`
-departure about the years, which dfo-apis states only for a bound the ask names. An ask
-that names no years, or an open range, therefore prints no years, where the v1 digest
-printed them beside an open or `latest` ask.
+The coverage line prints the served years ("data for 2000 to 2023") for a part whose
+request gave no `time` (`years_asked`), as the v1 digest does, and for a part whose answer
+states a `year_unavailable` departure about the years. A `time` that is an open range or
+`latest` counts as asked, so its part prints no years where the v1 digest printed them.
 """
 
 from __future__ import annotations
@@ -34,8 +34,13 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_SKILL_DESCRIPTIONS_META_KEY
+from common.mcp.meta_keys import (
+    SEARCH_ANSWER_META_KEY,
+    SEARCH_SKILL_DESCRIPTIONS_META_KEY,
+    SEARCH_YEARS_ASKED_META_KEY,
+)
 from common.mcp.refusal import unparsed_detail
+from common.mcp.warning_audience import for_model
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
@@ -43,7 +48,7 @@ from opentelemetry import trace
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.search.answer import CANDIDATE_CAP, NEAREST_REAL_CAP
 from data_mcp.search.digest import render
-from data_mcp.search.digest_v2 import collect_v2
+from data_mcp.search.digest_v2 import collect_v2, part_refused
 from data_mcp.skills.client import SkillReadRefused, fetch_skill_list
 from data_mcp.upstream.errors import UpstreamError, UpstreamTransportError
 from data_mcp.upstream.holder import get_client
@@ -54,6 +59,8 @@ if TYPE_CHECKING:
     from data_mcp.search.tool import SearchEntity, SearchPart, SearchSource
 
 logger = logging.getLogger(__name__)
+
+ROLE_TEXT_NOT_RECOGNISED = "role_text_not_recognised"
 
 ANSWER_ROUTE = "/v2/search/resolve"
 
@@ -143,8 +150,7 @@ def to_answer_request(parts: Sequence[SearchPart]) -> dict[str, Any]:
     """The route's `parts` body for `parts`, member by member (`PART_MEMBERS`).
 
     Raises:
-        UnstatableArgumentError: a field holds a value no v2 member states, such as a role word
-            outside `ROLE_WORDS`.
+        UnstatableArgumentError: a field holds a value no v2 member states.
     """
     return {"parts": [_part(part, index) for index, part in enumerate(parts)]}
 
@@ -177,14 +183,8 @@ def _part(part: SearchPart, index: int) -> dict[str, Any]:
 
 def _entity(entity: SearchEntity, pointer: str) -> dict[str, Any]:
     row: dict[str, Any] = {"text": entity.text}
-    if entity.role is not None:
-        role = ROLE_WORDS.get(entity.role.casefold())
-        if role is None:
-            raise UnstatableArgumentError(
-                f"the role {entity.role!r} is not one of the role words search reads: "
-                + ", ".join(sorted(ROLE_WORDS)),
-                pointer=f"{pointer}/role",
-            )
+    role = None if entity.role is None else ROLE_WORDS.get(entity.role.casefold())
+    if role is not None:
         row["role"] = role
     if entity.members:
         row["members"] = True
@@ -194,6 +194,33 @@ def _entity(entity: SearchEntity, pointer: str) -> dict[str, Any]:
         row["node"] = entity.dcid
     _check_every_field_stated(entity, ENTITY_MEMBERS, pointer=pointer)
     return row
+
+
+def unrecognised_role_warnings(parts: Sequence[SearchPart]) -> list[list[dict[str, Any]]]:
+    """Per part, the v1 door's `role_text_not_recognised` warning for each entity whose role
+    word is outside `ROLE_WORDS`. The entity goes to the route without a role."""
+    return [
+        [
+            {
+                "code": ROLE_TEXT_NOT_RECOGNISED,
+                "severity": "warn",
+                "detail": (
+                    f"role {entity.role!r} did not match any recognised role word "
+                    "('from'/'to', or a synonym -- donor/creditor/lender/exporter for "
+                    "'from', recipient/debtor/borrower/importer for 'to'); entity "
+                    "treated as undirected."
+                ),
+            }
+            for entity in part.entities or ()
+            if entity.role is not None and entity.role.casefold() not in ROLE_WORDS
+        ]
+        for part in parts
+    ]
+
+
+def years_asked(parts: Sequence[SearchPart]) -> list[bool]:
+    """Per part, whether the request gave a `time`."""
+    return [part.time is not None for part in parts]
 
 
 def _source(source: SearchSource, pointer: str) -> dict[str, Any]:
@@ -339,12 +366,24 @@ async def skill_descriptions(answer: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
-def answer_result(answer: Mapping[str, Any], *, descriptions: Mapping[str, str]) -> ToolResult:
+def answer_result(
+    answer: Mapping[str, Any],
+    *,
+    descriptions: Mapping[str, str],
+    parts: Sequence[SearchPart] = (),
+) -> ToolResult:
     """The tool's result for `answer`: the digest in `content`, the small answer in
     `structuredContent` (`structured_answer`), and the answer in `_meta`, beside the
-    description of each guide it names that has one."""
-    content = render(collect_v2(answer, skill_descriptions=descriptions))
+    description of each guide it names that has one. `parts` is the request: a part's
+    unrecognised role words add their warning to the answer's part
+    (`unrecognised_role_warnings`), and the parts that gave no `time` are marked in
+    `_meta` for the digest (`years_asked`)."""
+    answer = _with_role_warnings(answer, unrecognised_role_warnings(parts))
+    asked = years_asked(parts)
+    content = render(collect_v2(answer, skill_descriptions=descriptions, years_asked=asked))
     meta: dict[str, Any] = {SEARCH_ANSWER_META_KEY: dict(answer)}
+    if parts:
+        meta[SEARCH_YEARS_ASKED_META_KEY] = asked
     guides = {str(guide) for guide in answer.get("guides") or []}
     if named := {key: text for key, text in descriptions.items() if key in guides}:
         meta[SEARCH_SKILL_DESCRIPTIONS_META_KEY] = named
@@ -354,6 +393,23 @@ def answer_result(answer: Mapping[str, Any], *, descriptions: Mapping[str, str])
         meta=meta,
         is_error=False,
     )
+
+
+def _with_role_warnings(
+    answer: Mapping[str, Any], warnings: Sequence[Sequence[dict[str, Any]]]
+) -> Mapping[str, Any]:
+    """`answer` with each request part's warnings added to the answer part at the same
+    position; `answer` itself when there are none or the answer has fewer parts."""
+    answered = list(answer.get("parts") or [])
+    if not any(warnings) or len(answered) < len(warnings):
+        return answer
+    for index, extra in enumerate(warnings):
+        if extra:
+            answered[index] = {
+                **answered[index],
+                "warnings": [*(answered[index].get("warnings") or []), *extra],
+            }
+    return {**answer, "parts": answered}
 
 
 def structured_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
@@ -382,11 +438,12 @@ def _structured_part(part: Mapping[str, Any]) -> dict[str, Any]:
             for offered in _offered(part)
         ],
     }
-    if departures := part.get("departures"):
+    refused = part_refused(part)
+    if (departures := part.get("departures")) and not refused:
         entry["departures"] = [
             {"code": d.get("code"), "text": d.get("detail")} for d in departures if d.get("code")
         ]
-    if warnings := part.get("warnings"):
+    if warnings := for_model(part.get("warnings") or [], refused=refused):
         entry["warnings"] = [_structured_warning(w) for w in warnings]
     return entry
 
