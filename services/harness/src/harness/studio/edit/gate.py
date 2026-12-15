@@ -15,6 +15,8 @@ from harness.cards.units.price_decisions import decided, decision_keys, merged_d
 from harness.cards.units.series import default_entry, facet_ref
 from harness.cards.units.switch import UnitRefused, resubmit_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.plan.search.dataset_definition import currency_items, read_currency_offer
+from harness.plan.search.envelope import CURRENCY_OPTIONS_KEY
 from harness.studio.edit.reads import DefaultedPart, Read, default_of, read_again
 from harness.studio.edit.titles import changed_meta, changed_title, shown_labels, unit_said
 from harness.studio.translate.fatal import failure_detail
@@ -22,6 +24,7 @@ from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.state import ConversationState
 from harness.turn.price_gate import PartRead, part_unit, serve_part
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_IMPORTED_KEY,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SPECS_KEY,
@@ -49,8 +52,9 @@ async def read_change(
 ) -> Read | UnitRefused:
     """What `move` fetches, each read through the price gate (`gated_fetch`):
     a unit change resubmits the card's spec in the new unit and keeps the
-    card's scope; a change of years or places reads the card's spec over its
-    new scope."""
+    card's scope, its block holding the currencies dfo-apis converts the new
+    dataset to (`read_currency_offer`), so the redrawn card offers them; a
+    change of years or places reads the card's spec over its new scope."""
     if isinstance(move, ChangeMove):
         return Read(
             spec_id=move.card.spec_id,
@@ -70,10 +74,13 @@ async def read_change(
     )
     if isinstance(resubmitted, UnitRefused):
         return resubmitted
+    spec = dict(resubmitted.spec)
+    if (currencies := await read_currency_offer(resubmitted.spec_id)) is not None:
+        spec[CURRENCY_OPTIONS_KEY] = currency_items(currencies)
     return Read(
         spec_id=resubmitted.spec_id,
         scope=move.card.scope,
-        specs={resubmitted.spec_id: dict(resubmitted.spec)},
+        specs={resubmitted.spec_id: spec},
         readings=read_again(move, resubmitted),
         phrase=f"in {words[:1].lower()}{words[1:]}",
     )
@@ -82,11 +89,13 @@ async def read_change(
 def _price_view(conversation: ConversationState) -> dict[str, Any]:
     """The session state the price gate reads for a card change in
     `conversation`: the earlier turns' decisions and links (the prior
-    ledger), and the open turn's."""
+    ledger), and the open turn's, with the links of the version 1 datasets it
+    imported (`harness.turn.slots.units.imported_links`)."""
     return {
         ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state() or {},
         ORCHESTRATOR_PRICE_DECISIONS_KEY: dict(conversation.turn.price_decisions),
         ORCHESTRATOR_UNIT_DEFAULTS_KEY: dict(conversation.turn.unit_defaults),
+        ORCHESTRATOR_IMPORTED_KEY: dict(conversation.turn.imported),
         ORCHESTRATOR_SPECS_KEY: {},
     }
 
@@ -122,7 +131,12 @@ async def gated_fetch(
     if isinstance(move, UnitMove):
         part = read.spec_id
         part_block = block_of(part)
-        keys = decision_keys([move.card.spec_id, part], block_of, conversation.unit_defaults())
+        keys = decision_keys(
+            [move.card.spec_id, part],
+            block_of,
+            conversation.unit_defaults(),
+            definition_of=conversation.held_definition,
+        )
         view[ORCHESTRATOR_PRICE_DECISIONS_KEY] = merged_decisions(
             view[ORCHESTRATOR_PRICE_DECISIONS_KEY],
             {key: decided(move.unit, source="user") for key in keys},

@@ -167,10 +167,40 @@ ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 ORCHESTRATOR_UNIT_DEFAULTS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_UNIT_DEFAULTS_KEY, load=view_of
 )
+# The definition dfo-apis stores for each `/v2` dataset a read this turn fetched
+# it for (`harness.plan.search.dataset_definition.read_dataset_definition`), by
+# its spec_id: a part's decisions on prices are keyed by what it measures
+# (`harness.turn.slots.units.definitions_on_record`), and the turn keeps each
+# with its identities (`harness.turn.conversation.store.writes.keep_turn_records`).
+ORCHESTRATOR_DEFINITIONS_KEY = "orchestrator:definitions"
+ORCHESTRATOR_DEFINITIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_DEFINITIONS_KEY, load=view_of
+)
+# The link of each version 1 dataset this turn asked dfo-apis to import to the
+# identity version 2 dataset it imports to, by its version 1 spec_id: `{"dataset_id",
+# "definition"}`, or `{"refused": code}` where dfo-apis refused the import
+# (`harness.turn.slots.units.record_imported_definitions`): a version 1 part's
+# decisions on prices are keyed by what its import measures. The turn keeps them with
+# its record (`TurnDraft.imported`), and a later turn reads them as the prior
+# ledger's `imported` (`harness.turn.slots.units.imported_links`).
+ORCHESTRATOR_IMPORTED_KEY = "orchestrator:imported"
+ORCHESTRATOR_IMPORTED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_IMPORTED_KEY, load=view_of
+)
+# The currencies dfo-apis converts each `/v2` dataset a search this turn settled on
+# to, by its dataset id (`harness.plan.search.dataset_definition.read_currency_offer`),
+# each a `CurrencyOption` as JSON, read beside the dataset's definition
+# (`ORCHESTRATOR_DEFINITIONS_KEY`).
+ORCHESTRATOR_CURRENCIES_KEY = "orchestrator:currencies"
+ORCHESTRATOR_CURRENCIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_CURRENCIES_KEY, load=view_of
+)
 # The search readings of the conversation's earlier turns, with the warnings
 # of the spec_ids they name, the spec_ids whose block an earlier turn
 # stored, the decisions on prices those turns kept (`price_decisions`) and
-# the series their fetches defaulted (`unit_defaults`), seeded by
+# the series their fetches defaulted (`unit_defaults`), the links of the
+# version 1 datasets they imported (`imported`, as `ORCHESTRATOR_IMPORTED_KEY`
+# holds a turn's own), seeded by
 # `harness.studio.answers.turn_opening` from `ConversationState.prior_ledger_state`; unset when no
 # earlier turn read any. The blocks
 # themselves resolve through `harness.plan.state.plan_slots.earlier_block`.

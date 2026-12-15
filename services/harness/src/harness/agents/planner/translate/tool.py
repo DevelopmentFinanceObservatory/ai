@@ -65,6 +65,7 @@ from harness.plan.model.plan import split_of
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import record_unsupported
+from harness.turn.slots.units import record_imported_definitions
 
 if TYPE_CHECKING:
     from harness.agents.planner.call import PlannerCall
@@ -148,6 +149,7 @@ def build_translate(
         """
         state = call.state
         with resolving_once(state, keep_retryable=True):
+            await record_imported_definitions(state)
             try:
                 await move_stored_copies(state, surface=surface)
             except StoredCopyUnaskedError as exc:

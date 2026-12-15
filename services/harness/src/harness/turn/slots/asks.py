@@ -9,13 +9,13 @@ from typing import Annotated, Any, Literal, NamedTuple
 from pydantic import BaseModel, BeforeValidator, Field
 
 from harness.cards.units.offer import unit_offer
+from harness.cards.units.price_decisions import part_key
 from harness.cards.units.prices import PricesForm
-from harness.pipeline.prices import measure_key
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.state.slot import SessionState
 from harness.settings import StudioHistory
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
-from harness.turn.slots.units import open_parts, prices_forms
+from harness.turn.slots.units import definitions_on_record, open_parts, prices_forms
 from harness.wire.units import UnitOffer
 
 
@@ -185,14 +185,19 @@ def unit_asks(questions: Sequence[AskQuestion], state: SessionState) -> list[Uni
 
     A unit question is one whose `unit_of` part is asked in the "unit" form
     (`prices_forms`). It covers that part and every other part asked in that
-    form measuring the same thing (equal `harness.pipeline.prices.measure_key`),
+    form measuring the same thing (equal `harness.cards.units.price_decisions.part_key`),
     and offers what all of them convert into
     (`harness.cards.units.offer.unit_offer`), starting on the prices the
     question prefers (`AskQuestion.prices`).
     """
     forms = prices_forms(state)
     specs = ORCHESTRATOR_SPECS_SLOT.read(state)
-    measures = {part: measure_key(specs[part]) for part in forms if part in specs}
+    definitions = definitions_on_record(state)
+    measures = {
+        part: part_key(part, block=specs[part], definition_of=definitions)
+        for part in forms
+        if part in specs
+    }
     asks: list[UnitAsk | None] = []
     for question in questions:
         part = question.unit_of

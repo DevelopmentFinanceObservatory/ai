@@ -102,9 +102,36 @@ def _block_unit_ref(block: Mapping[str, Any]) -> str:
     return str(unit.get("ref") or facet.get("ref") or "CurrencyUSD")
 
 
+# The units each France to Kenya dataset converts into, as `BOTH_BASES` states them:
+# US dollars at current prices and at constant prices over base years 2000 to 2023.
+_LISTED_UNITS: tuple[dict[str, Any], ...] = (
+    {"currency": "USD", "prices": "current"},
+    {"currency": "USD", "prices": "constant", "base_year": 2000},
+    {"currency": "USD", "prices": "constant", "base_year": 2023},
+)
+
+
+def _unit_option(dataset_id: str, unit: Mapping[str, Any], *, active: bool) -> dict[str, Any]:
+    """The option on a `/v2` part's unit axis for `unit`, as dfo-apis' answer projection
+    lists one: its unit on `params.unit` with the noun, and, where not active, the ready
+    route 5 edit storing `dataset_id` in it."""
+    prices = "Constant " + str(unit["base_year"]) if unit["prices"] == "constant" else "Current"
+    option: dict[str, Any] = {
+        "relation": "scope",
+        "axis": "unit",
+        "label": f"{prices} US dollars",
+        "active": active,
+        "available": True,
+        "params": {"unit": {**unit, "noun": "US dollars"}},
+    }
+    if not active:
+        option["edit"] = {"base": dataset_id, "set": {"unit": dict(unit)}}
+    return option
+
+
 def _unit_part(dataset_id: str, *, years: tuple[int, int], unit_ref: str) -> dict[str, Any]:
     """The route 4 part describing `dataset_id` as aid from France to Kenya over `years`,
-    in the unit `unit_ref` names."""
+    in the unit `unit_ref` names, listing each of `_LISTED_UNITS` on its unit axis."""
     part = described_part(dataset_id, AID, rows=years[1] - years[0] + 1, years=years)
     part["names"] = [
         {"kind": "provider", "label": "France", "node": "country/FRA", "about": "origin:"},
@@ -113,6 +140,9 @@ def _unit_part(dataset_id: str, *, years: tuple[int, int], unit_ref: str) -> dic
     ]
     for name in part["names"][:2]:
         name["role"] = "asked"
+    part["alternatives"] = [
+        _unit_option(dataset_id, unit, active=_unit_ref(unit) == unit_ref) for unit in _LISTED_UNITS
+    ]
     return part
 
 

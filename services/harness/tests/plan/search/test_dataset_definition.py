@@ -12,7 +12,11 @@ import httpx2
 import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
-from harness.plan.search.dataset_definition import read_dataset_definition
+from harness.plan.search.dataset_definition import (
+    PartRecords,
+    read_dataset_definition,
+    read_part_records,
+)
 from jsonschema import Draft202012Validator
 
 _CONTRACT = json.loads(
@@ -114,3 +118,17 @@ async def test_a_process_with_no_apis_client_reads_none() -> None:
     await reset_record_lookup()
 
     assert await read_dataset_definition(_V2_ID) is None
+
+
+async def test_a_held_definition_is_not_read_again_and_its_currencies_are(
+    served: Callable[..., list[httpx2.Request]],
+) -> None:
+    """`read_part_records` reads route 6 only for a dataset `held` holds no definition
+    of, and route 7 for each with no currencies held."""
+    requests = served(lambda _: httpx2.Response(200, json={"items": []}))
+    part = {"status": "definite", "dataset": {"id": _V2_ID}}
+
+    records = await read_part_records([part], held=PartRecords(definitions={_V2_ID: _DEFINITION}))
+
+    assert records == PartRecords(definitions={_V2_ID: _DEFINITION}, currencies={_V2_ID: ()})
+    assert [(r.method, r.url.path) for r in requests] == [("GET", f"/v2/datasets/{_V2_ID}/options")]

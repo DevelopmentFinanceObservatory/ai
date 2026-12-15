@@ -2683,6 +2683,10 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     state.turn.unit_defaults = {
         "spec_b": [{"part": "spec_a", "unit": None, "sibling": None, "facets": None}]
     }
+    state.turn.imported = {
+        "spec_a": {"dataset_id": "spec_c", "definition": {"identity_version": 2}},
+        "spec_b": {"refused": "no_family"},
+    }
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
     state.plan_version_ids = {1: "plan_a", 2: "plan_b"}
     state.latest_plan_version = 2
@@ -2744,6 +2748,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.turn.skills == {"dac-oda": "How DAC counts ODA."}
     assert loaded.turn.price_decisions == state.turn.price_decisions
     assert loaded.turn.unit_defaults == state.turn.unit_defaults
+    assert loaded.turn.imported == state.turn.imported
     assert loaded.timed_out_calls == state.timed_out_calls
     assert loaded.plan_version_ids == {1: "plan_a", 2: "plan_b"}
     assert loaded.latest_plan_version == 2
@@ -5218,7 +5223,6 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
         builds.append("built")
         raise RuntimeError("bad plan record")
 
-    monkeypatch.setattr(studio_state, "turn_identities", fail)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
@@ -5227,6 +5231,9 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
     link = {"part": "spec_part", "unit": _CURRENT_USD, "sibling": None, "facets": None}
     state.turn.unit_defaults = {"spec_series": [link]}
     turn_1_trace_id = state.trace_id
+    # The record build fails from here; the user's pick above keys its parts through
+    # the same identity read (`ConversationState.held_definition`).
+    monkeypatch.setattr(studio_state, "turn_identities", fail)
 
     with caplog.at_level(logging.INFO):
         if closed_by == "close_turn":

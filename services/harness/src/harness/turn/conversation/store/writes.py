@@ -12,6 +12,7 @@ from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from harness.cards.frames.provenance import CardLineage
+from harness.cards.records.plan import RecordedIdentity
 from harness.cards.units.price_decisions import lasting, merged_decisions, merged_links
 from harness.db.best_effort import execute_in_savepoint
 from harness.db.jsonb import json_or_none, to_json_param
@@ -45,6 +46,8 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_APPLIED_SLOT,
     ORCHESTRATOR_CARRIES_SLOT,
     ORCHESTRATOR_CHAIN_RESET_SLOT,
+    ORCHESTRATOR_DEFINITIONS_SLOT,
+    ORCHESTRATOR_IMPORTED_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
@@ -401,8 +404,10 @@ async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
     """Keep the plan records, search readings, skill descriptions, spec blocks,
-    the turn's lasting decisions on prices and the series its fetches
-    defaulted, and applied chip `state`, a turn's state, holds, for
+    the turn's lasting decisions on prices, the series its fetches
+    defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
+    as `turn.identities`), the links of the version 1 datasets it imported
+    (`ORCHESTRATOR_IMPORTED_KEY`, as `turn.imported`), and applied chip `state`, a turn's state, holds, for
     `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
     projections (`TurnDraft.projection_asked`), the
@@ -440,6 +445,23 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     conversation.turn.unit_defaults = merged_links(
         conversation.turn.unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
     )
+    # The definitions this turn's fetches read are kept as identities the turn
+    # holds with no block (`harness.turn.conversation.digest.turn_identities`).
+    if definitions := ORCHESTRATOR_DEFINITIONS_SLOT.read(state):
+        conversation.turn.identities = {
+            **conversation.turn.identities,
+            **{
+                spec_id: RecordedIdentity(identity=dict(definition)).model_dump(mode="json")
+                for spec_id, definition in definitions.items()
+            },
+        }
+    # The links of the version 1 datasets the turn imported only grow: a link is the
+    # import's lasting answer.
+    if imported := ORCHESTRATOR_IMPORTED_SLOT.read(state):
+        conversation.turn.imported = {
+            **conversation.turn.imported,
+            **{spec_id: dict(link) for spec_id, link in imported.items()},
+        }
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn.applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))
     if reset := ORCHESTRATOR_CHAIN_RESET_SLOT.read(state):

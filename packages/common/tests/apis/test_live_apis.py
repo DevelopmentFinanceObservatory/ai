@@ -315,7 +315,7 @@ async def test_post_dataset_whole_answer_outside_the_contract_is_invalid(answer:
 @pytest.mark.parametrize(
     ("action", "retryable"), [("fix", False), ("retry", True)], ids=["fix", "retry"]
 )
-async def test_a_v2_problem_states_its_code_action_cause_and_alternatives(
+async def test_a_v2_problem_states_its_code_action_cause_pointer_and_alternatives(
     action: str, retryable: bool
 ) -> None:
     alternative = {
@@ -329,6 +329,7 @@ async def test_a_v2_problem_states_its_code_action_cause_and_alternatives(
         "status": 422,
         "detail": "no whole",
         "cause": "part_is_whole",
+        "pointer": "/whole",
         "alternatives": [alternative],
     }
     answer = httpx2.Response(422, json=body, headers={"content-type": "application/problem+json"})
@@ -339,7 +340,35 @@ async def test_a_v2_problem_states_its_code_action_cause_and_alternatives(
 
     error = raised.value
     assert (error.status, error.code, error.retryable) == (422, "whole_unavailable", retryable)
-    assert (error.cause, error.alternatives) == ("part_is_whole", (alternative,))
+    assert (error.cause, error.pointer, error.alternatives) == (
+        "part_is_whole",
+        "/whole",
+        (alternative,),
+    )
+
+
+async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page() -> None:
+    edit = {
+        "base": SPEC,
+        "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2015}},
+    }
+    first = {
+        "items": [{"id": "2015", "label": "2015", "active": False, "edit": edit}],
+        "next_page_token": "t",
+    }
+    calls = Calls(ok(first), ok({"items": [{"id": "2016", "label": "2016", "active": True}]}))
+
+    async with make_client(calls) as client:
+        items = await client.read_base_year_options(dataset_id=SPEC, currency="EUR")
+
+    assert [item["id"] for item in items] == ["2015", "2016"]
+    first_page, second_page = (request.url.params for request in calls.requests)
+    assert (first_page["role"], first_page["currency"], "page_token" in first_page) == (
+        "base_year",
+        "EUR",
+        False,
+    )
+    assert (second_page["currency"], second_page["page_token"]) == ("EUR", "t")
 
 
 async def test_describe_dataset_posts_the_base_and_returns_the_answer() -> None:

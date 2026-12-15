@@ -39,7 +39,8 @@ from harness.plan.search.answer import (
     whole,
     words_unread,
 )
-from harness.plan.search.envelope import warning_code
+from harness.plan.search.dataset_definition import PartRecords, read_part_records
+from harness.plan.search.envelope import CURRENCY_OPTIONS_KEY, warning_code
 from harness.plan.search.groups import mapping, sequence, text
 
 # How a caller reacts to a declined answer, by the refusal's `action`.
@@ -56,6 +57,7 @@ def answer_digest(
     skill_descriptions: Mapping[str, str],
     request_parts: Sequence[Mapping[str, Any]] | None = None,
     definitions: Mapping[str, Mapping[str, Any]] | None = None,
+    currencies: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """The digest a `harness.tools.search.Resolver` returns for a `/v2` answer.
 
@@ -68,7 +70,13 @@ def answer_digest(
     (`harness.plan.search.dataset_definition.read_dataset_definition`), by dataset id,
     where the caller read them: a definite part's `window` is then the window its
     definition asked for, completed from its coverage (`answer_window`), and the served
-    years alone otherwise.
+    years alone otherwise. The digest holds them under `definitions`, and `currencies`,
+    the currencies dfo-apis converts each dataset to as route 7 lists them
+    (`harness.plan.search.dataset_definition.read_currency_offer`, each item as JSON),
+    under `currencies`, so `harness.turn.slots.searches.store_search` holds both beside
+    the parts' blocks. A definite part's block keeps its dataset's currencies under
+    `CURRENCY_OPTIONS_KEY`, which the unit offers of its cards read
+    (`harness.cards.units.offer.unit_offer`).
 
     `request_parts` are the parts the search asked, in order, where the caller sent
     them. The answer states no `separate`: a part's summary is marked `separate` where
@@ -96,7 +104,7 @@ def answer_digest(
             f"search asked {len(request_parts)} parts and answered {len(parts)}; "
             "a part's request cannot be told"
         )
-    summaries = [_part_summary(answer, part, definitions or {}) for part in parts]
+    summaries = [_part_summary(answer, part, definitions or {}, currencies or {}) for part in parts]
     for summary, asked in zip(summaries, request_parts or (), strict=False):
         if asked.get("separate") is True:
             summary["separate"] = True
@@ -116,7 +124,38 @@ def answer_digest(
         {"id": guide, "description": " ".join(skill_descriptions.get(guide, "").split())}
         for guide in (str(g) for g in answer.get("guides") or ())
     ]
+    if definitions:
+        digest["definitions"] = {key: dict(value) for key, value in definitions.items()}
+    if currencies:
+        digest["currencies"] = {
+            key: [dict(item) for item in value] for key, value in currencies.items()
+        }
     return digest
+
+
+async def recorded_answer_digest(
+    answer: Mapping[str, Any],
+    *,
+    skill_descriptions: Mapping[str, str],
+    request_parts: Sequence[Mapping[str, Any]] | None = None,
+    held: PartRecords | None = None,
+) -> dict[str, Any]:
+    """`answer_digest` of `answer` with the definition and currencies dfo-apis stores for
+    each definite part's dataset, read once (`read_part_records`, two calls a dataset),
+    none of those `held` holds read again.
+
+    Raises:
+        ValueError: As `answer_digest` does.
+    """
+    parts = answer.get("parts")
+    records = await read_part_records(parts if isinstance(parts, list) else [], held=held)
+    return answer_digest(
+        answer,
+        skill_descriptions=skill_descriptions,
+        request_parts=request_parts,
+        definitions=records.definitions,
+        currencies=records.currencies_json(),
+    )
 
 
 def answer_window(
@@ -182,8 +221,12 @@ def _part_summary(
     answer: Mapping[str, Any],
     part: Mapping[str, Any],
     definitions: Mapping[str, Mapping[str, Any]],
+    currencies: Mapping[str, Sequence[Mapping[str, Any]]],
 ) -> dict[str, Any]:
     """One `/v2` part, as `graph_envelope`'s `part_digests` names an envelope's part.
+
+    A definite part's `spec_block` keeps the currencies `currencies` holds for its
+    dataset under `CURRENCY_OPTIONS_KEY`.
 
     A `no_data` part keeps its status when it refused an ask it could not read
     (`harness.plan.search.answer.words_unread`, its `category` `unresolved`) or offers
@@ -212,7 +255,10 @@ def _part_summary(
         definition = definitions.get(str(dataset_id(part)))
         if (window := answer_window(part, definition)) is not None:
             summary["window"] = window
-        summary["spec_block"] = spec_block_view(part, part=part)
+        block = spec_block_view(part, part=part)
+        if (offer := currencies.get(str(dataset_id(part)))) is not None:
+            block[CURRENCY_OPTIONS_KEY] = [dict(item) for item in offer]
+        summary["spec_block"] = block
     elif status == "candidates":
         summary = {
             "status": "candidates",

@@ -909,6 +909,8 @@ class ConversationState:
         record["price_decisions"] = lasting(self.turn.price_decisions)
         if self.turn.unit_defaults:
             record["unit_defaults"] = dict(self.turn.unit_defaults)
+        if self.turn.imported:
+            record["imported"] = dict(self.turn.imported)
         if new_question:
             record["ended_by"] = NEW_QUESTION
             record["new_question"] = new_question
@@ -1122,7 +1124,8 @@ class ConversationState:
         reads one through `earlier_block`. `price_decisions` holds those
         turns' lasting decisions on prices and `unit_defaults` the links of
         each series a fetch or a card change served by default
-        (`earlier_decisions`), each left out when empty.
+        (`earlier_decisions`), and `imported` the link of each version 1 dataset
+        those turns imported (`earlier_imports`), each left out when empty.
         `prices_before_decisions` is `True` in a conversation holding a turn
         recorded before then (`prices_before_decisions`), left out otherwise.
         `skills`, present when any is stored, holds the description of each
@@ -1131,7 +1134,8 @@ class ConversationState:
         readings, blocks, warnings = self._earlier_ledger()
         decisions, defaults = self.earlier_decisions()
         before = self.prices_before_decisions()
-        if not readings and not decisions and not defaults and not before:
+        imported = self.earlier_imports()
+        if not readings and not decisions and not defaults and not before and not imported:
             return None
         kept = newest_per_spec_id(readings)
         named = {skill for reading in kept for skill in reading.skills}
@@ -1144,6 +1148,7 @@ class ConversationState:
             "spec_ids": list(blocks),
             **({"price_decisions": decisions} if decisions else {}),
             **({"unit_defaults": defaults} if defaults else {}),
+            **({"imported": imported} if imported else {}),
             **({PRICES_BEFORE_DECISIONS: True} if before else {}),
         }
         if skills := {s: d for s, d in described.items() if s in named}:
@@ -1168,6 +1173,18 @@ class ConversationState:
             defaults = merged_links(defaults, turn.get("unit_defaults") or {})
         return decisions, defaults
 
+    def earlier_imports(self) -> dict[str, dict[str, Any]]:
+        """The link of each version 1 dataset the earlier turns imported, by its
+        version 1 spec_id (`TurnDraft.imported`), the newest turn's deciding."""
+        imported: dict[str, dict[str, Any]] = {}
+        for turn in self.turns:
+            held = turn.get("imported")
+            if isinstance(held, Mapping):
+                imported.update(
+                    {str(k): dict(v) for k, v in held.items() if isinstance(v, Mapping)}
+                )
+        return imported
+
     def prices_before_decisions(self) -> bool:
         """Whether the conversation holds a turn record with no
         `price_decisions`: what such a turn served its parts in is not
@@ -1188,6 +1205,24 @@ class ConversationState:
                 return block
         return None
 
+    def held_definition(self, spec_id: str) -> dict[str, Any] | None:
+        """The identity version 2 definition on record for the dataset `spec_id`, which
+        a part's decisions on prices are keyed by
+        (`harness.cards.units.price_decisions.part_key`), as
+        `harness.turn.slots.units.definitions_on_record` looks one up in a turn: the one
+        dfo-apis imported a version 1 dataset to (`earlier_imports`, `turn.imported`),
+        else a version 2 identity a search or plan of the conversation recorded for it
+        (`recorded_identity`). `None` when none did, a version 1 dataset dfo-apis
+        refused to import or was not asked to import among them."""
+        link = {**self.earlier_imports(), **self.turn.imported}.get(spec_id)
+        if link is not None:
+            definition = link.get("definition")
+            return dict(definition) if isinstance(definition, Mapping) else None
+        recorded = self.recorded_identity(spec_id)
+        if recorded is None or recorded.identity.get("identity_version") != 2:
+            return None
+        return dict(recorded.identity)
+
     def unit_defaults(self) -> dict[str, list[dict[str, Any]]]:
         """The links of each series a `fetch` or a card change served by
         default, over the conversation: the earlier turns' and the open turn's
@@ -1200,12 +1235,16 @@ class ConversationState:
         as `harness.turn.slots.units.spec_price_decision` reads a turn's, by
         the one read rule (`harness.cards.units.price_decisions.read_decision`)."""
         earlier = self.earlier_decisions()[0]
-        for key in decision_keys([spec_id], self._held_block, self.unit_defaults()):
+        for key in decision_keys(
+            [spec_id], self._held_block, self.unit_defaults(), definition_of=self.held_definition
+        ):
             held = read_decision(
                 self.turn.price_decisions,
                 earlier,
                 keys=[key, spec_id],
-                key_of=lambda raw: part_key(raw, block=self._held_block(raw)),
+                key_of=lambda raw: part_key(
+                    raw, block=self._held_block(raw), definition_of=self.held_definition
+                ),
             )
             if held is not None:
                 return held[0]
@@ -1216,7 +1255,9 @@ class ConversationState:
         for this turn (`turn.price_decisions`,
         `harness.cards.units.price_decisions.decision_keys`), as
         `harness.turn.slots.units.user_prices` writes a turn's own."""
-        keys = decision_keys(spec_ids, self._held_block, self.unit_defaults())
+        keys = decision_keys(
+            spec_ids, self._held_block, self.unit_defaults(), definition_of=self.held_definition
+        )
         self.turn.price_decisions = merged_decisions(
             self.turn.price_decisions, {key: decided(unit, source="user") for key in keys}
         )

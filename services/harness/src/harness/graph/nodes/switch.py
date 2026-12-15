@@ -138,7 +138,7 @@ from harness.cards.units.offer import (
 from harness.cards.units.switch import UnitRefused, UnitResubmitted
 from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes.orchestrate import reread_in_unit, turn_id
-from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.prices import (
     PRICES_SLOT_PREFIX,
@@ -171,7 +171,7 @@ from harness.plan.search.answer import (
     block_source,
     dataset_id,
 )
-from harness.plan.search.dataset_definition import read_dataset_definition
+from harness.plan.search.dataset_definition import CurrencyOption
 from harness.plan.search.dataset_edit import (
     APIS_UNAVAILABLE,
     UPSTREAM_UNAVAILABLE,
@@ -679,7 +679,7 @@ async def _edited(target: _EditTarget, *, axis: str, option_id: str, label: str)
     spec_id = dataset_id(part)
     if spec_id is None:
         raise _compile_failed("empty", label=label, code=SCOPE_CHOICE_NOT_APPLIED)
-    digest = answer_digest(answer, skill_descriptions={})
+    digest = await recorded_answer_digest(answer, skill_descriptions={})
     (summary,) = digest.get("part_digests") or [{}]
     summary["variable"] = target.reading.text
     summary["choice_base"] = _choice_base(target.reading)
@@ -733,7 +733,6 @@ async def _switched_by_edit(
         _edited(target, axis=axis, option_id=option_id, label=label) for target in targets
     )
     sources = PIN_SOURCES_SLOT.read(state)
-    definitions = await run_together(read_dataset_definition(item.spec_id) for item in switched)
     PIN_SOURCES_SLOT.write(
         state,
         {
@@ -741,10 +740,8 @@ async def _switched_by_edit(
             **{
                 item.spec_id: _pin_source(
                     sources.get(item.target.pin), item.digest, item.target.reading
-                ).model_copy(
-                    update={"answer": dict(item.answer["parts"][0]), "definition": definition}
-                )
-                for item, definition in zip(switched, definitions, strict=True)
+                ).model_copy(update={"answer": dict(item.answer["parts"][0])})
+                for item in switched
             },
         },
     )
@@ -990,7 +987,7 @@ async def _described_count(
         raise _compile_failed(
             "unanswered" if unanswered else "empty", label=label, code=exc.code
         ) from exc
-    digest = answer_digest(answer, skill_descriptions={})
+    digest = await recorded_answer_digest(answer, skill_descriptions={})
     if reading is not None:
         (summary,) = digest.get("part_digests") or [{}]
         summary["variable"] = reading.text
@@ -1100,7 +1097,7 @@ async def _switched_unit(
         if isinstance(read, UnitResubmitted)
     }
     moves = {pin: read.spec_id for pin, read in read_as.items() if pin in pins}
-    _hold_read_sources(ctx, read_as)
+    await _hold_read_sources(ctx, read_as)
     blocks = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)
     earlier = earlier_blocks()
     requirements: list[dict[str, Any]] = []
@@ -1217,7 +1214,9 @@ async def _reread_unread(
     return read
 
 
-def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmitted]) -> None:
+async def _hold_read_sources(
+    ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmitted]
+) -> None:
     """Hold each series Search read a unit row's pin as (`reads`, by the pin)
     as a pin source (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), the pin's source replaced
     by it (`_pin_source`), as a scope switch holds what it compiles.
@@ -1228,13 +1227,19 @@ def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmi
     state = cast(SessionState, ctx.state)
     sources = PIN_SOURCES_SLOT.read(state)
     readings = _readings(ctx)
-    held: dict[str, PinSource] = {}
-    for pin, result in reads.items():
-        reading = next((r for r in readings if r.spec_id == result.spec_id), None)
-        if reading is None:
-            continue
-        digest = answer_digest({"parts": [dict(result.part)]}, skill_descriptions={})
-        held[result.spec_id] = _pin_source(sources.get(pin), digest, reading)
+    read = {
+        pin: (result, reading)
+        for pin, result in reads.items()
+        if (reading := next((r for r in readings if r.spec_id == result.spec_id), None)) is not None
+    }
+    digests = await run_together(
+        recorded_answer_digest({"parts": [dict(result.part)]}, skill_descriptions={})
+        for result, _ in read.values()
+    )
+    held: dict[str, PinSource] = {
+        result.spec_id: _pin_source(sources.get(pin), digest, reading)
+        for (pin, (result, reading)), digest in zip(read.items(), digests, strict=True)
+    }
     if held:
         PIN_SOURCES_SLOT.write(state, {**sources, **held})
 
@@ -1430,13 +1435,28 @@ def _pin_source(
     the one route 5 stores for that dataset on the option the user picked, which
     posts no text for Search to drop, and the run retrieves the dataset the card
     shows (`harness.pipeline.translation.discovery.pins.narrowed_pin`). A reading of
-    it in a later turn carries no warnings either.
+    it in a later turn carries no warnings either. It holds the definition and the
+    currencies dfo-apis stores for the dataset where the digest read them
+    (`recorded_answer_digest`).
     """
     (part,) = digest["part_digests"]
     block = part["spec_block"]
+    dataset = dataset_id(answered_part(block) or {})
+    definition = (digest.get("definitions") or {}).get(dataset)
+    offer = (digest.get("currencies") or {}).get(dataset)
+    records: dict[str, Any] = {
+        "definition": dict(definition) if definition is not None else None,
+        "currencies": (
+            tuple(CurrencyOption.model_validate(item) for item in offer)
+            if offer is not None
+            else None
+        ),
+    }
     if replaced is None:
-        return PinSource(block=block, settled=True, asked_roles=reading.asked_roles)
-    return replaced.model_copy(update={"block": block, "earlier_turn": False, "warnings": ()})
+        return PinSource(block=block, settled=True, asked_roles=reading.asked_roles, **records)
+    return replaced.model_copy(
+        update={"block": block, "earlier_turn": False, "warnings": (), **records}
+    )
 
 
 async def apply_stored_choice(

@@ -16,8 +16,9 @@ class LiveApisError(Exception):
     `status` is the HTTP status and `code` the problem body's machine-readable
     code, `None` when the body is not a problem document. `constraint_id` names the
     cause of a 409. `detail` is apis' own text. A `/v2` problem's `cause` narrows its
-    code, and a 422 `/v2` problem's `alternatives` are the ready requests it offers in
-    place of the one refused, as it lists them.
+    code, its `pointer` names the request member it refuses, and a 422 `/v2` problem's
+    `alternatives` are the ready requests it offers in place of the one refused, as it
+    lists them.
     """
 
     def __init__(
@@ -29,6 +30,7 @@ class LiveApisError(Exception):
         constraint_id: str | None = None,
         detail: str | None = None,
         cause: str | None = None,
+        pointer: str | None = None,
         alternatives: tuple[dict[str, Any], ...] = (),
     ) -> None:
         self.status = status
@@ -37,6 +39,7 @@ class LiveApisError(Exception):
         self.constraint_id = constraint_id
         self.detail = detail
         self.cause = cause
+        self.pointer = pointer
         self.alternatives = alternatives
         super().__init__(f"dfo-apis call failed: status={status} code={code}")
 

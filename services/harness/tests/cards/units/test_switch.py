@@ -15,7 +15,14 @@ from harness.cards.units.series import Refused, Served, resolve_series, unit_edi
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.answer import spec_block_view
+from harness.plan.search.envelope import CURRENCY_OPTIONS_KEY
 from harness.wire.units import UnitChoice
+from testkit.harness.data_mcp_definitions import (
+    SearchStub,
+    StubDataset,
+    described_part,
+    serving_apis,
+)
 
 # A recorded route 4 answer (`answer-definite-fetch`): one definite CRS part.
 _ANSWER = json.loads(
@@ -247,6 +254,79 @@ def test_a_unit_alternative_naming_its_unit_by_ref_is_the_offered_edit() -> None
     )
 
     assert unit_edit(current, {"currency": "USD", "prices": "current"}) == edit
+
+
+# Route 7's `role=currency` item for euros of `_DATASET`, as its block holds it: each
+# price basis with the ready edit stating it, constant prices completing an unnamed base
+# year to 2021 and an edit route 5 builds, clearing a facet the unit set leaves stale.
+_HELD_EUROS_CONSTANT = {
+    "base": _DATASET,
+    "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2021}},
+    "clear": ["facets.measurement_method"],
+}
+_HELD_EUROS = {
+    "id": "EUR",
+    "label": "euros",
+    "current": {
+        "coverage": {"from": 2010, "to": 2022},
+        "edit": {"base": _DATASET, "set": {"unit": _EUROS}, "clear": ["facets.unit"]},
+    },
+    "constant": {
+        "coverage": {"from": 2010, "to": 2022},
+        "base_years": {"from": 2015, "to": 2023},
+        "base_year": 2021,
+        "edit": _HELD_EUROS_CONSTANT,
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("unit", "posted", "listed"),
+    [
+        (_EUROS, _HELD_EUROS["current"]["edit"], []),
+        ({"currency": "EUR", "prices": "constant", "base_year": 2021}, _HELD_EUROS_CONSTANT, []),
+        (
+            {"currency": "EUR", "prices": "constant", "base_year": 2016},
+            {
+                "base": _DATASET,
+                "set": {"unit": {"currency": "EUR", "prices": "constant", "base_year": 2016}},
+            },
+            [(_DATASET, "base_year")],
+        ),
+    ],
+    ids=["current", "default-base-year", "other-base-year"],
+)
+async def test_a_held_currency_posts_the_edit_route_7_states_for_the_unit(
+    unit: dict[str, Any], posted: dict[str, Any], listed: list[tuple[str, str]]
+) -> None:
+    """A pick in a currency the part's block holds posts route 7's ready edit verbatim:
+    the held one at current prices and at the base year an unnamed one completes to, and
+    at any other base year the one route 7 lists among that currency's base years, read
+    then, with the card's facets set beside it."""
+    search = _Search()
+    apis = SearchStub(
+        (
+            StubDataset(
+                part=described_part(_DATASET, "aid"), definition={}, currencies=(_HELD_EUROS,)
+            ),
+        )
+    )
+    block = {**_block(_offering(*_UNIT_ALTERNATIVES)), CURRENCY_OPTIONS_KEY: [_HELD_EUROS]}
+
+    async with serving_apis(apis):
+        result = await resubmit_unit(
+            search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+            reading=None,
+            block=block,
+            unit=unit,
+            label="aid",
+            facets={"provenance": "p"},
+        )
+
+    assert isinstance(result, UnitResubmitted)
+    expected = {**posted, "set": {**posted["set"], "facets": {"provenance": "p"}}}
+    assert [_route_5_body(body) for body in search.posted] == [expected]
+    assert apis.options == listed
 
 
 async def test_the_years_over_other_places_are_read_from_the_edit_setting_them() -> None:

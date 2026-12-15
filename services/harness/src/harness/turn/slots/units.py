@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal
@@ -28,12 +29,15 @@ from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import dataset_id, spec_block_view
-from harness.plan.state.plan_slots import earlier_block, earlier_blocks
+from harness.plan.search.dataset_definition import import_definition
+from harness.plan.state.plan_slots import earlier_block, earlier_blocks, recorded_identity
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.events import APPROVE_UNIT_OFFERS_SLOT
 from harness.turn.slots.keys import (
+    ORCHESTRATOR_DEFINITIONS_SLOT,
+    ORCHESTRATOR_IMPORTED_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
@@ -197,13 +201,14 @@ def read_price_decision(
     spec_id key resolved as `resolve_part` resolves it."""
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     on_record: dict[str, Mapping[str, Any]] | None = None
+    definitions = definitions_on_record(state)
 
     def key_of(spec_id: str) -> str:
         # The blocks on record are read once a call, on the first raw key.
         nonlocal on_record
         if on_record is None:
             on_record = _blocks_on_record(state)
-        return part_key(spec_id, block=_block_in(on_record, spec_id))
+        return part_key(spec_id, block=_block_in(on_record, spec_id), definition_of=definitions)
 
     return read_decision(
         ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state), earlier, keys=keys, key_of=key_of
@@ -231,9 +236,11 @@ def resolve_part(
 ) -> Part:
     """The part `spec_id` is read as, for its decision on prices: keyed
     (`harness.cards.units.price_decisions.part_key`) by `block` when given, else the
-    block on record for it (`pin_block`), else `source`."""
+    block on record for it (`pin_block`), else `source`, a block keeping a `/v2` part
+    read with its dataset's definition on record (`definitions_on_record`)."""
     held = block or pin_block(state, spec_id)
-    return Part(part_key(spec_id, block=held, source=source), spec_id, held)
+    key = part_key(spec_id, block=held, source=source, definition_of=definitions_on_record(state))
+    return Part(key, spec_id, held)
 
 
 def prices_before_decisions(state: SessionState) -> bool:
@@ -276,7 +283,12 @@ def price_keys(state: SessionState, spec_ids: Iterable[str]) -> list[str]:
     """The part identities `spec_ids` stand for, each resolved as every
     reader of a decision resolves it (`resolve_part`), and the parts the
     series among them were linked to (`harness.cards.units.price_decisions.decision_keys`)."""
-    return decision_keys(spec_ids, lambda spec_id: pin_block(state, spec_id), unit_defaults(state))
+    return decision_keys(
+        spec_ids,
+        lambda spec_id: pin_block(state, spec_id),
+        unit_defaults(state),
+        definition_of=definitions_on_record(state),
+    )
 
 
 def user_prices(
@@ -442,6 +454,116 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
         if spec_id not in blocks and (block := source.spec_block(spec_id, earlier)) is not None:
             blocks[spec_id] = block
     return blocks
+
+
+def imported_links(state: SessionState) -> dict[str, Mapping[str, Any]]:
+    """The link of each version 1 dataset the conversation asked dfo-apis to import
+    (`record_imported_definitions`), by its version 1 spec_id: the earlier turns'
+    (the prior ledger's `imported`), then this turn's (`ORCHESTRATOR_IMPORTED_KEY`),
+    each `{"dataset_id", "definition"}` or `{"refused": code}`
+    (`harness.plan.search.dataset_definition.import_definition`)."""
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("imported") or {}
+    return {
+        **{str(k): v for k, v in earlier.items() if isinstance(v, Mapping)},
+        **ORCHESTRATOR_IMPORTED_SLOT.read(state),
+    }
+
+
+def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, Any] | None]:
+    """A lookup of the identity version 2 definition on record for a dataset, which a
+    part's decisions on prices are keyed by (`part_key`): the one dfo-apis stores for
+    a `/v2` dataset that a fetch or search this turn read (`ORCHESTRATOR_DEFINITIONS_KEY`)
+    or a source the planner holds read (`PinSource.definition`, `held_sources`), the one
+    dfo-apis imports a version 1 dataset to (`imported_links`,
+    `record_imported_definitions`), else a version 2 definition a search or plan in the
+    conversation recorded for it (`recorded_identity`). The held sources are read once,
+    at the first lookup; the lookup answers `None` when nothing on record states the
+    dataset's version 2 definition, a version 1 dataset dfo-apis refused to import or
+    was not asked to import among them."""
+    held: dict[str, Mapping[str, Any]] | None = None
+    imported = imported_links(state)
+
+    def lookup(spec_id: str) -> Mapping[str, Any] | None:
+        nonlocal held
+        if held is None:
+            held = {
+                **{
+                    one: source.definition
+                    for one, source in held_sources(state).items()
+                    if source.definition is not None
+                },
+                **ORCHESTRATOR_DEFINITIONS_SLOT.read(state),
+            }
+        if (definition := held.get(spec_id)) is not None:
+            return definition
+        if (link := imported.get(spec_id)) is not None:
+            definition = link.get("definition")
+            return definition if isinstance(definition, Mapping) else None
+        recorded = recorded_identity(spec_id)
+        if recorded is not None and recorded.identity.get("identity_version") == 2:
+            return recorded.identity
+        return None
+
+    return lookup
+
+
+def _version_1_identity(state: SessionState, spec_id: str) -> Mapping[str, Any] | None:
+    """The version 1 identity on record for `spec_id`: the one its block on record states
+    (`pin_block`), else the one a search or plan in the conversation recorded for it
+    (`recorded_identity`); `None` for a `/v2` dataset or one with none on record."""
+    block = pin_block(state, spec_id)
+    if block is not None and answered_part(block) is not None:
+        return None
+    identity = ((block or {}).get("definition") or {}).get("identity")
+    if not isinstance(identity, Mapping):
+        recorded = recorded_identity(spec_id)
+        identity = recorded.identity if recorded is not None else None
+    if not isinstance(identity, Mapping) or identity.get("identity_version") == 2:
+        return None
+    return identity
+
+
+async def record_imported_definitions(
+    state: SessionState, spec_ids: Iterable[str] | None = None
+) -> int:
+    """Ask dfo-apis to import each version 1 dataset of `spec_ids` with no link on
+    record (`imported_links`), and hold the link each import answers under the
+    dataset's spec_id (`ORCHESTRATOR_IMPORTED_KEY`,
+    `harness.plan.search.dataset_definition.import_definition`), so its part keys stay
+    synchronous (`definitions_on_record`). The turn keeps the links with its record
+    (`harness.turn.conversation.store.writes.keep_turn_records`), so each dataset is
+    imported once a conversation. `None` (all) reads every dataset on record: the
+    blocks this turn's searches and the planner's held sources hold, and the ones the
+    earlier turns' ledger names.
+
+    A dataset with a link on record, a version 2 definition on record, or no version 1
+    identity on record (`_version_1_identity`) is not asked; the rest are asked all at
+    once. A refusal is kept as its link, and its part keyed by its spec_id; an import
+    that failed in a way a later ask may mend is kept as nothing, so the next call asks
+    again. Returns the number of datasets asked."""
+    if spec_ids is None:
+        spec_ids = [
+            *_blocks_on_record(state),
+            *(ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("spec_ids") or ()),
+        ]
+    imported = imported_links(state)
+    on_record = definitions_on_record(state)
+    asked: dict[str, Mapping[str, Any]] = {}
+    for spec_id in dict.fromkeys(spec_ids):
+        if spec_id in imported or on_record(spec_id) is not None:
+            continue
+        if (identity := _version_1_identity(state, spec_id)) is not None:
+            asked[spec_id] = identity
+    if not asked:
+        return 0
+    answers = await asyncio.gather(
+        *(import_definition(spec_id, identity) for spec_id, identity in asked.items())
+    )
+    if links := {
+        spec_id: link for spec_id, link in zip(asked, answers, strict=True) if link is not None
+    }:
+        ORCHESTRATOR_IMPORTED_SLOT.write(state, {**ORCHESTRATOR_IMPORTED_SLOT.read(state), **links})
+    return len(asked)
 
 
 def counted_from(state: SessionState, pin: str) -> str | None:

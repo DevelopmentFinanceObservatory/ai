@@ -293,6 +293,29 @@ def in_units(part: Mapping[str, Any]) -> dict[str, Any]:
     return served
 
 
+def usd_currency(dataset_id: str, base_years: tuple[int, int] | None = None) -> dict[str, Any]:
+    """Route 7's `role=currency` item for US dollars of `dataset_id`, served in current US
+    dollars: current prices active with no edit, and constant prices over `base_years`,
+    by default the base years `_UNITS` spans, completing an unnamed one to the latest,
+    with its edit."""
+    if base_years is None:
+        years = [unit["base_year"] for unit in _UNITS if unit["prices"] == "constant"]
+        base_years = (min(years), max(years))
+    constant = {"currency": "USD", "prices": "constant", "base_year": base_years[1]}
+    return {
+        "id": "USD",
+        "label": "US dollars",
+        "current": {"coverage": {"from": 2010, "to": 2024}, "active": True},
+        "constant": {
+            "coverage": {"from": 2010, "to": 2024},
+            "base_years": {"from": base_years[0], "to": base_years[1]},
+            "base_year": base_years[1],
+            "edit": {"base": dataset_id, "set": {"unit": constant}},
+            "active": False,
+        },
+    }
+
+
 # The identity each retrieval a `Changer` served a fetch under stands for, by its
 # spec_id, a hash of that identity, which every `Search` describes as a dataset of its
 # own, as dfo-apis describes a retrieval a mint stored.

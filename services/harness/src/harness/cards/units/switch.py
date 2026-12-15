@@ -2,8 +2,9 @@
 
 A unit is a currency, a price basis and, for constant prices, a base year.
 `resubmit_unit` posts the route 5 edit that stores the part's dataset in that unit
-(`harness.cards.units.series.unit_edit`): the ready edit of the unit alternative the
-part's `/v2` answer lists in it, else `{base, set: {unit}}`. data-mcp's
+(`harness.cards.units.series.read_unit_edit`): the ready edit route 7 states for it,
+else the ready edit of the unit alternative the part's `/v2` answer lists in it, else
+`{base, set: {unit}}`. data-mcp's
 `resolve_definition` posts it and describes the stored dataset on route 4
 (`harness.cards.units.series.edited_part`), and the part in that unit is read from that
 answer under the dataset id dfo-apis names. The harness builds no identity.
@@ -26,7 +27,7 @@ from typing import Any
 from harness.cards.records.text import SearchReading
 from harness.cards.units.card import definition_role
 from harness.cards.units.changes import years_held
-from harness.cards.units.series import edited_part, unit_edit
+from harness.cards.units.series import edited_part, read_unit_edit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
@@ -69,7 +70,7 @@ async def resubmit_unit(
     edit posted, so the part in the new unit counts what the card counted.
 
     `unit` is `{"currency": "EUR", "prices": "constant", "base_year": 2024}`. The edit
-    is `unit_edit` of `block`, the part's spec block, or of the reading's dataset where
+    is `read_unit_edit` of `block`, the part's spec block, or of the reading's dataset where
     no block is on record, and the new spec_id the one route 5 stored.
 
     Returns:
@@ -80,7 +81,7 @@ async def resubmit_unit(
         logger.info("unit read has no origin block, so it edits the reading's dataset: %s", label)
         held["spec_id"] = reading.spec_id
     try:
-        edit = unit_edit(held, unit, facets=facets)
+        edit = await read_unit_edit(held, unit, facets=facets)
     except ValueError as exc:
         return UnitRefused(
             code=None, reason=f"That unit is not one Search states: {exc}.", retryable=False

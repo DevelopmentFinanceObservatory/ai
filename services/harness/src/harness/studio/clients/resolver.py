@@ -24,7 +24,7 @@ from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.server import mcp as presentation_mcp
 
 from harness.agents.host.surface import child_executor, studio_deadlines
-from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.contracts import HarnessCode, ResolverError, resolver_digest
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ChildCaller, ChildCallError, call_child
@@ -208,8 +208,9 @@ class McpResolver:
         context: SearchContext | None = None,
     ) -> dict[str, Any]:
         """Call data-mcp `search` and digest what it returns: the `/v2` answer
-        (`harness.pipeline.answer_digest.answer_digest`), else the envelope
-        (`resolver_digest`).
+        (`harness.pipeline.answer_digest.recorded_answer_digest`), with the definition and
+        the currencies dfo-apis stores for each definite part's dataset, two calls a
+        dataset, else the envelope (`resolver_digest`).
 
         `context` rides in the request's `_meta` under
         `SEARCH_CONTEXT_META_KEY`, where data-mcp reads it and the tool's
@@ -245,7 +246,7 @@ class McpResolver:
         if isinstance(answer, dict):
             descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
             try:
-                return answer_digest(
+                return await recorded_answer_digest(
                     answer,
                     skill_descriptions=descriptions if isinstance(descriptions, dict) else {},
                     request_parts=parts,

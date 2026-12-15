@@ -28,10 +28,11 @@ from harness.graph.seeds import (
     seeds_received,
     take_seeds,
 )
-from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.stated_scope import StatedScopeReader, start_stated_scope_read
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.plan.search.dataset_definition import PartRecords
 from harness.tools.arguments import raised_answer
 from harness.tools.call import OrchestratorCall
 from harness.turn.executor import Executor
@@ -189,7 +190,8 @@ def seed_node(
         fact the turn reads of it is dfo-apis' current answer.
 
         The seeds kept are stored as `search` stores the definite parts of a
-        `/v2` answer (`store_search` of their `answer_digest`, with origin
+        `/v2` answer (`store_search` of their `recorded_answer_digest`, which reads the
+        currencies dfo-apis converts each to and no definition again, with origin
         `seed`), so `fetch`, `plan` and later turns' ledgers read them as they
         read a search. The output is the
         hand-back `orchestrate` gives the agent (`seeds_hand_back`): the kept seeds as
@@ -283,10 +285,10 @@ def seed_node(
         readings = (
             store_search(
                 ctx.state,
-                answer_digest(
+                await recorded_answer_digest(
                     {"status": "definite", "parts": parts},
                     skill_descriptions={},
-                    definitions=definitions,
+                    held=PartRecords(definitions=definitions),
                 ),
                 origin="seed",
             )

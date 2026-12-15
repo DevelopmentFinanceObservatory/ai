@@ -25,6 +25,7 @@ from harness.tools.budgets import service_failed, spend
 from harness.tools.call import OrchestratorCall
 from harness.tools.fetch import asked_roles, open_roles
 from harness.turn.slots.searches import conversation_readings, store_search
+from harness.turn.slots.units import record_imported_definitions
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -227,6 +228,9 @@ def build_search(ctx: ToolContext) -> FunctionType:
             digest,
             asked=[asked_roles(part) for part in parts] if tied else [],
             held_open=[open_roles(part) for part in parts] if tied else [],
+        )
+        await record_imported_definitions(
+            call.state, [str(part["spec_id"]) for part in digests if part.get("spec_id")]
         )
         add_next_steps(readings)
         found: dict[str, Any] = {"parts": [_model_reading(reading) for reading in readings]}

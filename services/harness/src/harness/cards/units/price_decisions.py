@@ -22,13 +22,17 @@ import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, overload
+from typing import Any, Literal, Protocol, overload
 
 from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
+    answer_measure_key,
+    identity_measure_key,
     measure_key,
     source_measure_key,
 )
+from harness.plan.search.alternatives import answered_part
+from harness.plan.search.envelope import readable_source
 from harness.plan.terms.workflow import SelectedSource
 from harness.wire.units import UnitChoice
 
@@ -56,22 +60,71 @@ def part_key(
     *,
     block: Mapping[str, Any] | None = None,
     source: SelectedSource | None = None,
+    definition_of: Callable[[str], Mapping[str, Any] | None] | None = None,
 ) -> str:
-    """The identity a decision on the part `spec_id` is keyed by: what it
-    measures, its window and price basis left out, with the currency it is
-    served in (`harness.pipeline.prices.measure_key`), as `part_<32 hex>`,
-    read from `block` when held, else from `source`, the source a search or a
-    resolve stated for it. Two reads of one dataset over other windows, or in
-    another price basis, share it; datasets, measure-changing facets and
-    currencies set it apart. `spec_id` itself for a part with no identity
-    from either, which is never open to a price choice."""
-    if block:
+    """The identity a decision on the part `spec_id` is keyed by: what its identity
+    version 2 definition measures, its window and price basis left out, with the
+    currency it is served in (`harness.pipeline.prices.identity_measure_key`), as
+    `part_<32 hex>`.
+
+    The definition is the one on record for the dataset, which `definition_of` looks
+    up by spec_id: the definition dfo-apis stores for a `/v2` dataset, or the one it
+    imports a version 1 dataset to
+    (`harness.turn.slots.units.record_imported_definitions`), so a version 1 dataset
+    and its `/v2` copies share a key. With none on record it is the version 2
+    definition `block`, else `source`, states. The currency is read from `block`
+    when held (its `/v2` part read with the definition,
+    `harness.pipeline.prices.answer_measure_key`), else from `source`. Two reads of
+    one dataset over other windows, or in another price basis, share the key;
+    datasets, measure-changing facets and currencies set it apart. `spec_id` itself
+    for a part with no version 2 definition from any of them, such as a version 1
+    dataset dfo-apis refuses to import, which is never open to a price choice."""
+    definition = definition_of(spec_id) if definition_of is not None else None
+    answer = answered_part(block)
+    if answer is not None:
+        key = answer_measure_key(answer, definition)
+    elif definition is not None:
+        read = readable_source(block) if block else source
+        key = identity_measure_key(definition, read)
+    elif block:
         key = measure_key(block)
     elif source is not None:
         key = source_measure_key(source)
     else:
         key = None
     return _keyed(key, spec_id)
+
+
+class RecordOfPart(Protocol):
+    """What a stored record holds of one part: its `spec_id`, the spec blocks on record
+    for it (`blocks`, version 1 blocks stating `definition.identity` or `/v2` views
+    keeping their part), and the definitions on record for it (`definitions`, the one
+    route 6 stores or the one dfo-apis imports a version 1 dataset to)."""
+
+    @property
+    def spec_id(self) -> str: ...
+
+    @property
+    def blocks(self) -> tuple[Mapping[str, Any], ...]: ...
+
+    @property
+    def definitions(self) -> tuple[Mapping[str, Any], ...]: ...
+
+
+def part_key_of_record(spec_id: str, recorded: RecordOfPart) -> str | None:
+    """`part_key` of the part `spec_id` from what a stored record holds of it: keyed by
+    the first identity version 2 definition among `recorded.definitions`, read with the
+    first of `recorded.blocks` for its currency, else that definition's unit. `None`
+    when no version 2 definition is on record, or none keys (`part_key` answering the
+    spec_id itself)."""
+    definition = next(
+        (one for one in recorded.definitions if one.get("identity_version") == 2), None
+    )
+    if definition is None:
+        return None
+    block = recorded.blocks[0] if recorded.blocks else None
+    key = part_key(spec_id, block=block, definition_of={spec_id: definition}.get)
+    return key if key.startswith(_PART_PREFIX) else None
 
 
 def part_identity(block: Mapping[str, Any] | None, spec_id: str) -> str:
@@ -94,17 +147,24 @@ def decision_keys(
     spec_ids: Iterable[str],
     block_of: Callable[[str], Mapping[str, Any] | None],
     links: Mapping[str, Iterable[Mapping[str, Any]]],
+    *,
+    definition_of: Callable[[str], Mapping[str, Any] | None],
 ) -> list[str]:
     """The identities `spec_ids` stand for (`part_key`, each block read
-    through `block_of`), each series a default served through also standing
+    through `block_of` and each dataset's definition on record through
+    `definition_of`), each series a default served through also standing
     for the parts its `links` name, once each."""
     keys: dict[str, None] = {}
+
+    def key(spec_id: str) -> str:
+        return part_key(spec_id, block=block_of(spec_id), definition_of=definition_of)
+
     for spec_id in spec_ids:
-        keys[part_key(spec_id, block=block_of(spec_id))] = None
+        keys[key(spec_id)] = None
         for link in links.get(spec_id) or ():
             part = link.get("part")
             if isinstance(part, str):
-                keys[part_key(part, block=block_of(part))] = None
+                keys[key(part)] = None
     return list(keys)
 
 
