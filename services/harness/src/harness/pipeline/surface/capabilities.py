@@ -165,19 +165,18 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         input_schema_hash="7fb4385f87f51e1303e61cab922d1658d0f2c876a0cb1f178bd6b09bfe633d7d",
         call_timeout_s=30.0,
     ),
-    # The harness's own read: `harness.graph`'s `seed` node resolves each seed's
-    # identity again through Search, as does `harness.pipeline.translation.discovery.discover_source` for a seed's
-    # identity over a plan's years, and the `switch` node compiles a switched
-    # scope choice through it (`scope_entries`), as `harness.agents.planner.reads.source_reads.compile_whole`
-    # asks for a share's whole (`whole`). data-mcp stores the definition as it answers.
+    # The harness's own read: `harness.graph`'s `seed` node describes each seed's
+    # dataset through it, and discovery, the planner's reads and the plan card's
+    # switch edit a dataset through it (a window, a scope option) before describing
+    # the dataset the edit stores (`data_mcp.definitions.resolve_tool`).
     ToolCapability(
         tool=_data("resolve_definition"),
         phase=Phase.DISCOVERY,
         implementation_version="1",
-        input_schema_hash="50517f3e3dd2ae19b2ea00cee80cc13de840d21b2dbbb3b27ab67c90404b2b0d",
-        # Above data-mcp's resubmit budget
-        # (`data_mcp.definitions.resolve_tool.RESUBMIT_CALL_BUDGET_S`, 100 s), itself
-        # above the apis service's 90 s deadline for a resubmit whose member walk reads a
+        input_schema_hash="60d4b411926c4cc66b74bfd402af6f18f33143c560fd64b1e9d4424e03347c93",
+        # Above data-mcp's budget for the edit and the describe together
+        # (`data_mcp.definitions.resolve_tool.RESOLVE_CALL_BUDGET_S`, 100 s), itself
+        # above the apis service's 90 s deadline for a describe whose member walk reads a
         # family's whole subject set.
         call_timeout_s=110.0,
     ),

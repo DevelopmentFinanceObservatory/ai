@@ -483,6 +483,13 @@ def answer_full_history(
     window = definition.get("window") if definition is not None else None
     if not isinstance(window, Mapping) or window.get("kind") != "all":
         return None
+    return coverage_history(part)
+
+
+def coverage_history(part: Mapping[str, Any]) -> FullHistory | None:
+    """What the `/v2` part `part`, describing a dataset over every year it holds,
+    states about those years: the first year is its coverage's `from`, the rows its
+    coverage's `rows`. `None` when the coverage states no first year."""
     years = served_years(part)
     if years is None:
         return None

@@ -102,7 +102,6 @@ from typing import Any, cast
 from weakref import WeakValueDictionary
 
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import IdentityUnusable, windowed_identity
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.check import sets_on_role
@@ -154,7 +153,7 @@ from harness.pipeline.translation.stated_drop import (
 from harness.plan.model.plan import Plan, licensed_include, plan_revision, split_of
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement, Entity, aligned_entry
 from harness.plan.search.alternatives import mark_searched_axes
-from harness.plan.search.answer import block_source, outcome_from_answer
+from harness.plan.search.answer import block_source, outcome_from_answer, source_of_answer
 from harness.plan.search.envelope import (
     EXACT_COVERAGE,
     SOURCE_CODE_REFUSALS,
@@ -176,6 +175,7 @@ from harness.plan.state.plan_slots import (
     PinVerdict,
     WindowedPin,
     aligned_pins,
+    dataset_window,
     retrieves_period,
     scope_unread,
 )
@@ -183,10 +183,10 @@ from harness.plan.state.slot import SessionState
 from harness.plan.state.source_saves import save_searched_sources
 from harness.plan.state.standing import (
     FOUND_BY_BLOCK_KEY,
+    SHOWING_KEYS,
     compile_warnings,
     held_blocks,
     include_block,
-    standing_block,
 )
 from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
 from harness.plan.terms.records import EntityKey
@@ -512,12 +512,18 @@ async def _recorded_source(
         # The rows are read after the resolve, from the record of the search that
         # found the pin, which may be the discovery log, and carried with its
         # entity refs (`_named_on_record`, `named_by_part`).
-        part = await resolve_definition(
-            surface, spec_id=spec_id, identity=identity, named_by=None, groups=recorded.groups
-        )
-        resolved_spec(part, spec_id=spec_id)
-        source = outcome_from_envelope({"parts": [part]}).sources[0]
         origin = copy.windowed_from if copy is not None else spec_id
+        part = await resolve_definition(
+            surface,
+            spec_id=origin,
+            set=(
+                {"window": dataset_window(identity["requested_window"])}
+                if copy is not None
+                else None
+            ),
+        )
+        resolved_spec(part)
+        source = source_of_answer(part, part=part)
         named = _named_on_record(
             _shown_block(records, spec_id),
             found=records.found.get(origin),
@@ -659,7 +665,6 @@ async def _licensed_outcome(
     *,
     plan: Plan,
     requirement: DatasetRequirement,
-    entities: Sequence[EntityKey],
 ) -> DiscoveryOutcome:
     """`outcome`, a `definite` answer for `requirement`, which pins no dataset,
     with each source's window opting into the held-back classes a plan's
@@ -669,13 +674,13 @@ async def _licensed_outcome(
 
     Search reads the requirement's time words (`search_part`) and may opt into
     a partly reported or projected year they name, which the planner wrote and
-    the user may not have. A source whose window's `include` differs is
-    resolved again over the licensed window (`resolve_definition`), so its
-    retrieval serves a held-back year only where the user's words license it.
-    The source and block resolved again keep the rows Search bound for the
+    the user may not have. A source whose window's `include` differs is copied
+    over the licensed window (`resolve_definition`, a route 5 edit setting the
+    window), so its retrieval serves a held-back year only where the user's words
+    license it. The copy's source and block keep the rows Search bound for the
     requirement's words in the first answer (`named_by_part`, `_bound_refs`),
     and the source mentions it confirmed (`resolved_sources`,
-    `_resolved_sources`), since an identity has no words. Any other answer is
+    `_resolved_sources`), since an edit has no words. Any other answer is
     returned as it is.
 
     Raises:
@@ -707,20 +712,12 @@ async def _licensed_outcome(
             sources.append(source)
             blocks.append(block)
             continue
-        try:
-            spec_id, windowed = windowed_identity(identity, licensed)
-        except IdentityUnusable:
-            # A version 2 identity is windowed by Search: the answer stands as it is.
-            sources.append(source)
-            blocks.append(block)
-            continue
-        # The source's rows and entity refs are carried after the resolve
-        # (`named_by_part`), which `with_origin_showing_keys` does not carry.
+        # The source's rows and entity refs are carried after the edit (`named_by_part`).
         part = await resolve_definition(
-            surface, spec_id=spec_id, identity=windowed, named_by=None, groups=source.groups
+            surface, spec_id=source.spec_id, set={"window": dataset_window(licensed)}
         )
-        resolved_spec(part, spec_id=spec_id)
-        again = outcome_from_envelope({"parts": [part]}, entities=entities)
+        resolved_spec(part)
+        again = outcome_from_answer({"parts": [part]})
         licensed_source = named_by_part(again.sources[0], source, opened=None)
         licensed_source = licensed_source.model_copy(
             update={"resolved_sources": licensed_source.resolved_sources + source.resolved_sources}
@@ -1470,22 +1467,19 @@ async def read_found_scope(
     surface: ToolSurface, spec_id: str, *, held: Mapping[str, PinSource], state: SessionState
 ) -> dict[str, Mapping[str, Any]]:
     """The block on record for `spec_id`, a source held with no scope choices
-    (`SCOPE_UNREAD_BLOCK_KEY`), with the scope content Search answers for its
-    definition on record (`definition_on_record`), by spec_id.
+    (`SCOPE_UNREAD_BLOCK_KEY`), read again as route 4 describes its dataset, by spec_id.
 
     `held` is the blocks on record (`harness.plan.state.standing.held_sources`), and both it
     and `state` are read before the call waits on Search, so reads made at
     once read none of each other's writes
     (`harness.agents.planner.reads.source_reads._held_in_order`).
 
-    Search states a part's scope choices on a definite answer to a resubmit
-    posting scope entries, so the resolve posts none (`compile_scope`) and
-    says how the source counts its flow, or that it has no choice. One
-    call, made once a turn (`resolve_definition_at`). The answer resolves
-    the source's own definition, which no words of the planner's chose, so
-    it marks no axis as the planner's. Only its scope content stands in the
-    block on record (`harness.plan.state.standing.standing_block`), whose record of the
-    answer that served it stays.
+    The describe states the part's scope alternatives, so it says how the source
+    counts its flow, or that it has no choice. One call, made once a turn
+    (`resolve_definition_at`). The answer describes the dataset as stored, which no
+    words of the planner's chose, so it marks no axis as the planner's. The described
+    block stands in place of the one on record, keeping that block's record of the
+    search that served it (`harness.plan.state.standing.SHOWING_KEYS`).
 
     Raises:
         DefinitionNotResolvedError: If the call did not complete or Search
@@ -1499,17 +1493,10 @@ async def read_found_scope(
         raise ValueError(f"no definition of {spec_id} is on record")
     source = held.get(spec_id)
     block = source.spec_block(spec_id) if source is not None else None
-    part, _ = await resolve_definition_at(
-        surface,
-        spec_id=spec_id,
-        identity=recorded.identity,
-        named_by=block,
-        groups=recorded.groups,
-        compile_scope=True,
-    )
-    resolved_spec(part, spec_id=spec_id)
-    (read,) = outcome_from_envelope({"parts": [part]}).blocks
-    return {spec_id: read if block is None else standing_block(block, read)}
+    part, _ = await resolve_definition_at(surface, spec_id=spec_id)
+    read = resolved_spec(part)
+    kept = {key: block[key] for key in SHOWING_KEYS if key in block} if block is not None else {}
+    return {spec_id: {**read, **kept}}
 
 
 def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[dict[str, object]]]:
@@ -1654,9 +1641,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
                 and len(read.blocks) == 1
                 else None
             )
-            outcome = await _licensed_outcome(
-                surface, read, plan=plan, requirement=requirement, entities=entities
-            )
+            outcome = await _licensed_outcome(surface, read, plan=plan, requirement=requirement)
         except (DefinitionNotResolvedError, PartNotResolvedError, ValueError) as exc:
             # An answer read but not licensed may serve years the user's words do
             # not license, so it is spent and never selected, as a search that

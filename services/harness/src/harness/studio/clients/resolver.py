@@ -244,9 +244,14 @@ class McpResolver:
         answer = meta.get(SEARCH_ANSWER_META_KEY)
         if isinstance(answer, dict):
             descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
-            return answer_digest(
-                answer, skill_descriptions=descriptions if isinstance(descriptions, dict) else {}
-            )
+            try:
+                return answer_digest(
+                    answer,
+                    skill_descriptions=descriptions if isinstance(descriptions, dict) else {},
+                    request_parts=parts,
+                )
+            except ValueError as exc:
+                raise ResolverError(f"search answered unreadably: {exc}") from exc
         envelope = meta.get(SEARCH_ENVELOPE_META_KEY)
         if not isinstance(envelope, dict):
             raise ResolverError(

@@ -17,7 +17,7 @@ adapter from the answer to the readers that read blocks.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from common.mcp.refusal import RetryMode
@@ -36,6 +36,7 @@ from harness.plan.search.answer import (
     served_years,
     source_mentions,
     spec_block_view,
+    whole,
     words_unread,
 )
 from harness.plan.search.envelope import warning_code
@@ -50,7 +51,11 @@ _RETRY_MODES = {
 
 
 def answer_digest(
-    answer: Mapping[str, Any], *, skill_descriptions: Mapping[str, str]
+    answer: Mapping[str, Any],
+    *,
+    skill_descriptions: Mapping[str, str],
+    request_parts: Sequence[Mapping[str, Any]] | None = None,
+    definitions: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The digest a `harness.tools.search.Resolver` returns for a `/v2` answer.
 
@@ -59,9 +64,22 @@ def answer_digest(
     the answer names with its description from `skill_descriptions`, empty where it
     has none, in the answer's order.
 
+    `definitions` are the definitions dfo-apis stores for the datasets the parts name
+    (`harness.plan.search.dataset_definition.read_dataset_definition`), by dataset id,
+    where the caller read them: a definite part's `window` is then the window its
+    definition asked for, completed from its coverage (`answer_window`), and the served
+    years alone otherwise.
+
+    `request_parts` are the parts the search asked, in order, where the caller sent
+    them. The answer states no `separate`: a part's summary is marked `separate` where
+    the request part at its index asked for it, as `graph_envelope` marks an envelope
+    part.
+
     Raises:
         ResolverError: The answer is `declined`, with its refusal's code, detail and
             retry mode.
+        ValueError: `request_parts` is given and the answer holds another number of
+            parts.
     """
     if answer.get("status") == "declined":
         refusal = mapping(answer.get("refusal"))
@@ -73,7 +91,15 @@ def answer_digest(
             refusal={"code": code, "message": detail, "retry_mode": mode.value},
         )
     parts = sequence(answer.get("parts"))
-    summaries = [_part_summary(answer, part) for part in parts]
+    if request_parts is not None and len(request_parts) != len(parts):
+        raise ValueError(
+            f"search asked {len(request_parts)} parts and answered {len(parts)}; "
+            "a part's request cannot be told"
+        )
+    summaries = [_part_summary(answer, part, definitions or {}) for part in parts]
+    for summary, asked in zip(summaries, request_parts or (), strict=False):
+        if asked.get("separate") is True:
+            summary["separate"] = True
     first = (
         summaries[0] if summaries else _refused_summary([], code=UNSUPPORTED_WARNING, message=None)
     )
@@ -93,11 +119,36 @@ def answer_digest(
     return digest
 
 
-def _served_window(part: Mapping[str, Any]) -> dict[str, int | str] | None:
-    """The years `part`'s coverage states it serves (`served_years`), as
-    `graph_envelope`'s `window` with `source` `coverage`."""
+def answer_window(
+    part: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> dict[str, int | str] | None:
+    """The years `part`, a definite `/v2` part, settles on, as `graph_envelope`'s
+    `window`, and which side settled them, read from `definition`, the definition
+    dfo-apis stores for its dataset.
+
+    A `range` window stating both ends is `requested`. A `latest` window names the year
+    the dataset serves, its coverage's last year, as both ends, `elected`. Any other
+    window, or none read, takes its open ends from the years the coverage states it
+    serves (`served_years`), `coverage`. `None` when the coverage states no years and
+    the window does not name both.
+    """
+    window = mapping((definition or {}).get("window"))
+    kind = window.get("kind")
+    asked_from, asked_to = window.get("from"), window.get("to")
+    start = asked_from if kind == "range" and whole(asked_from) else None
+    end = asked_to if kind == "range" and whole(asked_to) else None
+    if start is not None and end is not None:
+        return {"start": start, "end": end, "source": "requested"}
     years = served_years(part)
-    return None if years is None else {"start": years[0], "end": years[1], "source": "coverage"}
+    if years is None:
+        return None
+    if kind == "latest":
+        return {"start": years[1], "end": years[1], "source": "elected"}
+    return {
+        "start": start if start is not None else years[0],
+        "end": end if end is not None else years[1],
+        "source": "coverage",
+    }
 
 
 def _wire_warnings(warnings: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -127,7 +178,11 @@ def _refused_summary(
     }
 
 
-def _part_summary(answer: Mapping[str, Any], part: Mapping[str, Any]) -> dict[str, Any]:
+def _part_summary(
+    answer: Mapping[str, Any],
+    part: Mapping[str, Any],
+    definitions: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
     """One `/v2` part, as `graph_envelope`'s `part_digests` names an envelope's part.
 
     A `no_data` part keeps its status when it refused an ask it could not read
@@ -154,7 +209,8 @@ def _part_summary(answer: Mapping[str, Any], part: Mapping[str, Any]) -> dict[st
             "candidates": [],
             "wide": False,
         }
-        if (window := _served_window(part)) is not None:
+        definition = definitions.get(str(dataset_id(part)))
+        if (window := answer_window(part, definition)) is not None:
             summary["window"] = window
         summary["spec_block"] = spec_block_view(part, part=part)
     elif status == "candidates":

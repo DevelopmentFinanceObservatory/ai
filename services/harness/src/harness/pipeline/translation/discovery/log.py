@@ -626,8 +626,10 @@ class DiscoveryLog(StrictModel):
 
         The source is `spec_id`'s own, such as a candidate a
         `pinned_source_not_found` referral offered, or one offering it as a
-        sibling measure (`elected_measure.alternatives`). Its identity must
-        hash to `spec_id` (`caller_definition`).
+        sibling measure (`elected_measure.alternatives`). A version 2 definition,
+        which a `/v2` source holds as dfo-apis stores it for its own dataset
+        (`harness.plan.search.answer.source_of_answer`), is recorded as read. Any other
+        identity must hash to `spec_id` (`caller_definition`).
         """
         for own in reversed(tuple(self.sources.values())):
             for source in reversed(tuple(own.values())):
@@ -641,6 +643,8 @@ class DiscoveryLog(StrictModel):
                 identity = identities.get(spec_id)
                 if identity is None:
                     continue
+                if identity.get("identity_version") == 2 and source.spec_id == spec_id:
+                    return _RecordedSourceDefinition(identity, source.groups, source.resolved_sources)
                 try:
                     caller_definition(
                         {"schema_version": 1, "spec_id": spec_id, "identity": identity}

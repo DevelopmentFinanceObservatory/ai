@@ -154,3 +154,51 @@ def test_a_declined_answer_refuses_with_its_code_and_retry_mode() -> None:
         "message": "Too many asks.",
         "retry_mode": "retry_after_delay",
     }
+
+
+def test_a_part_the_request_asked_separate_is_marked_separate_by_its_index() -> None:
+    parts = [
+        {"index": 0, "status": "candidates", "question": "aid", "candidates": []},
+        {"index": 1, "status": "candidates", "question": "debt", "candidates": []},
+    ]
+    answer = {"status": "candidates", "parts": parts}
+    asked = [{"variable_text": "aid"}, {"variable_text": "debt", "separate": True}]
+
+    digest = answer_digest(answer, skill_descriptions={}, request_parts=asked)
+
+    assert ["separate" in summary for summary in digest["part_digests"]] == [False, True]
+    assert digest["part_digests"][1]["separate"] is True
+    with pytest.raises(ValueError, match="asked 1 parts and answered 2"):
+        answer_digest(answer, skill_descriptions={}, request_parts=asked[:1])
+
+
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [
+        (
+            {"kind": "range", "from": 2015, "to": 2020},
+            {"start": 2015, "end": 2020, "source": "requested"},
+        ),
+        ({"kind": "latest"}, {"start": 2022, "end": 2022, "source": "elected"}),
+        ({"kind": "range", "from": 2015}, {"start": 2015, "end": 2022, "source": "coverage"}),
+        ({"kind": "all"}, {"start": 2010, "end": 2022, "source": "coverage"}),
+        (None, {"start": 2010, "end": 2022, "source": "coverage"}),
+    ],
+    ids=["range", "latest", "open-end", "all", "unread"],
+)
+def test_a_definite_parts_window_is_its_definitions_completed_from_coverage(
+    window: dict[str, Any] | None, expected: dict[str, Any]
+) -> None:
+    part = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": "spec_" + "d" * 32},
+        "coverage": {"kind": "exact", "from": 2010, "to": 2022},
+    }
+    definitions = None if window is None else {"spec_" + "d" * 32: {"window": window}}
+
+    digest = answer_digest(
+        {"status": "definite", "parts": [part]}, skill_descriptions={}, definitions=definitions
+    )
+
+    assert digest["window"] == expected

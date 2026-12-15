@@ -21,7 +21,6 @@ from datetime import UTC, datetime
 from typing import Any, NamedTuple, cast
 
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import IdentityUnusable, windowed_identity
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.bases import (
@@ -101,7 +100,6 @@ from harness.plan.search.dataset_edit import (
 )
 from harness.plan.search.groups import (
     mapping,
-    readable_wire_groups,
     text,
 )
 from harness.plan.search.scope_choices import (
@@ -110,7 +108,6 @@ from harness.plan.search.scope_choices import (
     option_axis,
     part_scope,
     planner_axes,
-    switch_entries,
 )
 from harness.plan.state.plan_slots import (
     FULL_HISTORIES_SLOT,
@@ -122,7 +119,7 @@ from harness.plan.state.plan_slots import (
     PinSource,
     WindowedPin,
     aligned_pins,
-    full_history,
+    coverage_history,
     minted_window_key,
     record_optional_decline,
     record_spec_searched,
@@ -162,36 +159,30 @@ FIRST_YEAR_READ_DEADLINE_SECONDS = 10.0
 
 async def read_full_history(
     surface: ToolSurface,
-    identity: Mapping[str, Any],
+    spec_id: str,
     *,
     deadline_s: float = FIRST_YEAR_READ_DEADLINE_SECONDS,
 ) -> FullHistory | None:
-    """What Search states about every year the dataset of `identity` holds, read now.
+    """What Search states about every year the dataset `spec_id` holds, read now.
 
-    One `resolve_definition` call for `identity` over no window, the same
-    read the translator makes for a pin's copy
-    (`harness.pipeline.translation.discovery.resolution.resolve_definition`): data-mcp posts the
-    identity to Search once and stores the definition it answers. `None` when Search
-    does not answer with that one dataset, `identity` is a version 2 identity
-    (`IdentityUnusable`: its unwindowed copy is Search's to issue), or its
-    answer states no first year (`harness.plan.state.plan_slots.full_history`). The window is read for its first
-    year only and is never retrieved.
+    One `resolve_definition` call setting the dataset's window to every year (a
+    route 5 edit, `{"window": {"kind": "all"}}`), whose describe states the first
+    year it serves (`harness.plan.state.plan_slots.coverage_history`). `None` when
+    Search does not answer with one dataset or its answer states no first year. The
+    copy is read for its first year only and is never retrieved.
 
     Raises:
         DefinitionNotResolvedError: If the call did not complete, or did not
             answer within `deadline_s`, and can succeed later (`retryable`).
     """
     try:
-        spec_id, unwindowed = windowed_identity(identity, {"kind": "all"})
-    except IdentityUnusable:
-        return None
-    try:
         async with asyncio.timeout(deadline_s):
             # Read for its first year alone; its block is never held.
             part = await resolve_definition(
-                surface, spec_id=spec_id, identity=unwindowed, named_by=None
+                surface, spec_id=spec_id, set={"window": {"kind": "all"}}
             )
-        return full_history(resolved_spec(part, spec_id=spec_id))
+        resolved_spec(part)
+        return coverage_history(part)
     except TimeoutError as exc:
         raise DefinitionNotResolvedError(
             f"Search did not answer in {deadline_s:.0f} s", retryable=True
@@ -257,9 +248,8 @@ _WHOLE_REFUSALS = frozenset({"requested_option_unavailable", "conflicting_reques
 # The cause `compile_on_basis` gives where Search refuses stating no code, where it
 # does not answer (which states none), where it answers with no one dataset, where
 # the call cannot reach it for good, and where the pin's record cannot be posted (no
-# choice on the axis, unreadable named sets: `GROUPS_UNREADABLE`).
+# choice on the axis).
 _REFUSED = "refused"
-GROUPS_UNREADABLE = "groups_unreadable"
 _UNANSWERED = "unanswered"
 _NO_ONE_DATASET = "no_one_dataset"
 _UNREACHABLE = "unreachable"
@@ -359,19 +349,14 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
 ) -> SourceRead:
     """Compile `realignment`'s pin on its calculation's options and hold the pin Search answers.
 
-    Posts the pin's base identity with its scope entries and each option, on
-    the axis it names (`harness.plan.search.scope_choices.option_axis`), as an explicit
-    entry from its choice in place of the entry on that axis, the resubmit
-    a switch on the plan card posts (`harness.plan.search.scope_choices.switch_entries`)
-    once per option, with what the resubmit posts of the part's entity groups
-    (`harness.plan.search.groups.block_wire_groups`), through data-mcp's
-    `resolve_definition`, which stores the definition it answers. One
-    resubmit carries every option, so an input moving on the measure basis
-    and the provider scope is compiled once. The answer is held as a
-    `harness.plan.state.plan_slots.AlignedPin` with the answer's digest
-    (`harness.pipeline.contracts.resolver_digest`; for a `/v2` part, the digest of the
-    route 4 answer describing the dataset the edit stored, with the definition dfo-apis
-    stores for it, `AlignedPin.definition`), its block marking those
+    A pin holding a `/v2` part posts the ready edit of each option its alternatives
+    list (`_edited_on`). A pin of the resolve route posts its dataset with every
+    option as route 5's scope options (`resolve_definition`, `scope_options`), so an
+    input moving on the measure basis and the provider scope is compiled once. The
+    answer is held as a `harness.plan.state.plan_slots.AlignedPin` with the digest of
+    the route 4 answer describing the dataset the edit stored
+    (`harness.pipeline.answer_digest.answer_digest`) and the definition dfo-apis stores
+    for it (`AlignedPin.definition`), its block marking those
     axes as the planner's, beside any axis the origin's block marks
     (`harness.plan.search.scope_choices.mark_planner_axes`). The datasets the planner was
     shown (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`) are left as shown, so a requirement
@@ -382,18 +367,15 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
     planner marks included. The next proposal pins the input to it
     (`harness.agents.planner.submit.chain.admit`).
 
-    The compile takes the time a resubmit has
+    The compile takes the time a `resolve_definition` call has
     (`harness.pipeline.translation.discovery.deadline.call_within_entry`). That is the capability
-    row's call timeout, above data-mcp's resubmit budget, within the planner
-    entry's time left.
+    row's call timeout, above data-mcp's budget, within the planner entry's time left.
 
     `state` is read. The writes are made when the read returned is applied
     (`SourceRead`). It answers `None` once the pin is held, or the refusal
     the proposal answers: `SURFACE_UNAVAILABLE` when Search did not answer
     and can later, `OPERATION_UNSUPPORTED` when it refuses the options or
-    answers with no one dataset, or when what it posts of the part's entity
-    groups is not readable, since a resubmit posted without them can bind
-    another population. A pin compiled on the provider option its
+    answers with no one dataset. A pin compiled on the provider option its
     requirement declares, and nothing else
     (`Realignment.stated`), answers `harness.agents.planner.submit.chain.stated_compile_unanswered`
     where Search can answer later, and otherwise records Search's code
@@ -461,36 +443,14 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
             f"{' or '.join(missing or axes)} choice on record",
             code=_NO_CHOICE,
         )
-    groups = readable_wire_groups(block) if answered is None and block is not None else []
-    if groups is None:
-        return unservable(
-            f"Search's named sets for {realignment.requirement_id!r}'s dataset are not readable",
-            code=GROUPS_UNREADABLE,
-        )
-    wire_groups = groups
 
     async def attempt(option_ids: tuple[str, ...]) -> _Compiled | _Uncompiled:
         """Search's compile of the pin on `option_ids`, or why it answered none."""
         if answered is not None:
             return await _edited_on(answered, option_ids, realignment)
-        assert scope is not None
-        switched = scope.entries
-        for option_id in option_ids:
-            switched = tuple(
-                switch_entries(
-                    scope.model_copy(update={"entries": switched}),
-                    choice=choices[option_axis(option_id)],
-                    option_id=option_id,
-                )
-            )
         try:
             part, resolved_at = await resolve_definition_at(
-                surface,
-                spec_id=scope.base.spec_id,
-                identity=scope.base.identity,
-                named_by=block,
-                groups=wire_groups,
-                scope_entries=[e.model_dump(mode="json", exclude_none=True) for e in switched],
+                surface, spec_id=realignment.spec_id, scope_options=option_ids
             )
         except DefinitionNotResolvedError as exc:
             code = exc.code or (
@@ -512,8 +472,8 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
                 ),
                 unreachable=code == _UNREACHABLE,
             )
-        spec = part.get("spec") if part.get("status") == "definite" else None
-        if not isinstance(spec, Mapping) or not isinstance(spec.get("spec_id"), str):
+        compiled_id = dataset_id(part) if part.get("status") == "definite" else None
+        if compiled_id is None:
             return _Uncompiled(
                 cause="no one dataset",
                 code=_NO_ONE_DATASET,
@@ -523,7 +483,9 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
                     "way its calculation's other inputs share"
                 ),
             )
-        return _Compiled(part=part, spec_id=spec["spec_id"], resolved_at=resolved_at)
+        return _Compiled(
+            part=part, spec_id=compiled_id, resolved_at=resolved_at, answer={"parts": [part]}
+        )
 
     stated_option = None if realignment.stated else realignment.stated_option
     key = (realignment.spec_id, realignment.option_ids)
@@ -583,10 +545,15 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
         return holding_refused
     part, spec_id, resolved_at = compiled.part, compiled.spec_id, compiled.resolved_at
     definition = None
-    if compiled.answer is not None and alternatives is not None:
-        digest = answer_digest(compiled.answer, skill_descriptions={})
-        mark_settled_axes(digest, settled_after_edit(alternatives, moved=axes))
+    if compiled.answer is not None:
         definition = await read_dataset_definition(spec_id)
+        digest = answer_digest(
+            compiled.answer,
+            skill_descriptions={},
+            definitions={spec_id: definition} if definition is not None else None,
+        )
+        before = alternatives if alternatives is not None else part_alternatives(part)
+        mark_settled_axes(digest, settled_after_edit(before, moved=axes))
     else:
         digest = resolver_digest({"parts": [dict(part)]})
     mark_planner_axes(digest, planner_axes(block) | set(axes))
@@ -908,11 +875,15 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     except EditNotAppliedError as exc:
         reason = f"dfo-apis did not copy {wanted.spec_id} over its window ({exc.code})"
     else:
-        digest = answer_digest(answer, skill_descriptions={})
-        block = digest.get("spec_block")
         (part,) = answer["parts"]
         spec_id = dataset_id(part)
         definition = await read_dataset_definition(spec_id) if spec_id is not None else None
+        digest = answer_digest(
+            answer,
+            skill_descriptions={},
+            definitions={spec_id: definition} if spec_id and definition else None,
+        )
+        block = digest.get("spec_block")
         if not isinstance(block, Mapping) or spec_id is None or definition is None:
             reason = f"dfo-apis' copy of {wanted.spec_id} over its window could not be read"
         else:
@@ -1244,7 +1215,7 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
             if identity is None:
                 return result
             try:
-                history = await read_full_history(surface, identity)
+                history = await read_full_history(surface, pin)
             except DefinitionNotResolvedError as exc:
                 return _first_year_unreadable(result, exc)
             save_full_history(state, pin, history)

@@ -15,7 +15,7 @@ import math
 import pytest
 from analysis_mcp.opspec.types import AGGREGATIONS
 from analysis_mcp.server import mcp as analysis_mcp
-from data_mcp.definitions.resolve_tool import RESUBMIT_CALL_BUDGET_S, RESUBMIT_READ_TIMEOUT_S
+from data_mcp.definitions.resolve_tool import RESOLVE_CALL_BUDGET_S, RESOLVE_READ_TIMEOUT_S
 from data_mcp.search.tool import SEARCH_CALL_BUDGET_S
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
@@ -322,8 +322,8 @@ def test_call_timeouts_returns_exactly_the_rows_that_state_one() -> None:
 # in apis `src/search/engine/config.py`.
 DFO_APIS_SEARCH_DEADLINE_S = 45.0
 
-# The apis service's deadline for a resubmit whose member walk enters the full subject read.
-DFO_APIS_RESUBMIT_DEADLINE_S = 90.0
+# The apis service's deadline for a describe whose member walk enters the full subject read.
+DFO_APIS_DESCRIBE_DEADLINE_S = 90.0
 
 
 def test_search_timeouts_are_ordered_dfo_apis_then_data_mcp_then_harness() -> None:
@@ -340,16 +340,16 @@ def test_search_timeouts_are_ordered_dfo_apis_then_data_mcp_then_harness() -> No
     assert DFO_APIS_SEARCH_DEADLINE_S < data_mcp_read_s < SEARCH_CALL_BUDGET_S < harness_call_s
 
 
-def test_resubmit_timeouts_are_ordered_dfo_apis_then_data_mcp_then_harness() -> None:
-    """A resubmit whose member walk reads the whole subject set runs up to the apis service's
-    90 s resubmit deadline; data-mcp's read and budget and the harness's
-    `resolve_definition` timeout each outlast the layer below."""
+def test_resolve_timeouts_are_ordered_dfo_apis_then_data_mcp_then_harness() -> None:
+    """A describe whose member walk reads the whole subject set runs up to the apis service's
+    90 s deadline; data-mcp's read and budget and the harness's `resolve_definition`
+    timeout each outlast the layer below."""
     harness_call_s = call_timeouts()[ToolId(server="data-mcp", name="resolve_definition")]
 
     assert (
-        DFO_APIS_RESUBMIT_DEADLINE_S
-        < RESUBMIT_READ_TIMEOUT_S
-        < RESUBMIT_CALL_BUDGET_S
+        DFO_APIS_DESCRIBE_DEADLINE_S
+        < RESOLVE_READ_TIMEOUT_S
+        < RESOLVE_CALL_BUDGET_S
         < harness_call_s
     )
 

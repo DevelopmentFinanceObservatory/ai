@@ -5034,3 +5034,35 @@ def test_a_served_reading_states_its_unit_unless_its_label_names_the_currency(
     )
     [reading] = answer.readings(Unit(currency="USD", prices="constant", base_year=2024))
     assert reading["label"] == expected
+
+
+def test_a_v2_sources_stored_definition_is_on_record_as_read() -> None:
+    """A `/v2` source holds the definition dfo-apis stores for its dataset, which
+    hashes as dfo-apis hashes it, so the log records it as read; a version 1 identity
+    that does not hash to its spec_id is not on record."""
+    spec_id = "spec_" + "e" * 32
+    definition = {
+        "identity_version": 2,
+        "shape": {"measure": {"ref": "dc/ODA"}},
+        "window": {"kind": "all"},
+    }
+    v2 = SelectedSource(
+        spec_id=spec_id, sentence="Aid to Kenya.", has_data=True, identity=definition
+    )
+    v1 = SelectedSource(
+        spec_id=SPEC_OTHER, sentence="Debt.", has_data=True, identity={"identity_version": "spec1"}
+    )
+    record = DiscoveryRecord(
+        revision="r",
+        tool="search",
+        requirement_id="aid",
+        requirement_key="aid",
+        status=DiscoveryStatus.DEFINITE,
+        spec_ids=(spec_id, SPEC_OTHER),
+    )
+
+    log = DiscoveryLog().with_record(record, (v2, v1))
+
+    recorded = log.recorded_definition(spec_id)
+    assert recorded is not None and recorded.identity == definition
+    assert log.recorded_definition(SPEC_OTHER) is None

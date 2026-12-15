@@ -33,7 +33,6 @@ from harness.pipeline.translation.discovery.pins import (
     resolved_spec,
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition
-from harness.plan.terms.workflow import ResolvedGroup
 from harness.wire.seed import Seed, SpecBlock
 
 # The tool name `seed`'s steps carry on the Activity feed. `seed` resolves
@@ -305,31 +304,11 @@ def take_seeds(raw: object, *, record_step: Callable[..., None] | None) -> list[
 
 
 async def resolve_seed(surface: ToolSurface, taken: TakenSeed) -> Mapping[str, Any]:
-    """The part Search resolves `taken`'s identity to.
+    """The part route 4 describes `taken`'s dataset with, by its spec_id.
 
     Resolves through `harness.pipeline.translation.discovery.resolution.resolve_definition`.
     """
-    spec = taken.seed.spec
-    # A seed is handed over by its definition alone: no search of this
-    # conversation served it, so no rows name its sets.
-    return await resolve_definition(
-        surface,
-        spec_id=spec.spec_id,
-        identity=spec.definition.identity,
-        named_by=None,
-        groups=tuple(
-            ResolvedGroup(
-                role=role,
-                label=group.label,
-                ref=group.ref,
-                group_id=group.group_id,
-                total=group.total,
-                whole_of=group.whole_of,
-                side_classes=group.side_classes,
-            )
-            for role, group in (spec.entity_groups or {}).items()
-        ),
-    )
+    return await resolve_definition(surface, spec_id=taken.seed.spec.spec_id)
 
 
 class DroppedSeed(TypedDict):

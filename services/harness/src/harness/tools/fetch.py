@@ -25,7 +25,7 @@ from harness.pipeline.translation.discovery.pins import PartNotResolvedError, re
 from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import default_reading, is_family
-from harness.plan.state.plan_slots import earlier_block, recorded_identity, scope_unread
+from harness.plan.state.plan_slots import earlier_block, recorded_identity
 from harness.plan.state.slot import Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
@@ -84,12 +84,9 @@ async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[
     """The spec block Search answers now for the definition on record for
     `spec_id` (`recorded_identity`); `None` when none is on record.
 
-    The definition is resolved through data-mcp (`resolve_definition`),
-    which stores it for `get_data`, and the block is Search's own part's
-    (`resolved_spec`), as `harness.pipeline.translation.discovery.discover_source._recorded_source`
-    reads a pin.
-    The resolve posts no scope entries, so the block is marked unread where
-    it states no scope choices (`scope_unread`).
+    The dataset is described through data-mcp (`resolve_definition`), and the
+    block holds route 4's part (`resolved_spec`), as
+    `harness.pipeline.translation.discovery.discover_source._recorded_source` reads a pin.
 
     Raises:
         DefinitionNotResolvedError: If data-mcp or Search could not be
@@ -107,14 +104,8 @@ async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[
         )
     # No block of `spec_id` is on record, which is why it is read: the record
     # holds its identity alone, with no block whose search rows could name it.
-    part = await resolve_definition(
-        surface,
-        spec_id=spec_id,
-        identity=recorded.identity,
-        named_by=None,
-        groups=recorded.groups,
-    )
-    block = scope_unread(resolved_spec(part, spec_id=spec_id))
+    part = await resolve_definition(surface, spec_id=spec_id)
+    block = resolved_spec(part)
     mentions = getattr(recorded, "resolved_sources", ())
     return (
         {**block, "_resolved_sources": [mention.model_dump(mode="json") for mention in mentions]}

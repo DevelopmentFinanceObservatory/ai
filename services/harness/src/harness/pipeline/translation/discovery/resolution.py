@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any, NamedTuple, cast
 
 from common.canonical import canonical_digest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
@@ -25,18 +25,15 @@ from harness.pipeline.translation.discovery.deadline import (
     call_within_entry,
     canonical,
 )
-from harness.plan.search.envelope import with_origin_showing_keys
-from harness.plan.search.groups import wire_groups
 from harness.plan.state.slot import SessionState
-from harness.plan.terms.workflow import ResolvedGroup
 
 RESOLVE_DEFINITION = "resolve_definition"
 
 
 def _answered_part(answer: ToolCallResult) -> Mapping[str, Any] | None:
-    """The first part of the Search envelope `answer` carries, or `None` when it carries none."""
-    envelope = (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
-    parts = envelope.get("parts") if isinstance(envelope, Mapping) else None
+    """The first part of the route 4 answer `answer` carries, or `None` when it carries none."""
+    carried = (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
+    parts = carried.get("parts") if isinstance(carried, Mapping) else None
     if not isinstance(parts, list) or not parts or not isinstance(parts[0], Mapping):
         return None
     return cast(Mapping[str, Any], parts[0])
@@ -164,9 +161,7 @@ async def answered_once_at(
             assert state is not None and stored_key is not None
             stored_at = state.get(_resolved_at_key(stored_key))
             return Answered(
-                ToolCallResult(
-                    is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [stored]}}
-                ),
+                ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [stored]}}),
                 datetime.fromisoformat(stored_at) if isinstance(stored_at, str) else None,
             )
         at = datetime.now(UTC)
@@ -202,19 +197,13 @@ async def resolve_definition(
     surface: ToolSurface,
     *,
     spec_id: str,
-    identity: Mapping[str, Any],
-    named_by: Mapping[str, Any] | None,
-    groups: Sequence[ResolvedGroup] = (),
-    scope_entries: Sequence[Mapping[str, Any]] = (),
+    scope_options: Sequence[str] = (),
+    set: Mapping[str, Any] | None = None,
+    clear: Sequence[str] = (),
 ) -> Mapping[str, Any]:
-    """The part the Search API resolves `identity` to now (`resolve_definition_at`)."""
+    """The part the Search API describes `spec_id`, edited as asked, with now (`resolve_definition_at`)."""
     part, _ = await resolve_definition_at(
-        surface,
-        spec_id=spec_id,
-        identity=identity,
-        named_by=named_by,
-        groups=groups,
-        scope_entries=scope_entries,
+        surface, spec_id=spec_id, scope_options=scope_options, set=set, clear=clear
     )
     return part
 
@@ -223,59 +212,35 @@ async def resolve_definition_at(
     surface: ToolSurface,
     *,
     spec_id: str,
-    identity: Mapping[str, Any],
-    named_by: Mapping[str, Any] | None,
-    groups: Sequence[ResolvedGroup] = (),
-    scope_entries: Sequence[Mapping[str, Any]] = (),
-    compile_scope: bool = False,
+    scope_options: Sequence[str] = (),
+    set: Mapping[str, Any] | None = None,
+    clear: Sequence[str] = (),
 ) -> tuple[Mapping[str, Any], datetime | None]:
-    """The part the Search API resolves `identity` to now, through data-mcp's `resolve_definition`, and the time that call was made.
+    """The route 4 part describing the dataset `spec_id` under the edit asked, through
+    data-mcp's `resolve_definition`, and the time that call was made.
 
-    Inside `resolving_once` a call the turn already made is served its
-    answer.
+    With `scope_options` (scope option ids such as `provider:inclusive`), `set` (definition
+    members to replace, such as `{"window": ...}`) or `clear` (paths to return to
+    unstated), data-mcp posts that edit to dfo-apis' route 5, with `spec_id` as its base,
+    and describes the dataset the edit stores; with none, it describes `spec_id` as it
+    stands. Either way no model call is made, and dfo-apis stores the definition of
+    every dataset the answer names, which the plan's `get_data` reads. The part
+    returned is the answer's own (`harness.plan.search.answer`), naming the described
+    dataset under `dataset.id`.
 
-    `groups`, the sets a role's places were asked for as, are posted beside
-    the identity (`harness.plan.search.groups.wire_groups`), so Search names them again.
-    Search keeps a posted set when the role binds the one party the dataset
-    publishes as its total, and answers with that `total`; otherwise only
-    when it names a graph node whose members are the identity's places on
-    that role (apis `resubmit_request.resubmit_named_groups`). A
-    members-bound set with no node, such as the G7 read as its members, is
-    dropped: its places still bind, and its name is lost.
-
-    `scope_entries`, the explicit and carried entries of a part's stored
-    scope choices (`data_mcp.search.scope.ScopeEntry` as JSON), are posted beside
-    a part's base identity, and Search answers with the identity they
-    compile to, under that identity's own spec_id. `compile_scope` posts
-    them even when there are none, so Search states the identity's scope
-    choices on its answer, which it states on a resubmit only where entries
-    are posted.
-
-    `named_by` is the spec block the identity was taken from, `None` where no
-    such block is on record or its rows must not name the answer. Search
-    answers an identity with no words, so its part binds no rows. The part
-    returned states, on its spec, the `_bound_refs` and `_resolved_sources` of
-    the search that served `named_by` where they still name the answer's
-    parties (`harness.plan.search.envelope.with_origin_showing_keys`), so a pin of the
-    answer names a set by the user's words and not by its label alone. The
-    stamp is made on a copy: the part the turn holds, served to every later
-    caller, is Search's own.
-
-    data-mcp stores the definition the part carries, on the service `surface`
-    reaches, which is the one whose `get_data` retrieves it. The part is
-    Search's own but for that stamp, and `resolved_spec` judges whether it is
-    the dataset `spec_id` names. A part the turn holds keeps the time its call
-    was made (`answered_once_at`).
+    Inside `resolving_once` a call the turn already made is served its answer.
 
     Raises:
         DefinitionNotResolvedError: If the call did not complete, data-mcp
-            refused it, or the envelope holds no part.
+            refused it, or the answer holds no part.
     """
-    arguments: dict[str, object] = {"spec_id": spec_id, "identity": dict(identity)}
-    if groups:
-        arguments["entity_groups"] = wire_groups(groups)
-    if scope_entries or compile_scope:
-        arguments["scope_entries"] = [dict(entry) for entry in scope_entries]
+    arguments: dict[str, object] = {"spec_id": spec_id}
+    if scope_options:
+        arguments["scope_options"] = list(scope_options)
+    if set:
+        arguments["set"] = dict(set)
+    if clear:
+        arguments["clear"] = list(clear)
 
     def call() -> Awaitable[ToolCallResult]:
         return call_within_entry(
@@ -315,17 +280,7 @@ async def resolve_definition_at(
         raise DefinitionNotResolvedError(
             "Search returns nothing for it", retryable=False, no_part=True
         )
-    return _named_part(part, named_by), at
-
-
-def _named_part(part: Mapping[str, Any], named_by: Mapping[str, Any] | None) -> Mapping[str, Any]:
-    """`part`, with its spec stating the rows and source constraints of the
-    search that served `named_by` (`resolve_definition_at`), as a new mapping;
-    `part` itself when there is no `named_by` or no spec."""
-    spec = part.get("spec")
-    if not named_by or not isinstance(spec, Mapping):
-        return part
-    return {**part, "spec": with_origin_showing_keys(spec, origin=named_by)}
+    return part, at
 
 
 def _offered(raw: object) -> tuple[tuple[str, str], ...]:
