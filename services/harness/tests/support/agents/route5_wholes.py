@@ -28,6 +28,7 @@ from common.materialisation.records.record_lookup import (
 )
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.plan.search.alternatives import DatasetWhole
+from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
@@ -44,6 +45,9 @@ SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
 
 # The `/v2` name kind of a party on each v1 role column.
 _ENTITY_KIND = {"origin": "provider", "destination": "recipient"}
+
+# The public role of each v1 role column, as a `/v2` part's `entity_axes` names it.
+_PUBLIC_ROLE = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
 
 # The release the describe of every served whole answers under.
 RELEASE = "a" * 64
@@ -287,7 +291,19 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
         for key, kind in (("unit", "unit"), ("provenance", "source"))
         if isinstance(facet := facets.get(key), Mapping) and facet.get("ref")
     ]
-    members = (resolved.get("stat_vars") or {}).get("member_count")
+    stat_vars = resolved.get("stat_vars") or {}
+    members = {
+        key: value
+        for key, value in (
+            ("count", stat_vars.get("member_count")),
+            ("served", stat_vars.get("served_count")),
+        )
+        if isinstance(value, int)
+    }
+    try:
+        read = source_from_spec_block(block)
+    except ValueError:
+        read = None
     return {
         "status": "definite",
         "dataset": {"id": block["spec_id"], "href": f"/v2/datasets/{block['spec_id']}"},
@@ -298,7 +314,16 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
             "to": window.get("end_year"),
             "rows": coverage.get("observation_count", 1 if coverage.get("has_data") else 0),
         },
-        **({"members": {"count": members}} if isinstance(members, int) else {}),
+        **({"members": members} if members else {}),
+        "open_axes": [
+            {"axis": axis.property, "summable": axis.summable}
+            for axis in (read.open_axes if read is not None else ())
+        ],
+        "entity_axes": [
+            {"role": _PUBLIC_ROLE[axis.column], "members": axis.member_count}
+            for axis in (read.open_entity_axes if read is not None else None) or ()
+            if axis.column in _PUBLIC_ROLE and axis.member_count is not None
+        ],
         "names": names,
         "alternatives": alternatives,
     }

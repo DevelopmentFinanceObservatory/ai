@@ -60,7 +60,8 @@
       "members": {
         "count": 1,
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
-        "exact": true
+        "exact": true,
+        "served": 1
       },
       "names": [
         {
@@ -235,6 +236,12 @@
         "href": "/v2/datasets/spec_4256dc4098cfbfde4f19ba4554c4c6f1",
         "id": "spec_4256dc4098cfbfde4f19ba4554c4c6f1"
       },
+      "entity_axes": [
+        {
+          "members": 51,
+          "role": "provider"
+        }
+      ],
       "guides": [
         "debt-ids",
         "debt-profile",
@@ -248,7 +255,8 @@
       "members": {
         "count": 17,
         "digest": "8b7e2e33ecff30c973463a193902868f4358ebd2c784783bf994960d2cf20b54",
-        "exact": false
+        "exact": false,
+        "served": 18
       },
       "names": [
         {
@@ -386,6 +394,7 @@
         {
           "axis": "financingResource",
           "distinct": 2,
+          "summable": false,
           "unstated": 15,
           "values": [
             {
@@ -401,6 +410,7 @@
         {
           "axis": "guaranteeStatus",
           "distinct": 1,
+          "summable": false,
           "unstated": 16,
           "values": [
             {
@@ -412,6 +422,7 @@
         {
           "axis": "idsDebtorType",
           "distinct": 3,
+          "summable": false,
           "unstated": 14,
           "values": [
             {
@@ -431,6 +442,7 @@
         {
           "axis": "idsCreditorType",
           "distinct": 7,
+          "summable": false,
           "unstated": 10,
           "values": [
             {
@@ -466,6 +478,7 @@
         {
           "axis": "includesIMFCredit",
           "distinct": 2,
+          "summable": false,
           "unstated": 15,
           "values": [
             {
@@ -481,6 +494,7 @@
         {
           "axis": "maturityBand",
           "distinct": 1,
+          "summable": false,
           "unstated": 15,
           "values": [
             {
@@ -492,6 +506,7 @@
         {
           "axis": "netOf",
           "distinct": 2,
+          "summable": false,
           "unstated": 15,
           "values": [
             {
@@ -507,6 +522,7 @@
         {
           "axis": "nettingBasis",
           "distinct": 1,
+          "summable": false,
           "unstated": 15,
           "values": [
             {

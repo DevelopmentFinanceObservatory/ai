@@ -237,6 +237,12 @@
           "served": "gross ODA disbursements"
         }
       ],
+      "entity_axes": [
+        {
+          "members": 36,
+          "role": "provider"
+        }
+      ],
       "index": 0,
       "licence": {
         "label": "OECD Terms and Conditions",
@@ -245,7 +251,8 @@
       "members": {
         "count": 87,
         "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
-        "exact": true
+        "exact": true,
+        "served": 377
       },
       "names": [
         {
@@ -297,6 +304,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 10,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -344,6 +352,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 3,
+          "summable": true,
           "unstated": 0,
           "values": [
             {

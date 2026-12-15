@@ -23,6 +23,7 @@ from common.reading.held_note import held_fact_line, pertinent, reached_runs
 from data_mcp.search.answer import ambiguous_entities, source_codes
 from pydantic import ValidationError
 
+from harness.plan.search.alternatives import settled_alternatives
 from harness.plan.search.envelope import bound_refs, resolved_source_mentions, warning_code
 from harness.plan.search.families import DESCRIBED_SHAPE_KIND, open_entity_axes_of
 from harness.plan.search.groups import readable_groups, readable_wire_groups, total_reading
@@ -576,7 +577,9 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
     `bare`); `requested_window_kind` the identity's `requested_window.kind`
     (`range`, `all`, `latest`); `entity_roles` and `open_entity_axes` as
     `_wide_facts` reads them; `scope` is `resolved.scope_choices` as
-    `_scope` reads it, and `planner_axes` the axes the planner's own words
+    `_scope` reads it, `scope_options` the scope alternatives of the `/v2` part the
+    block keeps as a stored reading keeps them
+    (`harness.plan.search.alternatives.settled_alternatives`), and `planner_axes` the axes the planner's own words
     settled (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`). `entity_groups`
     are the named sets the part's places were asked for as, each holding only
     what a resubmit posts of it (`harness.plan.search.groups.readable_wire_groups`), which a
@@ -605,6 +608,9 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
         "entity_roles": facts["entity_roles"],
         "open_entity_axes": facts["open_entity_axes"],
         "scope": _scope(spec.get("spec_id"), resolved.get("scope_choices")),
+        "scope_options": options.model_dump(mode="json", exclude_none=True)
+        if (options := settled_alternatives(spec)) is not None
+        else None,
         "planner_axes": sorted(planner_axes(spec)),
         "entity_groups": [group.model_dump(mode="json") for group in groups or ()],
         "entity_groups_unreadable": groups is None,

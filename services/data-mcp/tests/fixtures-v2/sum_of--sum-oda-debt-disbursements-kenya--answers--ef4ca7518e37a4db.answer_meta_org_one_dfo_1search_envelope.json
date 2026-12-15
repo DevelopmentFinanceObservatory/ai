@@ -20,6 +20,12 @@
         "href": "/v2/datasets/spec_f91a2e850b72cb2e56b58bc3efe09379",
         "id": "spec_f91a2e850b72cb2e56b58bc3efe09379"
       },
+      "entity_axes": [
+        {
+          "members": 49,
+          "role": "provider"
+        }
+      ],
       "guides": [
         "debt-ids",
         "debt-profile",
@@ -33,7 +39,8 @@
       "members": {
         "count": 1,
         "digest": "c4d8d52017d37ee7be8152eb10d070cd93fe5bb219d67a0e7a0cfc9adb4a9704",
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {

@@ -50,7 +50,8 @@
       "members": {
         "count": 1,
         "digest": "9a2c6c88a5c7db0a4c0a4c5ead745192971375fdca1fc6961c78a7097c05a801",
-        "exact": true
+        "exact": true,
+        "served": 1
       },
       "names": [
         {
@@ -97,6 +98,7 @@
         {
           "axis": "dacTypeOfFinance",
           "distinct": 2,
+          "summable": false,
           "unstated": 1,
           "values": [
             {

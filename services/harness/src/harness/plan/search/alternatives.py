@@ -11,22 +11,26 @@ that option, which a switch posts as it is
 (`harness.plan.search.dataset_edit.edited_answer`).
 
 `part_alternatives` reads them, grouped by axis in the part's order, into
-`PartAlternatives`; every reader of how a `/v2` part was counted reads it there.
-`stated_drops` reads the options the part's words stated that it did not apply, and
-`measure_named_by_words` whether its words named its measure.
+`PartAlternatives`. `held_scope` reads a held pin, a `/v2` part or a resolve block's
+scope record (`scope_held`), into `HeldScope`, so every reader of how a pin was counted
+reads one shape whichever route answered it; `carried_entries` turns the readings of a
+conversation into the entries a later search carries. `stated_drops` reads the options
+the part's words stated that it did not apply, and `measure_named_by_words` whether
+its words named its measure.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from typing import Any, Literal, get_args
+from collections.abc import Collection, Iterable, Mapping
+from typing import Any, Literal, NamedTuple, cast, get_args
 
-from data_mcp.search.scope import REASON_COPY
+from data_mcp.search.scope import REASON_COPY, ChoiceOrigin, ScopeAxis, ScopeEntry
 from pydantic import Field
 
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.search.groups import mapping, sequence, text
 from harness.plan.search.scope_choices import (
+    PartScope,
     ProviderScope,
     ScopeChoice,
     StatedDrop,
@@ -186,6 +190,167 @@ def choice_alternatives(choice: ScopeChoice) -> AxisAlternatives:
     )
 
 
+def scope_alternatives(scope: PartScope) -> PartAlternatives:
+    """`scope`, a resolve block's scope record, as the options a `/v2` part lists on each
+    axis (`choice_alternatives`), the active option of each holding the concept of the
+    entry that settled it."""
+    axes = []
+    for choice in scope.choices:
+        held = choice_alternatives(choice)
+        concept = next(
+            (
+                entry.concept
+                for entry in scope.entries
+                if entry.axis == choice.axis and entry.option_id == choice.active
+            ),
+            None,
+        )
+        axes.append(
+            held.model_copy(
+                update={
+                    "options": tuple(
+                        option.model_copy(update={"concept": concept}) if option.active else option
+                        for option in held.options
+                    )
+                }
+            )
+        )
+    return PartAlternatives(axes=tuple(axes))
+
+
+class HeldScope(NamedTuple):
+    """How a held pin was counted on each rule axis, read one way whichever route
+    answered it (`held_scope`).
+
+    `alternatives` are its options on each axis. `settled` is the harness's own record
+    of what settled an axis where the part's `settled_by` does not say it: `SWITCHED`
+    on an axis a switch or an alignment moved. `choice_base` is the spec_id a resolve
+    block's choice ids name, the part before any choice (`PartScope.base`), as Search
+    wrote them; `None` for a `/v2` part, whose choice ids name the pin read
+    (`choice_id`).
+    """
+
+    alternatives: PartAlternatives
+    settled: Mapping[str, str]
+    choice_base: str | None = None
+
+    def settled_by(self, axis: str) -> str | None:
+        """What settled `axis`: `settled`'s record, else its active option's
+        `settled_by`; `None` where the part holds no option on it."""
+        held = self.alternatives.axis(axis)
+        active = held.active if held is not None else None
+        return self.settled.get(axis) or (active.settled_by if active is not None else None)
+
+    def choice_id(self, axis: str, *, pin: str) -> str:
+        """The id of the choice on `axis` of the pin `pin`: `"<choice_base>:<axis>"`,
+        else `"<pin>:<axis>"`."""
+        return f"{self.choice_base or pin}:{axis}"
+
+
+def held_scope(
+    spec_id: str, block: Mapping[str, Any] | None, *, answer: Mapping[str, Any] | None = None
+) -> HeldScope | None:
+    """How the pin `spec_id` was counted on each rule axis (`HeldScope`); `None` where
+    it states neither a `/v2` part nor a scope record this release reads.
+
+    A pin holding a `/v2` part, `answer` or one `block` keeps (`answered_part`), reads
+    its alternatives (`part_alternatives`) with the harness's record of the edit that
+    stored it (`settled_axes`). A resolve block reads its scope record (`scope_held`).
+    """
+    part = answer or answered_part(block)
+    if part is not None:
+        return part_held(part, block)
+    scope = part_scope(spec_id, block)
+    return scope_held(scope) if scope is not None else None
+
+
+def part_held(part: Mapping[str, Any], block: Mapping[str, Any] | None) -> HeldScope:
+    """`part`, a `/v2` part held with `block`, as `HeldScope`: its alternatives
+    (`part_alternatives`) with the harness's record of the edit that stored it
+    (`settled_axes`)."""
+    return HeldScope(alternatives=part_alternatives(part), settled=settled_axes(block))
+
+
+def scope_held(scope: PartScope) -> HeldScope:
+    """`scope`, a resolve block's scope record, as `HeldScope`: its options
+    (`scope_alternatives`), a choice an explicit entry from a choice settled
+    (`ChoiceOrigin`), as a switch or a compile the harness posted, `SWITCHED`, and its
+    choice ids naming its base."""
+    switched: dict[str, str] = {
+        choice.axis: SWITCHED
+        for choice in scope.choices
+        if choice.provenance == "explicit"
+        and any(
+            entry.axis == choice.axis and isinstance(entry.origin, ChoiceOrigin)
+            for entry in scope.entries
+        )
+    }
+    return HeldScope(alternatives=scope_alternatives(scope), settled=switched, choice_base=scope.id)
+
+
+def carried_entries(
+    readings: Iterable[tuple[str, HeldScope, Collection[str]]],
+) -> list[ScopeEntry]:
+    """The entries a later search carries from `readings`, oldest first: each is a
+    reading's pin, how it was counted (`HeldScope`) and the axes its planner's words
+    settled (`PLANNER_AXES_BLOCK_KEY`).
+
+    Every rule axis the words, a carried choice or a switch settled becomes a `carried`
+    entry for its active option, with the concept of the entry that settled it and a
+    `choice` origin naming the choice (`HeldScope.choice_id`). An axis a default rule
+    or the dataset held settled carries nothing, and neither does one the planner's
+    words settled: the reading's other axes, the user's, still carry. The newest
+    choice per axis and concept wins.
+    """
+    newest: dict[tuple[str, str | None], ScopeEntry] = {}
+    for pin, held, planner in readings:
+        for axis in held.alternatives.axes:
+            active = axis.active
+            if active is None or axis.axis in planner:
+                continue
+            if held.settled_by(axis.axis) not in ("asked", "carried", SWITCHED):
+                continue
+            key = (axis.axis, active.concept)
+            newest.pop(key, None)
+            newest[key] = ScopeEntry(
+                axis=cast("ScopeAxis", axis.axis),
+                option_id=active.id,
+                provenance="carried",
+                concept=active.concept,
+                origin=ChoiceOrigin(choice_id=held.choice_id(axis.axis, pin=pin)),
+            )
+    return list(newest.values())
+
+
+def settled_alternatives(block: Mapping[str, Any] | None) -> PartAlternatives | None:
+    """The alternatives of the `/v2` part `block` keeps (`answered_part`), as a stored
+    search reading keeps them: each active option's `settled_by` the harness's record
+    of the edit that stored the part (`settled_axes`) where it holds one, a switch read
+    as `asked`, and no option's `edit`, which is a request for the turn that read it.
+    `None` for a block keeping no `/v2` part."""
+    part = answered_part(block)
+    if part is None:
+        return None
+    settled = settled_axes(block)
+
+    def stored(option: ScopeAlternative) -> ScopeAlternative:
+        how = settled.get(option.axis) if option.active else None
+        settled_by = "asked" if how == SWITCHED else how
+        return option.model_copy(
+            update={
+                "edit": None,
+                **({"settled_by": settled_by} if settled_by in get_args(SettledBy) else {}),
+            }
+        )
+
+    return PartAlternatives(
+        axes=tuple(
+            axis.model_copy(update={"options": tuple(stored(option) for option in axis.options)})
+            for axis in part_alternatives(part).axes
+        )
+    )
+
+
 def _alternative(axis: str, option_id: str, label: str, raw: Mapping[str, Any]) -> ScopeAlternative:
     """One scope alternative of `axis` as the part states it."""
     settled_by = raw.get("settled_by")
@@ -292,34 +457,24 @@ def mark_settled_axes(digest: dict[str, Any], settled: Mapping[str, str]) -> Non
 
 
 def mark_searched_axes(digest: dict[str, Any], *, spec_id: str) -> None:
-    """Mark each axis the scope choices of `digest`'s spec block (`spec_id`) settled
-    other than by default as the planner's (`mark_planner_axes`).
+    """Mark each axis of `digest`'s spec block (`spec_id`) the words or a carried
+    choice settled as the planner's (`mark_planner_axes`).
 
     For a search made in the planner's own words, as
     `harness.agents.planner.reads.source_reads.pin_by_search` makes and
-    `harness.pipeline.translation.discovery.discover_source.found_blocks` reads from discovery's. A
-    block holding a `/v2` part marks each rule axis whose active option the words or
-    a carried choice settled (`settled_by` `asked` or `carried`,
-    `part_alternatives`). A block whose scope choices
-    this release cannot read (`part_scope`) marks none.
+    `harness.pipeline.translation.discovery.discover_source.found_blocks` reads from discovery's.
+    It marks each rule axis whose active option has `settled_by` `asked` or `carried`
+    (`held_scope`); a block stating no scope this release reads marks none.
     """
-    block = digest["spec_block"]
-    part = answered_part(block)
-    if part is not None:
-        mark_planner_axes(
-            digest,
-            (
-                axis.axis
-                for axis in part_alternatives(part).axes
-                if axis.active is not None and axis.active.settled_by in ("asked", "carried")
-            ),
-        )
-        return
-    scope = part_scope(spec_id, block)
+    held = held_scope(spec_id, digest["spec_block"])
     mark_planner_axes(
         digest,
-        (choice.axis for choice in scope.choices if choice.provenance != "default")
-        if scope is not None
+        (
+            axis.axis
+            for axis in held.alternatives.axes
+            if axis.active is not None and axis.active.settled_by in ("asked", "carried")
+        )
+        if held is not None
         else (),
     )
 

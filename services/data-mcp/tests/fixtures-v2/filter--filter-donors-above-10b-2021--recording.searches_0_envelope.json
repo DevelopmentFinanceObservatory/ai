@@ -45,6 +45,12 @@
         "href": "/v2/datasets/spec_287bd363576aa5502becc59511c5dd4a",
         "id": "spec_287bd363576aa5502becc59511c5dd4a"
       },
+      "entity_axes": [
+        {
+          "members": 54,
+          "role": "provider"
+        }
+      ],
       "guides": [
         "oda-dac1"
       ],
@@ -56,7 +62,8 @@
       "members": {
         "count": 1,
         "digest": "9a2c6c88a5c7db0a4c0a4c5ead745192971375fdca1fc6961c78a7097c05a801",
-        "exact": true
+        "exact": true,
+        "served": 1
       },
       "names": [
         {

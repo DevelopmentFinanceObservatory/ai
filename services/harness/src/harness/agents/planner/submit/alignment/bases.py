@@ -12,7 +12,6 @@ from itertools import chain
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
 import rfc8785
-from data_mcp.search.scope import ChoiceOrigin
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.pins import (
@@ -38,7 +37,6 @@ from harness.pipeline.translation.stated_drop import (
     note_stated_drop,
     offers_current_prices,
     stated_drop_answer,
-    stated_drop_of_answer,
 )
 from harness.plan.model.decisions import ScopeWords
 from harness.plan.model.plan import DecisionPick, Plan, exact_codes
@@ -60,11 +58,11 @@ from harness.plan.model.requirements import (
 from harness.plan.search.alternatives import (
     SWITCHED,
     AxisAlternatives,
+    HeldScope,
     ScopeAlternative,
     answered_part,
-    choice_alternatives,
-    part_alternatives,
-    settled_axes,
+    part_held,
+    scope_held,
 )
 from harness.plan.search.answer import answer_exact_codes, dataset_id, source_of_answer
 from harness.plan.search.envelope import readable_source
@@ -561,13 +559,13 @@ def _definition_roles(definition: Mapping[str, Any] | None) -> dict[str, tuple[s
 @dataclass(frozen=True)
 class _Origin:
     """A pin's origin as alignment reads it on every axis (`input_bases`), parsed once
-    per proposal: its spec block, `None` where it was not shown, and how its part was
-    counted: the `/v2` part it holds (`answer`) with its dataset's stored definition
-    (`definition`), else the scope record the block states (`scope`).
+    per proposal: its spec block, `None` where it was not shown, how its part was
+    counted on each rule axis (`held`, `harness.plan.search.alternatives.held_scope`),
+    and what its dataset is: the `/v2` part it holds (`answer`) with its dataset's
+    stored definition (`definition`), else the scope record the block states (`scope`),
+    whose compiled identity a `/v2` part states no counterpart of.
 
-    `axes` holds the part's options on each axis as the typed reader reads them
-    (`harness.plan.search.alternatives.part_alternatives`, `choice_alternatives` for
-    a scope record). `rank` is how narrow its part is (`_part_rank`), `flows` where
+    `axes` holds the part's options on each axis. `rank` is how narrow its part is (`_part_rank`), `flows` where
     the part's flows lie (`_Flows`) and `own_flows` the money its reporters' own
     flows count (`_own_flows`), read on first use, since only the provider axis reads
     it. `part` is the spec_id of the part before any choice (`PartScope.base`), the
@@ -577,17 +575,14 @@ class _Origin:
     """
 
     block: Mapping[str, Any] | None
+    held: HeldScope
     scope: PartScope | None = None
     answer: Mapping[str, Any] | None = None
     definition: Mapping[str, Any] | None = None
 
     @functools.cached_property
     def axes(self) -> dict[str, AxisAlternatives]:
-        if self.answer is not None:
-            return {axis.axis: axis for axis in part_alternatives(self.answer).axes}
-        if self.scope is None:
-            return {}
-        return {choice.axis: choice_alternatives(choice) for choice in self.scope.choices}
+        return {axis.axis: axis for axis in self.held.alternatives.axes}
 
     @functools.cached_property
     def rank(self) -> int:
@@ -629,26 +624,9 @@ class _Origin:
         return Series.of(self.scope, self.block)
 
     def settled(self, axis: str) -> str | None:
-        """What settled `axis`: the harness's record of the edit that stored a `/v2`
-        part (`settled_axes`), else the part's own `settled_by`; for a scope record,
-        `SWITCHED` for a choice an entry from a choice settled (`ChoiceOrigin`), as a
-        switch or a compile the harness posted, else its provenance as a `/v2` part
-        states it."""
-        held = self.axes.get(axis)
-        active = held.active if held is not None else None
-        if self.scope is None:
-            return settled_axes(self.block).get(axis) or (
-                active.settled_by if active is not None else None
-            )
-        choice = next((c for c in self.scope.choices if c.axis == axis), None)
-        if choice is None:
-            return None
-        if choice.provenance == "explicit" and any(
-            entry.axis == axis and isinstance(entry.origin, ChoiceOrigin)
-            for entry in self.scope.entries
-        ):
-            return SWITCHED
-        return active.settled_by if active is not None else None
+        """What settled `axis` (`HeldScope.settled_by`): `SWITCHED` for a switch or a
+        compile the harness posted, else what the part states settled it."""
+        return self.held.settled_by(axis)
 
     def stated(self, axis: str) -> bool:
         """Whether the user stated the option `axis` holds (`InputBasis.stated`): what
@@ -763,11 +741,12 @@ def held_origin(pin: str, sources: SourceReadings) -> _Origin | None:
     if answer is not None:
         return _Origin(
             block=block,
+            held=part_held(answer, block),
             answer=answer,
             definition=shown.definition if shown is not None else None,
         )
     if (scope := part_scope(pin, block)) is not None:
-        return _Origin(block=block, scope=scope)
+        return _Origin(block=block, held=scope_held(scope), scope=scope)
     return None
 
 
@@ -879,16 +858,15 @@ def _donor_money(donor: str, entity: Mapping[str, Any] | None) -> frozenset[Prov
 
 def stated_drop_held(pin: SearchedPin | None, *, state: SessionState) -> StatedDropAnswer | None:
     """The stated choices `pin`, a search held for an unpinned input, left out, read
-    off its `/v2` part (`stated_drop_of_answer`), else its digest's block, less those
-    the user accepted this turn (`accepted_drops`); `None` for a pin held with none."""
+    off its `/v2` part, else its digest's block (`stated_drop_answer`), less those the
+    user accepted this turn (`accepted_drops`); `None` for a pin held with none."""
     if pin is None or pin.status != STATED_DROP_STATUS or pin.spec_id is None:
         return None
-    if pin.answer is not None:
-        return stated_drop_of_answer(pin.spec_id, pin.answer, accepted=accepted_drops(state))
     block = (pin.digest or {}).get("spec_block")
     return stated_drop_answer(
         pin.spec_id,
         block if isinstance(block, Mapping) else None,
+        answer=pin.answer,
         accepted=accepted_drops(state),
     )
 

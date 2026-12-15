@@ -122,6 +122,12 @@
           }
         }
       ],
+      "entity_axes": [
+        {
+          "members": 167,
+          "role": "recipient"
+        }
+      ],
       "guides": [
         "oda-dac2a"
       ],
@@ -133,7 +139,8 @@
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
-        "exact": true
+        "exact": true,
+        "served": 1
       },
       "names": [
         {
@@ -375,6 +382,12 @@
         "href": "/v2/datasets/spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
         "id": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b"
       },
+      "entity_axes": [
+        {
+          "members": 216,
+          "role": "place"
+        }
+      ],
       "index": 1,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -382,7 +395,8 @@
       },
       "members": {
         "count": 52,
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {

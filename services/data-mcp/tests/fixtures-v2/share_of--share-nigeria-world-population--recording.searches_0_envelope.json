@@ -42,7 +42,8 @@
       },
       "members": {
         "count": 62,
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {
@@ -176,7 +177,8 @@
       },
       "members": {
         "count": 2,
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {

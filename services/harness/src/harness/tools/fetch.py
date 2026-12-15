@@ -23,9 +23,11 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.plan.search.alternatives import answered_part
+from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import default_reading, is_family
-from harness.plan.state.plan_slots import earlier_block, recorded_identity
+from harness.plan.state.plan_slots import earlier_block, recorded_identity, requested_window
 from harness.plan.state.slot import Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
@@ -62,8 +64,10 @@ _FETCHES_KEY = "orchestrator:fetches"
 _FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of_dict)
 
 
-# The identity member each `get_data` scope member replaces.
+# The identity member each `get_data` scope member replaces, in a resolve
+# envelope's definition and in a `/v2` dataset's stored definition.
 _SCOPE_REPLACES = {"entities": "entities", "window": "requested_window", "facets": "facets"}
+_SCOPE_REPLACES_V2 = {"entities": "roles", "window": "window", "facets": "facets"}
 
 
 class FetchScope(GetDataScope):
@@ -328,27 +332,38 @@ def asked_roles(part: SearchPart) -> list[str]:
     return list(dict.fromkeys(role for word in words if (role := party_role(word))))
 
 
-def _fetch_key(args: Mapping[str, Any], block: Mapping[str, Any] | None) -> str:
+def _fetch_key(
+    args: Mapping[str, Any],
+    block: Mapping[str, Any] | None,
+    *,
+    definition: Mapping[str, Any] | None = None,
+) -> str:
     """What a `get_data` call with `args` retrieves, as a canonical JSON key.
 
     Two calls with one key retrieve the same data. A spec_id stands for its
     definition's identity, so the key holds the identity in its place, less
     what the call's own arguments settle: each scope member replaces its
     identity member. Two spec_ids whose remaining identity members agree
-    share a key.
-    A spec with no identity on record keys on its spec_id.
+    share a key. The identity is `definition`, the definition dfo-apis stores
+    for a `/v2` dataset, where given, else the one `block`, a resolve envelope's
+    spec block, holds. A spec with no identity on record keys on its spec_id.
 
     The identity's `open_roles` stay in the key whatever the scope binds, so
     an open-origin spec and a plain one scoped to the same debtor key apart.
     A scope that binds an open axis yields a key of its own, so the fetch
     misses the cache and retrieves the matching data.
     """
-    identity = ((block or {}).get("definition") or {}).get("identity")
+    identity = (
+        definition
+        if definition is not None
+        else ((block or {}).get("definition") or {}).get("identity")
+    )
     if not isinstance(identity, Mapping):
         return json.dumps(args, sort_keys=True)
     standing = dict(identity)
     scope = args.get("scope") or {}
-    for member, field in _SCOPE_REPLACES.items():
+    replaces = _SCOPE_REPLACES_V2 if definition is not None else _SCOPE_REPLACES
+    for member, field in replaces.items():
         if member in scope:
             standing.pop(field, None)
     retrieved = {key: value for key, value in args.items() if key != "spec_id"}
@@ -429,9 +444,17 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 source = source_from_spec_block(block)
             except ValueError:
                 logger.warning("fetch: spec block for %s is not readable as a source", spec_id)
+        # A `/v2` dataset's identity is the definition dfo-apis stores for it.
+        definition = (
+            await read_dataset_definition(spec_id)
+            if block is not None and answered_part(block) is not None
+            else None
+        )
         window = (
             scope.window
             if scope is not None and scope.window is not None
+            else requested_window(definition.get("window"))
+            if definition is not None
             else (((block or {}).get("definition") or {}).get("identity") or {}).get(
                 "requested_window"
             )
@@ -484,8 +507,13 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         # `get_data` gets the part as asked, or the series that serves it in
         # the unit decided.
 
+        def key_of(sent: Mapping[str, Any], key_block: Mapping[str, Any] | None) -> str:
+            # The price gate keys on the part's block or on none.
+            held = definition if key_block is not None and key_block is block else None
+            return _fetch_key(sent, key_block, definition=held)
+
         def read_earlier(sent: dict[str, Any], key_block: Mapping[str, Any] | None) -> Any:
-            return answered_earlier(_fetch_key(sent, key_block))
+            return answered_earlier(key_of(sent, key_block))
 
         async def get_data(sent: dict[str, Any], seconds: float | None) -> dict[str, Any]:
             return await within(executor(tool="get_data", args=sent), seconds)
@@ -513,7 +541,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 series=gated.served.spec_id if gated.served is not None else None,
             )
         args = gated.args
-        key = _fetch_key(args, gated.key_block)
+        key = key_of(args, gated.key_block)
         named = gated.served.spec_id if gated.served is not None else None
         if gated.error is not None:
             exc = gated.error

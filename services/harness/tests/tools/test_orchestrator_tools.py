@@ -76,6 +76,7 @@ from harness.cards.units.offer import unit_offer
 from harness.cards.units.price_decisions import decided, part_identity
 from harness.graph.nodes import orchestrate
 from harness.graph.nodes.plan_done import HandBack
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import (
     HarnessCode,
     ResolverError,
@@ -101,6 +102,7 @@ from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import MAX_PLAN_ASKS, DatasetRequirement
 from harness.plan.model.text import MAX_ASK_CHARS
+from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import served_facts
 from harness.plan.state.plan_slots import (
@@ -119,6 +121,7 @@ from harness.studio.translate.recording import RecordingExecutor, current_segmen
 from harness.studio.translate.translator import Translator
 from harness.tools import budgets
 from harness.tools import charts as charts_
+from harness.tools import fetch as fetch_
 from harness.tools import texts as texts_
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
@@ -881,6 +884,46 @@ async def test_a_parsed_search_sends_the_users_message_and_the_choices_the_conve
     )
 
 
+async def test_a_parsed_search_carries_the_choices_a_route_4_reading_settled():
+    """A stored reading of a route 4 part carries each rule axis the words settled
+    (`settled_by` `asked`) under the part's own choice id; an axis a default rule
+    settled carries nothing."""
+    answer = json.loads(
+        (
+            Path(__file__).parents[1]
+            / "fixtures/answers_v2/answer-definite-fetch.exchanges_0_response_json.json"
+        ).read_text()
+    )
+    digest = answer_digest(answer, skill_descriptions={})
+    spec_id = digest["spec_id"]
+    reading = SearchReading.from_part(
+        {
+            "variable": "health aid",
+            "status": "definite",
+            "spec_id": spec_id,
+            **reading_facts(digest["spec_block"]),
+        }
+    )
+    resolver = _resolver(_digest())
+    tools, ctx = _tools(resolver)
+    ctx.state["orchestrator:searches"] = [reading.model_dump(mode="json")]
+
+    await tools["search"](ctx, [{"variable": "health aid"}])
+
+    (parsed,) = resolver.calls
+    assert [
+        entry.model_dump(mode="json", exclude_none=True)
+        for entry in parsed["context"].carried_entries
+    ] == [
+        {
+            "axis": "sector",
+            "option_id": "sector:12220",
+            "provenance": "carried",
+            "origin": {"kind": "choice", "choice_id": f"{spec_id}:sector"},
+        }
+    ]
+
+
 @pytest.mark.parametrize(
     ("aligned", "axes"),
     [
@@ -1601,6 +1644,77 @@ async def test_fetch_of_the_same_data_twice_in_a_turn_retrieves_it_once(
     assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == calls
     assert again["frames"] == first["frames"]
     assert again.get("same_data_as") == (SPEC_AID if calls == 1 else None)
+
+
+def _v2_block(spec_id: str) -> dict[str, Any]:
+    """The recorded route 4 part answering health aid, as the block a search holds,
+    under the dataset id `spec_id`."""
+    answer = json.loads(
+        (
+            Path(__file__).parents[1]
+            / "fixtures/answers_v2/answer-definite-fetch.exchanges_0_response_json.json"
+        ).read_text()
+    )
+    (part,) = answer["parts"]
+    part = {**part, "dataset": {**part["dataset"], "id": spec_id}}
+    return spec_block_view(part, part=part)
+
+
+def _v2_definitions(
+    monkeypatch: pytest.MonkeyPatch, windows: Mapping[str, Mapping[str, Any]]
+) -> None:
+    """dfo-apis' stored definition of each dataset in `windows`: one health-aid
+    definition with that dataset's window."""
+
+    async def read(dataset_id: str) -> dict[str, Any] | None:
+        return {
+            "identity_version": 2,
+            "roles": {"destination": ["country/KEN"]},
+            "open_roles": [],
+            "window": dict(windows[dataset_id]),
+        }
+
+    monkeypatch.setattr(fetch_, "read_dataset_definition", read)
+
+
+async def test_a_v2_fetch_reads_its_window_from_the_stored_definition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fetch of a route 4 part with no window of its own reads the window dfo-apis
+    stores for the dataset, without the held-back years the turn has not licensed."""
+    executor = FakeExecutor()
+    tools, ctx = _tools(executor=executor)
+    ctx.state["orchestrator:specs"] = {SPEC_AID: _v2_block(SPEC_AID)}
+    _v2_definitions(
+        monkeypatch,
+        {SPEC_AID: {"kind": "range", "from": 2015, "to": 2022, "include": ["projected"]}},
+    )
+
+    await tools["fetch"](SPEC_AID, ctx)
+
+    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
+    assert sent["scope"]["window"] == {"kind": "range", "start_year": 2015, "end_year": 2022}
+
+
+async def test_two_v2_datasets_whose_definitions_differ_in_the_scoped_window_fetch_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two route 4 datasets whose stored definitions differ only in the window a
+    fetch's scope replaces retrieve the same data: the second is answered by the first."""
+    executor = FakeExecutor()
+    tools, ctx = _tools(executor=executor)
+    ctx.state["orchestrator:specs"] = {
+        SPEC_AID: _v2_block(SPEC_AID),
+        SPEC_LIFE: _v2_block(SPEC_LIFE),
+    }
+    _v2_definitions(monkeypatch, {SPEC_AID: {"kind": "latest"}, SPEC_LIFE: {"kind": "all"}})
+
+    first = await tools["fetch"](SPEC_AID, ctx, scope={"window": WINDOW_2023})
+    again = await tools["fetch"](SPEC_LIFE, ctx, scope={"window": WINDOW_2023})
+
+    assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
+    assert again["frames"] == first["frames"]
+    assert again["same_data_as"] == SPEC_AID
 
 
 class _ServedExecutor(FakeExecutor):

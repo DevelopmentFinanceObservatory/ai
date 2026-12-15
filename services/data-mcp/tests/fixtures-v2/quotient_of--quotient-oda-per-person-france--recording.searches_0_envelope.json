@@ -20,7 +20,8 @@
       "members": {
         "count": 1,
         "digest": "377d206a9dd44b96b41e1e6701d594ceef898f8737bb81c1afcb8616fd9d7570",
-        "exact": true
+        "exact": true,
+        "served": 6310
       },
       "names": [
         {
@@ -160,7 +161,8 @@
       "members": {
         "count": 1,
         "digest": "9a2c6c88a5c7db0a4c0a4c5ead745192971375fdca1fc6961c78a7097c05a801",
-        "exact": true
+        "exact": true,
+        "served": 1
       },
       "names": [
         {
@@ -372,7 +374,8 @@
       },
       "members": {
         "count": 58,
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {

@@ -11,12 +11,15 @@ import asyncio
 import copy
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import httpx2
 import pytest
+from common.apis.client import LiveApisClient
+from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
@@ -144,6 +147,7 @@ from harness.plan.terms.workflow import (
 )
 from testkit.harness.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
 
+from ...support.agents.route5_wholes import described
 from ...support.pipeline.unreachable_surface import unreachable_surface
 from ...support.plan.requirement_builders import aggregate_of, growth_of, share_of, sum_of
 from .conftest import _spec
@@ -1643,6 +1647,36 @@ async def test_discovery_reads_a_v2_answer_as_the_dataset_it_names(
     ]
 
 
+async def test_discovery_refuses_a_v2_part_that_left_out_a_stated_choice(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+) -> None:
+    """A route 4 part stating a `stated_choice_not_applied` departure counts another
+    option than the words state, so discovery refuses it as the resolve route's block
+    stating the drop is refused, naming the stated option and the one served."""
+    answer = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "fixtures/answers_v2/answer-several-readings-folded.exchanges_0_response_json.json"
+        ).read_text()
+    )
+    part = answer["parts"][0]
+    (departure,) = [d for d in part["departures"] if d["code"] == "stated_choice_not_applied"]
+    context = context_holding(draft(evidence_requirements=[requirement(), derived_requirement()]))
+    surface = _AnswerRouteAnswering(
+        {**answer, "parts": [part]}, DataMcpDefinitions(InMemoryDefinitionStore(), served=[])
+    )
+
+    result = await _discover(surface, context)
+
+    assert result["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value, result
+    assert [(drop["requested"], drop["served"]) for drop in result["detail"]["drops"]] == [
+        (departure["asked"]["id"], departure["served"]["id"])
+    ]
+
+
 def _over(window: dict[str, Any], *held_back: dict[str, Any]) -> dict[str, Any]:
     """Search's Kenya block re-windowed to `window`, its coverage stating `held_back`."""
     block = copy.deepcopy(_KENYA_OVER["2015-2023"])
@@ -2127,6 +2161,93 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
         return
     assert tools == ["pin", "search"]
     assert load_log(context.state).records[0].status is None
+    (call,) = search_calls
+    (part,) = call["parts"]
+    assert part["open_roles"] == ["creditor"]
+
+
+class _DescribingV2:
+    """A data-mcp whose `resolve_definition` describes the dataset of `block`, a spec
+    block, as route 4 states it (`described`)."""
+
+    def __init__(self, block: Mapping[str, Any]) -> None:
+        self.part = described(block)
+
+    async def call_tool(
+        self, *, op: str, arguments: Any, on_progress: Any = None
+    ) -> ToolCallResult:
+        del on_progress
+        assert op == "resolve_definition", op
+        assert arguments["spec_id"] == self.part["dataset"]["id"], arguments
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [self.part]}})
+
+
+@pytest.mark.parametrize("axis_open", [True, False], ids=["axis-open", "axis-closed"])
+async def test_a_recorded_v2_pin_reads_its_open_side_from_its_stored_definition(
+    surface: ParentSurface,
+    search_calls: list[dict[str, Any]],
+    draft: DraftFactory,
+    pinning_decision: DecisionFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+    axis_open: bool,
+) -> None:
+    """A pin ranking across creditors whose identity is on record is described on route 4,
+    which states no open role. The definition dfo-apis stores for the dataset does: one
+    leaving the creditor side open is honoured with no `search`, its member count the
+    part's; one totalling it is searched for the side as an open role."""
+    answered = copy.deepcopy(_KENYA_OVER["2010-2023"])
+    answered["resolved"]["role_axis_facts"] = (
+        [{"role": "origin", "member_count": 55, "members_available": True}] if axis_open else []
+    )
+    spec_id = answered["spec_id"]
+    definition = {
+        "identity_version": 2,
+        "roles": {"destination": ["country/KEN"]},
+        "open_roles": ["origin"] if axis_open else [],
+        "window": {"kind": "range", "from": 2010, "to": 2023},
+    }
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == f"/v2/datasets/{spec_id}", request.url.path
+        return httpx2.Response(200, json={"id": spec_id, "definition": definition})
+
+    context = context_holding(
+        draft(
+            decisions=[pinning_decision(spec_id)],
+            evidence_requirements=[
+                requirement(
+                    source_spec_id=spec_id,
+                    period=Period(start=2010, end=2023),
+                    across=("creditors",),
+                ),
+                derived_requirement(),
+            ],
+        )
+    )
+    recorded = RecordedIdentity(identity=answered["definition"]["identity"])
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(handle), max_attempts=1
+        )
+    )
+    token = current_recorded_identity.set({spec_id: recorded}.get)
+    try:
+        result = await _discover(
+            _SearchAndResolve(surface, cast(Any, _DescribingV2(answered))), context
+        )
+    finally:
+        current_recorded_identity.reset(token)
+        await reset_record_lookup()
+
+    tools = [record.tool for record in load_log(context.state).records]
+    if axis_open:
+        assert search_calls == []
+        assert tools == ["pin"]
+        assert result["sources"][0]["open_entity_axes"] == [{"column": "origin", "members": 55}]
+        return
+    assert tools == ["pin", "search"]
     (call,) = search_calls
     (part,) = call["parts"]
     assert part["open_roles"] == ["creditor"]

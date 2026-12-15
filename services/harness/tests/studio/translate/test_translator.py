@@ -85,7 +85,8 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     WholeOf,
 )
-from harness.plan.search.scope_choices import PartScope, carried_entries
+from harness.plan.search.alternatives import carried_entries, scope_held
+from harness.plan.search.scope_choices import PartScope
 from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource
 from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import (
@@ -5214,7 +5215,10 @@ async def test_a_later_search_carries_the_stored_scope_choices_and_not_the_basis
     assert (
         with_line
         == carried()
-        == [entry.model_dump(mode="json", exclude_none=True) for entry in carried_entries([scope])]
+        == [
+            entry.model_dump(mode="json", exclude_none=True)
+            for entry in carried_entries([(scope.compiled.spec_id, scope_held(scope), ())])
+        ]
     )
     assert [entry["option_id"] for entry in with_line] == ["sector:120"]
 

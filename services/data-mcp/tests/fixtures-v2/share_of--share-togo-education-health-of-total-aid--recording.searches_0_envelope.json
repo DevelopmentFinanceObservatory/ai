@@ -265,6 +265,12 @@
         "href": "/v2/datasets/spec_41366b4b5bcbd927500b92eabe59e911",
         "id": "spec_41366b4b5bcbd927500b92eabe59e911"
       },
+      "entity_axes": [
+        {
+          "members": 34,
+          "role": "provider"
+        }
+      ],
       "guides": [
         "oda-crs"
       ],
@@ -276,7 +282,8 @@
       "members": {
         "count": 71,
         "digest": "a0ca4074c375020a45dd0a572174b89f53f2282f3e9dfa93d88eb7a793cd3cd3",
-        "exact": true
+        "exact": true,
+        "served": 257
       },
       "names": [
         {
@@ -329,6 +336,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 9,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -372,6 +380,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 2,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -825,6 +834,12 @@
           "served": "2016 to 2024"
         }
       ],
+      "entity_axes": [
+        {
+          "members": 34,
+          "role": "provider"
+        }
+      ],
       "guides": [
         "oda-crs"
       ],
@@ -836,7 +851,8 @@
       "members": {
         "count": 90,
         "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
-        "exact": true
+        "exact": true,
+        "served": 377
       },
       "names": [
         {
@@ -888,6 +904,7 @@
         {
           "axis": "crsTypeOfFinance",
           "distinct": 2,
+          "summable": true,
           "unstated": 0,
           "values": [
             {
@@ -903,6 +920,7 @@
         {
           "axis": "crsCooperationModality",
           "distinct": 9,
+          "summable": true,
           "unstated": 1,
           "values": [
             {
@@ -1232,7 +1250,8 @@
       "members": {
         "count": 1,
         "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
-        "exact": true
+        "exact": true,
+        "served": 1
       },
       "names": [
         {

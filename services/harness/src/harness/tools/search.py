@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from types import FunctionType
 from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
@@ -11,7 +12,13 @@ from pydantic import Field
 
 from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.context import current_user_message
-from harness.plan.search.scope_choices import PartScope, carried_entries
+from harness.plan.search.alternatives import (
+    HeldScope,
+    PartAlternatives,
+    carried_entries,
+    scope_held,
+)
+from harness.plan.search.scope_choices import PartScope
 from harness.plan.state.slot import SessionState
 from harness.tools.arguments import add_next_steps
 from harness.tools.budgets import service_failed, spend
@@ -66,24 +73,28 @@ class Resolver(Protocol):
 
 def _search_context(state: SessionState) -> SearchContext:
     """The conversation a parsed search is made in: the user's message for the
-    turn (`current_user_message`) and the entries carried from the scope
-    choices of every earlier search, the earlier turns' readings
+    turn (`current_user_message`) and the entries carried from how every earlier
+    search counted its part, the earlier turns' readings
     (`ORCHESTRATOR_PRIOR_LEDGER_KEY`) and then this turn's
     (`ORCHESTRATOR_SEARCHES_KEY`), oldest first (`carried_entries`), less
     the axes the planner's own words settled on a reading (`planner_axes`).
+
+    A reading of a resolve block holds its scope record (`SearchReading.scope`), and
+    one of a `/v2` part its scope alternatives (`SearchReading.scope_options`).
     """
-    scoped = [reading for reading in conversation_readings(state) if reading.get("scope")]
-    scopes = [PartScope.model_validate(reading["scope"]) for reading in scoped]
-    planner = {
-        scope.compiled.spec_id: reading["planner_axes"]
-        for scope, reading in zip(scopes, scoped, strict=True)
-        if reading.get("planner_axes")
-    }
+    held: list[tuple[str, HeldScope, Collection[str]]] = []
+    for reading in conversation_readings(state):
+        planner = tuple(reading.get("planner_axes") or ())
+        pin = str(reading.get("spec_id") or "")
+        if reading.get("scope"):
+            held.append((pin, scope_held(PartScope.model_validate(reading["scope"])), planner))
+        elif reading.get("scope_options"):
+            options = PartAlternatives.model_validate(reading["scope_options"])
+            held.append((pin, HeldScope(alternatives=options, settled={}), planner))
     return SearchContext(
         user_message=current_user_message.get() or None,
         carried_entries=[
-            entry.model_dump(mode="json", exclude_none=True)
-            for entry in carried_entries(scopes, planner=planner)
+            entry.model_dump(mode="json", exclude_none=True) for entry in carried_entries(held)
         ],
     )
 

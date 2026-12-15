@@ -57,7 +57,8 @@
       "members": {
         "count": 1,
         "digest": "b358d2247a1be42f5d65fd3558103ff81a8997d434ac725640ee9377a4f87c4d",
-        "exact": true
+        "exact": true,
+        "served": 1
       },
       "names": [
         {

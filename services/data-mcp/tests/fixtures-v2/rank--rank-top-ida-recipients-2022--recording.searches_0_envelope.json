@@ -117,6 +117,12 @@
         "href": "/v2/datasets/spec_b84704bb0e9a0d4cd673dde2299a0709",
         "id": "spec_b84704bb0e9a0d4cd673dde2299a0709"
       },
+      "entity_axes": [
+        {
+          "members": 91,
+          "role": "recipient"
+        }
+      ],
       "guides": [
         "oda-dac2a"
       ],
@@ -128,7 +134,8 @@
       "members": {
         "count": 1,
         "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
-        "exact": true
+        "exact": true,
+        "served": 1
       },
       "names": [
         {

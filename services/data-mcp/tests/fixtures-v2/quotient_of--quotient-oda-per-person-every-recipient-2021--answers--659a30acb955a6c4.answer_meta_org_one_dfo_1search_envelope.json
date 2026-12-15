@@ -72,6 +72,12 @@
         "href": "/v2/datasets/spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
         "id": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b"
       },
+      "entity_axes": [
+        {
+          "members": 216,
+          "role": "place"
+        }
+      ],
       "index": 0,
       "licence": {
         "label": "Creative Commons Attribution License",
@@ -79,7 +85,8 @@
       },
       "members": {
         "count": 52,
-        "exact": false
+        "exact": false,
+        "served": 1
       },
       "names": [
         {
