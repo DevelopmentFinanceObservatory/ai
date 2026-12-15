@@ -145,6 +145,7 @@ from testkit.harness.data_mcp_definitions import (
     SearchStub,
     StubDataset,
     problem,
+    serving_apis,
 )
 
 from ...support.agents.route5_wholes import described, stored_definition
@@ -2134,11 +2135,10 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
         answered["resolved"]["role_axis_facts"] = creditor_axis if axis_open else []
         spec_id, period = answered["spec_id"], Period(start=2010, end=2023)
         recorded = RecordedIdentity(identity=answered["definition"]["identity"])
-        # dfo-apis' stored definition states the open side as an open role, with no
-        # member count.
-        surface_used = _SearchAndResolve(
-            surface, DataMcpDefinitions(served=[_stub_dataset(answered)])
-        )
+        # dfo-apis' stored definition, which route 6 serves, states the open side as an
+        # open role; route 4's part states its member count.
+        definitions = DataMcpDefinitions(served=[_stub_dataset(answered)])
+        surface_used = _SearchAndResolve(surface, definitions)
     context = context_holding(
         draft(
             decisions=[pinning_decision(spec_id)],
@@ -2155,7 +2155,11 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
     )
 
     try:
-        result = await _discover(surface_used, context)
+        if path == "recorded-identity":
+            async with serving_apis(definitions.search):
+                result = await _discover(surface_used, context)
+        else:
+            result = await _discover(surface_used, context)
     finally:
         current_recorded_identity.reset(token)
 
@@ -2163,10 +2167,7 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
     if axis_open:
         assert search_calls == []
         assert tools == ["pin"]
-        members = 55 if path == "shown-block" else None
-        assert result["sources"][0]["open_entity_axes"] == [
-            {"column": "origin", "members": members}
-        ]
+        assert result["sources"][0]["open_entity_axes"] == [{"column": "origin", "members": 55}]
         return
     assert tools == ["pin", "search"]
     assert load_log(context.state).records[0].status is None

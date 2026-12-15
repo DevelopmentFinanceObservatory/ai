@@ -23,7 +23,8 @@ from common.reading.held_note import held_fact_line, pertinent, reached_runs
 from data_mcp.search.answer import ambiguous_entities, source_codes
 from pydantic import ValidationError
 
-from harness.plan.search.alternatives import settled_alternatives
+from harness.plan.search.alternatives import answered_part, settled_alternatives
+from harness.plan.search.answer import elected_measure_of
 from harness.plan.search.envelope import bound_refs, resolved_source_mentions, warning_code
 from harness.plan.search.families import DESCRIBED_SHAPE_KIND, open_entity_axes_of
 from harness.plan.search.groups import readable_groups, readable_wire_groups, total_reading
@@ -731,24 +732,40 @@ def _held_runs(spec: Mapping[str, Any]) -> list[HeldBack]:
 def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
     """The count Search elected for `spec` and the other counts and prices it offers, as data.
 
-    `counted_as` is `resolved.measure_label`. `alternatives` holds each
-    `resolved.alternative_measures` entry on axis "what" (another count,
-    "net disbursements") and `other_prices` each on axis "unit" (the same
-    count in other prices, "constant prices"), both as `{spec_id, label}`
-    in wire order. An entry missing its spec_id or label is left out, as
-    data-mcp's `digest.measure_choice` leaves it out, and so is a list
-    left empty. Empty when no alternative remains.
+    For a block keeping a `/v2` part (`answered_part`), `counted_as` is the part's
+    `measure` name and the offers are its `measure` alternatives
+    (`harness.plan.search.answer.elected_measure_of`); for a resolve block,
+    `counted_as` is `resolved.measure_label` and the offers its
+    `resolved.alternative_measures`. `alternatives` holds each offer on axis "what"
+    (another count, "net disbursements") and `other_prices` each on axis "unit" (the
+    same count in other prices, "constant prices"), both as `{spec_id, label}` in wire
+    order. An entry missing its spec_id or label is left out, as data-mcp's
+    `digest.measure_choice` leaves it out, and so is a list left empty. Empty when no
+    alternative remains.
     """
-    resolved = spec.get("resolved") or {}
-    label = resolved.get("measure_label")
+    part = answered_part(spec)
+    if part is not None:
+        elected = elected_measure_of(part)
+        label = elected.label if elected is not None else None
+        offers = [
+            (alternative.axis, alternative.spec_id, alternative.label)
+            for alternative in (elected.alternatives if elected is not None else ())
+        ]
+    else:
+        resolved = spec.get("resolved") or {}
+        label = resolved.get("measure_label")
+        offers = [
+            (alternative.get("axis"), spec_id, alternative["label"])
+            for alternative in resolved.get("alternative_measures") or ()
+            if alternative.get("label")
+            and (spec_id := (alternative.get("definition") or {}).get("spec_id"))
+        ]
     choice: dict[str, Any] = {}
     for axis, key in (("what", "alternatives"), ("unit", "other_prices")):
         offered = [
-            {"spec_id": spec_id, "label": alternative["label"]}
-            for alternative in resolved.get("alternative_measures") or ()
-            if alternative.get("axis") == axis
-            and alternative.get("label")
-            and (spec_id := (alternative.get("definition") or {}).get("spec_id"))
+            {"spec_id": spec_id, "label": offer_label}
+            for offer_axis, spec_id, offer_label in offers
+            if offer_axis == axis
         ]
         if offered:
             choice[key] = offered

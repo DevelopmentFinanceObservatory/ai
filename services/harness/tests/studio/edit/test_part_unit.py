@@ -29,9 +29,7 @@ from ...support.studio.apply_unit import (
     ENVELOPE,
     SPEC,
     Changer,
-    Search,
     change_move,
-    default_series,
 )
 from ...support.tools.orchestrator_tools import (
     _CONSTANT_2024,
@@ -87,7 +85,8 @@ async def test_a_decided_part_fetched_with_no_block_in_hand_reads_its_block_on_r
 
     assert gated.refusal is None
     (posted,) = _unit_requests(search)
-    assert [call["spec_id"] for call in reads.calls] == [posted["spec_id"]]
+    assert posted == {"base": _US_TOTAL_ID, "set": {"unit": _CONSTANT_2024}}
+    assert [call["spec_id"] for call in reads.calls] == search.stored
 
 
 async def test_a_users_pick_held_under_a_spec_id_is_read_by_a_fetch() -> None:
@@ -151,8 +150,8 @@ async def test_a_fetch_that_loses_the_write_is_read_by_the_decision_that_won() -
 async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None:
     """A card drawn on France's aid to Kenya in current US dollars widens
     its years; an earlier turn holds the user's pick of constant 2023 US
-    dollars under the part's spec_id. The change fetches the part's series
-    in that unit."""
+    dollars under the part's spec_id. The change posts route 5 the part's
+    dataset with that unit set, and fetches the series route 5 stored."""
     part = ENVELOPE["parts"][0]["spec"]
     conversation = ConversationState(conversation_id="c1")
     decision = decided(UnitChoice.model_validate(CONSTANT_2023), source="user")
@@ -160,13 +159,14 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
     move = change_move(
         "France's aid to Kenya", WindowChange(kind="window", start_year=2010, end_year=2022)
     )
-    search = Search()
-    changer = Changer(search=search)
-    read = await gate.read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+    search = _UnitSearch()
+    search.hold(part)
+    changer = Changer()
+    read = await gate.read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- data-mcp's resolve alone
     assert isinstance(read, reads_.Read)
 
     gated = await gate.gated_fetch(
-        search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+        search,  # ty: ignore[invalid-argument-type] -- data-mcp's resolve alone
         changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
         conversation,
         move,
@@ -176,8 +176,9 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
     )
 
     assert not isinstance(gated, str)
+    assert _unit_requests(search) == [{"base": SPEC, "set": {"unit": CONSTANT_2023}}]
     (fetched,) = changer.fetched()
-    assert fetched["spec_id"] == default_series()
+    assert [fetched["spec_id"]] == search.stored
 
 
 async def test_a_part_whose_block_states_no_identity_is_decided_under_its_spec_id() -> None:

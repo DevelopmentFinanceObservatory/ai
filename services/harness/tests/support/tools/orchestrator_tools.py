@@ -6,7 +6,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,7 @@ from testkit.harness.data_mcp_definitions import (
 )
 
 from .. import drawn_cards
+from ..agents.route5_wholes import described, stored_definition
 
 SPEC_LIFE = "spec_" + "b" * 32
 REF = {"spec_id": SPEC_LIFE, "content_version": "cv_1"}
@@ -174,6 +175,45 @@ def _net_family_envelope() -> dict[str, Any]:
     }
 
 
+def described_block(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The route 4 part describing the dataset of `block`, a resolve spec block, as
+    `described` reads it, naming the measure the block elects (`measure_label`) and
+    offering each other measure it lists (`alternative_measures`) as a `measure`
+    alternative on that measure's axis."""
+    part = described(block)
+    resolved = block.get("resolved") or {}
+    if label := resolved.get("measure_label"):
+        part["names"].append(
+            {"kind": "measure", "label": label, "node": "amount", "role": "assumed"}
+        )
+    for offered in resolved.get("alternative_measures") or ():
+        offered_id = offered["definition"]["spec_id"]
+        part["alternatives"].append(
+            {
+                "relation": "measure",
+                "axis": offered.get("axis") or "what",
+                "label": offered["label"],
+                "dataset": {"id": offered_id, "href": f"/v2/datasets/{offered_id}"},
+            }
+        )
+    return part
+
+
+def describing(*envelopes: Mapping[str, Any]) -> DataMcpDefinitions:
+    """data-mcp's `resolve_definition` over route 4 describing the dataset of each part
+    of `envelopes`, resolve envelopes, as `described_block` reads its spec, with route 6
+    storing it (`stored_definition`)."""
+    return DataMcpDefinitions(
+        served=[
+            StubDataset(
+                part=described_block(part["spec"]), definition=stored_definition(part["spec"])
+            )
+            for envelope in envelopes
+            for part in envelope["parts"]
+        ]
+    )
+
+
 # dev Search's block for US total ODA, net disbursements, 2010 to 2023, in
 # current US dollars, converting into constant US dollars at a base year from
 # 1960 to 2025 that completes to 2024 (`fixtures/turn/share_wholes_through_search.json`).
@@ -200,22 +240,82 @@ def _unit_ref(unit: Mapping[str, Any]) -> str:
     return f"Currency{unit['currency']}"
 
 
-def us_total_part(dataset_id: str, *, unit_ref: str = "CurrencyUSD") -> dict[str, Any]:
+def us_total_part(
+    dataset_id: str, *, unit_ref: str = "CurrencyUSD", provider: str = "country/USA"
+) -> dict[str, Any]:
     """The route 4 part describing `dataset_id` as `_US_TOTAL`'s series, its unit the node
-    `unit_ref` names."""
+    `unit_ref` names and its provider `provider`."""
     part = described_part(
         dataset_id, _US_TOTAL["resolved"]["rendered_sentence"], rows=14, years=(2010, 2023)
     )
+    label = "United States" if provider == "country/USA" else provider.removeprefix("country/")
     part["names"] = [
-        {"kind": "provider", "label": "United States", "node": "country/USA", "role": "asked"},
+        {"kind": "provider", "label": label, "node": provider, "role": "asked"},
         {"kind": "unit", "label": unit_ref, "node": unit_ref, "role": "asked"},
     ]
     return part
 
 
-def _stored_id(edit: Mapping[str, Any]) -> str:
-    """The id the double stores `edit`'s dataset under: a hash of the body."""
-    digest = hashlib.sha256(json.dumps(edit, sort_keys=True).encode()).hexdigest()
+def _block_provider(block: Mapping[str, Any]) -> str:
+    """The provider `block`, a resolve envelope's spec block, binds on its origin side."""
+    identity = (block.get("definition") or {}).get("identity") or {}
+    origin = (identity.get("entities") or {}).get("origin") or ["country/USA"]
+    return str(origin[0])
+
+
+def _v2_window(window: Mapping[str, Any]) -> dict[str, Any]:
+    """`window`, a resolve identity's `requested_window`, as a `/v2` definition states it."""
+    if window.get("kind") == "range":
+        stated = {"kind": "range", "from": window.get("start_year")}
+        return stated | ({"to": window["end_year"]} if window.get("end_year") is not None else {})
+    return {"kind": window.get("kind") or "all"}
+
+
+def _facts(definition: Mapping[str, Any]) -> dict[str, Any]:
+    """`definition`, a held dataset's, as a `/v2` definition states it: its facets as
+    `{axis: ref}`, its unit and its window. A resolve block's definition is read from its
+    identity, whose facets bind refs by value, whose unit facet's request is the unit,
+    whose `requested_window` is the window and whose `entities` are the roles."""
+    identity = definition.get("identity")
+    if not isinstance(identity, Mapping):
+        return dict(definition)
+    stated_facets = identity.get("facets") or {}
+    facets = {
+        axis: facet["ref"]
+        for axis, facet in stated_facets.items()
+        if isinstance(facet, Mapping) and facet.get("ref")
+    }
+    kept = {
+        key: value
+        for key, value in identity.items()
+        if key not in ("facets", "requested_window", "identity_version", "entities")
+    }
+    stated = {**kept, "identity_version": 2, "facets": facets}
+    if entities := identity.get("entities"):
+        stated["roles"] = {role: list(refs) for role, refs in entities.items()}
+    if isinstance(request := (stated_facets.get("unit") or {}).get("request"), Mapping):
+        stated["unit"] = dict(request)
+    if isinstance(window := identity.get("requested_window"), Mapping):
+        stated["window"] = _v2_window(window)
+    return stated
+
+
+def _edited(base: Mapping[str, Any], edit_set: Mapping[str, Any]) -> dict[str, Any]:
+    """The definition route 5 stores for an edit setting `edit_set` on a dataset whose
+    definition is `base`: each facet set replaces the base's, and a unit set replaces
+    the base's unit facet."""
+    stated = _facts(base)
+    facets = {**(stated.get("facets") or {}), **(edit_set.get("facets") or {})}
+    if "unit" in edit_set:
+        facets.pop("unit", None)
+    kept = {key: value for key, value in edit_set.items() if key != "facets"}
+    return {**stated, **kept, "facets": facets}
+
+
+def _stored_id(definition: Mapping[str, Any]) -> str:
+    """The id the double stores a dataset whose definition is `definition` under: a hash
+    of the definition, so two edits storing one definition store one dataset."""
+    digest = hashlib.sha256(json.dumps(definition, sort_keys=True).encode()).hexdigest()
     return f"spec_{digest[:32]}"
 
 
@@ -235,9 +335,10 @@ class _UnitSearch:
 
     Route 4 describes each block held (`hold`), `_US_TOTAL` and the constant reading
     `_sibling_part` offers among them, as `us_total_part` in the unit the block binds.
-    Route 5 stores each edit of a held dataset (`{base, set: {unit?, facets?}}`) as a
-    dataset of its own, described as `_US_TOTAL`'s series in the unit it sets, else its
-    base's, or refuses an edit setting a unit with `refusal` (`{"code", "retryable"?}`)
+    Route 5 stores each edit of a held dataset (`{base, set: {unit?, facets?}}`) as the
+    dataset of the definition it makes (`_edited`), under that definition's hash, so two
+    edits making one definition store one dataset, described as `_US_TOTAL`'s series in
+    the unit it sets, else its base's, or refuses an edit setting a unit with `refusal` (`{"code", "retryable"?}`)
     as a problem; a call raises `raises` before reaching data-mcp.
 
     `posted` holds each call's arguments, `stored` the id route 5 stored for each edit,
@@ -247,6 +348,9 @@ class _UnitSearch:
         self, *, refusal: dict[str, Any] | None = None, raises: Exception | None = None
     ) -> None:
         self.refusal = refusal
+        # Which unit edits `refusal` refuses, by the definition each would store; all
+        # when unset.
+        self.refuses: Callable[[Mapping[str, Any]], bool] | None = None
         self.raises = raises
         self.stored: list[str] = []
         self.search = SearchStub(edits=self._edit)
@@ -263,12 +367,18 @@ class _UnitSearch:
             definition = one.get("definition") or {}
             spec_id = one.get("spec_id") or definition.get("spec_id")
             if spec_id and spec_id not in self.search.datasets:
-                self.search.hold(
-                    StubDataset(
-                        part=us_total_part(spec_id, unit_ref=_block_unit_ref(one)),
-                        definition=definition,
-                    )
+                part = us_total_part(
+                    spec_id, unit_ref=_block_unit_ref(one), provider=_block_provider(one)
                 )
+                self.search.hold(StubDataset(part=part, definition=_facts(definition)))
+
+    def definition(self, dataset_id: str) -> dict[str, Any]:
+        """The definition the dataset `dataset_id` states, as `_facts` reads it."""
+        return _facts(self.search.datasets[dataset_id].definition)
+
+    def would_store(self, dataset_id: str, edit_set: Mapping[str, Any]) -> dict[str, Any]:
+        """The definition an edit setting `edit_set` on `dataset_id` would store."""
+        return _edited(self.search.datasets[dataset_id].definition, edit_set)
 
     @property
     def posted(self) -> list[dict[str, Any]]:
@@ -277,7 +387,13 @@ class _UnitSearch:
     def _edit(self, body: Mapping[str, Any]) -> StubDataset | dict[str, Any] | None:
         edit_set = body.get("set") or {}
         unit = edit_set.get("unit")
-        if isinstance(unit, Mapping) and self.refusal is not None:
+        base = self.search.datasets[str(body["base"])]
+        definition = _edited(base.definition, edit_set)
+        if (
+            isinstance(unit, Mapping)
+            and self.refusal is not None
+            and (self.refuses is None or self.refuses(definition))
+        ):
             retryable = self.refusal.get("retryable") is True or (
                 self.refusal.get("retry_mode") == "retry_after_delay"
             )
@@ -287,17 +403,13 @@ class _UnitSearch:
                 "retry" if retryable else "fix",
                 str(self.refusal.get("message") or "Search does not serve this unit here."),
             )
-        base = self.search.datasets[str(body["base"])]
-        unit_ref = (
-            _unit_ref(unit)
-            if isinstance(unit, Mapping)
-            else next(n["node"] for n in base.part["names"] if n["kind"] == "unit")
-        )
-        stored = _stored_id(body)
+        names = {name["kind"]: name["node"] for name in base.part["names"]}
+        unit_ref = _unit_ref(unit) if isinstance(unit, Mapping) else names["unit"]
+        stored = _stored_id(definition)
         self.stored.append(stored)
         return StubDataset(
-            part=us_total_part(stored, unit_ref=unit_ref),
-            definition=dict(edit_set),
+            part=us_total_part(stored, unit_ref=unit_ref, provider=names["provider"]),
+            definition=definition,
             made_by=(dict(body),),
         )
 
