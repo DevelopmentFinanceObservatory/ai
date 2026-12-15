@@ -2897,7 +2897,7 @@ async def test_an_amended_plan_the_previous_release_left_pending_is_drafted_agai
 
     edge = approve_module.decide(ctx, {"approved": None, "amendment": amendment}, early_mints=None)
     assert edge.label == "amend"
-    with turn._conversation():
+    async with turn._conversation():
         await planning_module._draft(ctx, edge.output, planner=turn.adapter, answer=None)
 
     assert amendment in turn.brief()

@@ -25,7 +25,7 @@ import copy
 import itertools
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -349,6 +349,23 @@ async def _propose(
     return answer
 
 
+class _LiveState(Mapping[str, Any]):
+    """The state `harness`'s current run reads and writes, read at each lookup, as
+    the run works on a copy of the turn's stored state (`PlannerHarness.run`)."""
+
+    def __init__(self, harness: PlannerHarness) -> None:
+        self._harness = harness
+
+    def __getitem__(self, key: str) -> Any:
+        return self._harness.live_state()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._harness.live_state())
+
+    def __len__(self) -> int:
+        return len(self._harness.live_state())
+
+
 @dataclass
 class _Malawi:
     """The recorded Malawi ranking task's planner entry: its turn's searches made,
@@ -358,9 +375,12 @@ class _Malawi:
     harness: PlannerHarness
     adapter: PlannerAdapter
     scripted: ScriptedGenai
+    translation: Any
 
     async def run(self, **kwargs: Any) -> dict[str, Any] | None:
-        """One entry, as `PlannerHarness.run` runs it, on the conversation's specs."""
+        """One entry, as `PlannerHarness.run` runs it, on the conversation's specs, with
+        route 5 served from the recording's translation (`route5_wholes`) on the state
+        the run reads and writes (`_LiveState`)."""
         state = await self.harness.state()
         conversation = ConversationState(conversation_id=KEY.conversation_id)
         conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
@@ -368,7 +388,9 @@ class _Malawi:
         blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:
             entry: dict[str, Any] = {"question": self.question, "readings": [], **kwargs}
-            return await self.harness.run(self.adapter, **entry)
+            live = cast(SessionState, _LiveState(self.harness))
+            async with route5_wholes(self.translation, live):
+                return await self.harness.run(self.adapter, **entry)
         finally:
             current_earlier_blocks.reset(blocks)
             current_recorded_identity.reset(identities)
@@ -402,7 +424,7 @@ async def _malawi(*script: Step, translate: Any = None) -> _Malawi:
             describe_nodes=translation.describe_nodes,
         ),
     )
-    return _Malawi(task.question, PlannerHarness(ctx.state), adapter, scripted)
+    return _Malawi(task.question, PlannerHarness(ctx.state), adapter, scripted, translation)
 
 
 async def _malawi_picked(*script: Step) -> tuple[_Malawi, Plan, DecisionPick]:

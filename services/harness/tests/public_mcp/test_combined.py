@@ -1166,26 +1166,41 @@ async def test_an_outside_client_cannot_call_a_harness_only_tool(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """data-mcp itself serves `resolve_definition`, refusing an identity that
-    does not hash to its spec_id before it asks Search; the combined server refuses
-    the same call as a tool it does not serve."""
+    """data-mcp itself serves `resolve_definition`, posting the edit to dfo-apis' route
+    5 and refusing in its envelope what route 5 refuses; the combined server refuses
+    the same call as a tool it does not serve, with nothing sent to dfo-apis."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    arguments = {
-        "spec_id": "spec_" + "0" * 32,
-        "identity": {"identity_version": "spec1", "seed": "outside"},
-    }
+    arguments = {"spec_id": "spec_" + "0" * 32, "clear": ["roles.recipient"]}
+    posted: list[str] = []
+
+    def route5(request: httpx2.Request) -> httpx2.Response:
+        posted.append(request.url.path)
+        problem = {"code": "request_invalid", "action": "fix", "status": 400, "pointer": "/base"}
+        return httpx2.Response(
+            400, json=problem, headers={"Content-Type": "application/problem+json"}
+        )
 
     async with running_lifespan(app):
+        client_holder.set_client(
+            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(route5))
+        )
         results = []
-        for path in (DIRECT[0], COMBINED):
-            async with Client(_reach(app, mounted_mcp_transport, path), mode=mode) as client:
-                assert client.protocol_version == revision
-                results.append(
-                    await client.call_tool("resolve_definition", arguments, raise_on_error=False)
-                )
+        try:
+            for path in (DIRECT[0], COMBINED):
+                async with Client(_reach(app, mounted_mcp_transport, path), mode=mode) as client:
+                    assert client.protocol_version == revision
+                    results.append(
+                        await client.call_tool(
+                            "resolve_definition", arguments, raise_on_error=False
+                        )
+                    )
+        finally:
+            client_holder.set_client(None)
     direct, combined = results
 
+    assert posted == ["/v2/datasets"]
     assert envelope_of(direct)["code"] == "request_invalid"
+    assert envelope_of(direct)["fix"]["tool"] == "resolve_definition"
     assert envelope_of(combined)["code"] == "tool_not_found"
     assert "resolve_definition" not in envelope_of(combined)["fix"]["tools"]
 

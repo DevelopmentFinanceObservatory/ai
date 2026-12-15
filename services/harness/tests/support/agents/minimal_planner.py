@@ -4,7 +4,7 @@ the programs the minimal planner tests script, and the picks they make on a card
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterator, Sequence
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 from evals.planner_entry import recordings
@@ -31,6 +31,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS
 
 from .planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, entry, validate
 from .planner_host import node_ctx
+from .route5_wholes import route5_wholes
 
 # A program that lowers to no plan: a read of a spec no reading holds.
 UNKNOWN_READ = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32, "ask": [0]}]}
@@ -46,6 +47,7 @@ class _Turn:
         self.state = state
         self.model: Any = None
         self.adapter: PlannerAdapter | None = None
+        self.surface: Any = None
         self.ctx = node_ctx(state=state, message=task.question)
 
     @classmethod
@@ -69,6 +71,8 @@ class _Turn:
         """Script the model, and build `adapter` over the recording's tools."""
         surface = entry.recorded_surface(self.recording, schemas=await validate.tool_schemas())
         translation = surface.translation
+        # The recording's translation, which answers route 5's edits (`_conversation`).
+        self.surface = translation
         self.model = validate.ScriptedModel(script)
         self.adapter = adapter(
             settings=Settings(),
@@ -83,26 +87,29 @@ class _Turn:
             client=self.model.client,
         )
 
-    @contextlib.contextmanager
-    def _conversation(self) -> Iterator[None]:
+    @contextlib.asynccontextmanager
+    async def _conversation(self) -> AsyncIterator[None]:
+        """The turn's conversation, with route 5 served from the recording's
+        translation (`route5_wholes`)."""
         conversation = ConversationState(conversation_id=self.ctx.key.conversation_id)
         conversation.turn.specs = dict(self.state.get(ORCHESTRATOR_SPECS_KEY) or {})
         identities = current_recorded_identity.set(conversation.recorded_identity)
         blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:
-            yield
+            async with route5_wholes(self.surface, self.state):
+                yield
         finally:
             current_earlier_blocks.reset(blocks)
             current_recorded_identity.reset(identities)
 
     async def run(self, node_input: Any = None) -> Next | Pause:
         assert self.adapter is not None
-        with self._conversation():
+        async with self._conversation():
             return await planner_node(planner=self.adapter).run(self.ctx, node_input or {})
 
     async def resume(self, node_input: Any, answer: dict[str, Any]) -> Next | Pause:
         assert self.adapter is not None
-        with self._conversation():
+        async with self._conversation():
             resume = planner_node(planner=self.adapter).resume
             assert resume is not None
             return await resume(self.ctx, node_input or {}, answer)
