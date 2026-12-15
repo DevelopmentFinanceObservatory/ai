@@ -82,7 +82,7 @@
         {
           "about": "where:",
           "kind": "recipient",
-          "node": "country/AGO",
+          "node": "africa",
           "origin": "asked",
           "segment": "heading",
           "text": "the 54 countries in Africa"
@@ -148,9 +148,9 @@
         },
         {
           "kind": "recipient",
-          "node": "africa",
+          "node": "country/AGO",
           "origin": "asked",
-          "text": "Africa"
+          "text": "Angola"
         },
         {
           "kind": "recipient",

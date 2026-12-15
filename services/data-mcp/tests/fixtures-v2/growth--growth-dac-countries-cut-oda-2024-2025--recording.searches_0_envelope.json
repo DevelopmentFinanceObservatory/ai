@@ -176,7 +176,6 @@
         {
           "about": "origin:",
           "kind": "provider",
-          "node": "country/AUS",
           "origin": "asked",
           "segment": "heading",
           "text": "the 32 OECD Development Assistance Committee members"
@@ -240,6 +239,12 @@
           "kind": "text",
           "segment": "byline",
           "text": "."
+        },
+        {
+          "kind": "provider",
+          "node": "country/AUS",
+          "origin": "asked",
+          "text": "Australia"
         },
         {
           "kind": "provider",

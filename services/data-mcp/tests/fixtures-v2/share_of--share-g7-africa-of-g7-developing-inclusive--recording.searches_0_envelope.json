@@ -59,7 +59,7 @@
         {
           "about": "origin:",
           "kind": "provider",
-          "node": "country/CAN",
+          "node": "GroupOfSeven",
           "origin": "asked",
           "segment": "heading",
           "text": "the 7 Group of Seven members"
@@ -100,9 +100,9 @@
         },
         {
           "kind": "provider",
-          "node": "GroupOfSeven",
+          "node": "country/CAN",
           "origin": "asked",
-          "text": "Group of Seven"
+          "text": "Canada"
         },
         {
           "kind": "provider",

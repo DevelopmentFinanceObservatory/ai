@@ -2,7 +2,7 @@
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "ai",
-  "contract_sha256": "664a8339f1073a33a4edae80dd0151bb81a1d0a44ded4920b8b07b70a388e2ef",
+  "contract_sha256": "1599c8141f536179c35ee9995b4248f24b996f5ac5de8e032b6a398066ed887c",
   "counts": {
     "not_projected": 12,
     "valid": 230
@@ -1082,7 +1082,7 @@
       "different": 0,
       "equal": 197,
       "not_evidenced": 33,
-      "text_differs": 27
+      "text_differs": 19
     },
     "ResolvedEntity.ref": {
       "different": 0,
