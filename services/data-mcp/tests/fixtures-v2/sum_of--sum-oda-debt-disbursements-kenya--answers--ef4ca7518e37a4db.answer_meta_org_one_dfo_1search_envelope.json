@@ -1,0 +1,133 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "debt-ids",
+    "debt-profile",
+    "debt-sustainability"
+  ],
+  "parts": [
+    {
+      "coverage": {
+        "from": 2015,
+        "places": 47,
+        "rows": 374,
+        "rows_exact": true,
+        "series": 47,
+        "to": 2022
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_f91a2e850b72cb2e56b58bc3efe09379",
+        "id": "spec_f91a2e850b72cb2e56b58bc3efe09379"
+      },
+      "index": 0,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+      },
+      "members": {
+        "count": 1,
+        "digest": "c4d8d52017d37ee7be8152eb10d070cd93fe5bb219d67a0e7a0cfc9adb4a9704",
+        "exact": false
+      },
+      "question": "external debt disbursements",
+      "sentence": "Kenya's disbursements on long-term external debt with IMF credit from 49 creditors, 2015 to 2022. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "disbursements on long-term external debt with IMF credit"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "49 creditors"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2022"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Bank International Debt Statistics (IDS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "code",
+          "text": "DT.DIS.DLTF.CD"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no provider was named; the answer was resolved across every provider with data.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "external debt disbursements",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Kenya's disbursements on long-term external debt with IMF credit from 49 creditors, 2015 to 2022. Current US dollars · World Bank International Debt Statistics (IDS).",
+  "status": "definite"
+}

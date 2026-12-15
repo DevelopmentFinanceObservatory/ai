@@ -1,0 +1,381 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-dac2a"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "measure_basis",
+          "label": "net disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "label": "gross disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "measure_basis",
+          "label": "grant equivalents, current USD",
+          "reason": "basis_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "measure_basis",
+          "label": "commitments, current USD",
+          "reason": "basis_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "reason": "role_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "about": "disbursements",
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2021,
+        "places": 167,
+        "rows": 167,
+        "rows_exact": false,
+        "series": 167,
+        "to": 2021
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_ed766cdb6db1765a2b402019cbaf55f7",
+        "id": "spec_ed766cdb6db1765a2b402019cbaf55f7"
+      },
+      "departures": [
+        {
+          "about": "origin:",
+          "code": "whole_total_read",
+          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+          "edit": {
+            "base": "spec_ed766cdb6db1765a2b402019cbaf55f7",
+            "clear": [
+              "roles.provider"
+            ]
+          }
+        }
+      ],
+      "index": 0,
+      "members": {
+        "count": 1,
+        "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+        "exact": true
+      },
+      "question": "official development assistance",
+      "sentence": "Net disbursements (bilateral flows) to 142 recipients and 25 unallocated amounts from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Net disbursements (bilateral flows)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "142 recipients and 25 unallocated amounts"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "DACOfficialDonors",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official donors (DAC)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "in 2021"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/ONEDAC2aBilateral",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        },
+        {
+          "code": "role_scope_defaulted",
+          "detail": "No recipient was named, so the answer covers all 142 recipients and 25 unallocated amounts with data from official donors (DAC).",
+          "params": {
+            "axis": "destination"
+          },
+          "severity": "warn"
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "World Development Indicators",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "OECD Regional Demography Statistics Population",
+          "node": "dc/base/OECDRegionalDemography_Population",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "Regional Statistics by NUTS Classification",
+          "node": "dc/base/EurostatData_Demographic_Balance_Crude_Rates",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "Denmark Demographics",
+          "node": "dc/base/Denmark_Demographics",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "Rwanda Census",
+          "node": "dc/base/Rwanda_Census",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": true,
+      "assumptions": [
+        {
+          "about": "where:",
+          "code": "place_scope",
+          "detail": "every place"
+        }
+      ],
+      "coverage": {
+        "from": 2021,
+        "rows": 216,
+        "rows_exact": true,
+        "series": 216,
+        "to": 2021
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_aecff8ea4c26f94de35ea8dac5ac5d8b",
+        "id": "spec_aecff8ea4c26f94de35ea8dac5ac5d8b"
+      },
+      "index": 1,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 52,
+        "exact": false
+      },
+      "question": "population",
+      "sentence": "Total population across 216 countries in 2021. World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "count",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Total population"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "across 216 countries"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "in 2021"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "place_scope_defaulted",
+          "detail": "no place was named; the answer covers the countries with data, because the full list of places was too large or unavailable.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "official development assistance population",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Net disbursements (bilateral flows) to 142 recipients and 25 unallocated amounts from official donors (DAC) for official development assistance in 2021. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']. Total population across 216 countries in 2021. World Development Indicators. Assumed: every place.",
+  "status": "definite"
+}

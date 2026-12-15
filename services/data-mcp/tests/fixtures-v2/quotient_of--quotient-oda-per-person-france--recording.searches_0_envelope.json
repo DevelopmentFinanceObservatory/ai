@@ -1,0 +1,369 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-dac1"
+  ],
+  "parts": [
+    {
+      "departures": [
+        {
+          "about": "how:financialFlowType",
+          "code": "scope_limited",
+          "detail": "This check covered only disbursement and gross."
+        }
+      ],
+      "index": 0,
+      "members": {
+        "count": 1,
+        "digest": "377d206a9dd44b96b41e1e6701d594ceef898f8737bb81c1afcb8616fd9d7570",
+        "exact": true
+      },
+      "question": "aid per person",
+      "refusal": {
+        "action": "stop",
+        "code": "denominator_not_available",
+        "detail": "No series for \"aid per person\" is in the form it asks for. No other dataset serves this."
+      },
+      "sentence": "France's private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients.",
+      "status": "no_data",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/FRA",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "France"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "all recipients"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "skills_not_matchable",
+          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_c3b67bd05bcde67080907504848bf26c",
+            "id": "spec_c3b67bd05bcde67080907504848bf26c"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 66,
+          "rows_exact": true
+        },
+        {
+          "about": "financial obligation, amount, nominal, commitment",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_427b9ca43da9100715ca4e00d65b7760",
+            "id": "spec_427b9ca43da9100715ca4e00d65b7760"
+          },
+          "label": "commitments",
+          "relation": "measure",
+          "rows": 59,
+          "rows_exact": true
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "places": 1,
+        "rows": 66,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2025
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_2fa11782dfd10d6b92b84e403ae94205",
+        "id": "spec_2fa11782dfd10d6b92b84e403ae94205"
+      },
+      "index": 1,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "9a2c6c88a5c7db0a4c0a4c5ead745192971375fdca1fc6961c78a7097c05a801",
+        "exact": true
+      },
+      "question": "official development assistance",
+      "sentence": "France's gross disbursements for official development assistance, 1960 to 2025. Current US dollars · OECD DAC1.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/FRA",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "France"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "gross disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac1AidType",
+          "kind": "slot",
+          "node": "DAC1AidType1010",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2025"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC1",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC1"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        },
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_c5eb2e3b8796ec133ceb69fc5a777043",
+            "id": "spec_c5eb2e3b8796ec133ceb69fc5a777043"
+          },
+          "label": "Rate of Population Growth",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_268302d2b2c4412a0c3dee6dfd559d03",
+            "id": "spec_268302d2b2c4412a0c3dee6dfd559d03"
+          },
+          "label": "Life Expectancy",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_666b1ffa0ad0c6f8d8882bd1cefc2f87",
+            "id": "spec_666b1ffa0ad0c6f8d8882bd1cefc2f87"
+          },
+          "label": "Mean count of person",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_df312cbc337dc7d4868fd17343692391",
+            "id": "spec_df312cbc337dc7d4868fd17343692391"
+          },
+          "label": "Population Density",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_d456b67939c8f30330625eebc9f7c606",
+            "id": "spec_d456b67939c8f30330625eebc9f7c606"
+          },
+          "label": "Average age of people",
+          "reason": "Demographics",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "rows": 66,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2025
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_7d60591d2d2ee2d4e4a20049f42d1211",
+        "id": "spec_7d60591d2d2ee2d4e4a20049f42d1211"
+      },
+      "index": 2,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 58,
+        "exact": false
+      },
+      "question": "population",
+      "sentence": "France's total population, 1960 to 2025. OECD DAC1.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "France"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "count",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "total population"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2025"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC1",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC1"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "How much aid does France provide per person",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Answered 2 of 3 parts. No series for aid per person is in the form it asks for. The closest series is France's private development finance gross disbursements for emergency food assistance (standard grant, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients. This check covered only disbursement and gross. France's gross disbursements for official development assistance, 1960 to 2025. Current US dollars · OECD DAC1. France's total population, 1960 to 2025. OECD DAC1.",
+  "status": "mixed"
+}

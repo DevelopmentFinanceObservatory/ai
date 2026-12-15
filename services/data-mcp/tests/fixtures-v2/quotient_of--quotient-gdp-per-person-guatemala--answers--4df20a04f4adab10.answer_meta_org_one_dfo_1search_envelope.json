@@ -1,0 +1,115 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_4632bcb2a6d455c2f554a9b7dee5a9ac",
+            "id": "spec_4632bcb2a6d455c2f554a9b7dee5a9ac"
+          },
+          "label": "Gross domestic product growth rate",
+          "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "rows": 65,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_c6e4bd63122b2c5bab9ea6470c89ac03",
+        "id": "spec_c6e4bd63122b2c5bab9ea6470c89ac03"
+      },
+      "index": 0,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 1,
+        "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+        "exact": true
+      },
+      "question": "spec_c6e4bd63122b2c5bab9ea6470c89ac03",
+      "sentence": "Guatemala's GDP, 1960 to 2024. Current US dollars · World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Guatemala"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "GDP"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "USDollar",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "question": "spec_c6e4bd63122b2c5bab9ea6470c89ac03",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Guatemala's GDP, 1960 to 2024. Current US dollars · World Development Indicators.",
+  "status": "definite"
+}

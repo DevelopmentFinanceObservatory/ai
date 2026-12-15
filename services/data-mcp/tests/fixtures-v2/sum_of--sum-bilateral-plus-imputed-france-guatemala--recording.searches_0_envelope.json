@@ -1,0 +1,128 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-channels",
+    "oda-dac2a",
+    "oda-dataset-selection"
+  ],
+  "parts": [
+    {
+      "departures": [
+        {
+          "asked": "bilateral",
+          "code": "measure_not_applied"
+        }
+      ],
+      "index": 0,
+      "members": {
+        "count": 1,
+        "digest": "842cf54e9b2262ec6c455fc1f1d269ae518e052e52b84f91206dcace3376b719",
+        "exact": true
+      },
+      "question": "total bilateral and imputed multilateral aid",
+      "refusal": {
+        "action": "stop",
+        "code": "qualifier_not_bound",
+        "detail": "DFO elected 1 reading. \"bilateral\" names a category the search could not apply to this query. No other dataset serves this.",
+        "params": {
+          "elected_count": 1
+        }
+      },
+      "sentence": "France's imputed multilateral ODA to Guatemala, 2010 to 2024. Current US dollars · OECD DAC2a.",
+      "status": "no_data",
+      "tokens": [
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/FRA",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "France"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "attributedAmount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "imputed multilateral ODA"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/GTM",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Guatemala"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2010 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC2A",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "skills_not_matchable",
+          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "give me the total (bilateral and imputed multilateral) aid france gave guatemala between 2010 and the latest",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "\"bilateral\" names a category the search could not apply to this query.",
+  "status": "no_data"
+}

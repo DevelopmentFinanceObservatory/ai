@@ -1,0 +1,253 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-dac2a"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "active": true,
+          "available": true,
+          "axis": "measure_basis",
+          "label": "net disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "measure_basis",
+          "label": "gross disbursements, current USD",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "measure_basis",
+          "label": "grant equivalents, current USD",
+          "reason": "basis_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "measure_basis",
+          "label": "commitments, current USD",
+          "reason": "basis_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": true,
+          "available": true,
+          "axis": "source",
+          "label": "OECD DAC2a",
+          "node": "provenance/OECDDAC2A",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": true,
+          "axis": "source",
+          "label": "OECD Creditor Reporting System (CRS)",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC1",
+          "node": "provenance/OECDDAC1",
+          "reason": "role_not_published",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "label": "OECD DAC2b",
+          "node": "provenance/OECDDAC2B",
+          "reason": "no_counterpart",
+          "relation": "scope"
+        },
+        {
+          "active": false,
+          "available": false,
+          "axis": "source",
+          "caveats": [
+            "overlapping_reporters"
+          ],
+          "label": "IATI",
+          "node": "dataset/InternationalAidTransparencyInitiative",
+          "reason": "measure_not_published",
+          "relation": "scope"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 2014,
+        "held_back": [
+          "2025 (partial)"
+        ],
+        "places": 80,
+        "rows": 761,
+        "rows_exact": false,
+        "series": 97,
+        "to": 2023
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_bffad92a5a891f080d65023aa313335c",
+        "id": "spec_bffad92a5a891f080d65023aa313335c"
+      },
+      "departures": [
+        {
+          "about": "origin:",
+          "code": "official_donors_read",
+          "detail": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+          "edit": {
+            "base": "spec_bffad92a5a891f080d65023aa313335c",
+            "clear": [
+              "open_roles.provider"
+            ]
+          },
+          "served": "OECD DAC2a"
+        }
+      ],
+      "index": 0,
+      "members": {
+        "count": 1,
+        "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+        "exact": true
+      },
+      "question": "net disbursements of official development assistance (ODA)",
+      "sentence": "Net disbursements (bilateral flows) to Ethiopia from 83 providers for official development assistance, 2014 to 2023. Current US dollars · OECD DAC2a.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Net disbursements (bilateral flows)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/ETH",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Ethiopia"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "83 providers"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2014 to 2023"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "about": "source:",
+          "kind": "source",
+          "node": "provenance/ONEDAC2aBilateral",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "No provider was named, so the answer covers all 83 providers with data to Ethiopia.",
+          "params": {
+            "axis": "origin"
+          },
+          "severity": "warn"
+        },
+        {
+          "code": "whole_total_available",
+          "detail": "The source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.",
+          "params": {
+            "total": "DACOfficialDonors",
+            "total_label": "official donors (DAC)",
+            "whole_of": "official"
+          },
+          "severity": "info"
+        }
+      ]
+    }
+  ],
+  "question": "net disbursements of official development assistance (ODA)",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Net disbursements (bilateral flows) to Ethiopia from 83 providers for official development assistance, 2014 to 2023. Current US dollars · OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+  "status": "definite",
+  "warnings": [
+    {
+      "code": "artifact_pair_stale",
+      "detail": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+      "severity": "warn"
+    }
+  ]
+}

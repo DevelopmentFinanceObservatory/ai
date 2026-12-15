@@ -1,0 +1,173 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_87618446ad9e6583108cda6b1cb7a96d",
+            "id": "spec_87618446ad9e6583108cda6b1cb7a96d"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 65,
+          "rows_exact": true
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "places": 1,
+        "rows": 65,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_46a134ead075d5e04b03ca9b0a1e8f29",
+        "id": "spec_46a134ead075d5e04b03ca9b0a1e8f29"
+      },
+      "departures": [
+        {
+          "about": "when:",
+          "code": "year_unavailable",
+          "detail": "The data ends in 2024, so this shows 1960 to 2024.",
+          "edit": {
+            "base": "spec_46a134ead075d5e04b03ca9b0a1e8f29",
+            "set": {
+              "window": {
+                "kind": "all"
+              }
+            }
+          },
+          "served": "1960 to 2024"
+        },
+        {
+          "about": "origin:",
+          "code": "whole_total_read",
+          "detail": "This shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+          "edit": {
+            "base": "spec_46a134ead075d5e04b03ca9b0a1e8f29",
+            "clear": [
+              "roles.provider"
+            ]
+          }
+        }
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "1a36e1a7292b1bfff95a5415de0be74cac7bb033217ed50e79faa8ce51a224c0",
+        "exact": true
+      },
+      "question": "spec_46a134ead075d5e04b03ca9b0a1e8f29",
+      "sentence": "Gross disbursements to Kenya from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Gross disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "DACOfficialDonors",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official donors (DAC)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC2A",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ]
+    }
+  ],
+  "question": "spec_46a134ead075d5e04b03ca9b0a1e8f29",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Gross disbursements to Kenya from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. The data ends in 2024, so this shows 1960 to 2024. This shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+  "status": "definite"
+}

@@ -1,0 +1,298 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "debt-ids",
+    "debt-profile",
+    "debt-sustainability",
+    "oda-dac2a"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, gross",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_abb43b75f91975a0c6c5773118dabd22",
+            "id": "spec_abb43b75f91975a0c6c5773118dabd22"
+          },
+          "label": "gross disbursements",
+          "relation": "measure",
+          "rows": 65,
+          "rows_exact": true
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "places": 1,
+        "rows": 65,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_0366a9f38cb7c8cd49f23404a4c86b36",
+        "id": "spec_0366a9f38cb7c8cd49f23404a4c86b36"
+      },
+      "departures": [
+        {
+          "about": "origin:",
+          "code": "whole_total_read",
+          "detail": "No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor'].",
+          "edit": {
+            "base": "spec_0366a9f38cb7c8cd49f23404a4c86b36",
+            "clear": [
+              "roles.provider"
+            ]
+          }
+        }
+      ],
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 1,
+        "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+        "exact": true
+      },
+      "question": "net official development assistance",
+      "sentence": "Net disbursements to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Net disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/GHA",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Ghana"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "DACOfficialDonors",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official donors (DAC)"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:dac2aAidType",
+          "kind": "slot",
+          "node": "DAC2aAidType206",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "official development assistance"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDDAC2A",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD DAC2a"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        }
+      ]
+    },
+    {
+      "assumptions": [
+        {
+          "about": "origin:",
+          "code": "open_role",
+          "detail": "every creditor"
+        }
+      ],
+      "coverage": {
+        "from": 1970,
+        "places": 1,
+        "rows": 55,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_91b912f26fd6726b58af3535952acf3c",
+        "id": "spec_91b912f26fd6726b58af3535952acf3c"
+      },
+      "index": 1,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+      },
+      "members": {
+        "count": 1,
+        "digest": "c6d8b5f430059bd83e32f83ccde0f96a6a9deb3c759521452f4f143bb6b43131",
+        "exact": false
+      },
+      "question": "net debt flows",
+      "sentence": "Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS).",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/GHA",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Ghana"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "net flows on external debt"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "assumed",
+          "segment": "heading",
+          "text": "all creditors"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1970 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Bank International Debt Statistics (IDS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "code",
+          "text": "DT.NFL.DECT.CD"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "net flows to Ghana combining aid and debt",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Net disbursements to Ghana from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. Private donors are outside it. To list each donor, search again with open_roles ['donor']. Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+  "status": "definite"
+}

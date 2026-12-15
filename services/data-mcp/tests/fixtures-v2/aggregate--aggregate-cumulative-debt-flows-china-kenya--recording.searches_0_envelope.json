@@ -1,0 +1,162 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "debt-ids",
+    "debt-profile",
+    "debt-sustainability"
+  ],
+  "parts": [
+    {
+      "departures": [
+        {
+          "asked": "cumulative",
+          "code": "measure_not_recognised"
+        }
+      ],
+      "index": 0,
+      "members": {
+        "count": 2,
+        "digest": "972e9c0a8e89f6bcbedaf9c6380b2bdbf017ec602040839b79a019b73680ea53",
+        "exact": false
+      },
+      "question": "cumulative net flow of external debt",
+      "refusal": {
+        "action": "stop",
+        "code": "qualifier_not_bound",
+        "detail": "DFO elected 2 readings. \"cumulative\" is not a distinction this data records. Try the question without it. No other dataset serves this.",
+        "params": {
+          "elected_count": 2
+        }
+      },
+      "sentence": "Kenya's financial flow from China for disbursement for net in 2024. Latest year with data · Current US dollars · World Bank International Debt Statistics (IDS).",
+      "status": "no_data",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "node": "country/KEN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "financial flow"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "node": "country/CHN",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "China"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:financialFlowType",
+          "kind": "slot",
+          "node": "Disbursement",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "disbursement"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:nettingBasis",
+          "kind": "slot",
+          "node": "Net",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "net"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "in 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " Latest year with data · "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/WorldBankInternationalDebtStatistics",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Bank International Debt Statistics (IDS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        },
+        {
+          "kind": "code",
+          "text": "DT.NFL.DECT.CD"
+        },
+        {
+          "kind": "code",
+          "text": "DT.NTR.DECT.CD"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "skills_not_matchable",
+          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "What is the cumulative net flow of external debt from China to Kenya over the past five years?",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "\"cumulative\" is not a distinction this data records. Try the question without it.",
+  "status": "no_data"
+}

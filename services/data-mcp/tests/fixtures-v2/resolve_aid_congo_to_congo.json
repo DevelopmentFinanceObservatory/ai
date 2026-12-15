@@ -1,0 +1,143 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "index": 0,
+      "question": "aid",
+      "refusal": {
+        "action": "fix",
+        "alternatives": [
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "node": "country/COD",
+                      "role": "provider",
+                      "text": "Congo"
+                    },
+                    {
+                      "name": "Republic of the Congo",
+                      "role": "recipient",
+                      "text": "Congo"
+                    }
+                  ],
+                  "text": "aid"
+                }
+              ]
+            },
+            "label": "Congo [DRC]",
+            "relation": "edit"
+          },
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "node": "country/COG",
+                      "role": "provider",
+                      "text": "Congo"
+                    },
+                    {
+                      "name": "Republic of the Congo",
+                      "role": "recipient",
+                      "text": "Congo"
+                    }
+                  ],
+                  "text": "aid"
+                }
+              ]
+            },
+            "label": "Congo [Republic]",
+            "relation": "edit"
+          },
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "name": "Democratic Republic of the Congo",
+                      "role": "provider",
+                      "text": "Congo"
+                    },
+                    {
+                      "node": "country/COD",
+                      "role": "recipient",
+                      "text": "Congo"
+                    }
+                  ],
+                  "text": "aid"
+                }
+              ]
+            },
+            "label": "Congo [DRC]",
+            "relation": "edit"
+          },
+          {
+            "ask": {
+              "parts": [
+                {
+                  "entities": [
+                    {
+                      "name": "Democratic Republic of the Congo",
+                      "role": "provider",
+                      "text": "Congo"
+                    },
+                    {
+                      "node": "country/COG",
+                      "role": "recipient",
+                      "text": "Congo"
+                    }
+                  ],
+                  "text": "aid"
+                }
+              ]
+            },
+            "label": "Congo [Republic]",
+            "relation": "edit"
+          }
+        ],
+        "code": "entity_ambiguous",
+        "detail": "\"Congo\" (from) and \"Congo\" (to) each match more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific. No other dataset serves this."
+      },
+      "sentence": "\"Congo\" (from) and \"Congo\" (to) each match more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+      "status": "no_data",
+      "tokens": [
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "\""
+        },
+        {
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Congo"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "\" (from) and \""
+        },
+        {
+          "kind": "recipient",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Congo"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "\" (to) each match more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific."
+        }
+      ]
+    }
+  ],
+  "question": "aid from Congo to Congo",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "\"Congo\" (from) and \"Congo\" (to) each match more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\". Be more specific.",
+  "status": "no_data"
+}

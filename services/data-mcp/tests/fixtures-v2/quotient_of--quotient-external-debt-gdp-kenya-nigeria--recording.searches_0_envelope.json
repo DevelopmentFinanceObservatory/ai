@@ -1,0 +1,106 @@
+{
+  "as_of": "2026-12-14",
+  "parts": [
+    {
+      "departures": [
+        {
+          "asked": "external debt",
+          "code": "measure_not_recognised"
+        }
+      ],
+      "index": 0,
+      "members": {
+        "count": 1,
+        "digest": "a4109616b41e7c7e79dbc962c98e972d362e16ef0350b4ece8d7444a3ba75460",
+        "exact": false
+      },
+      "question": "external debt as a share of GDP",
+      "refusal": {
+        "action": "stop",
+        "code": "qualifier_not_bound",
+        "detail": "DFO elected 1 reading. \"external debt\" is not a distinction this data records. Try the question without it. No other dataset serves this.",
+        "params": {
+          "elected_count": 1
+        }
+      },
+      "sentence": "Stock value as a percentage of nominal GDP in Kenya and Nigeria, 1993 to 2025. World Development Indicators.",
+      "status": "no_data",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Stock value as a percentage of nominal GDP"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " in "
+        },
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Kenya and Nigeria"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1993 to 2025"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "retrieval_score_weak",
+          "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+          "severity": "info"
+        },
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "skills_not_matchable",
+          "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "Show Kenya's and Nigeria's external debt as a share of GDP over time",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "\"external debt\" is not a distinction this data records. Try the question without it.",
+  "status": "no_data"
+}

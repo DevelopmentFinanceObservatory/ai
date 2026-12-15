@@ -1,0 +1,393 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "imf-weo"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_444591ca3503c45a98cf76800204847d",
+            "id": "spec_444591ca3503c45a98cf76800204847d"
+          },
+          "label": "Gross domestic product growth rate",
+          "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "rows": 66,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2025
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_5fe53a5f0844022bd64202de7d32b0e4",
+        "id": "spec_5fe53a5f0844022bd64202de7d32b0e4"
+      },
+      "departures": [
+        {
+          "about": "how:nettingBasis",
+          "asked": "gross",
+          "code": "measure_not_applied",
+          "detail": "You asked for \"gross\". This shows the measure without it."
+        }
+      ],
+      "index": 0,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 1,
+        "digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+        "exact": false
+      },
+      "question": "gross domestic product",
+      "sentence": "Guatemala's GDP, 1960 to 2025. Current US dollars · World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Guatemala"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "GDP"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2025"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "USDollar",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "query_qualifier_dropped",
+          "detail": "The requested qualifier \"gross\" was not applied.",
+          "severity": "degraded"
+        },
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_6cdaa706d3688772e42930de196af406",
+            "id": "spec_6cdaa706d3688772e42930de196af406"
+          },
+          "label": "Rate of Population Growth",
+          "reason": "Demographics",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_79637894f0c05305d3cd102f789351f5",
+            "id": "spec_79637894f0c05305d3cd102f789351f5"
+          },
+          "label": "Life Expectancy",
+          "reason": "Demographics",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "rows": 66,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2025
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_21e07c8deed7842ef473fed4fc43d2bb",
+        "id": "spec_21e07c8deed7842ef473fed4fc43d2bb"
+      },
+      "index": 1,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 2,
+        "exact": false
+      },
+      "question": "population",
+      "sentence": "Guatemala's total population, 1960 to 2025. World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Guatemala"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "count",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "total population"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2025"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        }
+      ]
+    },
+    {
+      "alternatives": [
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_a3e69a1691a928558359ec2f2e0a2a9d",
+            "id": "spec_a3e69a1691a928558359ec2f2e0a2a9d"
+          },
+          "label": "Nominal gross domestic product",
+          "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+          "relation": "related"
+        },
+        {
+          "dataset": {
+            "href": "/v2/datasets/spec_444591ca3503c45a98cf76800204847d",
+            "id": "spec_444591ca3503c45a98cf76800204847d"
+          },
+          "label": "Gross domestic product growth rate",
+          "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+          "relation": "related"
+        }
+      ],
+      "alternatives_truncated": false,
+      "coverage": {
+        "from": 1960,
+        "rows": 66,
+        "rows_exact": true,
+        "series": 1,
+        "to": 2025
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_6f1fb5c052357f7b02483e059cb05bd9",
+        "id": "spec_6f1fb5c052357f7b02483e059cb05bd9"
+      },
+      "departures": [
+        {
+          "about": "how:nettingBasis",
+          "asked": "gross",
+          "code": "measure_not_applied",
+          "detail": "You asked for \"gross\". This shows the measure without it."
+        }
+      ],
+      "index": 2,
+      "licence": {
+        "label": "Creative Commons Attribution License",
+        "url": "https://datacatalog.worldbank.org/search/dataset/0037712"
+      },
+      "members": {
+        "count": 1,
+        "digest": "6c0b653809d17dbd8c8a11608bb1e6d30368cb0602de6aa4cc64d4accec58f07",
+        "exact": false
+      },
+      "question": "gross domestic product per capita",
+      "sentence": "Guatemala's GDP per capita, 1960 to 2025. Current US dollars · World Development Indicators.",
+      "status": "definite",
+      "tokens": [
+        {
+          "about": "where:",
+          "kind": "place",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Guatemala"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "'s "
+        },
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "GDP"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " "
+        },
+        {
+          "kind": "unit",
+          "node": "USDollar",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "per capita"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "1960 to 2025"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "USDollar",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "dc/base/WorldDevelopmentIndicators",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "World Development Indicators"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "query_qualifier_dropped",
+          "detail": "The requested qualifier \"gross\" was not applied.",
+          "severity": "degraded"
+        },
+        {
+          "code": "time_window_defaulted",
+          "detail": "no time_text was given; the answer was resolved across every period with data.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "Guatemala gross domestic product and population, and GDP per capita",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Guatemala's GDP, 1960 to 2025. Current US dollars · World Development Indicators. You asked for \"gross\". This shows the measure without it. Guatemala's total population, 1960 to 2025. World Development Indicators. Guatemala's GDP per capita, 1960 to 2025. Current US dollars · World Development Indicators. You asked for \"gross\". This shows the measure without it.",
+  "status": "definite"
+}

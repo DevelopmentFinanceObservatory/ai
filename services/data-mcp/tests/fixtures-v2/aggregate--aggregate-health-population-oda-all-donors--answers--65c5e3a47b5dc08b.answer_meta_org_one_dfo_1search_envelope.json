@@ -1,0 +1,362 @@
+{
+  "as_of": "2026-12-14",
+  "guides": [
+    "oda-crs"
+  ],
+  "parts": [
+    {
+      "alternatives": [
+        {
+          "about": "financial flow, amount, nominal, disbursement, net",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_85de512c5d44a035010a9be8cc8a13c6",
+            "id": "spec_85de512c5d44a035010a9be8cc8a13c6"
+          },
+          "label": "net disbursements",
+          "relation": "measure",
+          "rows": 126742,
+          "rows_exact": true
+        },
+        {
+          "about": "financial obligation, amount, nominal, commitment",
+          "axis": "what",
+          "dataset": {
+            "href": "/v2/datasets/spec_0ac66d2483895cbc95af29921a246c98",
+            "id": "spec_0ac66d2483895cbc95af29921a246c98"
+          },
+          "label": "commitments",
+          "relation": "measure",
+          "rows": 108082,
+          "rows_exact": true
+        }
+      ],
+      "alternatives_truncated": false,
+      "assumptions": [
+        {
+          "about": "how:crsPurpose",
+          "code": "expanded_to_children",
+          "value": [
+            {
+              "id": "CRSPurposeCode121",
+              "label": "general health"
+            },
+            {
+              "id": "CRSPurposeCode122",
+              "label": "basic health"
+            },
+            {
+              "id": "CRSPurposeCode123",
+              "label": "noncommunicable disease"
+            },
+            {
+              "id": "CRSPurposeCode12110",
+              "label": "health policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode12181",
+              "label": "medical education and training"
+            },
+            {
+              "id": "CRSPurposeCode12182",
+              "label": "medical research"
+            },
+            {
+              "id": "CRSPurposeCode12191",
+              "label": "medical service"
+            },
+            {
+              "id": "CRSPurposeCode12220",
+              "label": "basic health care"
+            },
+            {
+              "id": "CRSPurposeCode12230",
+              "label": "basic health infrastructure"
+            },
+            {
+              "id": "CRSPurposeCode12240",
+              "label": "basic nutrition"
+            },
+            {
+              "id": "CRSPurposeCode12250",
+              "label": "infectious disease control"
+            },
+            {
+              "id": "CRSPurposeCode12261",
+              "label": "health education"
+            },
+            {
+              "id": "CRSPurposeCode12262",
+              "label": "malaria control"
+            },
+            {
+              "id": "CRSPurposeCode12263",
+              "label": "tuberculosis control"
+            },
+            {
+              "id": "CRSPurposeCode12264",
+              "label": "COVID-19 control"
+            },
+            {
+              "id": "CRSPurposeCode12281",
+              "label": "health personnel development"
+            },
+            {
+              "id": "CRSPurposeCode12310",
+              "label": "general noncommunicable disease control"
+            },
+            {
+              "id": "CRSPurposeCode12320",
+              "label": "tobacco use control"
+            },
+            {
+              "id": "CRSPurposeCode12330",
+              "label": "control of harmful use of alcohol and drugs"
+            },
+            {
+              "id": "CRSPurposeCode12340",
+              "label": "mental health and well-being promotion"
+            },
+            {
+              "id": "CRSPurposeCode12350",
+              "label": "other noncommunicable disease prevention and treatment"
+            },
+            {
+              "id": "CRSPurposeCode12382",
+              "label": "research for noncommunicable disease prevention and control"
+            },
+            {
+              "id": "CRSPurposeCode13010",
+              "label": "population policy and administrative management"
+            },
+            {
+              "id": "CRSPurposeCode13020",
+              "label": "reproductive health care"
+            },
+            {
+              "id": "CRSPurposeCode13030",
+              "label": "family planning"
+            },
+            {
+              "id": "CRSPurposeCode13040",
+              "label": "sexually transmitted disease control"
+            },
+            {
+              "id": "CRSPurposeCode13081",
+              "label": "personnel development for population and reproductive health"
+            }
+          ]
+        }
+      ],
+      "coverage": {
+        "from": 2015,
+        "places": 163,
+        "rows": 124711,
+        "rows_exact": true,
+        "series": 35720,
+        "to": 2024
+      },
+      "dataset": {
+        "href": "/v2/datasets/spec_4e9e1fef08a720958e2f73e5d088c409",
+        "id": "spec_4e9e1fef08a720958e2f73e5d088c409"
+      },
+      "index": 0,
+      "licence": {
+        "label": "OECD Terms and Conditions",
+        "url": "https://www.oecd.org/en/about/terms-conditions.html"
+      },
+      "members": {
+        "count": 333,
+        "digest": "769b7fe44c1a9ab15a477d24c1c844335549f39826dc86428fa6274a50798849",
+        "exact": true
+      },
+      "open_axes": [
+        {
+          "axis": "crsTypeOfFinance",
+          "distinct": 5,
+          "unstated": 0,
+          "values": [
+            {
+              "count": 266,
+              "value": "CRSTypeOfFinance110"
+            },
+            {
+              "count": 46,
+              "value": "CRSTypeOfFinance421"
+            },
+            {
+              "count": 9,
+              "value": "CRSTypeOfFinance210"
+            },
+            {
+              "count": 8,
+              "value": "CRSTypeOfFinance510"
+            },
+            {
+              "count": 4,
+              "value": "CRSTypeOfFinance520"
+            }
+          ]
+        },
+        {
+          "axis": "crsCooperationModality",
+          "distinct": 15,
+          "unstated": 3,
+          "values": [
+            {
+              "count": 65,
+              "value": "CRSCooperationModalityC01"
+            },
+            {
+              "count": 33,
+              "value": "CRSCooperationModalityA02"
+            },
+            {
+              "count": 25,
+              "value": "CRSCooperationModalityB03"
+            },
+            {
+              "count": 24,
+              "value": "CRSCooperationModalityB032"
+            },
+            {
+              "count": 24,
+              "value": "CRSCooperationModalityB01"
+            },
+            {
+              "count": 24,
+              "value": "CRSCooperationModalityD01"
+            },
+            {
+              "count": 24,
+              "value": "CRSCooperationModalityD02"
+            },
+            {
+              "count": 21,
+              "value": "CRSCooperationModalityB033"
+            },
+            {
+              "count": 20,
+              "value": "CRSCooperationModalityB04"
+            },
+            {
+              "count": 19,
+              "value": "CRSCooperationModalityB031"
+            }
+          ]
+        }
+      ],
+      "question": "gross ODA disbursements for health and population policy, programme and reproductive health",
+      "sentence": "Gross ODA disbursements to 171 recipients from 86 providers for health and population policy, programme, and reproductive health, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+      "status": "definite",
+      "tokens": [
+        {
+          "kind": "measure",
+          "node": "amount",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "Gross ODA disbursements"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " to "
+        },
+        {
+          "about": "where:",
+          "kind": "recipient",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "171 recipients"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " from "
+        },
+        {
+          "about": "origin:",
+          "kind": "provider",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "86 providers"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": " for "
+        },
+        {
+          "about": "how:crsPurpose",
+          "kind": "slot",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "health and population policy, programme, and reproductive health"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": ", "
+        },
+        {
+          "about": "when:",
+          "kind": "period",
+          "origin": "asked",
+          "segment": "heading",
+          "text": "2015 to 2024"
+        },
+        {
+          "kind": "text",
+          "segment": "heading",
+          "text": "."
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " "
+        },
+        {
+          "about": "unit:",
+          "kind": "unit",
+          "node": "CurrencyUSD",
+          "origin": "asked",
+          "segment": "byline",
+          "text": "Current US dollars"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": " · "
+        },
+        {
+          "kind": "source",
+          "node": "provenance/OECDCreditorReportingSystem",
+          "origin": "provider_reported",
+          "segment": "byline",
+          "text": "OECD Creditor Reporting System (CRS)"
+        },
+        {
+          "kind": "text",
+          "segment": "byline",
+          "text": "."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no recipient was named; the answer was resolved across the 171 recipients with data.",
+          "severity": "warn"
+        },
+        {
+          "code": "role_scope_defaulted",
+          "detail": "no provider was named; the answer was resolved across every provider with data.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "question": "gross ODA disbursements for health and population policy, programme and reproductive health",
+  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+  "sentence": "Gross ODA disbursements to 171 recipients from 86 providers for health and population policy, programme, and reproductive health, 2015 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+  "status": "definite"
+}
