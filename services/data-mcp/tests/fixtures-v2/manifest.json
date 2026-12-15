@@ -2,7 +2,7 @@
   "as_of": "2026-12-14",
   "catalogue_build": "20261012T084113Z-21663d22",
   "consumer": "ai",
-  "contract_sha256": "1935ddeddd4d77f29c440336b425ed2a8eac4b868df987724f3011f65203fb9e",
+  "contract_sha256": "5213cddf7117c3b0313c66881fd1683dbeb189d4c8bd9b16058631cf30fb1441",
   "counts": {
     "not_projected": 12,
     "valid": 230
@@ -705,8 +705,16 @@
       "not_evidenced": 184
     },
     "OptionAvailability.years": {
-      "different": 0,
-      "equal": 9,
+      "different": 6,
+      "different_pairs": [
+        "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json",
+        "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_2_envelope.json",
+        "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_4_envelope.json",
+        "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_5_envelope.json",
+        "share_of--share-g7-africa-of-g7-total-aid--answers--4e913f9366f1e2e6.answer_meta_org_one_dfo_1search_envelope.json",
+        "share_of--share-g7-africa-of-g7-total-aid--recording.searches_0_envelope.json"
+      ],
+      "equal": 3,
       "not_evidenced": 221
     },
     "ParsedEntity.dcid": {

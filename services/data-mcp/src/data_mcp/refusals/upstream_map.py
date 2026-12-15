@@ -96,8 +96,8 @@ UPSTREAM_CODE_MAP: dict[str, ToolErrorCode] = {
     # `RollupNotSummableError` (`datasets_api/doors/mint_errors.py`, 422): a
     # `get_data(stat_vars="sum")` mint over StatVars that do not add into one total.
     "rollup_not_summable": ToolErrorCode.ROLLUP_NOT_SUMMABLE,
-    # Search's `dataset_resubmit` (422, `resolve_definition`): the posted identity
-    # holds open a role the elected StatVars do not declare.
+    # dfo-apis' answer and dataset routes (422, `search`, `resolve_definition`): the
+    # definition holds open a role the elected StatVars do not declare.
     "open_role_unavailable": ToolErrorCode.OPEN_ROLE_UNAVAILABLE,
 }
 
@@ -307,13 +307,18 @@ def refusal_cause(exc: UpstreamError) -> str | None:
     return code
 
 
-def ref_alternatives(raw: object) -> list[dict[str, str]]:
-    """A problem document's `alternatives` extension as `{ref, label}` pairs, each one
-    stating both as strings; the others are left out."""
-    pairs: list[dict[str, str]] = []
+def ref_alternatives(raw: object) -> list[dict[str, Any]]:
+    """A problem document's `alternatives` extension: a v1 alternative as its `{ref,
+    label}` pair, each stating both as strings, and a `/v2` alternative, a `label` beside
+    its ready `edit` or `ask`, whole. The others are left out."""
+    pairs: list[dict[str, Any]] = []
     for item in raw if isinstance(raw, list) else ():
         fields = dict(item) if isinstance(item, Mapping) else {}
         ref, label = fields.get("ref"), fields.get("label")
         if isinstance(ref, str) and isinstance(label, str):
             pairs.append({"ref": ref, "label": label})
+        elif isinstance(label, str) and any(
+            isinstance(fields.get(request), Mapping) for request in ("edit", "ask")
+        ):
+            pairs.append(fields)
     return pairs

@@ -17,16 +17,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_49d8a29d9d849e64f73ebb7f82519046",
-            "options": [
-              "measure_basis:gross"
-            ]
-          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -71,16 +66,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "provider",
-          "edit": {
-            "base": "spec_49d8a29d9d849e64f73ebb7f82519046",
-            "options": [
-              "provider:bilateral"
-            ]
-          },
           "id": "provider:bilateral",
           "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {

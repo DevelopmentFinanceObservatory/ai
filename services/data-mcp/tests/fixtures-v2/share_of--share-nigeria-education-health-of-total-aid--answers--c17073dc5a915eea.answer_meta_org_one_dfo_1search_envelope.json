@@ -17,30 +17,20 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "sector",
-          "edit": {
-            "base": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf",
-            "options": [
-              "sector:120"
-            ]
-          },
           "id": "sector:120",
           "label": "health, CRS 120 alone",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "sector",
-          "edit": {
-            "base": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf",
-            "options": [
-              "sector:130"
-            ]
-          },
           "id": "sector:130",
           "label": "population policy, programme, and reproductive health, CRS 130 alone",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {

@@ -1,7 +1,7 @@
 {
-  "approved_list_sha256": "773f7f4118a18223abde1a8562607243ed87ce9bb45a39aec370cbade77d1cae",
+  "approved_list_sha256": "b21047fbd2d3e3f48f2021d24b1ce0c012ef49d67deed087334b01f9e1711980",
   "consumer": "ai",
-  "contract_sha256": "1935ddeddd4d77f29c440336b425ed2a8eac4b868df987724f3011f65203fb9e",
+  "contract_sha256": "5213cddf7117c3b0313c66881fd1683dbeb189d4c8bd9b16058631cf30fb1441",
   "differences": {
     "aggregate--aggregate-average-gdp-ghana--recording.searches_0_envelope.json": [
       {
@@ -2624,6 +2624,16 @@
         "part": 1
       },
       {
+        "entry": "option_refused_on_another_release",
+        "name": "OptionAvailability.years",
+        "part": 0
+      },
+      {
+        "entry": "option_refused_on_another_release",
+        "name": "OptionAvailability.years",
+        "part": 2
+      },
+      {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 1
@@ -2676,6 +2686,11 @@
         "part": 1
       },
       {
+        "entry": "option_refused_on_another_release",
+        "name": "OptionAvailability.years",
+        "part": 0
+      },
+      {
         "entry": "part_sentence_closes_with_its_clauses",
         "name": "ResolvedSpec.rendered_sentence",
         "part": 1
@@ -2720,6 +2735,11 @@
         "part": 1
       },
       {
+        "entry": "option_refused_on_another_release",
+        "name": "OptionAvailability.years",
+        "part": 0
+      },
+      {
         "entry": "scope_active_on_digest",
         "name": "ScopeChoice.active",
         "part": 0
@@ -2740,6 +2760,11 @@
         "entry": "places_is_the_largest_role_count",
         "name": "BreadthDim.label",
         "part": 1
+      },
+      {
+        "entry": "option_refused_on_another_release",
+        "name": "OptionAvailability.years",
+        "part": 0
       },
       {
         "entry": "part_sentence_closes_with_its_clauses",
@@ -2798,6 +2823,11 @@
     ],
     "share_of--share-g7-africa-of-g7-total-aid--answers--4e913f9366f1e2e6.answer_meta_org_one_dfo_1search_envelope.json": [
       {
+        "entry": "option_refused_on_another_release",
+        "name": "OptionAvailability.years",
+        "part": 0
+      },
+      {
         "entry": "source_token_is_served_provenance",
         "name": "ProvenanceRef.label",
         "part": 0
@@ -2846,6 +2876,11 @@
       }
     ],
     "share_of--share-g7-africa-of-g7-total-aid--recording.searches_0_envelope.json": [
+      {
+        "entry": "option_refused_on_another_release",
+        "name": "OptionAvailability.years",
+        "part": 0
+      },
       {
         "entry": "source_token_is_served_provenance",
         "name": "ProvenanceRef.label",
@@ -4237,7 +4272,7 @@
     "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2.",
     "group_total_warning": "A group whose total differs from its members' sum states group_total_differs with its members.",
     "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
-    "open_range_is_asked": "A range asked open at one end is the years asked when every served year lies inside it; v1 reads only a closed range as asked.",
+    "option_refused_on_another_release": "A scope option the v1 answer offers is unavailable on v2 where route 5 cannot compile it over the coverage of the release in hand, in a run over another release than the one the v1 answer was recorded on.",
     "parse_group_named_where_kept": "A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing.",
     "part_sentence_closes_with_its_clauses": "A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions.",
     "places_is_the_largest_role_count": "coverage.places is the largest headline role count; the breadth dimensions, counted per role, are route 7's.",
@@ -4585,7 +4620,6 @@
         "digest": {
           "v1_only": {},
           "v2_only": {
-            "asked:2010-2025": "open_range_is_asked",
             "warning:splices_components": "component_flags_as_warnings"
           }
         }

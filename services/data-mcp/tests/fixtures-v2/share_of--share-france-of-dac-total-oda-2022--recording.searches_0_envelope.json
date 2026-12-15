@@ -19,44 +19,29 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_3b4666e29512bfb13406912b97ad74db",
-            "options": [
-              "measure_basis:gross"
-            ]
-          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_3b4666e29512bfb13406912b97ad74db",
-            "options": [
-              "measure_basis:net"
-            ]
-          },
           "id": "measure_basis:net",
           "label": "net disbursements, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_3b4666e29512bfb13406912b97ad74db",
-            "options": [
-              "measure_basis:commitments"
-            ]
-          },
           "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -70,16 +55,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "provider",
-          "edit": {
-            "base": "spec_3b4666e29512bfb13406912b97ad74db",
-            "options": [
-              "provider:bilateral"
-            ]
-          },
           "id": "provider:bilateral",
           "label": "bilateral flows only",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -96,16 +76,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "provider",
-          "edit": {
-            "base": "spec_3b4666e29512bfb13406912b97ad74db",
-            "options": [
-              "provider:multilateral"
-            ]
-          },
           "id": "provider:multilateral",
           "label": "core contributions to multilaterals",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -334,44 +309,29 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_e0d1b19745e6895f9b61aeb4fc57458c",
-            "options": [
-              "measure_basis:gross"
-            ]
-          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_e0d1b19745e6895f9b61aeb4fc57458c",
-            "options": [
-              "measure_basis:net"
-            ]
-          },
           "id": "measure_basis:net",
           "label": "net disbursements, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_e0d1b19745e6895f9b61aeb4fc57458c",
-            "options": [
-              "measure_basis:commitments"
-            ]
-          },
           "id": "measure_basis:commitments",
           "label": "commitments, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -385,16 +345,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "provider",
-          "edit": {
-            "base": "spec_e0d1b19745e6895f9b61aeb4fc57458c",
-            "options": [
-              "provider:bilateral"
-            ]
-          },
           "id": "provider:bilateral",
           "label": "bilateral flows only",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -411,16 +366,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "provider",
-          "edit": {
-            "base": "spec_e0d1b19745e6895f9b61aeb4fc57458c",
-            "options": [
-              "provider:multilateral"
-            ]
-          },
           "id": "provider:multilateral",
           "label": "core contributions to multilaterals",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {

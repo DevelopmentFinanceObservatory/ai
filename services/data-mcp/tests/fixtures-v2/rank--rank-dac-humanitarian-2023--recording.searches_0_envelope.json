@@ -17,44 +17,29 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "sector",
-          "edit": {
-            "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
-            "options": [
-              "sector:720"
-            ]
-          },
           "id": "sector:720",
           "label": "emergency response, CRS 720 alone",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "sector",
-          "edit": {
-            "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
-            "options": [
-              "sector:730"
-            ]
-          },
           "id": "sector:730",
           "label": "reconstruction and rehabilitation, CRS 730 alone",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "sector",
-          "edit": {
-            "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
-            "options": [
-              "sector:740"
-            ]
-          },
           "id": "sector:740",
           "label": "disaster preparedness, CRS 740 alone",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
@@ -119,16 +104,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "provider",
-          "edit": {
-            "base": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
-            "options": [
-              "provider:inclusive"
-            ]
-          },
           "id": "provider:inclusive",
           "label": "bilateral plus imputed multilateral",
+          "reason": "provider_not_offered",
           "relation": "scope"
         },
         {

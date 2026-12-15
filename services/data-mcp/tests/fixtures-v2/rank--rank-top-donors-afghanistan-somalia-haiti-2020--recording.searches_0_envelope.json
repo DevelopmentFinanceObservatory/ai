@@ -17,16 +17,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_7c3168c2ab0de66325025c37b3c0e924",
-            "options": [
-              "measure_basis:gross"
-            ]
-          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {

@@ -17,16 +17,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_2c141645f6e6dd372ff04211bfbb7834",
-            "options": [
-              "measure_basis:net"
-            ]
-          },
           "id": "measure_basis:net",
           "label": "net disbursements, current USD",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {

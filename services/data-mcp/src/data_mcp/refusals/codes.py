@@ -91,7 +91,7 @@ TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "get_skill": ("skill_id", "path", "offset", "digest"),
     "sources": ("ref",),
     "export_data": ("frame_ref", "format", "bundle"),
-    "resolve_definition": ("spec_id", "identity", "entity_groups", "scope_entries", "whole"),
+    "resolve_definition": ("spec_id", "scope_options", "set", "clear"),
 }
 
 # Five keeps `entity_ambiguous` payloads bounded without starving the model

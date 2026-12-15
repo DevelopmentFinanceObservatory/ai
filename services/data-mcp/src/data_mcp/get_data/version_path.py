@@ -20,12 +20,23 @@ A problem maps by its `action` onto the refusals `get_data` already gives
 (`refusal_for_problem`). The Parquet file is the version's canonical frame, which is
 registered in the materialisation store under `{dataset, cv}` after its rows hash to
 the facts' `rows_sha256`.
+
+A call that asks for `place_types` reads the version's CSV file beside the Parquet file
+(route 11 `format=csv`, a third API call). The CSV holds the same rows in the same order,
+then per role its `_label` and `_code` and the enrichment columns a v1 mint's
+`options.enrichment: "default"` gave: `{role}_type`, and on a flow party role
+`{role}_party_kind`, `{role}_party_class` and `{role}_party_whole`. `with_place_types`
+adds those enrichment columns to the canonical frame as role keys, an empty cell written
+`UNTYPED`, and the frame is registered as a rendering of the version, named by its
+columns and the CSV's digest (`frame_ref_for`).
 """
 
 from __future__ import annotations
 
 import asyncio
+import csv
 import hashlib
+import io
 import json
 import math
 from collections.abc import Awaitable, Callable, Mapping
@@ -33,7 +44,9 @@ from typing import Any
 
 import httpx2
 import pyarrow as pa
+import pyarrow.csv as pa_csv
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
+from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import MaterialisationTrace
@@ -41,7 +54,16 @@ from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.service.call_limit import CallDeadline
 from common.service.row_budget import RowBudgetExhausted, row_budget
-from dfo_frame_grammar import FrameError, frame_sha256, mint_content_version
+from dfo_analysis_engine.vocabulary.place_type import UNTYPED, enrichment_role
+from dfo_frame_grammar import (
+    STATUS_COLUMN,
+    Frame,
+    FrameError,
+    array_kernel,
+    build_frame_from_arrow,
+    frame_sha256,
+    mint_content_version,
+)
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
@@ -97,19 +119,18 @@ def serves(
     scope: GetDataScope | None,
     stat_vars: str,
     breakdown: Breakdown | None,
-    place_types: bool,
     without_party_totals: bool,
     background: bool,
 ) -> bool:
     """Whether a `get_data` call asks for the stored dataset as it stands, the one
     request the `/v2` version routes answer: no scope, one series per StatVar, no
-    breakdown, no type or kind columns, no party-total cut, and a foreground call.
-    Every other call mints through `/api/datasets`."""
+    breakdown, no party-total cut, and a foreground call. The places' types, which the
+    version's CSV file holds, are read on this path too. Every other call mints through
+    `/api/datasets`."""
     return (
         scope is None
         and stat_vars == "separate"
         and breakdown is None
-        and not place_types
         and not without_party_totals
         and not background
     )
@@ -339,20 +360,22 @@ async def _read_version(
     return _json_object(response, what="version facts")
 
 
-def _parquet_link(facts: Mapping[str, Any], *, dataset: str, cv: str) -> str:
-    """The rows route of the version's Parquet file: the link its facts name, or the
-    route itself when they name none."""
+def _file_link(facts: Mapping[str, Any], file_format: str, *, dataset: str, cv: str) -> str:
+    """The rows route of the version's file in `file_format` (`parquet`, `csv`): the
+    link its facts name, or the route itself when they name none."""
     files = facts.get("files")
-    parquet = files.get("parquet") if isinstance(files, Mapping) else None
-    href = parquet.get("href") if isinstance(parquet, Mapping) else None
+    entry = files.get(file_format) if isinstance(files, Mapping) else None
+    href = entry.get("href") if isinstance(entry, Mapping) else None
     if isinstance(href, str):
-        return _api_path(href, what="version facts' parquet link")
-    return f"{ROWS_ROUTE.format(id=dataset, cv=cv)}?format=parquet"
+        return _api_path(href, what=f"version facts' {file_format} link")
+    return f"{ROWS_ROUTE.format(id=dataset, cv=cv)}?format={file_format}"
 
 
-async def _fetch_file(client: UpstreamClient, link: str, *, deadline: CallDeadline) -> bytes:
-    """The Parquet file's bytes: the rows route answers 302 to a signed storage URL,
-    which is read with no dfo-apis credential."""
+async def _fetch_file(
+    client: UpstreamClient, link: str, *, deadline: CallDeadline, what: str = "Parquet file"
+) -> bytes:
+    """The bytes of the version's file `what` names: the rows route answers 302 to a
+    signed storage URL, which is read with no dfo-apis credential."""
     response = await client.request(
         "GET", link, route=ROWS_ROUTE, retry=False, deadline=deadline, redirects=True
     )
@@ -371,7 +394,7 @@ async def _fetch_file(client: UpstreamClient, link: str, *, deadline: CallDeadli
         raise _Refused(
             ToolRefusal.service_unavailable(
                 service="the file store",
-                detail=f"the version's Parquet file could not be read: {exc}",
+                detail=f"the version's {what} could not be read: {exc}",
                 retry_after_s=DEADLINE_RETRY_AFTER_S,
             )
         ) from exc
@@ -379,19 +402,76 @@ async def _fetch_file(client: UpstreamClient, link: str, *, deadline: CallDeadli
         raise _Refused(
             ToolRefusal.service_unavailable(
                 service="the file store",
-                detail=f"the version's Parquet file answered {stored.status_code}",
+                detail=f"the version's {what} answered {stored.status_code}",
                 retry_after_s=DEADLINE_RETRY_AFTER_S,
             )
         )
     return stored.content
 
 
-def _checked_against_facts(data: bytes, facts: Mapping[str, Any]) -> None:
+def _checked_against_facts(
+    data: bytes, facts: Mapping[str, Any], *, file_format: str = "parquet"
+) -> None:
     files = facts.get("files")
-    parquet = files.get("parquet") if isinstance(files, Mapping) else None
-    sha256 = parquet.get("sha256") if isinstance(parquet, Mapping) else None
+    entry = files.get(file_format) if isinstance(files, Mapping) else None
+    sha256 = entry.get("sha256") if isinstance(entry, Mapping) else None
     if isinstance(sha256, str) and hashlib.sha256(data).hexdigest() != sha256:
-        raise _unusable("the Parquet file does not hash to the sha256 its version names")
+        raise _unusable(f"the {file_format} file does not hash to the sha256 its version names")
+
+
+def with_place_types(frame: Frame, data: bytes) -> tuple[Frame, tuple[str, ...]]:
+    """`frame`, a version's canonical frame, with the enrichment columns of its roles
+    the version's CSV file `data` holds (`enrichment_role`), and those columns' names.
+
+    The CSV holds the canonical frame's rows in its order, so each enrichment cell joins
+    the row at its position, once every role cell of the CSV equals the frame's. An
+    empty cell, which apis writes for a place with no type or a party with no kind, is
+    `UNTYPED`, as `data_mcp.frames.parse` reads a v1 artifact's.
+
+    Raises:
+        _Refused: `upstream_response_unusable` when the CSV does not parse, or its rows
+            do not line up with the frame's.
+    """
+    roles = list(observed_shape(frame)[0])
+    try:
+        header = next(csv.reader([data.split(b"\n", 1)[0].decode("utf-8").rstrip("\r")]))
+    except (StopIteration, UnicodeDecodeError, csv.Error) as exc:
+        raise _unusable(f"the CSV file's header did not parse: {exc}") from exc
+    columns = tuple(name for name in header if enrichment_role(name, roles=roles) is not None)
+    if not columns:
+        return frame, ()
+    read = [*roles, *columns]
+    try:
+        table = pa_csv.read_csv(
+            io.BytesIO(data),
+            convert_options=pa_csv.ConvertOptions(
+                include_columns=read,
+                column_types=dict.fromkeys(read, pa.string()),
+                strings_can_be_null=False,
+                quoted_strings_can_be_null=False,
+            ),
+        )
+    except pa.ArrowException as exc:
+        raise _unusable(f"the CSV file did not parse: {exc}") from exc
+    if table.num_rows != frame.num_rows:
+        raise _unusable(
+            f"the CSV file holds {table.num_rows} rows, not the {frame.num_rows} of the frame"
+        )
+    for role in roles:
+        held = frame.table.column(role).combine_chunks().cast(pa.string())
+        if not table.column(role).combine_chunks().equals(held):
+            raise _unusable(f"the CSV file's {role} cells do not line up with the frame's rows")
+    enriched = frame.table.drop_columns(STATUS_COLUMN)
+    for name in columns:
+        cells = table.column(name).combine_chunks()
+        empty = array_kernel("equal", cells, pa.scalar("", pa.string()))
+        enriched = enriched.append_column(
+            name, array_kernel("if_else", empty, pa.scalar(UNTYPED, pa.string()), cells)
+        )
+    try:
+        return build_frame_from_arrow(enriched, role_keys=read), columns
+    except FrameError as exc:
+        raise _unusable(f"the CSV file's place types did not form a frame: {exc}") from exc
 
 
 async def _register(
@@ -402,9 +482,13 @@ async def _register(
     settings: Settings,
     writer: str,
     deadline: CallDeadline,
-) -> tuple[tuple[str, ...], int]:
-    """Register the canonical frame `data` holds under `ref` and return its role keys
-    and distinct StatVar count, once its rows hash to the facts' `rows_sha256`."""
+    csv_data: bytes | None = None,
+) -> tuple[FrameRef, tuple[str, ...], int]:
+    """Register the canonical frame `data` holds under `ref`, once its rows hash to the
+    facts' `rows_sha256`, and return the pair it is held under, its role keys and its
+    distinct StatVar count. With `csv_data`, the version's CSV file, the frame holds the
+    places' types (`with_place_types`) and is held as a rendering of `ref`, under the
+    pair its columns and the CSV's digest name (`frame_ref_for`)."""
     try:
         row_count, _ = parquet_footer(data)
     except pa.ArrowException as exc:
@@ -434,12 +518,28 @@ async def _register(
             raise _unusable(
                 f"the frame's rows hash to {rows_sha256!r}, not to the version's rows_sha256"
             )
+        dataset = ref
+        options: dict[str, Any] = {}
+        artifact_digest = None
+        if csv_data is not None:
+            frame, columns = with_place_types(frame, csv_data)
+            if columns:
+                options = {"columns": list(columns)}
+                artifact_digest = hashlib.sha256(csv_data).hexdigest()
+                ref = frame_ref_for(
+                    spec_id=dataset.spec_id,
+                    content_version=dataset.content_version,
+                    columns=columns,
+                    artifact_digest=artifact_digest,
+                )
+                rows_sha256 = frame_sha256(frame)
         trace = MaterialisationTrace(
             upstream_trace=dict(facts.get("trace") or {}),
             spec_id=ref.spec_id,
             content_version=ref.content_version,
-            options={},
-            dataset_content_version=ref.content_version,
+            options=options,
+            artifact_digest=artifact_digest,
+            dataset_content_version=dataset.content_version,
             # A `/v2` cv_ hashes the dataset beside the rows, so the frame's own
             # frame-grammar cv_ is recorded for the store's content-version check.
             rendered_content_version=mint_content_version(frame_sha256=rows_sha256),
@@ -459,7 +559,7 @@ async def _register(
                     retry_after_s=DEADLINE_RETRY_AFTER_S,
                 )
             ) from exc
-        return observed_shape(frame)
+        return (ref, *observed_shape(frame))
 
 
 def _digest(facts: Mapping[str, Any], *, ref: FrameRef) -> str:
@@ -498,9 +598,11 @@ async def read_stored_version(
     settings: Settings,
     writer: str,
     deadline: CallDeadline,
+    place_types: bool = False,
 ) -> ToolResult:
     """`get_data`'s result for the latest version of `dataset_id`, read through the
-    `/v2` version routes, or its refusal.
+    `/v2` version routes, or its refusal. `place_types` reads the version's CSV file too
+    and adds the places' types to the frame (`with_place_types`).
 
     The version request and the job read wait until the call's post-mint reserve
     (`CallBudget.post_mint_reserve_s`), which the version read, the file read, the
@@ -518,11 +620,22 @@ async def read_stored_version(
             )
         except ValidationError as exc:
             raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
-        link = _parquet_link(facts, dataset=ref.spec_id, cv=ref.content_version)
+        link = _file_link(facts, "parquet", dataset=ref.spec_id, cv=ref.content_version)
         data = await _fetch_file(client, link, deadline=deadline)
         _checked_against_facts(data, facts)
-        role_keys, stat_var_count = await _register(
-            data, ref=ref, facts=facts, settings=settings, writer=writer, deadline=deadline
+        csv_data = None
+        if place_types:
+            link = _file_link(facts, "csv", dataset=ref.spec_id, cv=ref.content_version)
+            csv_data = await _fetch_file(client, link, deadline=deadline, what="CSV file")
+            _checked_against_facts(csv_data, facts, file_format="csv")
+        ref, role_keys, stat_var_count = await _register(
+            data,
+            ref=ref,
+            facts=facts,
+            settings=settings,
+            writer=writer,
+            deadline=deadline,
+            csv_data=csv_data,
         )
     except _Refused as refused:
         return to_tool_result(refused.refusal)

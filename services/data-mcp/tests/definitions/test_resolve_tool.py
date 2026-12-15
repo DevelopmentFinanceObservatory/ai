@@ -1,4 +1,5 @@
-"""Tests for `resolve_definition`: one identity resolved again through Search's `dataset_resubmit` door."""
+"""Tests for `resolve_definition`: one stored dataset edited on dfo-apis' route 5 and
+described on route 4."""
 
 from __future__ import annotations
 
@@ -9,299 +10,171 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.holder import set_store
-from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.definitions.protocol import DefinitionStore
-from data_mcp.definitions.resolve_tool import RESUBMIT_READ_TIMEOUT_S
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from data_mcp.definitions.resolve_tool import RESOLVE_READ_TIMEOUT_S
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
-from ..support.upstream_client import Handler, _client, _problem_body
+from ..support.upstream_client import Handler, _client
 
-# The dev Search API's answer for "population of Guatemala": one definite part.
+# A route 4 answer the generator projected from a recorded search: one definite part.
 _RECORDED = json.loads(
     (
         Path(__file__).parent.parent
-        / "fixtures"
-        / "definitions"
-        / "resolve_population_guatemala.json"
+        / "fixtures-v2"
+        / "dataset--series-gdp-ghana--answers--fbb7e0f471d6351a.answer_meta_org_one_dfo_1search_envelope.json"
     ).read_text()
 )
-_SPEC = _RECORDED["parts"][0]["spec"]
+_BASE = "spec_" + "a" * 32
+_EDITED = _RECORDED["parts"][0]["dataset"]["id"]
+_SENTENCE = _RECORDED["parts"][0]["sentence"]
 
 
-def _arguments(**overrides: Any) -> dict[str, Any]:
-    return {
-        "spec_id": _SPEC["spec_id"],
-        "identity": _SPEC["definition"]["identity"],
-        **overrides,
-    }
+def _described() -> dict[str, Any]:
+    """The recorded answer describing one dataset, as route 4 answers a `base` body."""
+    described = copy.deepcopy(_RECORDED)
+    described["parts"] = described["parts"][:1]
+    return described
 
 
-def _recorded_answer(
-    posted: list[dict[str, Any]],
-    envelope: dict[str, Any] = _RECORDED,
-    *,
-    read_timeouts: list[float] | None = None,
-) -> Handler:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/api/search/resolve"
-        posted.append(json.loads(request.content))
-        if read_timeouts is not None:
-            read_timeouts.append(request.extensions["timeout"]["read"])
-        return httpx2.Response(200, json=envelope)
-
-    return handler
+def _problem(status: int, code: str, action: str, **extra: Any) -> httpx2.Response:
+    return httpx2.Response(
+        status,
+        json={"code": code, "action": action, "status": status, "detail": "because", **extra},
+        headers={"Content-Type": "application/problem+json"},
+    )
 
 
-async def _call(
-    handler: Handler, arguments: dict[str, Any], store: DefinitionStore
-) -> CallToolResult:
+class _Apis:
+    """A fake of route 5 and route 4 that records each body posted, with its read timeout."""
+
+    def __init__(self, *, stored: httpx2.Response | None = None) -> None:
+        self.stored = stored or httpx2.Response(201, json={"id": _EDITED, "kind": "base"})
+        self.posted: list[tuple[str, dict[str, Any]]] = []
+        self.read_timeouts: list[float] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.posted.append((request.url.path, json.loads(request.content)))
+        self.read_timeouts.append(request.extensions["timeout"]["read"])
+        if request.url.path == "/v2/datasets":
+            return self.stored
+        assert request.url.path == "/v2/search/resolve"
+        return httpx2.Response(200, json=_described())
+
+
+def _route_5_members(arguments: dict[str, Any]) -> dict[str, Any]:
+    """`arguments` as route 5's edit body names them: `scope_options` is `options`."""
+    return {"options" if key == "scope_options" else key: value for key, value in arguments.items()}
+
+
+async def _call(handler: Handler, arguments: dict[str, Any]) -> CallToolResult:
     async with _client(handler) as upstream:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
-            # The lifespan sets a store of its own on entry; the tool reads it at call time.
-            set_store(store)
             return await client.call_tool("resolve_definition", arguments, raise_on_error=False)
 
 
-async def test_an_identity_is_posted_alone_and_search_s_answer_is_returned_and_stored() -> None:
-    posted: list[dict[str, Any]] = []
-    read_timeouts: list[float] = []
-    store = InMemoryDefinitionStore()
-
-    result = await _call(_recorded_answer(posted, read_timeouts=read_timeouts), _arguments(), store)
-
-    assert result.is_error is False
-    assert result.structured_content == {"spec_id": _SPEC["spec_id"], "status": "definite"}
-    assert result.meta is not None
-    assert result.meta[SEARCH_ENVELOPE_META_KEY] == _RECORDED
-    (body,) = posted
-    assert body == {
-        "schema_version": 1,
-        "input": {
-            "kind": "dataset_resubmit",
-            "entries": [
-                {
-                    "entry_kind": "identity",
-                    "variable_text": _SPEC["spec_id"],
-                    "identity": _SPEC["definition"]["identity"],
-                }
-            ],
-        },
-    }
-    # A resubmit's member walk may read a family's whole subject set, which apis
-    # bounds at 90 s, past the read timeout a search waits.
-    assert read_timeouts == [pytest.approx(RESUBMIT_READ_TIMEOUT_S, abs=0.01)]
-    held = await store.get(_SPEC["spec_id"], schema_version=1)
-    assert held is not None
-    assert json.loads(held.canonical_bytes) == _SPEC["definition"]["identity"]
-
-
-async def test_an_identity_that_does_not_hash_to_its_spec_id_is_refused_before_search() -> None:
-    posted: list[dict[str, Any]] = []
-    identity = {**_SPEC["definition"]["identity"], "forged": True}
-    store = InMemoryDefinitionStore()
-
-    result = await _call(_recorded_answer(posted), _arguments(identity=identity), store)
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "request_invalid"
-    assert posted == []
-    assert await store.get(_SPEC["spec_id"], schema_version=1) is None
-
-
-async def test_a_refusal_from_search_passes_through_and_stores_nothing() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(422, content=_problem_body(code="invalid_role_ref", retryable=False))
-
-    store = InMemoryDefinitionStore()
-
-    result = await _call(handler, _arguments(), store)
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["retry_mode"] != "retry_after_delay"
-    assert await store.get(_SPEC["spec_id"], schema_version=1) is None
-
-
-async def test_an_answer_whose_definition_does_not_hash_is_refused_and_stores_nothing() -> None:
-    envelope = copy.deepcopy(_RECORDED)
-    envelope["parts"][0]["spec"]["definition"]["identity"]["forged"] = True
-    store = InMemoryDefinitionStore()
-
-    result = await _call(_recorded_answer([], envelope), _arguments(), store)
-
-    assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "capability_unavailable"
-    assert await store.get(_SPEC["spec_id"], schema_version=1) is None
-
-
-async def test_a_named_group_is_posted_beside_its_identity() -> None:
-    """A Spec whose role was asked for as a set posts that set beside its identity,
-    as Search's `dataset_resubmit` takes it, so the answer names the set again."""
-    posted: list[dict[str, Any]] = []
-    groups = {"observationAbout": {"ref": "africa", "label": "Africa"}}
-
-    result = await _call(
-        _recorded_answer(posted), _arguments(entity_groups=groups), InMemoryDefinitionStore()
-    )
-
-    assert result.is_error is False
-    (body,) = posted
-    (entry,) = body["input"]["entries"]
-    assert entry["entity_groups"] == groups
-
-
-# A switch resubmit as the dfo-apis Search app answers it: the scope's base
-# identity posted with its scope entries, the definite part, and the 422 for
-# an option the part does not offer.
-_SWITCH = json.loads(
-    (
-        Path(__file__).parent.parent / "fixtures" / "definitions" / "resubmit_scope_switch.json"
-    ).read_text()
-)
-
-
-async def test_scope_entries_are_posted_with_the_base_identity_and_the_compiled_spec_is_stored() -> (
-    None
-):
-    posted: list[dict[str, Any]] = []
-    (entry,) = _SWITCH["request"]["input"]["entries"]
-    spec = _SWITCH["response"]["parts"][0]["spec"]
-    store = InMemoryDefinitionStore()
-
-    result = await _call(
-        _recorded_answer(posted, _SWITCH["response"]),
-        {
-            "spec_id": entry["variable_text"],
-            "identity": entry["identity"],
-            "scope_entries": entry["scope_entries"],
-        },
-        store,
-    )
-
-    assert result.is_error is False
-    assert posted == [_SWITCH["request"]]
-    held = await store.get(spec["spec_id"], schema_version=1)
-    assert held is not None
-    assert json.loads(held.canonical_bytes) == spec["definition"]["identity"]
-
-
-@pytest.mark.parametrize("entries", [True, False], ids=["with-entries", "no-entries"])
-async def test_a_whole_request_is_posted_beside_the_scope_entries(entries: bool) -> None:
-    """A whole request posts the part's scope entries beside `whole`, and an empty list
-    where the part has none, since Search reads the whole beside them."""
-    posted: list[dict[str, Any]] = []
-    (entry,) = _SWITCH["request"]["input"]["entries"]
-
-    await _call(
-        _recorded_answer(posted, _SWITCH["response"]),
-        {
-            "spec_id": entry["variable_text"],
-            "identity": entry["identity"],
-            **({"scope_entries": entry["scope_entries"]} if entries else {}),
-            "whole": {"axis": "provider"},
-        },
-        InMemoryDefinitionStore(),
-    )
-
-    (sent,) = posted[0]["input"]["entries"]
-    assert (sent["scope_entries"], sent["whole"]) == (
-        entry["scope_entries"] if entries else [],
-        {"axis": "provider"},
-    )
-
-
-async def test_a_whole_on_an_axis_search_does_not_derive_is_refused_unposted() -> None:
-    posted: list[dict[str, Any]] = []
-    (entry,) = _SWITCH["request"]["input"]["entries"]
-
-    result = await _call(
-        _recorded_answer(posted, _SWITCH["response"]),
-        {
-            "spec_id": entry["variable_text"],
-            "identity": entry["identity"],
-            "whole": {"axis": "sector"},
-        },
-        InMemoryDefinitionStore(),
-    )
-
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "request_invalid"
-    assert posted == []
-
-
 @pytest.mark.parametrize(
-    ("extensions", "fix"),
+    "edit",
     [
-        pytest.param({}, {}, id="no-cause"),
-        # A whole request's refusal names its cause and the options that derive.
+        pytest.param({"scope_options": ["provider:inclusive"]}, id="options"),
         pytest.param(
             {
-                "pointer": "/input/entries/0/whole",
-                "cause": {"code": "part_outside_whole", "entities": []},
-                "alternatives": [{"ref": "donor:members", "label": "every donor"}],
+                "set": {"window": {"kind": "range", "from": 2015, "to": 2020}},
+                "clear": ["roles.recipient"],
             },
-            {
-                "cause": "part_outside_whole",
-                "alternatives": [{"ref": "donor:members", "label": "every donor"}],
-            },
-            id="cause-and-alternatives",
+            id="set-and-clear",
         ),
     ],
 )
-async def test_a_scope_entry_search_refuses_names_search_s_code(
-    extensions: dict[str, Any], fix: dict[str, Any]
+async def test_an_edit_is_stored_on_route_5_and_the_stored_dataset_described(
+    edit: dict[str, Any],
 ) -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            422,
-            content=json.dumps({**_SWITCH["refusal"], **extensions}).encode(),
-            headers={"content-type": "application/problem+json"},
-        )
+    apis = _Apis()
 
-    (entry,) = _SWITCH["request"]["input"]["entries"]
-    result = await _call(
-        handler,
+    result = await _call(apis, {"spec_id": _BASE, **edit})
+
+    assert result.is_error is False, result.structured_content
+    assert apis.posted == [
+        ("/v2/datasets", {"base": _BASE, **_route_5_members(edit)}),
+        ("/v2/search/resolve", {"base": _EDITED}),
+    ]
+    assert result.structured_content == {
+        "spec_id": _EDITED,
+        "sentence": _SENTENCE,
+        "status": "definite",
+    }
+    assert result.meta is not None
+    assert result.meta[SEARCH_ANSWER_META_KEY] == _described()
+    # A describe may walk a family's whole subject set, past the read timeout a search waits.
+    assert apis.read_timeouts == [pytest.approx(RESOLVE_READ_TIMEOUT_S, abs=0.01)] * 2
+
+
+async def test_a_dataset_with_no_edit_is_described_as_it_stands() -> None:
+    apis = _Apis()
+
+    result = await _call(apis, {"spec_id": _BASE})
+
+    assert result.is_error is False, result.structured_content
+    assert apis.posted == [("/v2/search/resolve", {"base": _BASE})]
+    assert result.structured_content is not None
+    assert result.structured_content["spec_id"] == _BASE
+
+
+async def test_an_option_dfo_apis_cannot_apply_refuses_under_its_code_and_is_not_described() -> (
+    None
+):
+    alternatives = [
         {
-            "spec_id": entry["variable_text"],
-            "identity": entry["identity"],
-            "scope_entries": entry["scope_entries"],
-        },
-        InMemoryDefinitionStore(),
+            "relation": "edit",
+            "label": "official donors only",
+            "edit": {"base": _BASE, "options": ["provider:official"]},
+        }
+    ]
+    apis = _Apis(
+        stored=_problem(
+            422,
+            "requested_option_unavailable",
+            "fix",
+            pointer="/options/0",
+            cause="option_not_covered",
+            alternatives=alternatives,
+        )
     )
+
+    result = await _call(apis, {"spec_id": _BASE, "scope_options": ["provider:inclusive"]})
 
     assert result.is_error is True
-    assert result.structured_content is not None
-    assert result.structured_content["upstream_code"] == "requested_option_unavailable"
-    assert {
-        key: value
-        for key, value in result.structured_content["fix"].items()
-        if key in ("cause", "alternatives")
-    } == fix
-
-
-async def test_an_invalid_resolve_names_resolve_definition() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            400, content=_problem_body(code="request_invalid", retryable=False, pointer="/input")
-        )
-
-    (entry,) = _SWITCH["request"]["input"]["entries"]
-    result = await _call(
-        handler,
-        {"spec_id": entry["variable_text"], "identity": entry["identity"]},
-        InMemoryDefinitionStore(),
+    refusal = result.structured_content
+    assert refusal is not None
+    assert (refusal["code"], refusal["upstream_code"]) == (
+        "upstream_error",
+        "requested_option_unavailable",
     )
+    assert (refusal["fix"]["cause"], refusal["fix"]["alternatives"]) == (
+        "option_not_covered",
+        alternatives,
+    )
+    assert [path for path, _ in apis.posted] == ["/v2/datasets"]
 
-    assert result.structured_content is not None
-    assert result.structured_content["code"] == "request_invalid"
-    assert result.structured_content["fix"]["tool"] == "resolve_definition"
-    assert result.structured_content["fix"]["accepted"][0] == "spec_id"
-    assert "scope_entries" in result.structured_content["fix"]["accepted"]
+
+async def test_an_invalid_edit_names_resolve_definition_and_its_arguments() -> None:
+    apis = _Apis(stored=_problem(400, "request_invalid", "fix", pointer="/base"))
+
+    result = await _call(apis, {"spec_id": _BASE, "clear": ["roles.recipient"]})
+
+    refusal = result.structured_content
+    assert refusal is not None
+    assert refusal["code"] == "request_invalid"
+    assert refusal["fix"]["tool"] == "resolve_definition"
+    assert refusal["fix"]["problems"] == ["spec_id: because"]
+    assert refusal["fix"]["accepted"] == ["spec_id", "scope_options", "set", "clear"]
+
+
+async def test_the_tool_takes_no_identity_entries_or_whole() -> None:
+    async with Client(mcp) as client:
+        (tool,) = [t for t in await client.list_tools() if t.name == "resolve_definition"]
+
+    assert sorted(tool.input_schema["properties"]) == ["clear", "scope_options", "set", "spec_id"]

@@ -17,16 +17,11 @@
         },
         {
           "active": false,
-          "available": true,
+          "available": false,
           "axis": "measure_basis",
-          "edit": {
-            "base": "spec_1588fe158f071f1756dcd29a2936f1ec",
-            "options": [
-              "measure_basis:gross"
-            ]
-          },
           "id": "measure_basis:gross",
           "label": "gross disbursements, constant 2023 USD, donor prices",
+          "reason": "option_not_covered",
           "relation": "scope"
         },
         {
