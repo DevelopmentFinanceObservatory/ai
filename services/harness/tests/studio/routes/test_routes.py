@@ -115,6 +115,7 @@ from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import DatasetRequirement, Entity, GrowthRequirement
+from harness.plan.search.answer import spec_block_view
 from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
 from harness.plan.terms.records import Period
 from harness.plan.terms.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
@@ -183,7 +184,6 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
 from testkit.harness.data_mcp_definitions import (
-    DATASETS_PATH,
     DataMcpDefinitions,
     SearchStub,
     StubDataset,
@@ -222,6 +222,8 @@ from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer, sw
 from ...support.graph.seed_resolution import KENYA
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import hold_root
+from ...support.studio.apply_unit import SPEC, Answers, usd_currency
+from ...support.studio.apply_unit import Search as UnitSearch
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 from ...support.studio.stand_in_child import serve_children
 from ...support.studio.store_clock import StoreClock
@@ -247,13 +249,11 @@ from ...support.studio.studio_app import (
     edit_body,
     frame_events,
     frame_of,
-    france_kenya_converted,
     interrupt_body,
     leave,
     mutation_body,
     plain_text_part,
     post_stop,
-    scoped_envelope,
     shared_engine,
     stream_frames,
     studio_turn_body,
@@ -8904,6 +8904,12 @@ async def test_an_answer_that_does_not_fit_the_questions_is_refused(case: str) -
     )
 
 
+def _converted_search() -> UnitSearch:
+    """dfo-apis holding France's aid to Kenya in current US dollars, which route 7
+    converts into US dollars at a base year from 2000 to 2023."""
+    return UnitSearch(currencies=lambda dataset: (usd_currency(dataset, (2000, 2023)),))
+
+
 @pytest.mark.parametrize(
     ("unit", "refused"),
     [
@@ -8922,15 +8928,11 @@ async def test_a_unit_question_takes_a_unit_inside_its_offer(
     """A unit question carries its offer and takes no options or free text. A
     unit outside the offer is refused; one inside resumes the turn and the
     turn's record keeps it in words."""
-    envelope = france_kenya_converted()
-    spec_id = envelope["parts"][0]["spec"]["spec_id"]
     app = build_app(
         search_call("aid from France to Kenya"),
-        call_part(
-            "ask_user", {"questions": [{"question": "In which prices?", "unit_of": spec_id}]}
-        ),
+        call_part("ask_user", {"questions": [{"question": "In which prices?", "unit_of": SPEC}]}),
         plain_text_part("Done."),
-        resolver=CannedSearch(envelope),
+        resolver=Answers(search=_converted_search()),
     )
     async with app_client(app) as client:
         first = await stream_frames(
@@ -8969,15 +8971,11 @@ async def test_a_client_that_renders_no_unit_question_picks_a_whole_unit() -> No
     as a single choice among the start currency's whole units, the start
     first, with no free text. A pick resumes as the unit it names, as a unit
     answer does, and a written answer is refused."""
-    envelope = france_kenya_converted()
-    spec_id = envelope["parts"][0]["spec"]["spec_id"]
     app = build_app(
         search_call("aid from France to Kenya"),
-        call_part(
-            "ask_user", {"questions": [{"question": "In which prices?", "unit_of": spec_id}]}
-        ),
+        call_part("ask_user", {"questions": [{"question": "In which prices?", "unit_of": SPEC}]}),
         plain_text_part("Done."),
-        resolver=CannedSearch(envelope),
+        resolver=Answers(search=_converted_search()),
     )
     async with app_client(app) as client:
         first = await stream_frames(
@@ -11111,10 +11109,11 @@ def _first_answer_chip(scope: dict[str, Any], choice_id: str, option_id: str) ->
 
 # The dataset US health aid to Africa's reading reads, which a chip edits.
 _PIN = _hashed_scope()["compiled"]["spec_id"]
-# Route 5's import of that version 1 reading, which the first answer posts once a
-# conversation and dfo-apis refuses (`no_family`, its recorded answer), so the chip
-# edits the version 1 dataset itself.
-_IMPORT = (DATASETS_PATH, {"import": _hashed_scope()["compiled"]["identity"]})
+
+
+def _answer_of(part: Mapping[str, Any]) -> dict[str, Any]:
+    """Route 4's answer holding `part` alone."""
+    return {"status": part["status"], "release": "b" * 64, "parts": [dict(part)]}
 
 
 def _chip_app(
@@ -11145,7 +11144,7 @@ def _chip_app(
         *(fetch_call(scope["compiled"]["spec_id"], **fetched) for fetched in fetches),
         plain_text_part("Health aid to Africa was this much."),
         *script,
-        resolver=CannedSearch(*[scoped_envelope(scope)] * searches),
+        resolver=CannedSearch(*[_answer_of(base.part)] * searches),
         executor=executor,
         definition_surface=DataMcpDefinitions(search=search),
     )
@@ -11193,7 +11192,7 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
     app, scope, search = _chip_app(
         plain_text_part("Now with population."), executor=executor, fetches=fetches
     )
-    sector = f"{scope['id']}:sector"
+    sector = f"{_PIN}:sector"
     async with serving_apis(search), app_client(app) as client:
         await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Ghana and Kenya")
@@ -11219,9 +11218,9 @@ async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() ->
     serve is unavailable. Each is a 422 before any stream, and a chip on a
     conversation the store never had is unknown."""
     app, scope, search = _chip_app()
-    sector, basis = f"{scope['id']}:sector", f"{scope['id']}:measure_basis"
+    sector, basis = f"{_PIN}:sector", f"{_PIN}:measure_basis"
     cases = [
-        ((f"{scope['id']}:provider", "provider:inclusive"), "scope_choice_stale"),
+        ((f"{_PIN}:provider", "provider:inclusive"), "scope_choice_stale"),
         ((sector, "sector:120"), "scope_choice_stale"),
         ((sector, "sector:999"), "switch_option_unavailable"),
         ((basis, "measure_basis:net"), "switch_option_unavailable"),
@@ -11249,7 +11248,7 @@ async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() ->
     ]
     assert all(r.json()["pointer"] == "/apply_choice" and r.json()["detail"] for r in answers)
     assert unknown.status_code == 404
-    assert search.posted == [_IMPORT]
+    assert search.posted == []
     assert turns == 1
 
 
@@ -11282,15 +11281,12 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
     assert chip == {
         "kind": "apply_choice",
         "label": "health (CRS 120) and population and reproductive health (CRS 130)",
-        "choice_id": f"{scope['id']}:sector",
+        "choice_id": f"{_PIN}:sector",
         "option_id": "sector:120+130",
         "turn": 1,
         "spec_id": scope["compiled"]["spec_id"],
     }
-    assert search.edited() == [
-        _IMPORT[1],
-        {"base": scope["compiled"]["spec_id"], "options": ["sector:120+130"]},
-    ]
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert len(app.state.model.requests) == 5  # search, fetch, answer; the chip; thanks
     text = frame_of(applied, "message.complete")["text"]
     assert text.startswith("Now with population.\n\nCounted as: ")
@@ -11344,7 +11340,7 @@ def _count_chip_app(
         fetch_call(gross, scope={"window": _TWO_YEARS}),
         plain_text_part("France gave Kenya this much."),
         *script,
-        resolver=CannedSearch(FRANCE_KENYA),
+        resolver=CannedSearch(_answer_of(_count_datasets()[0].part)),
         executor=executor,
         definition_surface=DataMcpDefinitions(search=search),
     )
@@ -11366,7 +11362,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         plain_text_part("Net, it was less."), plain_text_part("Gross again.")
     )
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    async with app_client(app) as client:
+    async with serving_apis(search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
         )
@@ -11430,10 +11426,11 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         (c["choice_id"], c["option_id"]) for c in frame_of(returned, "suggestions")["items"]
     ] == [(f"{gross}:count", FRANCE_KENYA_NET)]
     # A plan pinning gross from the ledger, with the block Search answers for it.
+    gross_part = _count_datasets()[0].part
     pins = _pin_sources(
         [SearchReading.model_validate(r) for r in ledger["readings"]],
         [gross],
-        blocks={gross: FRANCE_KENYA["parts"][0]["spec"]},
+        blocks={gross: spec_block_view(gross_part, part=gross_part)},
         earlier=(),
         warnings={},
     )
@@ -11506,7 +11503,7 @@ async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() 
         fetch_call(gross, scope={"window": _TWO_YEARS}),
         fetch_call(FRANCE_KENYA_NET, scope={"window": _TWO_YEARS}),
         plain_text_part("France gave Kenya this much, gross."),
-        resolver=CannedSearch(FRANCE_KENYA),
+        resolver=CannedSearch(_answer_of(_count_datasets()[0].part)),
         executor=_RefusingOne(FRANCE_KENYA_NET),
         definition_surface=DataMcpDefinitions(search=search),
     )
@@ -11571,7 +11568,7 @@ async def test_a_chip_search_refuses_is_recorded_as_not_applied(
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
-    assert search.edited() == [_IMPORT[1], {"base": _PIN, "options": ["sector:120+130"]}]
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert "spec_id" not in turns[1]["applied_choice"]
     assert "scope_choice.not_applied" in events
     assert "scope_choice.applied" not in events
@@ -11595,7 +11592,7 @@ async def test_a_chip_whose_fetch_is_refused_is_recorded_as_not_applied(
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
-    assert search.edited() == [_IMPORT[1], {"base": _PIN, "options": ["sector:120+130"]}]
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert [call["args"]["spec_id"] for call in executor.calls if call["tool"] == "get_data"][
         -1
     ] == executor.spec_id
@@ -11646,10 +11643,7 @@ async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
     assert refused.status_code == 422
     assert refused.json()["constraint_id"] == "scope_choice_stale"
     assert refused.json()["pointer"] == "/apply_choice"
-    assert search.edited() == [
-        _IMPORT[1],
-        {"base": scope["compiled"]["spec_id"], "options": ["sector:120+130"]},
-    ]
+    assert search.edited() == [{"base": _PIN, "options": ["sector:120+130"]}]
     assert frame_events(applied)[-1] == "done"
     assert turns[2]["applied_choice"]["spec_id"] == _switched_answer(scope)[0]
 
@@ -11718,9 +11712,8 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
         # the paused turn, as `store_search` writes it.
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         moved = copy.deepcopy(conversation.turns[0]["readings"][-1])
-        pin, envelope = _switched_answer(scope)
-        moved["spec_id"] = pin
-        moved["scope"] = envelope["parts"][0]["spec"]["resolved"]["scope_choices"]
+        moved["spec_id"] = _switched_answer(scope)[0]
+        moved["choice_base"] = _PIN
         conversation.turn.readings = [*conversation.turn.readings, moved]
         await app.state.studio.store.save(PRINCIPAL, CONVERSATION)
         refused = await client.post("/api/studio/turn", json=chip_body(chip), headers=AUTH)
@@ -11728,7 +11721,7 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
     assert "plan.proposed" in frame_events(paused)
     assert refused.status_code == 422
     assert refused.json()["constraint_id"] == "scope_choice_stale"
-    assert search.posted == [_IMPORT]
+    assert search.posted == []
 
 
 async def test_answers_to_a_plan_are_refused() -> None:
@@ -15186,14 +15179,15 @@ def test_a_spec_use_heard_after_the_turn_is_recorded_is_dropped() -> None:
 
 # --- the user's licence to read projected years across turns -------------------
 
-_PROJECTED_RUN = {"kind": "projected", "source": "dc/wb_ids", "start_year": 2026, "end_year": 2030}
+# A run of projected years, as a route 4 part's coverage lists it (`held_back_runs`).
+_PROJECTED_RUN = {"source": "dc/wb_ids", "start_year": 2026, "end_year": 2030}
 
 
 def _projected_envelope() -> dict[str, Any]:
     """A search answer reading SPEC_A, whose coverage states IDS's projections."""
-    envelope = definite_envelope(spec_id=SPEC_A)
-    envelope["parts"][0]["spec"]["resolved"]["coverage"]["held_back"] = [_PROJECTED_RUN]
-    return envelope
+    answer = definite_envelope(spec_id=SPEC_A)
+    answer["parts"][0]["coverage"]["held_back_runs"] = [_PROJECTED_RUN]
+    return answer
 
 
 def _window(start: int, end: int, *include: str) -> dict[str, Any]:

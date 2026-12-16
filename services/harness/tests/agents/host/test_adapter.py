@@ -28,12 +28,10 @@ import logging
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, cast, override
 
 import pytest
 from common.apis.errors import LiveApisError
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from evals.planner_entry import entry as planner_entry
@@ -62,8 +60,9 @@ from harness.cards.records.text import SearchReading
 from harness.graph.nodes import switch
 from harness.graph.nodes.execute import _refusal_shape
 from harness.graph.nodes.planning import plan_start
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.contracts import reading_facts, resolver_digest
+from harness.pipeline.contracts import reading_facts
 from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.entities import resolve_name
 from harness.pipeline.evidence.series import evidence_from_manifest
@@ -204,7 +203,12 @@ from ...support.agents.planner_tools import (
     planner_tools,
     serve_planner_tool,
 )
-from ...support.agents.route5_wholes import compiled_answer, route5_wholes, window_copy_id
+from ...support.agents.route5_wholes import (
+    WHOLE_ANSWER_META_KEY,
+    compiled_answer,
+    route5_wholes,
+    window_copy_id,
+)
 from ...support.agents.session_events import (
     model_response,
     one_answer,
@@ -218,6 +222,7 @@ from ...support.cards.turn_records import (
 )
 from ...support.pipeline.evidence_manifest import _manifest, _series_stats, _stat
 from ...support.search_results import search_result_parts
+from ...support.tools.orchestrator_tools import FRANCE_KENYA, described_block
 
 SPEC = "spec_" + "a" * 32
 SPEC_B = "spec_" + "b" * 32
@@ -1605,10 +1610,8 @@ async def test_a_replan_admits_a_pin_of_another_count_the_refused_reading_offere
     the draft with the pin as stated, whether a `fetch` of the net count gave
     it a reading of its own, which makes it a pin source, or not. The served
     planner opens each entry; the drafts are its `propose_plan` calls."""
-    (part,) = resolver_digest(_FRANCE_KENYA)["part_digests"]
-    block = part["spec_block"]
+    part, block, net = _france_kenya()
     gross = block["spec_id"]
-    net = block["resolved"]["alternative_measures"][0]["definition"]["spec_id"]
     stored = {k: v for k, v in part.items() if k not in ("spec_block", "candidate_blocks")}
     readings = [SearchReading.from_part({**stored, **reading_facts(block)})]
     assert net in {alternative.spec_id for alternative in readings[0].alternatives}
@@ -1766,16 +1769,16 @@ async def test_the_newest_reading_of_a_spec_id_wins_across_turns(
 
 # Search's answer to "Bilateral plus imputed multilateral aid from France to
 # Kenya": gross disbursements elected, net disbursements offered beside it.
-_FRANCE_KENYA = json.loads(
-    (
-        Path(__file__).parents[4]
-        / "data-mcp"
-        / "tests"
-        / "fixtures"
-        / "definitions"
-        / "resolve_aid_france_kenya.json"
-    ).read_text()
-)
+def _france_kenya() -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Search's route 4 answer to "Bilateral plus imputed multilateral aid from France to
+    Kenya" (`FRANCE_KENYA`, as `described_block` describes it): its one part digest as the
+    `search` tool digests it, the part's block, and the net count the part offers beside
+    the gross disbursements it reads."""
+    part = described_block(FRANCE_KENYA["parts"][0]["spec"])
+    answer = {"status": "definite", "release": "b" * 64, "parts": [part]}
+    (digest,) = answer_digest(answer, skill_descriptions={})["part_digests"]
+    (net,) = [a["dataset"]["id"] for a in part["alternatives"] if a["relation"] == "measure"]
+    return digest, digest["spec_block"], net
 
 
 async def test_an_amendment_pinning_the_other_count_moves_the_measure_decision_with_it(
@@ -1785,8 +1788,7 @@ async def test_an_amendment_pinning_the_other_count_moves_the_measure_decision_w
     count Search offered beside the gross reading, and the measure decision
     follows the pin. The served planner opens each entry; the drafts are its
     `propose_plan` calls."""
-    (part,) = resolver_digest(_FRANCE_KENYA)["part_digests"]
-    block = part["spec_block"]
+    part, block, net = _france_kenya()
     gross = block["spec_id"]
     stored = {k: v for k, v in part.items() if k not in ("spec_block", "candidate_blocks")}
     readings = [SearchReading.from_part({**stored, **reading_facts(block)}).model_dump(mode="json")]
@@ -1800,7 +1802,6 @@ async def test_an_amendment_pinning_the_other_count_moves_the_measure_decision_w
         ],
     }
 
-    net = block["resolved"]["alternative_measures"][0]["definition"]["spec_id"]
     repinned = dataset.model_copy(update={"source_spec_id": net}).model_dump(mode="json")
     adapter = served_planner(ScriptedGenai([_says("stop")] * 4))
     harness = PlannerHarness(
@@ -2207,14 +2208,18 @@ def test_a_transient_referral_ends_the_entry_as_the_wall_bound_only_for_a_call_n
 # series, no judgement to pause on, so translation refers the plan back on
 # its own, in Python, the same way every time.
 _NO_DATA_SEARCH_RESPONSE_ENVELOPE = {
-    "schema_version": 1,
     "status": "no_data",
+    "release": "b" * 64,
     "parts": [
         {
+            "index": 0,
             "status": "no_data",
-            "variable_text": "asked",
-            "warnings": [],
-            "no_data": {"reason": "entity_not_resolved"},
+            "names": [],
+            "refusal": {
+                "code": "entity_not_resolved",
+                "action": "fix",
+                "detail": "an entity named is not one the graph holds",
+            },
         }
     ],
 }
@@ -2328,14 +2333,18 @@ def _skill_readings(*skills: str) -> list[dict[str, Any]]:
 # An `unsupported` `search` answer: translation refers the plan back as
 # `unsupported_ask`, a referral only the user's answer settles.
 _UNSUPPORTED_SEARCH_RESPONSE_ENVELOPE = {
-    "schema_version": 1,
     "status": "unsupported",
+    "release": "b" * 64,
     "parts": [
         {
+            "index": 0,
             "status": "unsupported",
-            "variable_text": "asked",
-            "warnings": [],
-            "unsupported": {"code": "out_of_scope", "detail": "not a data question"},
+            "names": [],
+            "refusal": {
+                "code": "out_of_scope",
+                "action": "rephrase",
+                "detail": "not a data question",
+            },
         }
     ],
 }
@@ -2398,36 +2407,30 @@ _CONGO_SEARCH_RESPONSE = ToolCallResult(
     is_error=False,
     **search_result_parts(
         {
-            "schema_version": 1,
             "status": "no_data",
+            "release": "b" * 64,
             "parts": [
                 {
+                    "index": 0,
                     "status": "no_data",
-                    "variable_text": "aid",
-                    "warnings": [],
-                    "no_data": {
-                        "category": "unresolved",
-                        "reason": "entity_ambiguous",
-                        "ambiguous_entities": [
+                    "names": [
+                        {"kind": kind, "label": "Congo", "role": "asked"}
+                        for kind in ("provider", "recipient")
+                    ],
+                    "refusal": {
+                        "code": "entity_ambiguous",
+                        "action": "fix",
+                        "detail": '"Congo" matches more than one entity. Be more specific.',
+                        "alternatives": [
                             {
-                                "text": "Congo",
-                                "candidates": [
-                                    {"ref": f"country/{code}", "label": label, "kind": "country"}
-                                    for code, label in _CONGO_NODES.items()
-                                ],
-                            }
-                        ],
-                        "options": [
-                            {
-                                "mentions": ["Congo"],
+                                "relation": "edit",
                                 "label": label,
-                                "entity_choice": 0,
-                                "data_query": {
+                                "ask": {
                                     "parts": [
                                         {
-                                            "variable": "aid",
+                                            "text": "aid",
                                             "entities": [
-                                                {**row, "dcid": f"country/{code}"}
+                                                {**row, "node": f"country/{code}"}
                                                 for row in _CONGO_ROWS
                                             ],
                                         }
@@ -2611,45 +2614,20 @@ async def test_translation_finds_the_plan_a_bare_amendment_records(
     assert answer["translation"]["requirement_id"] == "gdp_gtm", answer
 
 
-def _candidate_spec(spec_id: str, sentence: str) -> dict[str, Any]:
-    """One discovered source, in the shape `search` serves it."""
-    return {
-        "spec_id": spec_id,
-        "resolved": {
-            "rendered_sentence": sentence,
-            "confidence": "high",
-            "coverage": {
-                "kind": "exact",
-                "has_data": True,
-                "window": {"start_year": 2010, "end_year": 2024},
-            },
-            "stat_vars": {
-                "items": [{"ref": "AidDisbursed", "label": "Aid disbursed", "slot_values": []}],
-                "member_count": 1,
-                "truncated": False,
-            },
-            "entities": [{"role": "recipient", "label": "Guatemala", "ref": "country/GTM"}],
-            "facets": {"unit": {"basis": "declared_default", "ref": "usd", "label": "US dollars"}},
-        },
-        "definition": {"schema_version": 1, "spec_id": spec_id, "identity": {"stat_var": "x"}},
-    }
+def _candidate(spec_id: str, sentence: str) -> dict[str, Any]:
+    """One dataset a route 4 `candidates` part offers."""
+    return {"dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"}, "sentence": sentence}
 
 
 _TWO_CANDIDATES_SEARCH_RESPONSE_ENVELOPE = {
-    "schema_version": 1,
     "status": "candidates",
+    "release": "b" * 64,
     "parts": [
         {
+            "index": 0,
             "status": "candidates",
-            "variable_text": "asked",
-            "warnings": [],
-            "candidates": {
-                "specs": [
-                    _candidate_spec(SPEC, "aid from France"),
-                    _candidate_spec(SPEC_B, "aid to Togo"),
-                ],
-                "truncated": False,
-            },
+            "names": [],
+            "candidates": [_candidate(SPEC, "aid from France"), _candidate(SPEC_B, "aid to Togo")],
         }
     ],
 }
@@ -4208,9 +4186,7 @@ class _PartAndWholeCompiles:
             "status": "definite",
             "spec": derived_answer(part["spec"], whole, axis="donor", kind="sum_of_members"),
         }
-        return ToolCallResult(
-            is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [answered]}}
-        )
+        return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: {"parts": [answered]}})
 
     def answered(self, block: dict[str, Any]) -> dict[str, Any]:
         """The spec block Search answers for a compile of the part `block`: `block` itself."""

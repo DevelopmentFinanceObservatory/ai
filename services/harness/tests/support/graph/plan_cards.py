@@ -22,6 +22,7 @@ from harness.pipeline.surface.tool_surface import (
 from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import AggregateRequirement, DatasetRequirement, Entity
+from harness.plan.search.answer import spec_block_view
 from harness.plan.state.plan_slots import PinSource
 from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
 from harness.plan.terms.records import GroupBy, Period, Reduction
@@ -32,6 +33,8 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
+
+from ..agents.route5_wholes import described
 
 SPEC_A = "spec_" + "a" * 32
 
@@ -261,3 +264,35 @@ def _row_id(plan: PlannerPlan, axis: str) -> str:
     (`harness.cards.plan_card.display.choice_id`)."""
     (dataset,) = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
     return f"{dataset.id}:{axis}"
+
+
+def scoped_plan(
+    pin: str, scope: dict[str, Any], *, schemas: list[ToolSchema], version: int = 1
+) -> PlannerPlan:
+    """`_planner_plan` with its dataset pinned to `pin`, citing the scope decisions a pin
+    of `scope`'s part states, read off the `/v2` part route 4 describes it with
+    (`harness.agents.planner.submit.chain.scope_choice_decisions` over
+    `route5_wholes.described`)."""
+    plan = _planner_plan(schemas=schemas)
+    part = described({"spec_id": pin, "resolved": {"scope_choices": scope}})
+    source = PinSource(block=spec_block_view(part, part=part), answer=part, settled=True)
+    scoped = scope_choice_decisions({pin: source})[pin]
+    return PlannerPlan.model_validate(
+        {
+            **plan.model_dump(),
+            "version": version,
+            "previous_version": version - 1 if version > 1 else None,
+            "decisions": [*plan.decisions, *scoped],
+            "evidence_requirements": [
+                r.model_copy(
+                    update={
+                        "source_spec_id": pin,
+                        "decision_ids": (*r.decision_ids, *(d.slot for d in scoped)),
+                    }
+                )
+                if isinstance(r, DatasetRequirement)
+                else r
+                for r in plan.evidence_requirements
+            ],
+        }
+    )

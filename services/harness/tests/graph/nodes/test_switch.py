@@ -173,7 +173,7 @@ from ...support.graph.plan_cards import (
     _Planner,
     _planner_plan,
     _row_id,
-    _scoped_plan,
+    scoped_plan,
 )
 from ...support.graph.plan_turns import approve_answer, plan_nodes
 from ...support.graph.scope_scenarios import (
@@ -877,7 +877,7 @@ async def _switch(
     `search`."""
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
-    plan = _scoped_plan(pin, scope, schemas=real_schemas)
+    plan = scoped_plan(pin, scope, schemas=real_schemas)
     planner = planner_type(
         [{"plan": plan.model_dump(mode="json"), "summary": {}}],
         revised or {"refused": {"text": "unused"}},
@@ -936,7 +936,7 @@ async def test_a_switch_compiles_through_search_repins_the_plan_and_says_what_mo
     on a plan showing no basis row."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
-    revised = _scoped_plan(
+    revised = scoped_plan(
         new_pin,
         envelope["parts"][0]["spec"]["resolved"]["scope_choices"],
         schemas=real_schemas,
@@ -1002,7 +1002,7 @@ async def test_a_switch_on_a_pin_an_earlier_plan_declared_a_whole_is_applied(
     Search and the revised plan offered."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
-    revised = _scoped_plan(
+    revised = scoped_plan(
         new_pin,
         envelope["parts"][0]["spec"]["resolved"]["scope_choices"],
         schemas=real_schemas,
@@ -1088,7 +1088,7 @@ async def test_a_switch_on_a_group_card_keeps_the_rows_its_search_bound(
     base, switched_dataset = switch_datasets(scope)
     _dac_member_names(switched_dataset.part)
     search = SearchStub((base, switched_dataset))
-    revised = _scoped_plan(
+    revised = scoped_plan(
         new_pin,
         envelope["parts"][0]["spec"]["resolved"]["scope_choices"],
         schemas=real_schemas,
@@ -1140,7 +1140,7 @@ async def test_a_switch_keeps_the_planners_basis_mark_unless_it_switches_the_bas
             "origin": {"kind": "choice", "choice_id": basis["id"]},
         }
     )
-    revised = _scoped_plan(
+    revised = scoped_plan(
         new_pin,
         envelope["parts"][0]["spec"]["resolved"]["scope_choices"],
         schemas=real_schemas,
@@ -1289,7 +1289,7 @@ async def test_a_switch_the_user_stops_offers_the_plan_unchanged_to_answer_again
     too."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
-    revised = _scoped_plan(
+    revised = scoped_plan(
         new_pin,
         envelope["parts"][0]["spec"]["resolved"]["scope_choices"],
         schemas=real_schemas,
@@ -1349,7 +1349,7 @@ async def test_a_switch_whose_revision_raises_puts_the_state_back_and_raises(
     pause left them for the next turn."""
     scope = _hashed_scope()
     new_pin, envelope = _switched_answer(scope)
-    revised = _scoped_plan(
+    revised = scoped_plan(
         new_pin,
         envelope["parts"][0]["spec"]["resolved"]["scope_choices"],
         schemas=real_schemas,
@@ -1510,7 +1510,7 @@ async def test_the_first_stop_ends_only_the_switch_and_a_stop_while_paused_ends_
     segment, and closes it `cancelled`."""
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
-    plan = _scoped_plan(pin, scope, schemas=real_schemas)
+    plan = scoped_plan(pin, scope, schemas=real_schemas)
     planner = _HeldRevision([{"plan": plan.model_dump(mode="json"), "summary": {}}], {})
     reading = SearchReading.from_part(
         {"variable": "health aid", "status": "definite", "spec_id": pin, "scope": scope}
@@ -1662,7 +1662,7 @@ async def _switch_off_a_stated_source(
         },
     ]
     switched = replace(switched, part=part)
-    scoped = _scoped_plan(pin, scope, schemas=real_schemas)
+    scoped = scoped_plan(pin, scope, schemas=real_schemas)
     plan = PlannerPlan.model_validate(
         {
             **scoped.model_dump(),
@@ -1854,7 +1854,10 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     (`_dac2a_provider_blocks`) through the real revision."""
     bilateral, inclusive = _dac2a_provider_blocks()
     pin = bilateral["spec_id"]
-    scoped = scope_choice_decisions({pin: PinSource(block=bilateral, settled=True)})[pin]
+    # The card's pin is the `/v2` part route 4 describes the bilateral dataset with.
+    shown = described(bilateral)
+    source = PinSource(block=spec_block_view(shown, part=shown), answer=shown, settled=True)
+    scoped = scope_choice_decisions({pin: source})[pin]
     measure = Decision(
         slot="measure",
         description="Which measure answers the question.",
@@ -1900,7 +1903,7 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     )
     ctx = node_ctx()
     state = cast(SessionState, ctx.state)
-    PIN_SOURCES_SLOT.write(state, {pin: PinSource(block=bilateral, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {pin: source})
     reading = SearchReading.from_part(
         {
             "variable": "US net ODA",
@@ -3301,8 +3304,8 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
 
 
 def _unit_scoped_plan(pin: str, scope: dict[str, Any], *, schemas: list[ToolSchema]) -> PlannerPlan:
-    """`_scoped_plan` with a unit row in current US dollars, which its dataset cites."""
-    scoped = _scoped_plan(pin, scope, schemas=schemas)
+    """`scoped_plan` with a unit row in current US dollars, which its dataset cites."""
+    scoped = scoped_plan(pin, scope, schemas=schemas)
     row = Decision(
         slot=f"user_unit_{pin}",
         description="Which prices the figures are in.",

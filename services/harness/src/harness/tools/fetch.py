@@ -26,7 +26,7 @@ from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import block_source
 from harness.plan.search.dataset_definition import read_dataset_definition
-from harness.plan.search.dataset_edit import described_count
+from harness.plan.search.dataset_edit import described_count, described_count_block
 from harness.plan.search.families import default_reading, is_family
 from harness.plan.search.part_reads import count_block
 from harness.plan.state.plan_slots import earlier_block, recorded_identity, requested_window
@@ -92,19 +92,24 @@ async def _offered_count_block(call: OrchestratorCall, spec_id: str) -> Mapping[
     """The block of `spec_id` where the newest reading offering it offers it as another
     count of its part (`_offering`): the route 4 part describing the count's dataset
     (`described_count`), the alternative of the offering reading's block naming it
-    (`count_block`) where dfo-apis describes none. The count is described with no
-    words, so its block keeps the sources the offering block says its part was asked
-    for (`_resolved_sources`). `None` when no reading offers `spec_id` as a count, or
-    the offering reading's block names no such count."""
+    (`count_block`) where dfo-apis describes none. An earlier turn keeps the offering
+    reading's block only where a plan, card or change read it
+    (`harness.turn.conversation.state.ConversationState`), so with no block of it on
+    record the count is read off route 4 alone (`described_count_block`). The count is
+    described with no words, so its block keeps the sources the offering block says its
+    part was asked for (`_resolved_sources`). `None` when no reading offers `spec_id` as
+    a count, or the offering reading's block names no such count."""
     found = _offering(_newest_first(call.state), spec_id)
     if found is None or found[1] is None:
         return None
     offering = _spec_block(call, found[1].spec_id)
+    if offering is None:
+        return await described_count_block(spec_id)
     counted = count_block(offering, spec_id)
     if counted is None:
         return None
     block = await described_count(spec_id, counted)
-    if offering is not None and "_resolved_sources" in offering:
+    if "_resolved_sources" in offering:
         return {**block, "_resolved_sources": offering["_resolved_sources"]}
     return block
 
