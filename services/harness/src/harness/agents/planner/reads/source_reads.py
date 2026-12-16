@@ -277,8 +277,11 @@ async def _edited_on(
     alternative carries (`harness.plan.search.dataset_edit.edited_answer`), one option
     at a time, each from the part describing the dataset the last edit stored. An
     option the part lists with no edit cannot serve it, and is refused as dfo-apis
-    refuses one (`requested_option_unavailable`).
+    refuses one (`requested_option_unavailable`). The compile is resolved when its
+    first edit is posted, as a window copy is (`mint_window`), so a compile made after
+    the executor refused its dataset is held as searched after that refusal.
     """
+    posted_at = datetime.now(UTC)
     answer: Mapping[str, Any] | None = None
     for option_id in option_ids:
         option = part_alternatives(part).option(option_id)
@@ -318,7 +321,7 @@ async def _edited_on(
         )
     spec_id = dataset_id(part)
     assert spec_id is not None, "a described part names its dataset"
-    return _Compiled(part=part, spec_id=spec_id, resolved_at=None, answer=answer)
+    return _Compiled(part=part, spec_id=spec_id, resolved_at=posted_at, answer=answer)
 
 
 def _alone_unanswered(realignment: Realignment, option_id: str, cause: str) -> SourceRead:

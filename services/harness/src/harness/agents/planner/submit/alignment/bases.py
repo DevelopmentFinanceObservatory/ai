@@ -75,7 +75,6 @@ from harness.plan.search.groups import is_country, mapping
 from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
     BILATERAL_REPORTERS,
-    MULTILATERAL_REPORTERS,
     PROVIDER_AXIS,
     ProviderMoney,
     option_axis,
@@ -554,7 +553,7 @@ class _Origin:
         donors = _definition_roles(self.definition).get("origin", ())
         if not donors:
             return ANY_REPORTERS
-        return frozenset().union(*(_donor_money(donor, None) for donor in donors))
+        return frozenset().union(*(_donor_money(donor) for donor in donors))
 
     @property
     def part(self) -> str:
@@ -703,16 +702,11 @@ def input_bases(inputs: Mapping[str, _Input], *, axis: str) -> dict[str, InputBa
     return bases
 
 
-def _donor_money(donor: str, entity: Mapping[str, Any] | None) -> frozenset[ProviderMoney]:
-    """The money the bound donor `donor`'s own flows count, `entity` its resolved
-    entity where Search states one (`_own_flows`): multilateral money where Search
-    marks it a multilateral, bilateral money where it is a country
-    (`is_country`), which Search never marks one, else either."""
-    if entity is not None and entity.get("multilateral") is True:
-        return MULTILATERAL_REPORTERS
-    if is_country(donor):
-        return BILATERAL_REPORTERS
-    return ANY_REPORTERS
+def _donor_money(donor: str) -> frozenset[ProviderMoney]:
+    """The money the bound donor `donor`'s own flows count: bilateral money where it is
+    a country (`is_country`), else either, since an organisation may be a multilateral
+    whose outflows spend the core contributions its funders paid it."""
+    return BILATERAL_REPORTERS if is_country(donor) else ANY_REPORTERS
 
 
 def stated_drop_held(pin: SearchedPin | None, *, state: SessionState) -> StatedDropAnswer | None:

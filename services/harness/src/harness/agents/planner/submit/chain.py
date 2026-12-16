@@ -215,6 +215,7 @@ from harness.plan.search.alternatives import (
     held_scope,
     measure_named_by_words,
 )
+from harness.plan.search.answer import role_column
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
 )
@@ -3306,15 +3307,17 @@ def _providers_counted(whole: ScopeAlternative | None, part: ScopeAlternative | 
 def _dataset_holds(held: _HeldOrigin | None, name: str) -> bool:
     """Whether the dataset of the part `held`, as `held_origin` reads it, has what
     `name` of `_WHOLE_ALIKE` counts: a party side the part binds parties on
-    (`bound_parties`) or states open (its `/v2` definition's `open_roles`), or an axis
-    the part lists options on."""
+    (`bound_parties`) or states open (its `/v2` definition's `open_roles`, each a public
+    role, read as the column it fills by `role_column`), or an axis the part lists
+    options on."""
     column = _ALIKE_COLUMNS.get(name)
     if column is not None:
         if held is None:
             return False
         open_roles = (held.definition or {}).get("open_roles")
         return bool(bound_parties(held, column)) or (
-            isinstance(open_roles, list) and column in open_roles
+            isinstance(open_roles, list)
+            and column in {role_column(role) for role in open_roles if isinstance(role, str)}
         )
     return held is not None and _ALIKE_AXES[name] in held.axes
 
