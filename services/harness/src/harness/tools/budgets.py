@@ -22,6 +22,7 @@ from harness.pipeline.stated_scope import (
     turn_licence,
 )
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
+from harness.pipeline.window_copy import read_as_stored
 from harness.plan.search.answer import pin_block_held_back
 from harness.plan.terms.licence import Licence, closed_range, include_for
 from harness.tools.call import OrchestratorCall
@@ -123,14 +124,20 @@ async def served_pairs(
 ) -> list[dict[str, Any]] | None:
     """The store pairs of the frames a kinds read's `get_data` call `arguments` served
     through `executor` (`harness.cards.charts.rows.KindRead`), None when the call failed, ran
-    past its deadline or was refused for good.
+    past its deadline or was refused for good. A scope setting a window, as a fetch's
+    arguments carry, reads the dataset's copy over it as stored
+    (`harness.pipeline.window_copy.read_as_stored`), as the fetch did.
 
     Raises:
         KindsUnread: `get_data` refused the read for now (`retry_after_delay`), such as
             a mint still running or no mint slot free.
     """
+
+    async def stored(read: dict[str, Any]) -> dict[str, Any]:
+        return await executor(tool="get_data", args=read)
+
     try:
-        data = await executor(tool="get_data", args=arguments)
+        data, _ = await read_as_stored(arguments, stored)
     except (MCPError, httpx2.TransportError, ToolSurfaceUnavailableError):
         logger.warning("make_charts: the kind read of %s failed", arguments, exc_info=True)
         return None
@@ -177,8 +184,8 @@ async def read_kinds(
 def _fetched_again(frame: Mapping[str, Any]) -> dict[str, Any]:
     """The `get_data` arguments of a kinds read of the registered `frame` that names no
     mint record, with `place_types`: the arguments of the fetch that retrieved it,
-    scope included, or for a frame a plan step registered, which carries none, its
-    spec alone."""
+    scope included, whose window `served_pairs` reads as the fetch did, or for a frame
+    a plan step registered, which carries none, its spec alone."""
     args = frame.get("fetch_args") or {"spec_id": str(frame["ref"]["spec_id"])}
     return {**args, "place_types": True}
 

@@ -214,14 +214,6 @@ ROWS: dict[str, Row] = {
 
 
 # Why a row fails today on /v2, as the open defects that close it name it.
-# Studio reads a fetched frame's rows by the file name dfo-apis' version 1 route
-# `GET /api/datasets/{spec_id}/renderings/{content_version}` gives
-# (`harness.cards.charts.rows.read_frame` through `record_lookup`), which answers 404
-# for a /v2 version, so an unbound select over a cap has no ranking to cut it by.
-UNREAD_V2_ROWS = (
-    "Studio names a /v2 version's file through dfo-apis' version 1 renderings route, which "
-    "answers 404 for it, so its rows are unread and an unbound select over a cap is not cut"
-)
 # dfo-apis' analysis door (`POST /api/datasets/analysis`, `/analysis/anchor`) reads
 # version 1 snapshots only, so growth, share and the rolling anchor over a /v2 version
 # answer `snapshot_not_found`.
@@ -229,44 +221,18 @@ ANALYSIS_READS_NO_V2_VERSION = (
     "dfo-apis' analysis door reads version 1 snapshots only and answers snapshot_not_found "
     "for a /v2 version, so no growth, share or rolling anchor is derived from it"
 )
-# A card stating a relative period reads its frame's window from data-mcp's definition
-# store (`harness.cards.rolling.cards.RollingCards`), which holds no /v2 dataset, such as
-# route 5's copy over every year.
-WINDOW_UNREAD_ON_V2 = (
-    "a card stating a relative period reads its frame's window from data-mcp's definition "
-    "store, which holds no /v2 dataset, so it is refused frame_unavailable"
-)
 # Each row that fails today, with the defect that closes it.
-FAILING: dict[str, str] = {
-    "open-trend-listed-relative": WINDOW_UNREAD_ON_V2,
-    "open-headline-one-relative": WINDOW_UNREAD_ON_V2,
-    "closed-trend-listed-relative": WINDOW_UNREAD_ON_V2,
-    **dict.fromkeys(
-        (
-            "open-trend-all",
-            "open-bar-all",
-            "open-table-all",
-            "commitments-bar-all",
-            "commitments-trend-all",
-            "export_credits-bar-all",
-            "export_credits-trend-all",
-            "life_expectancy-bar-all",
-            "life_expectancy-trend-all",
-        ),
-        UNREAD_V2_ROWS,
+FAILING: dict[str, str] = dict.fromkeys(
+    (
+        "rolling-trend-all",
+        "rolling-bar-all",
+        "fixed-bar-listed",
+        "fixed-trend-listed",
+        "fixed-bar-listed-relative",
+        "fixed-bar-all",
+        "fixed-headline-one",
+        "fixed-headline-one-relative",
+        "share-headline-one",
     ),
-    **dict.fromkeys(
-        (
-            "rolling-trend-all",
-            "rolling-bar-all",
-            "fixed-bar-listed",
-            "fixed-trend-listed",
-            "fixed-bar-listed-relative",
-            "fixed-bar-all",
-            "fixed-headline-one",
-            "fixed-headline-one-relative",
-            "share-headline-one",
-        ),
-        ANALYSIS_READS_NO_V2_VERSION,
-    ),
-}
+    ANALYSIS_READS_NO_V2_VERSION,
+)

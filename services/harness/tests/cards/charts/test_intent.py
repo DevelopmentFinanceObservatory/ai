@@ -69,7 +69,6 @@ from testkit.harness.chart_limits import LIMITS
 
 from ...support.cards.chart_intent_parity import (
     ROWS,
-    UNREAD_V2_ROWS,
     held_frame,
     requests,
 )
@@ -119,7 +118,6 @@ async def _studio_refuses(row_id: str, platform: Platform) -> dict[str, Any]:
     return decided.refusal
 
 
-@pytest.mark.xfail(strict=True, reason=UNREAD_V2_ROWS)
 async def test_an_unbound_select_over_the_cap_is_cut_and_ordered_at_the_cut(
     platform: Platform,
 ) -> None:
@@ -842,11 +840,9 @@ def _recorded_view(key_prefix: str) -> dict[str, Any]:
     """The first view dev gave for the frame whose `describe` request starts with
     `key_prefix`, from the parity recordings. A dimension read of the same frame
     carries a query and is not its view."""
-    replies = json.loads(
-        (Path(__file__).parents[2] / "fixtures" / "cards" / "chart_parity_replies.json").read_text()
-    )
-    [key] = [key for key in replies if key.startswith(key_prefix) and "?" not in key]
-    return replies[key][0]["json"]
+    recorded = Platform()
+    [key] = [key for key in recorded.replies if key.startswith(key_prefix) and "?" not in key]
+    return recorded.recorded(key)[0]["json"]
 
 
 def test_a_headline_beside_member_enrichment_columns_is_not_refused_for_its_shape() -> None:

@@ -1,0 +1,1267 @@
+{
+  "GET /api/datasets/spec_0b64f10a976ac8da64ef99607f42221d/renderings/cv_6274ddbd592e6efdd69beb0d9fa5b87e  ": [
+    {
+      "body": "1cac8ed3ea63921a6f4bae791b4c8a578be63bd08b5d67b07992270aea4aa7e4.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "1cc846dcdc2a1a85b5a0a7da54e52886e120ef623cbc1fd337d669a2daafd7dc.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "e1c992be33053cb7fdd76d002416643ee76e226de0415acd64e88e9073254fe6.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "608437a6acc3a753da2ed892c1d6744e8e816f5e145b4692aa16ba2b630f9df2.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    }
+  ],
+  "GET /api/datasets/spec_0b64f10a976ac8da64ef99607f42221d/renderings/cv_e255799ce0bc653cf17ac5bd78ce3b9f  ": [
+    {
+      "body": "f8eafd217b698bad540d922b86c1b4481f3b35321a1e4459fcae2344c4686917.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    }
+  ],
+  "GET /api/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8/renderings/cv_254fd6cb8c4bbe09634a81b80a1ac68e  ": [
+    {
+      "body": "1c455863d785c47045dab408d7c0e148eaeb900ae4aac8748b91e9540e2b0deb.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "55c6bb936ffeb930b9a5aa10f65861d22830a1b23fb6f39e9837b221d5cf1676.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "45a64ff6f72d05ae5b32097e9adf303a1e0d9b06dc799d7f386af3615701d46e.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    }
+  ],
+  "GET /api/datasets/spec_5f1973deba513a335a36788de1c166ae/renderings/cv_41cdd30a264a376793335132a3427595  ": [
+    {
+      "body": "c99effaf16fa1b04bb77a8939fd3183f00fccfdf3af33e2f49b658ecc7eb6499.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "5cc2f8091e68acb0363358be24ff58e228d7a4344cc6e10b650fde7d7a038cbe.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "2f0093780b5a390d23210d4e2efb6d6853b82b7bc1572c15374ab38ab5ad2875.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    }
+  ],
+  "GET /api/datasets/spec_8c851d498d3e806d71b21abb3f785f47/renderings/cv_ab22ec2f031120bb0e364310b6c2a730  ": [
+    {
+      "body": "e7b1092c19ec613b765a16abb8ac6a6c94a11f58a227770d01fcc21a64f3d788.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "d904ad946da70be0222724d7065bf1cc63483a1e7e10620a8c613d2721e18be7.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "cfaf7658f6fb52ca4109fadd74c87d28ed5aed28057dd9303a854ec42d6a1f9f.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "2c3aa3e3d7a06276a1b539b8e11ea0dd638b7e0b281c49b644856ab071610da8.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "c17cee7421ecb74a50d037bd3459f2150643cbfda3ee72d8c27abab705360647.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    }
+  ],
+  "GET /api/datasets/spec_999860e798252a3368e08288150a61bc/renderings/cv_68c9c196d7e43cf2f61fe1fe0df78348  ": [
+    {
+      "body": "8361f7f3894158e086e1a0cd5d1973c69903c559ef5d49881676d4bca1d000b0.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "142b9a76336b1937b5c2185b9a26357f69948d183c4254e18bd2618e0fac73fd.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    },
+    {
+      "body": "668aa66c46a101edbbbcb7766a292f464b2085c551fcd8e4dbb65f6468f58316.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    }
+  ],
+  "GET /api/presentation/frames/ops_0ad07fd1b167dbd2696b103417587cdb/ocv_21f9bfb45dfc7f2fa1d5bf40bed2662f  ": [
+    {
+      "body": "add8e0c952f5b9acf8386cc823715df80ff424ef98568e251374caa1c2f0c3b7.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/frames/ops_39d307cc6e4df3355071bcfe1814a317/ocv_b042620a41f13d0e54f4aa70c45c01aa  ": [
+    {
+      "body": "d26e77c567250d5557683055f680f7aad830e9430a4a32dad23875a148844933.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "d26e77c567250d5557683055f680f7aad830e9430a4a32dad23875a148844933.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "d26e77c567250d5557683055f680f7aad830e9430a4a32dad23875a148844933.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/frames/ops_f8e2c2c557f695a03e68dee6d4cff897/ocv_8f48dee78fe407505a080e4af88a989d  ": [
+    {
+      "body": "feedf96232600a598e06e34838bc32185b660687caa214a3520523c86587a569.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "feedf96232600a598e06e34838bc32185b660687caa214a3520523c86587a569.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/frames/spec_0b64f10a976ac8da64ef99607f42221d/cv_6274ddbd592e6efdd69beb0d9fa5b87e  ": [
+    {
+      "body": "b6c6d06fe84ac5f5a544cb6383cc4069fe5e7d9d8ebecb4902dffe730c92951e.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "b6c6d06fe84ac5f5a544cb6383cc4069fe5e7d9d8ebecb4902dffe730c92951e.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/frames/spec_0b64f10a976ac8da64ef99607f42221d/cv_6274ddbd592e6efdd69beb0d9fa5b87e?dimension=financingProvider  ": [
+    {
+      "body": "20a99e9d3a1aeec2cf2b82aca6b2856869a55d82353e4fce959e874c1de396e7.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/frames/spec_24814e19149ab217a81cf55cf2c6fbc8/cv_254fd6cb8c4bbe09634a81b80a1ac68e  ": [
+    {
+      "body": "1d28d3f0d66885d4c70fd4ca5f885cc34f9b19dde49c24752ca9bce09215462d.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "1d28d3f0d66885d4c70fd4ca5f885cc34f9b19dde49c24752ca9bce09215462d.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/frames/spec_5f1973deba513a335a36788de1c166ae/cv_41cdd30a264a376793335132a3427595  ": [
+    {
+      "body": "1af2edfaca9ea141718ccf6ea5ea631e5300eb109cea9ab58b813d56858444a0.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "1af2edfaca9ea141718ccf6ea5ea631e5300eb109cea9ab58b813d56858444a0.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/frames/spec_8c851d498d3e806d71b21abb3f785f47/cv_ab22ec2f031120bb0e364310b6c2a730  ": [
+    {
+      "body": "01b148e437120d13d47f8070d8d8398a64e188f0e52a56562c15bd640cafe244.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "01b148e437120d13d47f8070d8d8398a64e188f0e52a56562c15bd640cafe244.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/frames/spec_8c851d498d3e806d71b21abb3f785f47/cv_ab22ec2f031120bb0e364310b6c2a730?dimension=financingProvider  ": [
+    {
+      "body": "19a80a8dbb10438dfffa67bb9462882b7b62e640e7aae983915abb578bbb15e1.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/frames/spec_999860e798252a3368e08288150a61bc/cv_68c9c196d7e43cf2f61fe1fe0df78348  ": [
+    {
+      "body": "2e9be1946d1d9a598944e6138d324613ec179084a1b6ed0838cca5ddc11d5e79.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "2e9be1946d1d9a598944e6138d324613ec179084a1b6ed0838cca5ddc11d5e79.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /api/presentation/release  ": [
+    {
+      "body": "5eb74b647606d456c43414840446e03577bb70d91a1eeee7f18ea7f7d736c295.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d  ": [
+    {
+      "body": "6d7b57cad70e5cc1e4563a30b0cbcc413c5435d0d41faa9fe5bff60d6fa4d19e.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "6f8a3028938d2e8111885c5e6f1d7e1719cd1eba37e1eba3bc87adea9b161d95.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_6274ddbd592e6efdd69beb0d9fa5b87e/data?format=csv  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_6274ddbd592e6efdd69beb0d9fa5b87e%2Fjob_01M9Z0TVYYQQ5AV5KPB0X1C0MG.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_6274ddbd592e6efdd69beb0d9fa5b87e.csv%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_6274ddbd592e6efdd69beb0d9fa5b87e/data?format=parquet  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_6274ddbd592e6efdd69beb0d9fa5b87e%2Fjob_01M9Z0TVYYQQ5AV5KPB0X1C0MG.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_6274ddbd592e6efdd69beb0d9fa5b87e.parquet%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_6274ddbd592e6efdd69beb0d9fa5b87e%2Fjob_01M9Z0TVYYQQ5AV5KPB0X1C0MG.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_6274ddbd592e6efdd69beb0d9fa5b87e.parquet%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8/versions/cv_254fd6cb8c4bbe09634a81b80a1ac68e/data?format=csv  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_254fd6cb8c4bbe09634a81b80a1ac68e%2Fjob_01M9Z0TZF3CE6G0PKHX4JBDNXY.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_254fd6cb8c4bbe09634a81b80a1ac68e.csv%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_254fd6cb8c4bbe09634a81b80a1ac68e%2Fjob_01M9Z0TZF3CE6G0PKHX4JBDNXY.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_254fd6cb8c4bbe09634a81b80a1ac68e.csv%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8/versions/cv_254fd6cb8c4bbe09634a81b80a1ac68e/data?format=parquet  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_254fd6cb8c4bbe09634a81b80a1ac68e%2Fjob_01M9Z0TZF3CE6G0PKHX4JBDNXY.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_254fd6cb8c4bbe09634a81b80a1ac68e.parquet%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_254fd6cb8c4bbe09634a81b80a1ac68e%2Fjob_01M9Z0TZF3CE6G0PKHX4JBDNXY.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_254fd6cb8c4bbe09634a81b80a1ac68e.parquet%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_254fd6cb8c4bbe09634a81b80a1ac68e%2Fjob_01M9Z0TZF3CE6G0PKHX4JBDNXY.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_254fd6cb8c4bbe09634a81b80a1ac68e.parquet%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595/data?format=csv  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_41cdd30a264a376793335132a3427595%2Fjob_01M9Z0TY18W9GMJ5SHBJZ7CFSX.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_41cdd30a264a376793335132a3427595.csv%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_41cdd30a264a376793335132a3427595%2Fjob_01M9Z0TY18W9GMJ5SHBJZ7CFSX.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_41cdd30a264a376793335132a3427595.csv%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595/data?format=parquet  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_41cdd30a264a376793335132a3427595%2Fjob_01M9Z0TY18W9GMJ5SHBJZ7CFSX.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_41cdd30a264a376793335132a3427595.parquet%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_41cdd30a264a376793335132a3427595%2Fjob_01M9Z0TY18W9GMJ5SHBJZ7CFSX.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_41cdd30a264a376793335132a3427595.parquet%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_41cdd30a264a376793335132a3427595%2Fjob_01M9Z0TY18W9GMJ5SHBJZ7CFSX.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_41cdd30a264a376793335132a3427595.parquet%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47  ": [
+    {
+      "body": "25074e555a2ea2202ce32e5a5f288342f630d20f9e1b6cc92305302bc5bcf068.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "4443e3dda99e78a83741192dc81a179e0b861390d28f9f889c81fe466a5273e9.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "4443e3dda99e78a83741192dc81a179e0b861390d28f9f889c81fe466a5273e9.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "GET /v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=csv  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_ab22ec2f031120bb0e364310b6c2a730%2Fjob_01M9Z0TPGV576GS819D4N4TZ0S.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_ab22ec2f031120bb0e364310b6c2a730.csv%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_ab22ec2f031120bb0e364310b6c2a730%2Fjob_01M9Z0TPGV576GS819D4N4TZ0S.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_ab22ec2f031120bb0e364310b6c2a730.csv%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730/data?format=parquet  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_ab22ec2f031120bb0e364310b6c2a730%2Fjob_01M9Z0TPGV576GS819D4N4TZ0S.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_ab22ec2f031120bb0e364310b6c2a730.parquet%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_ab22ec2f031120bb0e364310b6c2a730%2Fjob_01M9Z0TPGV576GS819D4N4TZ0S.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_ab22ec2f031120bb0e364310b6c2a730.parquet%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_ab22ec2f031120bb0e364310b6c2a730%2Fjob_01M9Z0TPGV576GS819D4N4TZ0S.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_ab22ec2f031120bb0e364310b6c2a730.parquet%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=csv  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_68c9c196d7e43cf2f61fe1fe0df78348%2Fjob_01M9Z0V13BVGZB7SPQSYSCVMK2.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_68c9c196d7e43cf2f61fe1fe0df78348.csv%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_68c9c196d7e43cf2f61fe1fe0df78348%2Fjob_01M9Z0V13BVGZB7SPQSYSCVMK2.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_68c9c196d7e43cf2f61fe1fe0df78348.csv%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET /v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348/data?format=parquet  ": [
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_68c9c196d7e43cf2f61fe1fe0df78348%2Fjob_01M9Z0V13BVGZB7SPQSYSCVMK2.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_68c9c196d7e43cf2f61fe1fe0df78348.parquet%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_68c9c196d7e43cf2f61fe1fe0df78348%2Fjob_01M9Z0V13BVGZB7SPQSYSCVMK2.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_68c9c196d7e43cf2f61fe1fe0df78348.parquet%22"
+      },
+      "status": 302
+    },
+    {
+      "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.bin",
+      "headers": {
+        "location": "http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_68c9c196d7e43cf2f61fe1fe0df78348%2Fjob_01M9Z0V13BVGZB7SPQSYSCVMK2.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_68c9c196d7e43cf2f61fe1fe0df78348.parquet%22"
+      },
+      "status": 302
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_254fd6cb8c4bbe09634a81b80a1ac68e%2Fjob_01M9Z0TZF3CE6G0PKHX4JBDNXY.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_254fd6cb8c4bbe09634a81b80a1ac68e.parquet%22  ": [
+    {
+      "body": "b213c350c9d2294b489975d0c417fb8372d3032661fee7cbd87f87529751e85b.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "body": "b213c350c9d2294b489975d0c417fb8372d3032661fee7cbd87f87529751e85b.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "body": "b213c350c9d2294b489975d0c417fb8372d3032661fee7cbd87f87529751e85b.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_254fd6cb8c4bbe09634a81b80a1ac68e%2Fjob_01M9Z0TZF3CE6G0PKHX4JBDNXY.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_254fd6cb8c4bbe09634a81b80a1ac68e.csv%22  ": [
+    {
+      "body": "88969dcb87066b961b87ce02c8604652f24aff86a030e59430b4916a6a2d44ea.bin",
+      "headers": {
+        "content-type": "text/csv"
+      },
+      "status": 200
+    },
+    {
+      "body": "88969dcb87066b961b87ce02c8604652f24aff86a030e59430b4916a6a2d44ea.bin",
+      "headers": {
+        "content-type": "text/csv"
+      },
+      "status": 200
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_41cdd30a264a376793335132a3427595%2Fjob_01M9Z0TY18W9GMJ5SHBJZ7CFSX.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_41cdd30a264a376793335132a3427595.parquet%22  ": [
+    {
+      "body": "a08cca3ab8655f24cc5b19fe9228f8e0ed933f143a0cfdf2dd342f5e7a9e8d63.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "body": "a08cca3ab8655f24cc5b19fe9228f8e0ed933f143a0cfdf2dd342f5e7a9e8d63.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "body": "a08cca3ab8655f24cc5b19fe9228f8e0ed933f143a0cfdf2dd342f5e7a9e8d63.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_41cdd30a264a376793335132a3427595%2Fjob_01M9Z0TY18W9GMJ5SHBJZ7CFSX.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_41cdd30a264a376793335132a3427595.csv%22  ": [
+    {
+      "body": "d1f314acf5cea19847530d7d9bdf703b913a028236b64ac6350d2781b84123b4.bin",
+      "headers": {
+        "content-type": "text/csv"
+      },
+      "status": 200
+    },
+    {
+      "body": "d1f314acf5cea19847530d7d9bdf703b913a028236b64ac6350d2781b84123b4.bin",
+      "headers": {
+        "content-type": "text/csv"
+      },
+      "status": 200
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_6274ddbd592e6efdd69beb0d9fa5b87e%2Fjob_01M9Z0TVYYQQ5AV5KPB0X1C0MG.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_6274ddbd592e6efdd69beb0d9fa5b87e.parquet%22  ": [
+    {
+      "body": "99786a45b30bcd979a2035f90b37da355f5786122fc5fdb4052d677e8d29b660.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "body": "99786a45b30bcd979a2035f90b37da355f5786122fc5fdb4052d677e8d29b660.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_6274ddbd592e6efdd69beb0d9fa5b87e%2Fjob_01M9Z0TVYYQQ5AV5KPB0X1C0MG.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_6274ddbd592e6efdd69beb0d9fa5b87e.csv%22  ": [
+    {
+      "body": "d7eda84e9c38ab3c2831c5d8c7d2b20d7234580026dfde915f61b9f9dfdac625.bin",
+      "headers": {
+        "content-type": "text/csv"
+      },
+      "status": 200
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_68c9c196d7e43cf2f61fe1fe0df78348%2Fjob_01M9Z0V13BVGZB7SPQSYSCVMK2.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_68c9c196d7e43cf2f61fe1fe0df78348.parquet%22  ": [
+    {
+      "body": "56f8defb0f90f11b1093e819512835a3553df447d50f0c8e4270d236e3d16a95.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "body": "56f8defb0f90f11b1093e819512835a3553df447d50f0c8e4270d236e3d16a95.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "body": "56f8defb0f90f11b1093e819512835a3553df447d50f0c8e4270d236e3d16a95.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_68c9c196d7e43cf2f61fe1fe0df78348%2Fjob_01M9Z0V13BVGZB7SPQSYSCVMK2.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_68c9c196d7e43cf2f61fe1fe0df78348.csv%22  ": [
+    {
+      "body": "732a15aa3a251b1c095307100c05a8672f98301f562e5742a497ce5620989d5d.bin.gz",
+      "headers": {
+        "content-type": "text/csv"
+      },
+      "status": 200
+    },
+    {
+      "body": "732a15aa3a251b1c095307100c05a8672f98301f562e5742a497ce5620989d5d.bin.gz",
+      "headers": {
+        "content-type": "text/csv"
+      },
+      "status": 200
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_ab22ec2f031120bb0e364310b6c2a730%2Fjob_01M9Z0TPGV576GS819D4N4TZ0S.1%2Fcanonical.parquet?alt=media&response-content-type=application%2Fvnd.apache.parquet&response-content-disposition=attachment%3B%20filename%3D%22cv_ab22ec2f031120bb0e364310b6c2a730.parquet%22  ": [
+    {
+      "body": "67e070fd9c1c4289b550aeb95a1a9b5e5a07589b3fd691137e73c7549d39db37.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "body": "67e070fd9c1c4289b550aeb95a1a9b5e5a07589b3fd691137e73c7549d39db37.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    },
+    {
+      "body": "67e070fd9c1c4289b550aeb95a1a9b5e5a07589b3fd691137e73c7549d39db37.bin",
+      "headers": {
+        "content-type": "application/vnd.apache.parquet"
+      },
+      "status": 200
+    }
+  ],
+  "GET http://127.0.0.1:54444/download/storage/v1/b/v2rig-working/o/cv_ab22ec2f031120bb0e364310b6c2a730%2Fjob_01M9Z0TPGV576GS819D4N4TZ0S.1%2Fdata.csv?alt=media&response-content-type=text%2Fcsv&response-content-disposition=attachment%3B%20filename%3D%22cv_ab22ec2f031120bb0e364310b6c2a730.csv%22  ": [
+    {
+      "body": "fbf5bbadcd1e270221977173d8028ea5eb4f15d279b2af8b907522f350c74244.bin",
+      "headers": {
+        "content-type": "text/csv"
+      },
+      "status": 200
+    },
+    {
+      "body": "fbf5bbadcd1e270221977173d8028ea5eb4f15d279b2af8b907522f350c74244.bin",
+      "headers": {
+        "content-type": "text/csv"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/datasets/analysis  {\"latest\":false,\"tree\":{\"arguments\":{\"change\":\"relative\",\"entity_by\":[\"financingProvider\"],\"window_end\":\"2022\",\"window_start\":\"2019\"},\"inputs\":{\"data\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"}},\"verb\":\"growth\"}}": [
+    {
+      "body": "f5e11b31aa94bf924e0f563a372af32c44e1017ed29dce6d6d423d0d68aa81fc.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    }
+  ],
+  "POST /api/datasets/analysis  {\"latest\":false,\"tree\":{\"arguments\":{\"denominator_by\":{},\"denominator_entity\":{\"financingProvider\":\"country/USA\"},\"numerator_by\":[\"financingProvider\"],\"numerator_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"cv_e255799ce0bc653cf17ac5bd78ce3b9f\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_0b64f10a976ac8da64ef99607f42221d\"}},\"verb\":\"share_of\"}}": [
+    {
+      "body": "a403808da89b28256cc91123ff19ed9e986aa2fa7359b5f23fb3218318f8814a.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    }
+  ],
+  "POST /api/datasets/analysis/anchor  {\"latest\":false,\"populations\":[{\"bindings\":{},\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"}],\"roots\":[{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"}]}": [
+    {
+      "body": "86866e8754caf5af04c4ee35d5bc958334e2855ba392eb4df00b420f49e5f074.json",
+      "headers": {
+        "content-type": "application/problem+json"
+      },
+      "status": 404
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"France\",\"Kenya\",\"country/FRA\",\"country/KEN\",\"country/GBR\",\"country/USA\"]}": [
+    {
+      "body": "214252fb11e0718bf8662bce69de2d8710e585ad7d8c36c5e7d8d829605e033c.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"InternationalDevelopmentAssociation\",\"country/KEN\",\"country/USA\",\"InternationalMonetaryFund\",\"GlobalFund\",\"country/DEU\",\"EuropeanUnionInstitutions\",\"country/GBR\",\"Gavi\",\"country/SWE\",\"country/DNK\",\"country/CAN\",\"country/KOR\"]}": [
+    {
+      "body": "2ff2b99d69855a844d4df9ec611caa253e2407f6b9c54f759a0da403eaa0cda0.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"InternationalDevelopmentAssociation\",\"country/KEN\",\"country/USA\",\"InternationalMonetaryFund\",\"GlobalFund\",\"country/DEU\",\"EuropeanUnionInstitutions\",\"country/GBR\",\"Gavi\"]}": [
+    {
+      "body": "05043a9191a8676e9a711dcb09ba4b581469f296d5a1700b115f28e66c9fa2cc.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"Kenya\",\"InternationalDevelopmentAssociation\",\"country/KEN\",\"country/USA\",\"InternationalMonetaryFund\",\"GlobalFund\",\"Germany\",\"country/DEU\",\"EuropeanUnionInstitutions\",\"country/GBR\",\"Gavi\",\"Sweden\",\"country/SWE\",\"Denmark\",\"country/DNK\",\"Canada\",\"country/CAN\",\"country/KOR\",\"Japan\",\"France\",\"Finland\",\"Netherlands\",\"Italy\",\"Norway\",\"Switzerland\"]}": [
+    {
+      "body": "dfb82fa8c6f8814e4e049ffefd785ed7a34c5e62413c85ecde2a15def55ba90a.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"country/FRA\",\"country/KEN\",\"country/GBR\",\"country/USA\"]}": [
+    {
+      "body": "496761465327ab1c6f00d8649f7d9d63ec911ed5f178bc438c3b6f595c032467.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"country/FRA\",\"country/KEN\"]}": [
+    {
+      "body": "29fc9d442baa6b44531f8553969c3c26c8833a8aadff155b5fd14569282faca3.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"country/ITA\",\"country/DEU\",\"country/USA\",\"country/BEL\",\"country/SWE\",\"country/DNK\",\"country/PRT\",\"country/GBR\",\"country/NOR\",\"country/AUS\",\"country/TUR\",\"country/AUT\"]}": [
+    {
+      "body": "bdf55e65ee3091a618e11f4533301b190b49af6b9fa6cc9d892e4353cefc2a13.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"country/ITA\",\"country/DEU\",\"country/USA\",\"country/BEL\",\"country/SWE\",\"country/DNK\",\"country/PRT\",\"country/GBR\"]}": [
+    {
+      "body": "00f62ea3253e55303ea9f089d68b4399c801fcdb124d5efa3e8caa4288b9e136.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"country/USA\",\"EuropeanUnionInstitutions\",\"country/DEU\",\"country/FRA\",\"country/JPN\",\"country/GBR\",\"country/TWN\",\"country/SAU\",\"country/ITA\",\"country/TUR\",\"country/KOR\",\"country/CAN\"]}": [
+    {
+      "body": "e9755d5d8abed168af81bf5fb47403a2aff3c9519ac0fd81e8c31cbabd530af1.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"country/USA\",\"EuropeanUnionInstitutions\",\"country/DEU\",\"country/FRA\",\"country/JPN\",\"country/GBR\",\"country/TWN\",\"country/SAU\"]}": [
+    {
+      "body": "b32d600c534406a89cbbb4a9c80d770c0508c5e20321bea73d2d78f337e2c157.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"country/USA\",\"country/KEN\",\"country/GBR\",\"country/FRA\"]}": [
+    {
+      "body": "8c6cd783119ba92f2975beeda05de082ada326b0d401586fcb1515045f9f3ffc.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"nuts/CH013\",\"nuts/CH070\",\"nuts/ES415\",\"nuts/CH032\",\"nuts/ES300\",\"nuts/ES412\",\"nuts/CH064\",\"nuts/ES211\",\"nuts/FR105\",\"nuts/ES220\",\"nuts/CH066\",\"nuts/ES419\"]}": [
+    {
+      "body": "7ddae66ff4fb44fc5a09ec8bfe5e02e18cbdb572cf65ca47948ad00d5ea54067.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/graph/nodes  {\"dcids\":[\"nuts/CH013\",\"nuts/CH070\",\"nuts/ES415\",\"nuts/CH032\",\"nuts/ES300\",\"nuts/ES412\",\"nuts/CH064\",\"nuts/ES211\"]}": [
+    {
+      "body": "b5d0b1536ddec21ac2089204a1ee4260105b04d8eb1f7bc7d9bcd512eabbdaf2.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"change\":{\"basis\":[{\"anchor\":\"latest\",\"offset\":-3},{\"anchor\":\"latest\",\"offset\":0}],\"derivation\":\"percent_change\"},\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":\"country/FRA\"},\"title\":\"Aid by donor\",\"type\":\"stat_card\",\"window\":{\"end\":{\"anchor\":\"latest\",\"offset\":0},\"start\":{\"anchor\":\"latest\",\"offset\":-3}}}}": [
+    {
+      "body": "a2989a3e576f501c6ffc59ff572fa907e21bb21287f70307195ee8f6a43dfa78.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_254fd6cb8c4bbe09634a81b80a1ac68e\",\"spec_id\":\"spec_24814e19149ab217a81cf55cf2c6fbc8\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2024\"},\"select\":{\"financingProvider\":[\"country/ITA\",\"country/DEU\",\"country/USA\",\"country/BEL\",\"country/SWE\",\"country/DNK\",\"country/PRT\",\"country/GBR\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal\"},\"title\":\"Aid by donor\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "c6f088f1c009b25b05da34def0ec2bd97df6de7e3b7c269fec12cd0127ecb753.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_254fd6cb8c4bbe09634a81b80a1ac68e\",\"spec_id\":\"spec_24814e19149ab217a81cf55cf2c6fbc8\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"country/ITA\",\"country/DEU\",\"country/USA\",\"country/BEL\",\"country/SWE\",\"country/DNK\",\"country/PRT\",\"country/GBR\",\"country/NOR\",\"country/AUS\",\"country/TUR\",\"country/AUT\",\"country/CAN\",\"country/CHE\",\"country/KOR\",\"country/NLD\",\"country/JPN\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal\"},\"title\":\"Aid by donor\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2024\",\"start\":\"2024\"}}}": [
+    {
+      "body": "757ca5487f6b77b9629c291b30c68d420c6af90616e743eef21f82775c03dcc5.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_41cdd30a264a376793335132a3427595\",\"spec_id\":\"spec_5f1973deba513a335a36788de1c166ae\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2024\"},\"select\":{\"financingProvider\":[\"country/USA\",\"EuropeanUnionInstitutions\",\"country/DEU\",\"country/FRA\",\"country/JPN\",\"country/GBR\",\"country/TWN\",\"country/SAU\"],\"stat_var\":\"dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal\"},\"title\":\"Aid by donor\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "a406238325fdeafb85666dc6c49abbffb732f4baf2c92598e5f34027f8cae28c.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_41cdd30a264a376793335132a3427595\",\"spec_id\":\"spec_5f1973deba513a335a36788de1c166ae\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"country/USA\",\"EuropeanUnionInstitutions\",\"country/DEU\",\"country/FRA\",\"country/JPN\",\"country/GBR\",\"country/TWN\",\"country/SAU\",\"country/ITA\",\"country/TUR\",\"country/KOR\",\"country/CAN\",\"country/NLD\",\"country/ESP\",\"country/CHE\",\"country/NOR\",\"country/AUS\",\"country/SWE\",\"country/DNK\",\"country/BEL\",\"country/IRL\",\"country/AUT\",\"country/POL\",\"country/ARE\"],\"stat_var\":\"dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal\"},\"title\":\"Aid by donor\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2024\",\"start\":\"2024\"}}}": [
+    {
+      "body": "601bdfe8f0036fc5ee26f3216f95743a601ffa8afb259cd3783c1289de240981.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_6274ddbd592e6efdd69beb0d9fa5b87e\",\"spec_id\":\"spec_0b64f10a976ac8da64ef99607f42221d\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"]},\"title\":\"Aid by donor\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2022\",\"start\":\"2022\"}}}": [
+    {
+      "body": "bc00ebb7e8632708af47b8881c8ce03fc47f53c05047bf3df8d52763c61daa02.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_68c9c196d7e43cf2f61fe1fe0df78348\",\"spec_id\":\"spec_999860e798252a3368e08288150a61bc\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2021\"},\"select\":{\"observationAbout\":[\"nuts/CH013\",\"nuts/CH070\",\"nuts/ES415\",\"nuts/CH032\",\"nuts/ES300\",\"nuts/ES412\",\"nuts/CH064\",\"nuts/ES211\"],\"stat_var\":\"dcid:LifeExpectancy_Person\"},\"title\":\"Aid by donor\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "c9239447c3748793e263875c005b4a63b3280152169009b27194700b40d64357.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_68c9c196d7e43cf2f61fe1fe0df78348\",\"spec_id\":\"spec_999860e798252a3368e08288150a61bc\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"observationAbout\":[\"nuts/CH013\",\"nuts/CH070\",\"nuts/ES415\",\"nuts/CH032\",\"nuts/ES300\",\"nuts/ES412\",\"nuts/CH064\",\"nuts/ES211\",\"nuts/FR105\",\"nuts/ES220\",\"nuts/CH066\",\"nuts/ES419\",\"nuts/CH011\",\"nuts/ES416\",\"nuts/SE231\",\"nuts/FR101\",\"nuts/FR103\",\"nuts/ITI14\",\"nuts/ES418\",\"nuts/FRJ23\",\"nuts/ITH20\",\"nuts/ITH34\",\"nuts/ES424\",\"nuts/CH04\"],\"stat_var\":\"dcid:LifeExpectancy_Person\"},\"title\":\"Aid by donor\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2021\",\"start\":\"2021\"}}}": [
+    {
+      "body": "1ac0c66b4e268dd40bdad68a74b9fd9c3dc313098bc729ac73904f363efe6059.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2024\"},\"select\":{\"financingProvider\":[\"InternationalDevelopmentAssociation\",\"country/USA\",\"InternationalMonetaryFund\",\"GlobalFund\",\"country/DEU\",\"EuropeanUnionInstitutions\",\"country/GBR\",\"Gavi\",\"country/SWE\",\"country/DNK\",\"country/CAN\",\"country/KOR\",\"InternationalFundForAgriculturalDevelopment\",\"UnitedNationsEnvironmentProgramme\",\"country/JPN\",\"country/FRA\",\"country/FIN\",\"country/NLD\",\"country/ITA\",\"UnitedNationsChildrensFund\",\"country/NOR\",\"WorldFoodProgramme\",\"UnitedNationsHighCommissionerForRefugees\",\"country/CHE\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor\",\"type\":\"table\"}}": [
+    {
+      "body": "cb03d5f3cc18525efad170e7434337a0f30f1208e774ef0864069bcc03975e1d.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2024\"},\"select\":{\"financingProvider\":[\"InternationalDevelopmentAssociation\",\"country/USA\",\"InternationalMonetaryFund\",\"GlobalFund\",\"country/DEU\",\"EuropeanUnionInstitutions\",\"country/GBR\",\"Gavi\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "5d4922950e5e5b572c923300cdec1a1d6718abf0bfc93cb9c8b926dde4060ca1.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"InternationalDevelopmentAssociation\",\"country/USA\",\"InternationalMonetaryFund\",\"GlobalFund\",\"country/DEU\",\"EuropeanUnionInstitutions\",\"country/GBR\",\"Gavi\",\"country/SWE\",\"country/DNK\",\"country/CAN\",\"country/KOR\",\"InternationalFundForAgriculturalDevelopment\",\"UnitedNationsEnvironmentProgramme\",\"country/JPN\",\"country/FRA\",\"country/FIN\",\"country/NLD\",\"country/ITA\",\"UnitedNationsChildrensFund\",\"country/NOR\",\"WorldFoodProgramme\",\"UnitedNationsHighCommissionerForRefugees\",\"country/CHE\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2024\",\"start\":\"2024\"}}}": [
+    {
+      "body": "24e0cf70ae94a8be1797562100fa12e57358603d095af29b2e9c8b8f3d989b60.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"]},\"title\":\"Aid by donor\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2024\",\"start\":\"2024\"}}}": [
+    {
+      "body": "af5a628d37d3c35aab069788e02ef5ebc0b239363973d226a9a7e75479fa277a.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":\"country/FRA\"},\"title\":\"Aid by donor\",\"type\":\"stat_card\"}}": [
+    {
+      "body": "96c805c2b01267203286e335f42ffcb0976348679739ca791f641bb071bdfa7a.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"]},\"title\":\"Aid by donor\",\"type\":\"line_chart\",\"window\":{\"end\":{\"anchor\":\"latest\",\"offset\":0},\"start\":{\"anchor\":\"latest\",\"offset\":-3}}}}": [
+    {
+      "body": "64a6b42b493e59108ba13195b6a21c5825f1777b45931bcb47d7ae84ab84badc.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"]},\"title\":\"Aid by donor\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "43e646cc37fcc32d9d1da0f3a55302b67f34f187e10c09484b862dc41b46ff1c.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components  {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"]},\"title\":\"Aid by donor\",\"type\":\"table\"}}": [
+    {
+      "body": "adf172c21388cd52ad779c1c46da8e9906b77bb508b938d892e219fd83c91a37.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"change\":{\"basis\":[{\"anchor\":\"latest\",\"offset\":-3},{\"anchor\":\"latest\",\"offset\":0}],\"derivation\":\"percent_change\"},\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":\"country/FRA\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, last 4 years\",\"type\":\"stat_card\",\"window\":{\"end\":{\"anchor\":\"latest\",\"offset\":0},\"start\":{\"anchor\":\"latest\",\"offset\":-3}}}}": [
+    {
+      "body": "f64a3b0cf4ed14ff7b5fd256435e8511a87fd316671af58c746099c3ac31b093.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_254fd6cb8c4bbe09634a81b80a1ac68e\",\"spec_id\":\"spec_24814e19149ab217a81cf55cf2c6fbc8\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2024\"},\"select\":{\"financingProvider\":[\"country/ITA\",\"country/DEU\",\"country/USA\",\"country/BEL\",\"country/SWE\",\"country/DNK\",\"country/PRT\",\"country/GBR\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal\"},\"title\":\"Aid by donor, 1960 to 2025 (8 largest of 17 in 2024)\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "d937ad159959391c282eb452d8fef513c78c89890cec3b65ab07a8feea08d992.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_254fd6cb8c4bbe09634a81b80a1ac68e\",\"spec_id\":\"spec_24814e19149ab217a81cf55cf2c6fbc8\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"country/ITA\",\"country/DEU\",\"country/USA\",\"country/BEL\",\"country/SWE\",\"country/DNK\",\"country/PRT\",\"country/GBR\",\"country/NOR\",\"country/AUS\",\"country/TUR\",\"country/AUT\",\"country/CAN\",\"country/CHE\",\"country/KOR\",\"country/NLD\",\"country/JPN\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC1AidType3000_Nominal\"},\"title\":\"Aid by donor (17 largest of 17 in 2024)\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2024\",\"start\":\"2024\"}}}": [
+    {
+      "body": "78eb9b71258243032eb88ecaaa4c7aee568d32922bef6aae1fcf78c79816e131.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_41cdd30a264a376793335132a3427595\",\"spec_id\":\"spec_5f1973deba513a335a36788de1c166ae\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2024\"},\"select\":{\"financingProvider\":[\"country/USA\",\"EuropeanUnionInstitutions\",\"country/DEU\",\"country/FRA\",\"country/JPN\",\"country/GBR\",\"country/TWN\",\"country/SAU\"],\"stat_var\":\"dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal\"},\"title\":\"Aid by donor, 1965 to 2025 (8 largest of 50 in 2024)\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "2f86afb61e24edd2bd9e82691a355ef8e0a84250b447eed3b30d062f0ce13698.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_41cdd30a264a376793335132a3427595\",\"spec_id\":\"spec_5f1973deba513a335a36788de1c166ae\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"country/USA\",\"EuropeanUnionInstitutions\",\"country/DEU\",\"country/FRA\",\"country/JPN\",\"country/GBR\",\"country/TWN\",\"country/SAU\",\"country/ITA\",\"country/TUR\",\"country/KOR\",\"country/CAN\",\"country/NLD\",\"country/ESP\",\"country/CHE\",\"country/NOR\",\"country/AUS\",\"country/SWE\",\"country/DNK\",\"country/BEL\",\"country/IRL\",\"country/AUT\",\"country/POL\",\"country/ARE\"],\"stat_var\":\"dcid:Amount_FinancialObligation_Commitment_DAC1AidType1010_Nominal\"},\"title\":\"Aid by donor (24 largest of 50 in 2024)\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2024\",\"start\":\"2024\"}}}": [
+    {
+      "body": "47b55130fc429c291a36e85e9f949a9b3827eb412d131efeb82e854c193ff263.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_6274ddbd592e6efdd69beb0d9fa5b87e\",\"spec_id\":\"spec_0b64f10a976ac8da64ef99607f42221d\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, 2022\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2022\",\"start\":\"2022\"}}}": [
+    {
+      "body": "39aae6fb8f131e111488539e92f744af4334ce0860b2047d7d0ea4a963107470.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_68c9c196d7e43cf2f61fe1fe0df78348\",\"spec_id\":\"spec_999860e798252a3368e08288150a61bc\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2021\"},\"select\":{\"observationAbout\":[\"nuts/CH013\",\"nuts/CH070\",\"nuts/ES415\",\"nuts/CH032\",\"nuts/ES300\",\"nuts/ES412\",\"nuts/CH064\",\"nuts/ES211\"],\"stat_var\":\"dcid:LifeExpectancy_Person\"},\"title\":\"Aid by donor, 1990 to 2024 (8 largest of 681 in 2021)\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "30cc8db362ad1c5671ee4324a2820d3b11f1b8976d1f94d4e32cfd9502589e18.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_68c9c196d7e43cf2f61fe1fe0df78348\",\"spec_id\":\"spec_999860e798252a3368e08288150a61bc\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"observationAbout\":[\"nuts/CH013\",\"nuts/CH070\",\"nuts/ES415\",\"nuts/CH032\",\"nuts/ES300\",\"nuts/ES412\",\"nuts/CH064\",\"nuts/ES211\",\"nuts/FR105\",\"nuts/ES220\",\"nuts/CH066\",\"nuts/ES419\",\"nuts/CH011\",\"nuts/ES416\",\"nuts/SE231\",\"nuts/FR101\",\"nuts/FR103\",\"nuts/ITI14\",\"nuts/ES418\",\"nuts/FRJ23\",\"nuts/ITH20\",\"nuts/ITH34\",\"nuts/ES424\",\"nuts/CH04\"],\"stat_var\":\"dcid:LifeExpectancy_Person\"},\"title\":\"Aid by donor (24 largest of 681 in 2021)\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2021\",\"start\":\"2021\"}}}": [
+    {
+      "body": "9ddc659234338b15f240893125ffd75c914f0bfcfec70caf50f9a6ede5e9f221.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2024\"},\"select\":{\"financingProvider\":[\"InternationalDevelopmentAssociation\",\"country/USA\",\"InternationalMonetaryFund\",\"GlobalFund\",\"country/DEU\",\"EuropeanUnionInstitutions\",\"country/GBR\",\"Gavi\",\"country/SWE\",\"country/DNK\",\"country/CAN\",\"country/KOR\",\"InternationalFundForAgriculturalDevelopment\",\"UnitedNationsEnvironmentProgramme\",\"country/JPN\",\"country/FRA\",\"country/FIN\",\"country/NLD\",\"country/ITA\",\"UnitedNationsChildrensFund\",\"country/NOR\",\"WorldFoodProgramme\",\"UnitedNationsHighCommissionerForRefugees\",\"country/CHE\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, 1960 to 2024 (24 largest of 74 in 2024)\",\"type\":\"table\"}}": [
+    {
+      "body": "bbd2c5d8ce731af2410df9a6eeb9a26eadc12392149817034ed22973a3ce3e33.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\",\"period\":\"2024\"},\"select\":{\"financingProvider\":[\"InternationalDevelopmentAssociation\",\"country/USA\",\"InternationalMonetaryFund\",\"GlobalFund\",\"country/DEU\",\"EuropeanUnionInstitutions\",\"country/GBR\",\"Gavi\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, 1960 to 2024 (8 largest of 74 in 2024)\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "6ce027404258866fdfd7243b3e3c7f5ed8dabad49d17ccd235272eef02385241.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"InternationalDevelopmentAssociation\",\"country/USA\",\"InternationalMonetaryFund\",\"GlobalFund\",\"country/DEU\",\"EuropeanUnionInstitutions\",\"country/GBR\",\"Gavi\",\"country/SWE\",\"country/DNK\",\"country/CAN\",\"country/KOR\",\"InternationalFundForAgriculturalDevelopment\",\"UnitedNationsEnvironmentProgramme\",\"country/JPN\",\"country/FRA\",\"country/FIN\",\"country/NLD\",\"country/ITA\",\"UnitedNationsChildrensFund\",\"country/NOR\",\"WorldFoodProgramme\",\"UnitedNationsHighCommissionerForRefugees\",\"country/CHE\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor (24 largest of 74 in 2024)\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2024\",\"start\":\"2024\"}}}": [
+    {
+      "body": "be1d2c8cf1b5c12afa758517f846d00e89a692da39f3bc34fe92357fa60ae47f.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"order\":{\"by\":\"value\",\"direction\":\"descending\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, 2024\",\"type\":\"bar_chart\",\"window\":{\"end\":\"2024\",\"start\":\"2024\"}}}": [
+    {
+      "body": "aa97b5e80de135156c4eb8b127ba69bf8ec4e64c4cd8f8047cd0746c50a604be.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":\"country/FRA\",\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, 2024\",\"type\":\"stat_card\"}}": [
+    {
+      "body": "1c98289f2c4dc348d72e1d4cd417ec83ac7ce4a11d8639ffb981dbe863c11cd2.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, 1960 to 2024\",\"type\":\"line_chart\"}}": [
+    {
+      "body": "a94010ae3886f8ae1940638585b138c69cd5b82cf6a64dd57c2ff36b4d2ba0b3.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, 1960 to 2024\",\"type\":\"table\"}}": [
+    {
+      "body": "5566ca73fed9166ca96bdd95150e4c04a7f72f7a00a45bf9b17c74df89e399ca.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /api/presentation/components x-dfo-principal=<set> {\"intent\":{\"frame_ref\":{\"content_version\":\"cv_ab22ec2f031120bb0e364310b6c2a730\",\"spec_id\":\"spec_8c851d498d3e806d71b21abb3f785f47\"},\"select\":{\"financingProvider\":[\"country/FRA\",\"country/GBR\",\"country/USA\"],\"stat_var\":\"dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal\"},\"title\":\"Aid by donor, last 4 years\",\"type\":\"line_chart\",\"window\":{\"end\":{\"anchor\":\"latest\",\"offset\":0},\"start\":{\"anchor\":\"latest\",\"offset\":-3}}}}": [
+    {
+      "body": "f1d42eb2444a84010d0196cd20e3f649edbed9ebf689f5102e36e17c51667a3e.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 201
+    }
+  ],
+  "POST /v2/datasets  {\"base\":\"spec_0b64f10a976ac8da64ef99607f42221d\",\"set\":{\"window\":{\"kind\":\"all\"}}}": [
+    {
+      "body": "25074e555a2ea2202ce32e5a5f288342f630d20f9e1b6cc92305302bc5bcf068.json",
+      "headers": {
+        "content-type": "application/json",
+        "location": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47"
+      },
+      "status": 201
+    }
+  ],
+  "POST /v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions  {}": [
+    {
+      "body": "8231619bc4077672d2c2e1c7a21010edc49acd2b0b92d0d61025d3b13d246b0c.json",
+      "headers": {
+        "content-type": "application/json",
+        "location": "/v2/datasets/spec_0b64f10a976ac8da64ef99607f42221d/versions/cv_6274ddbd592e6efdd69beb0d9fa5b87e"
+      },
+      "status": 201
+    },
+    {
+      "body": "8231619bc4077672d2c2e1c7a21010edc49acd2b0b92d0d61025d3b13d246b0c.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /v2/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8/versions  {}": [
+    {
+      "body": "a77b66640f2df7ff5d39550ba9102f732d2a11d18d6bc70ad002cfca7ebd7da3.json",
+      "headers": {
+        "content-type": "application/json",
+        "location": "/v2/datasets/spec_24814e19149ab217a81cf55cf2c6fbc8/versions/cv_254fd6cb8c4bbe09634a81b80a1ac68e"
+      },
+      "status": 201
+    },
+    {
+      "body": "a77b66640f2df7ff5d39550ba9102f732d2a11d18d6bc70ad002cfca7ebd7da3.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "a77b66640f2df7ff5d39550ba9102f732d2a11d18d6bc70ad002cfca7ebd7da3.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions  {}": [
+    {
+      "body": "ed1dbfdbcf1e4479b13a962b0d8a61abfd68fb366376edfca120092c8ed8f745.json",
+      "headers": {
+        "content-type": "application/json",
+        "location": "/v2/datasets/spec_5f1973deba513a335a36788de1c166ae/versions/cv_41cdd30a264a376793335132a3427595"
+      },
+      "status": 201
+    },
+    {
+      "body": "ed1dbfdbcf1e4479b13a962b0d8a61abfd68fb366376edfca120092c8ed8f745.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "ed1dbfdbcf1e4479b13a962b0d8a61abfd68fb366376edfca120092c8ed8f745.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions  {}": [
+    {
+      "body": "92774d33263384ca3f8b8b11a8a8baa32edd95f83be7cbfbd5d2ff9b44acc242.json",
+      "headers": {
+        "content-type": "application/json",
+        "location": "/v2/datasets/spec_8c851d498d3e806d71b21abb3f785f47/versions/cv_ab22ec2f031120bb0e364310b6c2a730"
+      },
+      "status": 201
+    },
+    {
+      "body": "92774d33263384ca3f8b8b11a8a8baa32edd95f83be7cbfbd5d2ff9b44acc242.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "92774d33263384ca3f8b8b11a8a8baa32edd95f83be7cbfbd5d2ff9b44acc242.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /v2/datasets/spec_999860e798252a3368e08288150a61bc/versions  {}": [
+    {
+      "body": "257d57e3e1d3f1ea5402404644d9cef4c0a83ee19839c80c95f0706f993f97c2.json",
+      "headers": {
+        "content-type": "application/json",
+        "location": "/v2/datasets/spec_999860e798252a3368e08288150a61bc/versions/cv_68c9c196d7e43cf2f61fe1fe0df78348"
+      },
+      "status": 201
+    },
+    {
+      "body": "257d57e3e1d3f1ea5402404644d9cef4c0a83ee19839c80c95f0706f993f97c2.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    },
+    {
+      "body": "257d57e3e1d3f1ea5402404644d9cef4c0a83ee19839c80c95f0706f993f97c2.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ],
+  "POST /v2/search/resolve  {\"base\":\"spec_8c851d498d3e806d71b21abb3f785f47\"}": [
+    {
+      "body": "f2f0441f43637978ff4c330edae15740349c8d308cc519db8165908bb6ddd05e.json",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "status": 200
+    }
+  ]
+}

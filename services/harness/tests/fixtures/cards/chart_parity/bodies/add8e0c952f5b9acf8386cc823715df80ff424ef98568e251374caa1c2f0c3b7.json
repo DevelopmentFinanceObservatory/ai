@@ -1,0 +1,116 @@
+{
+  "coverage": [
+    "2024",
+    "2024"
+  ],
+  "dimensions": [
+    {
+      "name": "stat_var",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+      ]
+    },
+    {
+      "name": "financingProvider",
+      "plural": true,
+      "total_count": 24,
+      "truncated": false,
+      "values": [
+        "EuropeanUnionInstitutions",
+        "GatesFoundation",
+        "Gavi",
+        "GlobalFund",
+        "IKEAFoundation",
+        "InternationalDevelopmentAssociation",
+        "InternationalFundForAgriculturalDevelopment",
+        "InternationalMonetaryFund",
+        "LEGOFoundation",
+        "UnitedNationsChildrensFund",
+        "UnitedNationsEnvironmentProgramme",
+        "WellcomeTrust",
+        "country/CAN",
+        "country/DEU",
+        "country/DNK",
+        "country/FIN",
+        "country/FRA",
+        "country/GBR",
+        "country/ITA",
+        "country/JPN",
+        "country/KOR",
+        "country/NLD",
+        "country/SWE",
+        "country/USA"
+      ]
+    },
+    {
+      "name": "financingProvider_party_class",
+      "plural": true,
+      "total_count": 2,
+      "truncated": false,
+      "values": [
+        "official",
+        "private"
+      ]
+    },
+    {
+      "name": "financingProvider_party_kind",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "party"
+      ]
+    },
+    {
+      "name": "financingProvider_party_whole",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "false"
+      ]
+    },
+    {
+      "name": "financingProvider_type",
+      "plural": true,
+      "total_count": 4,
+      "truncated": false,
+      "values": [
+        "Country",
+        "Country,Place",
+        "Organization",
+        "Organization,ProvisionalNode"
+      ]
+    },
+    {
+      "name": "unit",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "CurrencyUSD"
+      ]
+    },
+    {
+      "name": "measurementMethod",
+      "plural": false,
+      "total_count": 0,
+      "truncated": false,
+      "values": []
+    },
+    {
+      "name": "provenance",
+      "plural": false,
+      "total_count": 1,
+      "truncated": false,
+      "values": [
+        "provenance/ONEDAC2aBilateral"
+      ]
+    }
+  ],
+  "period_grain": "year",
+  "series_count": 24
+}

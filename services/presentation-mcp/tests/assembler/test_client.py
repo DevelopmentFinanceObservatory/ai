@@ -28,6 +28,7 @@ from common.materialisation.records.record_verdict import frame_verdict
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode
 from common.service.caller import (
@@ -1915,50 +1916,85 @@ def _lookup_unreachable(request: httpx2.Request) -> httpx2.Response:
     raise httpx2.ConnectError("refused", request=request)
 
 
-@pytest.mark.usefixtures("materialisation_store")
+def _v2_trace(ref: FrameRef, *, version: str | None) -> MaterialisationTrace:
+    """The trace `get_data` stores with a frame it read from the `/v2` version `version`
+    of `ref`'s dataset (`data_mcp.get_data.version_path`), which it keeps no mint record
+    of."""
+    return MaterialisationTrace(
+        upstream_trace={},
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        dataset_content_version=version,
+    )
+
+
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
 @pytest.mark.parametrize(
-    ("answer", "error", "retry"),
+    ("trace", "sent"),
     [
-        (
-            _lookup_problem(410, "snapshot_revoked"),
-            "frame_unavailable",
-            RetryMode.CORRECT_AND_RETRY,
+        pytest.param(
+            _v2_trace(_DERIVED_REF, version=_ROOT_REF.content_version),
+            _ROOT_REF,
+            id="rendering goes as its version",
         ),
-        (
-            _lookup_problem(410, "artifact_expired"),
-            "frame_unavailable",
-            RetryMode.CORRECT_AND_RETRY,
+        pytest.param(
+            _v2_trace(_DERIVED_REF, version=_DERIVED_REF.content_version),
+            _DERIVED_REF,
+            id="canonical frame goes as given",
         ),
-        (_lookup_unreachable, "transient_unavailable", RetryMode.RETRY_AFTER_DELAY),
+        pytest.param(None, _DERIVED_REF, id="unheld frame goes as given"),
     ],
-    ids=["revoked", "file-gone", "unreachable"],
 )
-async def test_a_spec_pair_dfo_apis_cannot_name_refuses_before_the_platform(
-    call: str, answer: Callable[[httpx2.Request], httpx2.Response], error: str, retry: RetryMode
+async def test_a_spec_pair_with_no_record_goes_as_its_stored_version_asking_dfo_apis_nothing(
+    materialisation_store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+    trace: MaterialisationTrace | None,
+    sent: FrameRef,
 ) -> None:
-    """The store holds no record of the frame and dfo-apis' rendering name route says no
-    pair can be sent for it, so the call refuses as that answer says, with no platform
-    call: a retry mends an unread name, and the platform would refuse the frame's own
-    pair as one it never held."""
-    _lookup_answering(answer)
-    requests, handler = _counting_handler(httpx2.Response(404, content=_VERSION_LOST))
-    ref = _DERIVED_REF.model_dump()
+    """A `spec_` pair the store keeps no mint record of was read from a `/v2` version,
+    which the frame store's trace names, so the platform is sent that version's pair
+    and dfo-apis' version 1 rendering name route is never asked."""
+
+    async def held_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        return trace
+
+    monkeypatch.setattr(materialisation_store, "get_trace", held_trace)
+    asked = _lookup_answering(_lookup_unreachable)
     try:
-        async with _assembler(handler) as assembler:
-            if call == "get_frame_view":
-                reply = await assembler.get_frame_view(frame_ref=ref, rebuild_lost_frames=True)
-            else:
-                reply = await assembler.create_component(
-                    intent={**INTENT, "frame_ref": ref},
-                    caller=Caller.EXTERNAL,
-                    rebuild_lost_frames=True,
-                )
+        on_the_wire = await _frame_ref_on_the_wire(call, _DERIVED_REF)
     finally:
         set_record_lookup(None)
 
+    assert (on_the_wire, asked) == (sent.model_dump(), [])
+
+
+@pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
+async def test_a_spec_pair_whose_frame_read_fails_refuses_retryably_unsent(
+    materialisation_store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+) -> None:
+    """A store that failed the read of a frame with no record may serve it on a retry,
+    so the call refuses retryably rather than send a pair the platform may not hold."""
+
+    async def failing_get_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        raise OSError("storage unreachable")
+
+    monkeypatch.setattr(materialisation_store, "get_trace", failing_get_trace)
+    requests, handler = _counting_handler(httpx2.Response(200, json=WRITE_BODY))
+    ref = _DERIVED_REF.model_dump()
+
+    async with _assembler(handler) as assembler:
+        if call == "get_frame_view":
+            reply = await assembler.get_frame_view(frame_ref=ref)
+        else:
+            reply = await assembler.create_component(
+                intent={"frame_ref": ref}, caller=Caller.EXTERNAL
+            )
+
     assert isinstance(reply, Refusal)
-    assert (reply.error, reply.retry) == (error, retry)
+    assert (reply.error, reply.retry) == ("transient_unavailable", RetryMode.RETRY_AFTER_DELAY)
     assert requests == []
 
 
@@ -1985,10 +2021,11 @@ async def test_a_revise_sends_its_patch_frame_ref_as_given_with_no_lookup() -> N
 
 @pytest.mark.usefixtures("materialisation_store")
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
-async def test_a_lost_spec_pair_asks_dfo_apis_for_its_name_once(call: str) -> None:
+async def test_a_lost_spec_pair_with_no_record_asks_dfo_apis_for_no_name(call: str) -> None:
     """The pair goes to the platform as given, which refuses it as lost, and the rebuild
-    reads the lookup the send made: the refresh route is asked for the pair, refuses it,
-    and the frame refuses as one whose rendering no record states."""
+    reads the verdict the send read from the store: the refresh route is asked for the
+    pair, refuses it, and the frame refuses as one whose rendering no record states.
+    dfo-apis' rendering name route is never asked."""
     asked = _lookup_answering(_lookup_problem(404, "snapshot_not_found"))
     try:
         reply, requests = await _lost_spec_reply(call)
@@ -2003,9 +2040,7 @@ async def test_a_lost_spec_pair_asks_dfo_apis_for_its_name_once(call: str) -> No
     )
     # The send the platform refuses and the refresh route's call.
     assert requests == 2
-    assert asked == [
-        f"/api/datasets/{_DERIVED_REF.spec_id}/renderings/{_DERIVED_REF.content_version}"
-    ]
+    assert asked == []
 
 
 @pytest.mark.usefixtures("materialisation_store")

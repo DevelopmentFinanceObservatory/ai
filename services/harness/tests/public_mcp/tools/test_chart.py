@@ -52,10 +52,10 @@ from common.materialisation.records.record_lookup import (
     reset_record_lookup,
     set_record_lookup,
 )
-from common.materialisation.records.record_verdict import lookups_for_call, verdict_of
+from common.materialisation.records.record_verdict import lookups_for_call
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores import holder
-from common.materialisation.stores.holder import StoreUnread, set_store
+from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.echoed_text import MAX_LABEL_CHARS
@@ -6687,29 +6687,10 @@ _ROOT_KINDS = {
     "d": {"donor/04": "party"},
     "e": {"donor/05": "party"},
 }
-_KINDS_SCOPE = {"entities": {"destination": ["country/KEN"]}}
 
 
 def _kind_pair(letter: str) -> dict[str, str]:
     return {"spec_id": "spec_" + letter * 32, "content_version": "cv_" + letter * 32}
-
-
-# The options of a retrieval `get_data` minted with `stat_vars: "sum"`.
-_SUMMED_OPTIONS = {**DEFAULT_MINT_OPTIONS, "groupby": {"by": ["time_period"], "op": "sum"}}
-
-
-def _kind_root(letter: str, *, summed: bool = False) -> dict[str, Any]:
-    """A recipe root as dfo-apis' analysis runner stores it, minted from dataset
-    `letter`, the first root with `_KINDS_SCOPE`, summed across its StatVars when
-    `summed`."""
-    scope = _KINDS_SCOPE if letter == "a" else {}
-    pair = _kind_pair(letter)
-    return MintRecord(
-        frame=FrameRef(**pair),
-        dataset=FrameRef(**pair),
-        options=_SUMMED_OPTIONS if summed else dict(DEFAULT_MINT_OPTIONS),
-        scope=scope,
-    ).model_dump(mode="json")
 
 
 class _KindsStore:
@@ -6741,13 +6722,10 @@ class _KindsStore:
 
 _DATASET_FRAME = _kind_pair("a")
 _DERIVED_KIND_FRAME = {"spec_id": "ops_" + "f" * 32, "content_version": "ocv_" + "f" * 32}
-# Each frame shape: the frame charted and the mint record the store holds for it
-# (`None` for none).
-_KIND_SHAPES: dict[str, tuple[dict[str, str], dict[str, Any] | None]] = {
-    "dataset": (_DATASET_FRAME, _kind_root("a")),
-    "summed": (_DATASET_FRAME, _kind_root("a", summed=True)),
-    "dataset-no-record": (_DATASET_FRAME, None),
-    "derived": (_DERIVED_KIND_FRAME, _kind_root("a")),
+# Each frame shape: the frame charted.
+_KIND_SHAPES: dict[str, dict[str, str]] = {
+    "dataset": _DATASET_FRAME,
+    "derived": _DERIVED_KIND_FRAME,
 }
 
 
@@ -6781,17 +6759,9 @@ class _McpKindReads:
 
 
 def _kind_surfaces(monkeypatch: pytest.MonkeyPatch, shape: str) -> dict[str, str]:
-    """The frame of `shape`, with the store answering as it states."""
-    frame, record = _KIND_SHAPES[shape]
+    """The frame of `shape`, with the store holding each served retrieval."""
     monkeypatch.setattr(frame_rows, "get_frame_store", _KindsStore)
-
-    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
-        if record is None:
-            return verdict_of(FrameNotNamed())
-        return verdict_of(read_mint_record(record))
-
-    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
-    return frame
+    return _KIND_SHAPES[shape]
 
 
 @pytest.mark.parametrize("shape", list(_KIND_SHAPES))
@@ -6799,10 +6769,9 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
     monkeypatch: pytest.MonkeyPatch, shape: str
 ) -> None:
     """Studio's `make_charts` and `/mcp`'s `chart` read a dataset frame's members' kinds
-    by minting its own retrieval again: both send the same `get_data` call, with the
-    record's scope, the arguments that shape its frame and `place_types`, and give the
-    same kinds, so a cut of a typed role lists the same members. A dataset frame with no
-    record and a derived frame send nothing and give none."""
+    by reading its dataset again: both send the same `get_data` call, the dataset's id
+    with `place_types`, and give the same kinds, so a cut of a typed role lists the same
+    members. A derived frame sends nothing and gives none."""
     frame = _kind_surfaces(monkeypatch, shape)
     studio = _StudioKindReads()
     mcp = _McpKindReads()
@@ -6816,13 +6785,10 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
 
     assert studio.sent == mcp.sent
     assert studio_kinds == mcp_kinds
-    if shape in {"dataset-no-record", "derived"}:
+    if shape == "derived":
         assert (mcp.sent, mcp_kinds) == ([], None)
         return
-    summed = {"stat_vars": "sum"} if shape == "summed" else {}
-    assert mcp.sent == [
-        {"spec_id": _DATASET_FRAME["spec_id"], "scope": _KINDS_SCOPE, **summed, "place_types": True}
-    ]
+    assert mcp.sent == [{"spec_id": _DATASET_FRAME["spec_id"], "place_types": True}]
     assert mcp_kinds == {"financingProvider": _ROOT_KINDS["a"]}
 
 
@@ -7039,8 +7005,7 @@ _PARTY_KINDS = dict.fromkeys(_MEMBERS[:12], "party")
     [
         (DEU, DEFAULT_MINT_OPTIONS, _PARTY_KINDS, True),
         (DEU, DEFAULT_MINT_OPTIONS, {**_PARTY_KINDS, _MEMBERS[11]: "untyped"}, True),
-        (DEU, None, _PARTY_KINDS, False),
-        (DEU, {**DEFAULT_MINT_OPTIONS, "format": "csv"}, _PARTY_KINDS, False),
+        (DEU, None, _PARTY_KINDS, True),
         (_DERIVED_KIND_FRAME, None, None, False),
         (_DERIVED_KIND_FRAME, None, _PARTY_KINDS, True),
     ],
@@ -7048,7 +7013,6 @@ _PARTY_KINDS = dict.fromkeys(_MEMBERS[:12], "party")
         "dataset",
         "dataset-untyped-largest",
         "dataset-no-record",
-        "dataset-options-unsent",
         "derived-no-kinds",
         "derived-kinds",
     ],
@@ -7062,11 +7026,10 @@ async def test_every_cut_a_refusal_offers_is_drawn(
 ) -> None:
     """A trend whose `show` names ten of twelve providers is refused `show_over_cap`,
     which offers leaving `show` out only where the chart is then cut: on a dataset
-    frame whose own retrieval can be minted again with kinds, an `untyped` provider
-    left out as another kind, and on a derived frame whose rows carry kinds. A dataset
-    frame with no record or one minted with options no `get_data` call sends, and a
-    derived frame whose rows carry none, are not offered it. Each offer, taken, draws
-    the cut."""
+    frame, whose dataset is read again with kinds, with a mint record or none, an
+    `untyped` provider left out as another kind, and on a derived frame whose rows carry
+    kinds. A derived frame whose rows carry none is not offered it. Each offer, taken,
+    draws the cut."""
     store = InMemoryMaterialisationStore()
     trace = MaterialisationTrace(upstream_trace={"graph_revision": "rev_test", "facets": []}, **DEU)
     derived = frame["spec_id"].startswith("ops_")
@@ -7166,7 +7129,6 @@ _UNCUT = ("show_over_cap", RetryMode.CORRECT_AND_RETRY)
 @pytest.mark.parametrize(
     ("fault", "refused"),
     [
-        ("record-unread", _RETRY),
         ("refused-for-now", _RETRY),
         ("no-budget", _RETRY),
         ("store-failed", _RETRY),
@@ -7181,7 +7143,7 @@ async def test_a_kinds_read_that_fails_refuses_the_call_by_whether_a_repeat_can_
 ) -> None:
     """A trend of twelve providers on a dataset frame whose rows carry no kinds needs them
     read for its cut. A read that fails for now refuses `service_unavailable` to repeat,
-    as Studio refuses it: its mint record unread just now, its `get_data` refused for now,
+    as Studio refuses it: its `get_data` refused for now,
     or its served frame unread for rows other reads hold or a store error that may pass. A
     served frame larger than the whole row budget, a store error the same pair meets
     again, a read of a dataset that has moved on, which leaves a member out, and a read
@@ -7195,12 +7157,6 @@ async def test_a_kinds_read_that_fails_refuses_the_call_by_whether_a_repeat_can_
     if fault == "no-kind-column":
         served = None
     await store.put(FrameRef(**_KINDS_SERVED), frame=_twelve(served), trace=trace, writer="tests")
-    if fault == "record-unread":
-
-        async def unread(*_: Any, **__: Any) -> Any:
-            return verdict_of(StoreUnread())
-
-        monkeypatch.setattr(frame_rows, "frame_verdict", unread)
     opened = _KindsServedAs(store, fault)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: opened)
     budget = RowBudget(max_rows=_KINDS_BUDGET)
@@ -7229,8 +7185,8 @@ async def test_a_chart_reads_its_dataset_frames_record_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A trend of twelve providers on a dataset frame whose rows carry no kinds reads
-    the frame's mint record once in the call: the check that the frame is still held
-    and the kinds read for its cut, which sends one `get_data` call, share it."""
+    the frame's mint record once in the call, for the check that the frame is still
+    held; the kinds read for its cut reads none and sends one `get_data` call."""
     store = await _twelve_providers_held()
     read = record_verdict.frame_mint_record
     asked: list[tuple[str, str]] = []

@@ -267,9 +267,9 @@ def verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal | 
 
 @dataclass(frozen=True, kw_only=True)
 class Sent:
-    """The pair the platform is sent for a frame_ref, and the verdict of its record read
-    (`common.materialisation.records.record_verdict.frame_verdict`). A rebuild of the frame reads this verdict,
-    so dfo-apis is asked once per frame."""
+    """The pair the platform is sent for a frame_ref, and the verdict of the store's
+    record of it (`common.materialisation.stores.holder.stored_mint_record`). A rebuild
+    of the frame reads this verdict, so the store is read once per frame."""
 
     pair: tuple[str, str]
     read: RecordVerdict

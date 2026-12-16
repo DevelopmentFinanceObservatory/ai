@@ -67,12 +67,16 @@ def apis_definitions(
 ) -> LiveApisClient:
     """A dfo-apis client whose `GET /api/datasets/{spec_id}/{content_version}/definition`
     answers the recorded manifest's definition under that id stating `window` (none when `None`),
-    or refuses `snapshot_not_found` when `held` is false. Each path asked is added to
-    `asked`."""
+    or refuses `snapshot_not_found` when `held` is false. Its `/v2` dataset route
+    (`GET /v2/datasets/{id}`) refuses `dataset_unknown`: the ids are identity version 1
+    ids its id map holds no dataset for. Each path asked is added to `asked`."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if asked is not None:
             asked.append(request.url.path)
+        if request.url.path.startswith("/v2/datasets/"):
+            problem = {"code": "dataset_unknown", "action": "fix", "detail": "no dataset"}
+            return httpx2.Response(404, json=problem)
         _, _, _, spec_id, content_version, _ = request.url.path.split("/")
         if not held:
             problem = {"code": "snapshot_not_found", "retryable": False, "detail": spec_id}

@@ -1,6 +1,6 @@
 """dfo-apis' HTTP replies for `test_chart_intent_parity`, replayed or recorded.
 
-`fixtures/cards/chart_parity_replies.json` maps each HTTP request the in-process servers send
+`fixtures/cards/chart_parity/` maps each HTTP request the in-process servers send
 dfo-apis (data-mcp's mints, artifact and graph reads, presentation-mcp's frame views and
 writes, analysis-mcp's runner calls, the harness's recipe reads) to the replies deployed
 dev gave it, in the order dev gave them. `platform` patches `httpx2.AsyncHTTPTransport`,
@@ -20,6 +20,15 @@ fixture keeps no credential, and a recording client is handed the same redacted 
 an object-store redirect loses its signed query (a recording sends the read that follows
 to the signed link dev gave), and a create's write token is replaced by a stand-in.
 
+The fixture is a folder. `replies.json` maps each key to its replies, each a status, the
+headers a client reads and the name of its body's file under `bodies/`. A body file is
+named by the SHA-256 of its bytes, so a body dev gave more than once is stored once: a
+JSON body as indented JSON (`.json`), any other body as the bytes dev sent (`.bin`), and
+either gzip-compressed (`.gz`) where its bytes exceed `_PLAIN_LIMIT`, so every file stays
+under the 5 MB the repository's pre-commit hook admits. A body is read byte for byte
+(`.gitattributes` marks the folder `-text`, and the pre-commit fixers skip it), and a
+body whose bytes no longer hash to its name refuses to replay.
+
 Each test starts from empty process state: a conversation id of its own, no
 materialisation or definition store (the servers' lifespans install fresh ones), no
 series statistics held, no runner client and no data-mcp client, so the requests a test
@@ -34,7 +43,7 @@ xdist is refused, since each worker would write its own fixture.
 
 from __future__ import annotations
 
-import base64
+import gzip
 import hashlib
 import json
 import os
@@ -56,7 +65,13 @@ from data_mcp.upstream import resolution
 from data_mcp.upstream.holder import set_client as set_data_client
 from presentation_mcp.settings import settings as presentation_settings
 
-FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "cards" / "chart_parity_replies.json"
+FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "cards" / "chart_parity"
+# The fixture's index, and the folder of reply bodies it names.
+_INDEX = "replies.json"
+_BODIES = "bodies"
+# The size past which a body file is stored gzip-compressed, below the 5,000 KB
+# `check-added-large-files` admits.
+_PLAIN_LIMIT = 4_000_000
 RECORD_ENV = "CHART_PARITY_RECORD"
 # dfo-apis' origin as every service's settings default it, which recording reaches dev
 # through and the key leaves out.
@@ -137,15 +152,19 @@ class Exchange:
 
 class Platform:
     """dfo-apis as recorded: `replies` holds each key's replies in the order dev gave
-    them, `exchanges` each request a test sent, in order, with the status it was
-    answered, and `conversation` the conversation id of the test running."""
+    them, as the fixture's index names them (`recorded` reads one key's in full),
+    `exchanges` each request a test sent, in order, with the status it was answered,
+    and `conversation` the conversation id of the test running."""
 
     def __init__(self, path: Path = FIXTURE, *, record: bool = False) -> None:
         self.path = path
         self.record = record
+        index = path / _INDEX
         self.replies: dict[str, list[dict[str, Any]]] = (
-            json.loads(path.read_text()) if path.exists() else {}
+            json.loads(index.read_text()) if index.exists() else {}
         )
+        # Each body read or recorded, by its file name.
+        self._bodies: dict[str, bytes] = {}
         self._served: dict[str, int] = {}
         self.exchanges: list[Exchange] = []
         self.unrecorded: list[str] = []
@@ -170,7 +189,8 @@ class Platform:
         recorded = self.replies.get(key, [])
         if served < len(recorded) or (recorded and _route(request) in _POLLED):
             self._served[key] = served + 1
-            return self._answered(request, recorded[min(served, len(recorded) - 1)])
+            entry = recorded[min(served, len(recorded) - 1)]
+            return self._answered(request, self._reply_of(entry))
         if not self.record:
             self.unrecorded.append(key)
             return httpx2.Response(599, json={"code": "unrecorded", "detail": key})
@@ -179,9 +199,42 @@ class Platform:
         reply = _kept(raw)
         if (location := raw["headers"].get("location")) is not None:
             self._signatures[reply["headers"]["location"]] = location
-        self.replies.setdefault(key, []).append(reply)
+        self.replies.setdefault(key, []).append(self._entry_of(reply))
         self._served[key] = served + 1
         return self._answered(request, reply)
+
+    def recorded(self, key: str) -> list[dict[str, Any]]:
+        """`key`'s replies in the order dev gave them, each its status, headers and
+        `json` body or `content` bytes."""
+        return [self._reply_of(entry) for entry in self.replies[key]]
+
+    def _reply_of(self, entry: dict[str, Any]) -> dict[str, Any]:
+        name = entry["body"]
+        if name not in self._bodies:
+            stored = (self.path / _BODIES / name).read_bytes()
+            body = gzip.decompress(stored) if name.endswith(".gz") else stored
+            # A body rewritten since it was recorded, such as by a line-ending fix,
+            # no longer matches its name and would replay bytes dev never sent.
+            if not name.startswith(hashlib.sha256(body).hexdigest() + "."):
+                raise ValueError(f"chart parity body {name} does not hash to its name")
+            self._bodies[name] = body
+        body = self._bodies[name]
+        reply = {"status": entry["status"], "headers": entry["headers"]}
+        if name.removesuffix(".gz").endswith(".json"):
+            return {**reply, "json": json.loads(body)}
+        return {**reply, "content": body}
+
+    def _entry_of(self, reply: dict[str, Any]) -> dict[str, Any]:
+        if "json" in reply:
+            body = (json.dumps(reply["json"], indent=2, sort_keys=True) + "\n").encode()
+            suffix = ".json"
+        else:
+            body, suffix = reply["content"], ".bin"
+        name = hashlib.sha256(body).hexdigest() + suffix
+        if len(body) > _PLAIN_LIMIT:
+            name += ".gz"
+        self._bodies[name] = body
+        return {"status": reply["status"], "headers": reply["headers"], "body": name}
 
     def _signed_again(self, request: httpx2.Request) -> httpx2.Request:
         signed = self._signatures.get(str(request.url))
@@ -199,7 +252,21 @@ class Platform:
         return _response(reply)
 
     def write(self) -> None:
-        self.path.write_text(json.dumps(self.replies, indent=2, sort_keys=True) + "\n")
+        """Write the index, each body it names that the folder lacks, and delete any
+        body it no longer names."""
+        bodies = self.path / _BODIES
+        bodies.mkdir(parents=True, exist_ok=True)
+        named = {entry["body"] for entries in self.replies.values() for entry in entries}
+        for stale in {file.name for file in bodies.iterdir()} - named:
+            (bodies / stale).unlink()
+        for name in sorted(named):
+            file = bodies / name
+            if file.exists():
+                continue
+            body = self._bodies[name]
+            file.write_bytes(gzip.compress(body, mtime=0) if name.endswith(".gz") else body)
+        index = json.dumps(self.replies, indent=2, sort_keys=True) + "\n"
+        (self.path / _INDEX).write_text(index)
 
 
 async def _reply(response: httpx2.Response) -> dict[str, Any]:
@@ -209,7 +276,7 @@ async def _reply(response: httpx2.Response) -> dict[str, Any]:
     if "json" in headers.get("content-type", ""):
         reply["json"] = json.loads(content) if content else None
     else:
-        reply["content"] = base64.b64encode(content).decode()
+        reply["content"] = content
     return reply
 
 
@@ -242,7 +309,7 @@ def _response(reply: dict[str, Any]) -> httpx2.Response:
     if "json" in reply:
         content = b"" if reply["json"] is None else json.dumps(reply["json"]).encode()
     else:
-        content = base64.b64decode(reply["content"])
+        content = reply["content"]
     return httpx2.Response(reply["status"], headers=headers, content=content)
 
 

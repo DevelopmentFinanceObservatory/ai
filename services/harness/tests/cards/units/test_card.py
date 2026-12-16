@@ -16,10 +16,8 @@ from common.apis.errors import LiveApisError
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
-from data_mcp.get_data.models import Breakdown
 from harness.cards.charts import binding as chart_binding
 from harness.cards.frames import derived as derived_frames
-from harness.cards.frames.arguments import frame_arguments
 from harness.cards.frames.provenance import (
     CardLineage,
     ProvenanceInput,
@@ -59,57 +57,8 @@ from testkit.harness.turn_driver import unconnected_store
 
 from ...support.pipeline.version_results import version_facts, version_result
 
-_DEFAULT = {"format": "parquet", "bundle": False, "layout": "frame"}
 _SPEC = "spec_" + "b" * 32
 _CV = "cv_" + "2" * 32
-# The groupby of a StatVar sum, as `harness.cards.frames.arguments` reads it.
-_SUM_STAT_VARS_GROUPBY = {"by": ["time_period"], "op": "sum"}
-
-
-@pytest.mark.parametrize(
-    ("rendering", "args"),
-    [
-        (_DEFAULT, {}),
-        (_DEFAULT | {"groupby": _SUM_STAT_VARS_GROUPBY}, {"stat_vars": "sum"}),
-        (
-            _DEFAULT | {"groupby": Breakdown(code_system="crsPurpose", level=0).groupby()},
-            {"breakdown": {"code_system": "crsPurpose", "level": 0}},
-        ),
-        (
-            _DEFAULT
-            | {
-                "columns": ["party_kind", "party_class", "party_whole"],
-                "without_party_totals": True,
-            },
-            None,
-        ),
-        (
-            _DEFAULT | {"columns": ["observationAbout_type", "party_kind"]},
-            {"place_types": True},
-        ),
-        (_DEFAULT | {"columns": ["party_kind"]}, None),
-        (_DEFAULT | {"groupby": {"by": ["time_period", "stat_var"], "op": "sum"}}, None),
-        (_DEFAULT | {"format": "csv"}, None),
-        (_DEFAULT | {"unheard_of": 1}, None),
-        (_DEFAULT | {"metadata": "incomplete"}, {}),
-    ],
-    ids=[
-        "default",
-        "sum",
-        "breakdown",
-        "without-party-totals",
-        "place-types",
-        "kinds-alone",
-        "unknown-groupby",
-        "other-format",
-        "unknown-option",
-        "incomplete-metadata",
-    ],
-)
-def test_a_rendering_maps_back_to_the_get_data_arguments_that_mint_it(
-    rendering: dict[str, Any], args: dict[str, Any] | None
-) -> None:
-    assert frame_arguments(rendering) == args
 
 
 def _component(spec_id: str = _SPEC) -> dict[str, Any]:

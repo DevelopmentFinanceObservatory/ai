@@ -12,8 +12,6 @@ from typing import Any, override
 
 import httpx2
 from common.apis.client import LiveApisClient
-from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.records.record_lookup import set_record_lookup
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.refusals.codes import ToolErrorCode
@@ -49,29 +47,9 @@ VIEW = {"dimensions": [{"name": "observationAbout", "values": ["country/NGA"], "
 NIGERIA = {"country/NGA": {"2000": 47.2, "2010": 50.9, "2024": 54.5}}
 
 
-def mint_record(
-    frame: Mapping[str, Any], *, dataset: Mapping[str, Any] | None = None, **scope: Any
-) -> MintRecord:
-    """The mint record of the retrieval stored under `frame`, of `dataset` (`frame` by
-    default) with `scope`, built unchecked, since test pairs spell no real ids."""
-    return MintRecord.model_construct(
-        frame=FrameRef.model_construct(**frame),
-        dataset=FrameRef.model_construct(**(dataset or frame)),
-        options=dict(DEFAULT_MINT_OPTIONS),
-        scope=scope,
-    )
-
-
 class FakeExecutor:
-    # The executor the test made last, whose frames' mint records `_records_of_the_executor`
-    # serves.
-    current: FakeExecutor | None = None
-
     def __init__(self) -> None:
-        FakeExecutor.current = self
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        # The store pairs whose mint record was read.
-        self.retrieved: list[dict[str, Any]] = []
         self.landed: list[dict[str, Any]] = []
         # The plan step each landed card's frame was registered from.
         self.landed_steps: list[PlanStepRef | None] = []
@@ -126,10 +104,6 @@ class FakeExecutor:
     ) -> None:
         self.landed.append(component)
         self.landed_steps.append(plan_step)
-
-    def record_of(self, ref: Mapping[str, Any]) -> MintRecord:
-        """The mint record of the dataset frame stored under `ref`: its own retrieval."""
-        return mint_record(ref)
 
 
 def _resolver(digest: dict[str, Any] | Exception):
