@@ -17,6 +17,7 @@ from typing import Any, Literal
 import httpx2
 import pyarrow as pa
 from common.apis.dcid import ENTITY_DCID_MARKER
+from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
@@ -270,7 +271,7 @@ def _open_post_for(request_key: str, *, joins_outside: bool) -> _OpenPost | None
 
 logger = logging.getLogger(__name__)
 
-# The warning logged when a fault leaves a registered frame without its moves (`_moves_meta`).
+# The warning logged when a fault leaves a registered frame without its moves (`frame_moves_meta`).
 NEXT_LINE_FAILED = "next_line_failed"
 
 
@@ -688,7 +689,7 @@ async def _finish_mint_response(
         names the frame's pair under `FRAME_REF_META_KEY`, from which the combined server
         writes the digest's frame line, the digest's series lines under
         `DIGEST_LIST_LINES_META_KEY`, and the frame's moves when the frame registered
-        (`_moves_meta`), which it renders as the digest's `Next:` line. Its structured content is the
+        (`frame_moves_meta`), which it renders as the digest's `Next:` line. Its structured content is the
         stripped manifest with the frame's reference as `frame_ref`, the frame's
         `role_keys` and `stat_var_count` whenever `materialise_and_register` read or
         parsed the frame, and `summed_stat_var_count` and `summed_stat_var_label`
@@ -783,9 +784,10 @@ async def _finish_mint_response(
         if taker is not None:
             with contextlib.suppress(ValueError):
                 label_free = render()
-        meta = _moves_meta(
-            manifest,
+        meta = frame_moves_meta(
             frame_ref,
+            rows=manifest.coverage.rows,
+            move_facts=manifest.move_facts,
             digest=None if label_free is None else label_free.text,
             summarised=summarised(manifest, series_stats, fetch_failed=statistics_fetch_failed),
         )
@@ -845,16 +847,22 @@ async def _finish_mint_response(
     )
 
 
-def _moves_meta(
-    manifest: Manifest, frame_ref: FrameRef, *, digest: str | None, summarised: bool = False
+def frame_moves_meta(
+    frame_ref: FrameRef,
+    *,
+    rows: int,
+    move_facts: MoveFacts | None,
+    digest: str | None,
+    summarised: bool = False,
 ) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the registered frame held under `frame_ref`
     (`common.moves.rules.moves_meta`), which the combined server renders as the digest's
-    `Next:` line, with `digest`, the label-free digest Jev reads, or `None`. The moves
-    come from the manifest's row count and the move facts dfo-apis states over the
-    frame (`Manifest.move_facts`). apis states the facts of each file it links, and a
-    mint response lists the file of the rendering it resolved, so they describe the
-    rendering this call read, which a pair derived for `options.columns`,
+    `Next:` line, with `digest`, the label-free digest Jev reads, or `None` when Jev
+    reads the result's text. The moves come from the frame's `rows` and `move_facts`,
+    the move facts dfo-apis states over it, `None` when it states none. A mint passes
+    its manifest's (`Manifest.move_facts`): apis states the facts of each file it links,
+    and a mint response lists the file of the rendering it resolved, so they describe
+    the rendering this call read, which a pair derived for `options.columns`,
     `options.groupby` or `without_party_totals` names. `summarised` says the digest lists
     every series' figures (`FrameFacts.summarised`).
 
@@ -864,10 +872,7 @@ def _moves_meta(
     try:
         return moves_meta(
             FrameFacts(
-                frame_ref=frame_ref,
-                rows=manifest.coverage.rows,
-                move_facts=manifest.move_facts,
-                summarised=summarised,
+                frame_ref=frame_ref, rows=rows, move_facts=move_facts, summarised=summarised
             ),
             digest=digest,
         )

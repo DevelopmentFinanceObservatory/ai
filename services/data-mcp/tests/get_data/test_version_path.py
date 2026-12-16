@@ -20,6 +20,7 @@ from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
 from dfo_frame_grammar import Frame, frame_sha256
@@ -141,15 +142,20 @@ _STORED_FILE = {("GET", _ROWS): [httpx2.Response(302, headers={"Location": _SIGN
 
 
 @pytest.mark.parametrize(
-    ("asked", "routes"),
+    ("arguments", "routes"),
     [
-        (_DATASET, [f"POST {_VERSIONS}", f"GET {_ROWS}"]),
+        ({"spec_id": _DATASET}, [f"POST {_VERSIONS}", f"GET {_ROWS}"]),
+        # A scope that sets no member asks for the dataset as it stands.
+        ({"spec_id": _DATASET, "scope": {}}, [f"POST {_VERSIONS}", f"GET {_ROWS}"]),
         # An identity version 1 id dfo-apis maps answers 308 to its version 2 dataset.
-        (_OLD_ID, [f"POST /v2/datasets/{_OLD_ID}/versions", f"POST {_VERSIONS}", f"GET {_ROWS}"]),
+        (
+            {"spec_id": _OLD_ID},
+            [f"POST /v2/datasets/{_OLD_ID}/versions", f"POST {_VERSIONS}", f"GET {_ROWS}"],
+        ),
     ],
 )
 async def test_a_stored_version_is_one_tool_call_and_two_api_calls(
-    frame_store: InMemoryMaterialisationStore, asked: str, routes: list[str]
+    frame_store: InMemoryMaterialisationStore, arguments: dict[str, object], routes: list[str]
 ) -> None:
     apis = _apis(
         {
@@ -162,7 +168,7 @@ async def test_a_stored_version_is_one_tool_call_and_two_api_calls(
     )
     definitions = _StubStore(None)
 
-    result = await _call_get_data(apis, definitions, {"spec_id": asked})
+    result = await _call_get_data(apis, definitions, arguments)
 
     assert result.is_error is False, result.structured_content
     assert apis.routes() == routes
@@ -495,3 +501,95 @@ async def test_a_csv_whose_rows_do_not_line_up_with_the_parquet_is_refused(
     assert result.structured_content["code"] == "upstream_error"
     assert "do not line up" in result.structured_content["message"]
     assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
+
+
+def _series(label: str, unit: str, first: float, latest: float) -> dict[str, Any]:
+    """A facts `series` entry from `first` in 2015 to `latest` in 2023, its lowest the
+    smaller and its highest the larger."""
+    low, high = sorted([(first, "2015"), (latest, "2023")])
+    return {
+        "label": label,
+        "unit": unit,
+        "first": {"period": "2015", "value": first},
+        "latest": {"period": "2023", "value": latest},
+        "lowest": {"period": low[1], "value": low[0]},
+        "highest": {"period": high[1], "value": high[0]},
+    }
+
+
+async def _version_digest(facts: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The text and `_meta` of an unscoped `get_data` reading a version of `facts`."""
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=facts)], **_STORED_FILE})
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+    assert result.is_error is False, result.structured_content
+    return text_of(result), dict(result.meta or {})
+
+
+async def test_a_version_digest_states_the_series_source_and_warnings_its_facts_carry(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    facts = _facts(
+        series=[
+            _series("Kenya", "US dollars", 1.0, 3.0),
+            _series("Uganda", "US dollars", 4.0, 2.0),
+        ],
+        coverage={
+            "places": 2,
+            "from": 2015,
+            "to": 2023,
+            "series": 2,
+            "rows": 2,
+            "held_back": ["2024 (projected)"],
+        },
+        warnings=[
+            {"code": "coverage_below_scope", "severity": "warn", "detail": "Two years are thin."},
+            {"code": "loose_match", "severity": "info", "detail": "The measure matched loosely."},
+            {"code": "loose_match", "severity": "info"},
+        ],
+        party_totals_left_out=[{"id": "dac/donors", "label": "DAC donors"}],
+    )
+
+    text, meta = await _version_digest(facts)
+
+    lines = text.split("\n\n")
+    assert lines[:4] == [
+        "Aid to Kenya and Uganda in 2023.",
+        "Coverage: 2 places, 2015 to 2023, 2 series, 2 rows.",
+        "Two years are thin.",
+        "Values in US dollars.",
+    ]
+    series = lines[4].splitlines()
+    assert [line.split(":")[0] for line in series] == ["Kenya", "Uganda"]
+    assert "(2015)" in series[0] and "(2023)" in series[0]
+    assert lines[5:] == [
+        "Source: OECD DAC2a.",
+        "Held back from the frame: 2024 (projected).",
+        "Left out of the frame: 1 group total (DAC donors).",
+        "The measure matched loosely.",
+    ]
+    at = len("\n\n".join(lines[:4]).splitlines()) + 1
+    assert meta[DIGEST_LIST_LINES_META_KEY] == [[at, at + 1], [at + 1, at + 2]]
+
+
+async def test_a_version_past_the_series_cap_states_its_split(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    facts = _facts(
+        series=[_series(f"Place {at}", "US dollars", 1.0, 2.0) for at in range(12)],
+        series_total=12,
+        dimensions=[
+            {
+                "name": "financingRecipient",
+                "count": 6,
+                "axis": "destination",
+                "noun": {"singular": "recipient", "plural": "recipients"},
+            },
+            {"name": "years", "count": 2},
+        ],
+    )
+
+    text, meta = await _version_digest(facts)
+
+    assert "Place 0" not in text
+    assert "The data is split by 6 recipients, and 12 combinations have data." in text
+    assert meta[DIGEST_LIST_LINES_META_KEY] == []
