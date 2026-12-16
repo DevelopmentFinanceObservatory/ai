@@ -28,10 +28,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from common.apis.identity_window import identity_window, with_window
 from data_mcp.definitions.writes import (
+    Copy,
     EditNeedsServer,
+    Same,
     edit_of,
     unit_identity,
+    window_edit,
 )
 
 from harness.cards.records.text import SearchReading
@@ -173,21 +177,38 @@ def _bound(identity: Mapping[str, Any], facets: Mapping[str, str]) -> dict[str, 
 
 
 async def scope_years(
-    surface: ToolSurface, *, identity: Mapping[str, Any]
+    surface: ToolSurface,
+    *,
+    spec_id: str,
+    base: Mapping[str, Any],
+    identity: Mapping[str, Any],
 ) -> tuple[int, int, tuple[int, ...]] | None:
-    """The first and last year Search holds data for `identity`, a card's
-    spec over the places, facets and window its scope reads
-    (`harness.cards.units.changes.years_identity`), and the years between with none,
+    """The first and last year Search holds data for `identity`, the card's spec
+    `spec_id` (whose identity is `base`) over the places, facets and window its scope
+    reads (`harness.cards.units.changes.years_identity`), and the years between with none,
     as Search states them (`resolve_definition`, read as
     `harness.cards.units.changes.years_held` reads a block): one Search read. `None`
-    when Search refuses, or states no years.
+    when Search refuses, or states no years. An `identity` that differs from `base` in
+    its window alone is the window edit `data_mcp.definitions.writes.window_edit`
+    gives, so one already over `base`'s years reads `spec_id` itself; any other is
+    the edit `edit_of` gives.
 
     Raises:
-        WindowEditNeedsServer: If `identity` is a version 2 identity, whose edit
-            only Search can make (`data_mcp.definitions.writes.unapplied_window`).
+        WindowEditNeedsServer: If `identity` is a version 2 identity other than `base`,
+            whose edit only Search can make
+            (`data_mcp.definitions.writes.unapplied_window`).
     """
-    edit = edit_of(identity)
-    spec_id, scoped = edit.spec_id, edit.identity
+    own = identity_window(identity)
+    edit: Same | Copy
+    if own is None or with_window(identity, identity_window(base)) != dict(base):
+        edit = edit_of(identity)
+    else:
+        edit = window_edit(base, own)
+    match edit:
+        case Same():
+            scoped = dict(base)
+        case Copy():
+            spec_id, scoped = edit.spec_id, edit.identity
     try:
         # Read for its years alone; its block is never held.
         part = await resolve_definition(surface, spec_id=spec_id, identity=scoped, named_by=None)

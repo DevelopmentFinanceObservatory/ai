@@ -20,11 +20,12 @@ from collections.abc import (
 from datetime import datetime
 from typing import Any, NamedTuple, cast
 
-from common.apis.identity_window import with_window
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import (
+    Copy,
+    Same,
     WindowEditNeedsServer,
-    edit_of,
+    window_edit,
 )
 from pydantic import JsonValue
 
@@ -142,11 +143,13 @@ FIRST_YEAR_READ_DEADLINE_SECONDS = 10.0
 
 async def read_full_history(
     surface: ToolSurface,
+    spec_id: str,
     identity: Mapping[str, Any],
     *,
     deadline_s: float = FIRST_YEAR_READ_DEADLINE_SECONDS,
 ) -> FullHistory | None:
-    """What Search states about every year the dataset of `identity` holds, read now.
+    """What Search states about every year the dataset `spec_id`, whose identity is
+    `identity`, holds, read now.
 
     One `resolve_definition` call for `identity` over no window, the same
     read the translator makes for a pin's copy
@@ -154,16 +157,20 @@ async def read_full_history(
     identity to Search once and stores the definition it answers. `None` when Search
     does not answer with that one dataset, or its answer states no first year
     (`harness.plan.state.plan_slots.full_history`). The window is read for its first
-    year only and is never retrieved. The window is the edit
-    `data_mcp.definitions.writes.edit_of` gives.
+    year only and is never retrieved. The read is of the window edit
+    `data_mcp.definitions.writes.window_edit` gives: `spec_id` itself when `identity`
+    already asks for every year, else its copy over them.
 
     Raises:
-        WindowEditNeedsServer: If `identity` is version 2.
+        WindowEditNeedsServer: If `identity` is version 2 and asks for fewer years.
         DefinitionNotResolvedError: If the call did not complete, or did not
             answer within `deadline_s`, and can succeed later (`retryable`).
     """
-    edit = edit_of(with_window(identity, {"kind": "all"}))
-    spec_id, unwindowed = edit.spec_id, edit.identity
+    match window_edit(identity, {"kind": "all"}):
+        case Same():
+            unwindowed = dict(identity)
+        case Copy() as edit:
+            spec_id, unwindowed = edit.spec_id, edit.identity
     try:
         async with asyncio.timeout(deadline_s):
             # Read for its first year alone; its block is never held.
@@ -1086,7 +1093,7 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
             if identity is None:
                 return result
             try:
-                history = await read_full_history(surface, identity)
+                history = await read_full_history(surface, pin, identity)
             except DefinitionNotResolvedError as exc:
                 return _first_year_unreadable(result, exc)
             except WindowEditNeedsServer as exc:

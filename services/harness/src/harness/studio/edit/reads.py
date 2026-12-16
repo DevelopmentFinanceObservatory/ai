@@ -295,7 +295,8 @@ async def with_years(
     after a change that leaves the card on other places than its block's. A
     read that fails leaves the card with no years, and it offers none
     (`harness.cards.units.changes.card_changes`), as does a spec of a version 2
-    identity, whose window only Search edits (`WindowEditNeedsServer`)."""
+    identity read over anything but its own identity, which only Search edits
+    (`WindowEditNeedsServer`)."""
     block = read.specs.get(read.spec_id) or stored_block(
         conversation.turn.specs, conversation.turns, read.spec_id
     )
@@ -313,7 +314,13 @@ async def with_years(
     ):
         return card
     try:
-        years = await scope_years(surface, identity=years_identity(card, block))
+        definition = block.get("definition") or {}
+        years = await scope_years(
+            surface,
+            spec_id=str(block.get("spec_id") or read.spec_id),
+            base=definition.get("identity") or {},
+            identity=years_identity(card, block),
+        )
     except WindowEditNeedsServer as exc:
         # A version 2 spec's years over other places are Search's to read, so the
         # card offers none (`data_mcp.definitions.writes.unapplied_window`).

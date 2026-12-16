@@ -38,10 +38,15 @@ class _Search:
     """A Search stub: it answers the identity it is posted under its own spec_id, or refuses."""
 
     def __init__(
-        self, *, refusal: dict[str, object] | None = None, mint: str | None = None
+        self,
+        *,
+        refusal: dict[str, object] | None = None,
+        mint: str | None = None,
+        resolved: dict[str, Any] | None = None,
     ) -> None:
         self.refusal = refusal
         self.mint = mint
+        self.resolved = resolved
         self.posted: list[dict[str, Any]] = []
 
     async def call_tool(
@@ -54,6 +59,7 @@ class _Search:
         spec = {
             "spec_id": self.mint or arguments["spec_id"],
             "definition": {"identity": arguments["identity"]},
+            **({"resolved": self.resolved} if self.resolved is not None else {}),
         }
         part = {"status": "definite", "spec": spec}
         return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
@@ -167,6 +173,8 @@ async def test_a_unit_outside_the_normal_form_is_refused_before_search_is_asked(
 # A version 2 identity (dfo-apis `contract/identity-v2/vectors.json`, "no-family"),
 # whose edits only Search can hash.
 _V2_IDENTITY: dict[str, Any] = identity_v2.vector("no-family")
+# The same identity over other years, whose spec_id only Search can issue.
+_V2_OTHER_YEARS = identity_v2.edited("no-family", window={"kind": "range", "from": 2020})
 _V2_BLOCK: dict[str, Any] = {
     "spec_id": identity_v2.vector_spec_id("no-family"),
     "definition": {"identity": _V2_IDENTITY},
@@ -216,7 +224,9 @@ async def test_the_years_of_a_version_2_identity_refuse_window_edit_needs_server
     with pytest.raises(WindowEditNeedsServer) as refused:
         await scope_years(
             search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
-            identity=_V2_IDENTITY,
+            spec_id=_V2_BLOCK["spec_id"],
+            base=_V2_IDENTITY,
+            identity=_V2_OTHER_YEARS,
         )
 
     assert refused.value.code == "window_edit_needs_server"
@@ -231,7 +241,7 @@ async def test_a_version_2_card_offers_no_years_over_other_places(
     search = _Search()
     places = {"recipient": ["country/UGA"]}
     monkeypatch.setattr(reads, "scope_needs_years", lambda card, block: places)
-    monkeypatch.setattr(reads, "years_identity", lambda card, block: dict(_V2_IDENTITY))
+    monkeypatch.setattr(reads, "years_identity", lambda card, block: dict(_V2_OTHER_YEARS))
     spec_id = _V2_BLOCK["spec_id"]
     card = UnitCard(
         spec_id=spec_id,
@@ -251,3 +261,27 @@ async def test_a_version_2_card_offers_no_years_over_other_places(
     assert held.years is None
     assert search.posted == []
     assert "version 2 identity" in caplog.text
+
+
+async def test_a_version_2_card_already_over_its_years_offers_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A version 2 card whose scope reads its spec over the years the spec already asks
+    for needs no copy: Search reads the spec as it stands and the card offers its years."""
+    search = _Search(resolved={"years_with_data": {"start_year": 1990, "end_year": 2023}})
+    places = {"recipient": ["country/UGA"]}
+    monkeypatch.setattr(reads, "scope_needs_years", lambda card, block: places)
+    monkeypatch.setattr(reads, "years_identity", lambda card, block: dict(_V2_IDENTITY))
+    spec_id = _V2_BLOCK["spec_id"]
+    card = UnitCard(spec_id=spec_id, args={}, years=None)
+    read = Read(spec_id=spec_id, scope=None, specs={spec_id: _V2_BLOCK}, readings=[], phrase="")
+
+    held = await reads.with_years(
+        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+        None,  # ty: ignore[invalid-argument-type] -- the block is in `read.specs`
+        card,
+        read,
+    )
+
+    assert held.years == ScopeYears(spec_id=spec_id, entities=places, first=1990, last=2023)
+    assert [(p["spec_id"], p["identity"]) for p in search.posted] == [(spec_id, _V2_IDENTITY)]

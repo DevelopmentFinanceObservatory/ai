@@ -3310,13 +3310,53 @@ def test_a_version_2_pin_whose_period_asks_for_a_copy_refuses_window_edit_needs_
 
 
 async def test_a_first_year_read_of_a_version_2_identity_refuses_window_edit_needs_server() -> None:
-    """Search issues a version 2 identity's unwindowed copy, so the read refuses and
-    makes no call."""
+    """Search issues the unwindowed copy of a version 2 identity over fewer years, so
+    the read refuses and makes no call."""
+    windowed = identity_v2.edited("no-family", window={"kind": "range", "from": 2020, "to": 2024})
+
     with pytest.raises(WindowEditNeedsServer) as refused:
         async with asyncio.timeout(1.0):
-            await read_full_history(_SilentSurface(), _AID_V2_IDENTITY)
+            await read_full_history(_SilentSurface(), _AID_V2_SPEC, windowed)
 
     assert refused.value.code == "window_edit_needs_server"
+
+
+class _HistoryAnswering:
+    """A tool surface answering a definition resolve under the spec_id it was posted,
+    holding data from 1990."""
+
+    def __init__(self) -> None:
+        self.posted: list[dict[str, Any]] = []
+
+    async def list_tools(self) -> list[Any]:
+        return []
+
+    async def call_tool(self, *, op: str, arguments: Any, **kwargs: Any) -> ToolCallResult:
+        del op, kwargs
+        self.posted.append(dict(arguments))
+        block = {
+            "spec_id": arguments["spec_id"],
+            "definition": {"spec_id": arguments["spec_id"], "identity": arguments["identity"]},
+            "resolved": {"download": {"rows": 35, "window": {"start_year": 1990}}},
+        }
+        part = {"status": "definite", "spec": block}
+        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+
+
+async def test_a_first_year_read_of_a_version_2_identity_over_every_year_reads_it_as_it_stands() -> (
+    None
+):
+    """A version 2 identity already over every year needs no copy: the read posts the
+    pin and its identity as they stand."""
+    surface = _HistoryAnswering()
+
+    history = await read_full_history(surface, _AID_V2_SPEC, _AID_V2_IDENTITY)
+
+    assert history is not None
+    assert history.first_year == 1990
+    assert [(p["spec_id"], p["identity"]) for p in surface.posted] == [
+        (_AID_V2_SPEC, _AID_V2_IDENTITY)
+    ]
 
 
 @pytest.mark.usefixtures("aid_on_record")
@@ -18615,7 +18655,9 @@ async def test_a_first_year_read_gives_up_at_its_deadline() -> None:
     # Well inside `FIRST_YEAR_READ_DEADLINE_SECONDS`, so only `deadline_s` ends the read.
     async with asyncio.timeout(1.0):
         with pytest.raises(DefinitionNotResolvedError) as raised:
-            await read_full_history(_SilentSurface(), _AID_2020_2024, deadline_s=0.01)
+            await read_full_history(
+                _SilentSurface(), "spec_" + "ef" * 16, _AID_2020_2024, deadline_s=0.01
+            )
 
     assert raised.value.retryable
 
