@@ -25,7 +25,7 @@ from testkit.harness.data_mcp_definitions import (
     serving_apis,
 )
 
-from ..support.graph.orchestrate_ask import FK_GROSS, FRANCE_KENYA
+from ..support.turn.version_1_france_kenya import FK_GROSS, FRANCE_KENYA
 
 _IMPORTED = "spec_" + "9" * 32
 _DEFINITION: dict[str, Any] = {
