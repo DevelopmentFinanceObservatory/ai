@@ -69,6 +69,7 @@ async def test_the_real_surface_covers_retrieval_and_the_analysis_verbs() -> Non
         "join",
         "quotient_of",
         "rank",
+        "read_version_types",
         "resolve_anchor",
         "resolve_definition",
         "search",

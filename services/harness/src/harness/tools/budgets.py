@@ -13,7 +13,7 @@ from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from common.mcp.refusal import RetryMode
 from mcp import MCPError
 
-from harness.cards.charts.rows import KindsUnread, member_kinds
+from harness.cards.charts.rows import KindAsk, KindsUnread, member_kinds
 from harness.pipeline.contracts import HarnessCode, harness_retry_mode
 from harness.pipeline.stated_scope import (
     StatedScopeReader,
@@ -119,32 +119,34 @@ async def licensed_window(
     )
 
 
-async def served_pairs(
-    executor: Executor, arguments: dict[str, Any]
-) -> list[dict[str, Any]] | None:
-    """The store pairs of the frames a kinds read's `get_data` call `arguments` served
-    through `executor` (`harness.cards.charts.rows.KindRead`), None when the call failed, ran
-    past its deadline or was refused for good. An edit of the dataset, as a fetch's
-    arguments carry, reads the dataset route 5 stores for it
+async def served_pairs(executor: Executor, ask: KindAsk) -> list[dict[str, Any]] | None:
+    """The store pairs of the frames a kinds read's call `ask` served through
+    `executor` (`harness.cards.charts.rows.KindRead`), None when the call failed, ran
+    past its deadline or was refused for good. A `get_data` call's edit of the
+    dataset, as a fetch's arguments carry, reads the dataset route 5 stores for it
     (`harness.pipeline.window_copy.read_as_stored`), as the fetch did.
 
     Raises:
-        KindsUnread: `get_data` refused the read for now (`retry_after_delay`), such as
-            a mint still running or no mint slot free.
+        KindsUnread: The read was refused for now (`retry_after_delay`), such as a
+            version still building or no slot free.
     """
+    arguments = ask.arguments
 
     async def stored(read: dict[str, Any]) -> dict[str, Any]:
-        return await executor(tool="get_data", args=read)
+        return await executor(tool=ask.tool, args=read)
 
     try:
-        data, _ = await read_as_stored(arguments, stored)
+        if ask.tool == "get_data":
+            data, _ = await read_as_stored(arguments, stored)
+        else:
+            data = await stored(arguments)
     except (MCPError, httpx2.TransportError, ToolSurfaceUnavailableError):
         logger.warning("make_charts: the kind read of %s failed", arguments, exc_info=True)
         return None
     if data.get("outcome") != "ok":
         refusal = data.get("refusal") or {}
         if refusal.get("retry_mode") == RetryMode.RETRY_AFTER_DELAY.value:
-            raise KindsUnread(f"get_data refused the kinds read {arguments} for now")
+            raise KindsUnread(f"{ask.tool} refused the kinds read {arguments} for now")
         logger.warning("make_charts: the kind read of %s was refused", arguments)
         return None
     return [
@@ -161,7 +163,8 @@ async def read_kinds(
     frame: Mapping[str, Any], executor: Executor
 ) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells of the registered `frame`, its
-    own retrieval minted again with `place_types` (`harness.cards.charts.rows.member_kinds`),
+    own stored version read again with the places' types
+    (`harness.cards.charts.rows.member_kinds`),
     as `/mcp` reads them, within the time left of the turn, as a fetch's `get_data`
     call is (`turn_time_left`). A dataset frame registered with no complete store pair
     names no mint record, so its fetch is asked again with `place_types`
@@ -181,13 +184,13 @@ async def read_kinds(
         raise _TurnTimeSpent from None
 
 
-def _fetched_again(frame: Mapping[str, Any]) -> dict[str, Any]:
-    """The `get_data` arguments of a kinds read of the registered `frame` that names no
+def _fetched_again(frame: Mapping[str, Any]) -> KindAsk:
+    """The `get_data` call of a kinds read of the registered `frame` that names no
     mint record, with `place_types`: the arguments of the fetch that retrieved it,
     its edit included, which `served_pairs` reads as the fetch did, or for a frame
     a plan step registered, which carries none, its spec alone."""
     args = frame.get("fetch_args") or {"spec_id": str(frame["ref"]["spec_id"])}
-    return {**args, "place_types": True}
+    return KindAsk("get_data", {**args, "place_types": True})
 
 
 def names_no_record(frame: Mapping[str, Any]) -> bool:

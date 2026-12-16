@@ -90,6 +90,7 @@ from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.assembler.contract import period_members
 
 from harness.agents.host.surface import studio_deadlines
+from harness.cards.charts.rows import VERSION_TYPES_TOOL
 from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
@@ -639,6 +640,8 @@ class McpExecutor:
         """One call of `tool`, in the outcome grammar."""
         if tool == "get_data":
             return await self._get_data(args, on_progress=on_progress)
+        if tool == VERSION_TYPES_TOOL:
+            return await self._version_types(args, on_progress=on_progress)
         if tool in PRESENTATION_TOOLS and tool != "write_component":
             return await self._presentation(tool, args, on_progress=on_progress)
         return {
@@ -700,6 +703,19 @@ class McpExecutor:
         )
         attempt_recorded.set(True)
         return result
+
+    async def _version_types(
+        self, args: dict[str, Any], *, on_progress: ProgressCallback | None = None
+    ) -> dict[str, Any]:
+        """A kinds read of one stored version (`VERSION_TYPES_TOOL`): the pair data-mcp
+        registered the typed frame under, as both its frame and store ref."""
+        result = await self._data_calls.call(VERSION_TYPES_TOOL, args, on_progress=on_progress)
+        if result.is_error:
+            return refusal_outcome(result.structured_content, fallback_text=result_text(result))
+        pair = (result.structured_content or {}).get("frame_ref")
+        if not isinstance(pair, Mapping):
+            return refusal_outcome(None, fallback_text=f"{VERSION_TYPES_TOOL} named no frame")
+        return {"outcome": "ok", "frame_refs": [dict(pair)], "store_refs": [dict(pair)]}
 
     async def _get_data(
         self, args: dict[str, Any], *, on_progress: ProgressCallback | None = None

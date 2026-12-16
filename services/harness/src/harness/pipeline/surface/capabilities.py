@@ -180,6 +180,18 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # family's whole subject set.
         call_timeout_s=110.0,
     ),
+    # The harness's own read: a chart cut reads the types of the members of the
+    # version it draws through it (`harness.cards.charts.rows.member_kinds`,
+    # `data_mcp.get_data.version_types_tool`).
+    ToolCapability(
+        tool=_data("read_version_types"),
+        phase=Phase.DISCOVERY,
+        implementation_version="1",
+        input_schema_hash="7d40f7d3896ab3e3abd6e779fda59c67d2d5977d06f44c1eab8748d22f857445",
+        # A read of a stored version and its two files, under data-mcp's
+        # `Settings.get_data_deadline_s` as `get_data` is.
+        call_timeout_s=180.0,
+    ),
     ToolCapability(
         tool=_data("get_data"),
         phase=Phase.WORKFLOW,

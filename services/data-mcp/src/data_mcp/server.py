@@ -39,6 +39,7 @@ from data_mcp.export.artifact_resource import serve_artifact
 from data_mcp.export.tool import export_data
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
+from data_mcp.get_data.version_types_tool import read_version_types
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
 from data_mcp.settings import Settings, settings
@@ -151,8 +152,9 @@ def _add_declared(fn: Callable[..., object], *, title: str, description: str | N
 # `harness.pipeline.surface.capabilities`, which lists `get_skill` among the tools no
 # workflow step calls. No `output_schema=`: each tool's
 # structured result is the full `Manifest`, and deriving and validating that
-# schema on every call is a risk left untaken here. `resolve_definition` is the
-# harness's: the combined server outside clients reach leaves it out (`harness.public_mcp.combined`).
+# schema on every call is a risk left untaken here. `resolve_definition` and
+# `read_version_types` are the harness's: the combined server outside clients reach
+# leaves them out (`harness.public_mcp.combined`).
 _add_declared(
     search_tool.search, title="Search DFO data", description=search_tool.search_description()
 )
@@ -162,6 +164,7 @@ _add_declared(get_skill, title="Load a skill")
 _add_declared(sources, title="List data sources")
 _add_declared(export_data, title="Export data as a file")
 mcp.tool(resolve_definition, version="1")
+mcp.tool(read_version_types, version="1")
 
 # The public form of each tool the combined server lists differently from this
 # server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type

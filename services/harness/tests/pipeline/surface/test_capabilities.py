@@ -135,6 +135,7 @@ def test_discovery_tools_implement_no_operation() -> None:
         "search",
         "describe",
         "resolve_definition",
+        "read_version_types",
     }
     assert all(c.implements == () for c in discovery)
 
@@ -314,6 +315,7 @@ def test_call_timeouts_returns_exactly_the_rows_that_state_one() -> None:
         ToolId(server="data-mcp", name="search"): 60.0,
         ToolId(server="data-mcp", name="describe"): 30.0,
         ToolId(server="data-mcp", name="resolve_definition"): 110.0,
+        ToolId(server="data-mcp", name="read_version_types"): 180.0,
         ToolId(server="data-mcp", name="get_data"): 180.0,
     }
 

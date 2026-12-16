@@ -102,7 +102,7 @@ from harness.cards.charts.facts import (
     latest_window,
     previous_period,
 )
-from harness.cards.charts.rows import PlacementQuery
+from harness.cards.charts.rows import VERSION_TYPES_TOOL, PlacementQuery
 from harness.cards.frames.derived import DerivedFile
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import RollingCards, WindowUnread, holds_relative_period
@@ -6734,21 +6734,21 @@ _KIND_SHAPES: dict[str, dict[str, str]] = {
 
 
 class _StudioKindReads:
-    """Studio's executor for a kinds read: each `get_data` serves the retrieval of the
-    dataset it names."""
+    """Studio's executor for a kinds read: each read serves the typed frame of the
+    version it names."""
 
     def __init__(self) -> None:
         self.sent: list[dict[str, Any]] = []
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         self.sent.append(args)
-        pair = _kind_pair(args["spec_id"][-1])
+        pair = _kind_pair(args["frame_ref"]["spec_id"][-1])
         return {"outcome": "ok", "frame_refs": [pair], "store_refs": [pair]}
 
 
 class _McpKindReads:
-    """`/mcp`'s child executor for a kinds read: each `get_data` serves the retrieval
-    of the dataset it names, or is refused with `refused` when set."""
+    """`/mcp`'s child executor for a kinds read: each read serves the typed frame of
+    the version it names, or is refused with `refused` when set."""
 
     def __init__(self, refused: ChildRefusal | None = None) -> None:
         self.sent: list[dict[str, Any]] = []
@@ -6758,7 +6758,7 @@ class _McpKindReads:
         self.sent.append(dict(arguments))
         if self.refused is not None:
             return OpResult(op=tool, content=[], child=self.refused, expansion=(tool,))
-        pair = _kind_pair(arguments["spec_id"][-1])
+        pair = _kind_pair(arguments["frame_ref"]["spec_id"][-1])
         return OpResult(op=tool, content=[], structured_content={"frame_ref": pair})
 
 
@@ -6773,8 +6773,8 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
     monkeypatch: pytest.MonkeyPatch, shape: str
 ) -> None:
     """Studio's `make_charts` and `/mcp`'s `chart` read a dataset frame's members' kinds
-    by reading its dataset again: both send the same `get_data` call, the dataset's id
-    with `place_types`, and give the same kinds, so a cut of a typed role lists the same
+    by reading the frame's own stored version with its types: both send the same
+    `read_version_types` call, the frame's pair, and give the same kinds, so a cut of a typed role lists the same
     members. A derived frame sends nothing and gives none."""
     frame = _kind_surfaces(monkeypatch, shape)
     studio = _StudioKindReads()
@@ -6792,7 +6792,7 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
     if shape == "derived":
         assert (mcp.sent, mcp_kinds) == ([], None)
         return
-    assert mcp.sent == [{"spec_id": _DATASET_FRAME["spec_id"], "place_types": True}]
+    assert mcp.sent == [{"frame_ref": dict(_DATASET_FRAME)}]
     assert mcp_kinds == {"financingProvider": _ROOT_KINDS["a"]}
 
 
@@ -6818,15 +6818,14 @@ async def test_studio_reads_kinds_within_the_turns_time(
 
 
 class _KindsAnswers(_Answers):
-    """`_Answers`, with each `get_data` a kinds read sends served as `_McpKindReads`
-    serves it."""
+    """`_Answers`, with each kinds read served as `_McpKindReads` serves it."""
 
     def __init__(self, *, refused: ChildRefusal | None = None, **answers: list[ToolResult]):
         super().__init__(**answers)
         self.kind_reads = _McpKindReads(refused)
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        if tool == "get_data":
+        if tool == VERSION_TYPES_TOOL:
             self.calls.append((tool, dict(arguments)))
             return await self.kind_reads.call(tool, arguments)
         return await super().call(tool, arguments)
@@ -6857,7 +6856,7 @@ async def _twelve_providers_held() -> InMemoryMaterialisationStore:
 
 def _kinds_refusal(retry_mode: RetryMode, retry_after_s: float | None) -> ChildRefusal:
     return ChildRefusal(
-        tool="get_data",
+        tool=VERSION_TYPES_TOOL,
         code="service_unavailable" if retry_mode == RetryMode.RETRY_AFTER_DELAY else "over_ceiling",
         retry_mode=retry_mode,
         retry_after_s=retry_after_s,
@@ -6907,7 +6906,7 @@ async def test_a_kinds_read_refused_for_now_refuses_the_chart_to_repeat(
     finally:
         set_store(None)
 
-    assert executor.tools().count("get_data") == 1
+    assert executor.tools().count(VERSION_TYPES_TOOL) == 1
     assert result.code == code
     assert (result.refusal or {}).get("retry_after_s") == retry_after_s
 
@@ -6961,20 +6960,20 @@ async def test_a_derived_frame_over_a_typed_retrieval_is_cut_with_no_kinds_read(
     )
 
     assert result.ok, result.text
-    assert "get_data" not in executor.tools()
+    assert VERSION_TYPES_TOOL not in executor.tools()
     (written,) = [arguments for tool, arguments in executor.calls if tool == "write_component"]
     assert written["intent"]["select"]["financingProvider"] == members[9:1:-1]
 
 
-# The pair a kinds read's `get_data` serves in `test_every_cut_a_refusal_offers_is_drawn`.
+# The pair a kinds read serves in `test_every_cut_a_refusal_offers_is_drawn`.
 _KINDS_SERVED = {"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "9" * 32}
 
 
 class _KindsServed(_Answers):
-    """`_Answers`, each `get_data` a kinds read sends served under `_KINDS_SERVED`."""
+    """`_Answers`, each kinds read served under `_KINDS_SERVED`."""
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        if tool != "get_data":
+        if tool != VERSION_TYPES_TOOL:
             return await super().call(tool, arguments)
         self.calls.append((tool, dict(arguments)))
         return OpResult(op=tool, content=[], structured_content={"frame_ref": _KINDS_SERVED})
@@ -7086,10 +7085,10 @@ async def test_every_cut_a_refusal_offers_is_drawn(
 
 
 class _KindsRefused(_Answers):
-    """`_Answers`, refusing a kinds read's `get_data` for now, as a mint still running is."""
+    """`_Answers`, refusing a kinds read for now, as a build still running is."""
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        if tool != "get_data":
+        if tool != VERSION_TYPES_TOOL:
             return await super().call(tool, arguments)
         self.calls.append((tool, dict(arguments)))
         refusal = {"code": "service_unavailable", "retry_mode": "retry_after_delay"}
@@ -7216,7 +7215,7 @@ async def test_a_chart_reads_its_dataset_frames_record_once(
         set_store(None)
 
     assert asked == [(DEU["spec_id"], DEU["content_version"])]
-    assert executor.tools().count("get_data") == 1
+    assert executor.tools().count(VERSION_TYPES_TOOL) == 1
 
 
 @pytest.mark.parametrize(("shape", "offered"), [("dataset", True), ("derived", False)])

@@ -16,7 +16,7 @@ period every series of each select the chart may write holds. Studio's
 
 A cut of a typed role (a provider, recipient or place column) ranks by the kind or
 type cells of the charted frame's own rows. A dataset frame fetched without them has
-its dataset read again with them (`member_kinds`); Studio and `/mcp` both
+its own stored version read again with them (`member_kinds`); Studio and `/mcp` both
 read kinds through it, so a cut compares the same members on either surface. A
 derived frame carries the cells its roots were read with, which dfo-apis' analysis
 engine keeps through each verb, and has none read for it.
@@ -889,10 +889,25 @@ class KindsUnread(Exception):  # noqa: N818 -- named for the state, as `FrameUnr
         self.retry_after_s = retry_after_s
 
 
-# A surface's `get_data` call for a kinds read: given the arguments, the store pairs
-# of the frames it served, or None when the call was refused for good. It raises
+# The harness's data-mcp tool that reads one stored version with its places' types
+# (`data_mcp.get_data.version_types_tool`).
+VERSION_TYPES_TOOL = "read_version_types"
+
+
+@dataclass(frozen=True, slots=True)
+class KindAsk:
+    """A kinds read's call: the data-mcp tool and its arguments. A dataset frame's own
+    version is read by its pair (`VERSION_TYPES_TOOL`); a frame that names no version
+    is fetched again through `get_data`."""
+
+    tool: str
+    arguments: dict[str, Any]
+
+
+# A surface's call for a kinds read: given the `KindAsk`, the store pairs of the
+# frames it served, or None when the call was refused for good. It raises
 # `KindsUnread` for a refusal to repeat.
-type KindRead = Callable[[dict[str, Any]], Awaitable[Sequence[Mapping[str, Any]] | None]]
+type KindRead = Callable[[KindAsk], Awaitable[Sequence[Mapping[str, Any]] | None]]
 
 
 def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
@@ -902,22 +917,19 @@ def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
     return {role: cells for role, cells in by_role.items() if cells}
 
 
-def kind_read_arguments(ref: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The `get_data` arguments of the kinds read of the frame stored under the pair
-    `ref`: its dataset's id and `place_types`, None for a derived (`ops_`) frame,
-    which dfo-apis' analysis runner computed from roots it read itself.
+def kind_read_arguments(ref: Mapping[str, Any]) -> KindAsk | None:
+    """The kinds read of the frame stored under the pair `ref`: its own stored
+    version, read by the pair with the places' types (`VERSION_TYPES_TOOL`); None for
+    a derived (`ops_`) frame, which dfo-apis' analysis runner computed from roots it
+    read itself.
 
-    `get_data` reads a dataset through dfo-apis' `/v2` version routes alone, and holds
-    the frame it reads under the dataset's id (`data_mcp.get_data.version_path`), so a
-    dataset frame's `spec_id` names the dataset its kinds read asks for again, its
-    version's CSV file giving the places' types. `get_data` takes no version, so the
-    read is served the dataset's latest one; a member the frame holds that the latest
-    version lacks then has no kind, and its cut is refused `kinds_needed`
-    (`plan_cut`)."""
+    A version is immutable, so the kinds are those of the members the frame holds,
+    whatever version of the dataset is latest when the cut is drawn."""
     spec_id = str(ref.get("spec_id", ""))
     if spec_id.startswith(OP_SPEC_HASH_PREFIX):
         return None
-    return {"spec_id": spec_id, "place_types": True}
+    pair = {"spec_id": spec_id, "content_version": str(ref.get("content_version", ""))}
+    return KindAsk(VERSION_TYPES_TOOL, {"frame_ref": pair})
 
 
 def _views_kinds(view: Mapping[str, Any]) -> bool:
@@ -954,12 +966,13 @@ async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
 
 
 async def member_kinds(
-    ref: Mapping[str, Any], read: KindRead, *, arguments: dict[str, Any] | None = None
+    ref: Mapping[str, Any], read: KindRead, *, arguments: KindAsk | None = None
 ) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells, for a cut of the dataset frame
-    stored under the pair `ref` whose rows carry none: its dataset read again with
-    `place_types` through `read` (`kind_read_arguments`), or the `arguments` a surface
-    states in place of them, and the served frame's rows read (`role_cells`). Studio and `/mcp` both read kinds through it.
+    stored under the pair `ref` whose rows carry none: its stored version read again
+    with the places' types through `read` (`kind_read_arguments`), or the call
+    `arguments` a surface states in place of it, and the served frame's rows read
+    (`role_cells`). Studio and `/mcp` both read kinds through it.
 
     None when there is no read to send, the call is refused for good, or a served
     frame cannot be read and would not be on a repeat. A member of the frame the read

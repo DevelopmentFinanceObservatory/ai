@@ -864,12 +864,14 @@ async def _read_frame(
     deadline: CallDeadline,
     place_types: bool,
     follow_job: bool = True,
+    content_version: str | None = None,
 ) -> tuple[dict[str, Any], FrameRef, tuple[str, ...], int]:
-    """The facts of the latest version of `dataset_id`, and the pair, role keys and
-    StatVar count its frame is registered under (`_register`), read with the places'
-    types when `place_types` is set. The version request and the job read wait until
-    the call's post-mint reserve (`CallBudget.post_mint_reserve_s`), which the version
-    read, the file read, the parse and the store write share.
+    """The facts of the latest version of `dataset_id`, or of its stored version
+    `content_version` (route 10, `read_version`) where given, and the pair, role keys
+    and StatVar count its frame is registered under (`_register`), read with the
+    places' types when `place_types` is set. The version request and the job read wait
+    until the call's post-mint reserve (`CallBudget.post_mint_reserve_s`), which the
+    version read, the file read, the parse and the store write share.
 
     Raises:
         Refused: The read refused.
@@ -878,7 +880,12 @@ async def _read_frame(
         UpstreamError: A dfo-apis call failed.
     """
     waits_until = deadline.reserving(current_call_budget().post_mint_reserve_s)
-    facts = await request_version(client, dataset_id, deadline=waits_until, follow_job=follow_job)
+    if content_version is not None:
+        facts = await read_version(client, dataset_id, content_version, deadline=waits_until)
+    else:
+        facts = await request_version(
+            client, dataset_id, deadline=waits_until, follow_job=follow_job
+        )
     try:
         ref = FrameRef.model_validate(
             {"spec_id": facts.get("dataset"), "content_version": facts.get("id")}
@@ -972,6 +979,36 @@ async def read_stored_version(
             FRAME_REF_META_KEY: pair,
             DIGEST_LIST_LINES_META_KEY: [list(span) for span in digest.list_lines],
         },
+    )
+
+
+async def read_typed_version(
+    *, dataset_id: str, content_version: str, deadline: CallDeadline
+) -> ToolResult:
+    """The stored version `content_version` of `dataset_id`, read through route 10 with
+    the places' types (`with_place_types`) and registered, as the result
+    `read_version_types` returns: structured content holding the registered frame's
+    pair as `frame_ref`; or its refusal."""
+    try:
+        _, ref, _, _ = await _read_frame(
+            get_client(),
+            dataset_id,
+            settings=current_settings(),
+            writer=current_writer(),
+            deadline=deadline,
+            place_types=True,
+            content_version=content_version,
+        )
+    except Refused as refused:
+        return to_tool_result(refused.refusal)
+    except UpstreamError as exc:
+        return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
+    pair = ref.model_dump(mode="json")
+    return ToolResult(
+        content=[TextContent(type="text", text=f"Read {dataset_id} {content_version} with types.")],
+        structured_content={"frame_ref": pair},
+        is_error=False,
+        meta={FRAME_REF_META_KEY: pair},
     )
 
 

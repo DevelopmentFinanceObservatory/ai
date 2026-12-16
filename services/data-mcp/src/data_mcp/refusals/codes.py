@@ -96,6 +96,7 @@ TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "sources": ("ref",),
     "export_data": ("frame_ref", "format", "bundle"),
     "resolve_definition": ("spec_id", "scope_options", "set", "clear"),
+    "read_version_types": ("frame_ref",),
 }
 
 # The ceilings `over_ceiling`'s `fix.ceiling_kind` can name, each by the unit

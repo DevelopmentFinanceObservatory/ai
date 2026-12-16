@@ -57,6 +57,7 @@ from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import empty_select_refusal
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.charts.reply_figures import card_result, drawn_series
+from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindAsk
 from harness.cards.frames import derived as derived_frames
 from harness.cards.frames.derived import DerivedFile
 from harness.cards.records.plan import RecordedIdentity
@@ -1506,14 +1507,14 @@ async def test_fetch_returns_a_refusal_when_get_data_does_not_complete(error: Ex
 
 
 class SurfaceExecutor(FakeExecutor):
-    """An executor whose `get_data` call goes to `surface`, as `McpExecutor`'s does."""
+    """An executor whose data-mcp calls go to `surface`, as `McpExecutor`'s do."""
 
     def __init__(self, surface: Any) -> None:
         super().__init__()
         self.surface = surface
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if tool == "get_data":
+        if tool in ("get_data", VERSION_TYPES_TOOL):
             await self.surface.call_tool(op=tool, arguments=args)
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
@@ -1549,7 +1550,11 @@ async def test_fetch_answers_a_surface_failure_by_whether_a_retry_can_help(surfa
 )
 async def test_the_kind_read_of_a_frame_names_nothing_when_the_surface_fails(surface: Any):
     served = await budgets.served_pairs(
-        SurfaceExecutor(surface), {"spec_id": SPEC_LIFE, "place_types": True}
+        SurfaceExecutor(surface),
+        KindAsk(
+            VERSION_TYPES_TOOL,
+            {"frame_ref": {"spec_id": SPEC_LIFE, "content_version": "cv_" + "1" * 32}},
+        ),
     )
 
     assert served is None
@@ -3258,6 +3263,14 @@ class WideFrameExecutor(FakeExecutor):
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool == "write_component" and (refusal := self.platform_refusal(args["intent"])):
             return self.refuse(args, refusal)
+        if tool == VERSION_TYPES_TOOL:
+            # A kinds read of the frame's own version, registered with its types.
+            self.calls.append((tool, args))
+            return {
+                "outcome": "ok",
+                "frame_refs": [KINDS_STORE_REF],
+                "store_refs": [KINDS_STORE_REF],
+            }
         if tool == "get_data":
             self.calls.append((tool, args))
             store_ref = KINDS_STORE_REF if args.get("place_types") else WIDE_STORE_REF
@@ -4561,9 +4574,7 @@ async def test_a_cut_bar_chart_draws_every_bar_at_the_period_in_its_title(
 
 
 def _kind_reads(executor: FakeExecutor) -> int:
-    return sum(
-        tool == "get_data" and bool(args.get("place_types")) for tool, args in executor.calls
-    )
+    return sum(tool == VERSION_TYPES_TOOL for tool, _ in executor.calls)
 
 
 async def test_make_charts_reads_a_frames_kinds_once_a_turn(
@@ -4584,15 +4595,15 @@ async def test_make_charts_reads_a_frames_kinds_once_a_turn(
 
 
 class KindReadFails(WideFrameExecutor):
-    """The retrieval asked again with `place_types` fails as `failure` says,
-    until `failure` is None."""
+    """The kinds read of the frame's version fails as `failure` says, until `failure`
+    is None."""
 
     def __init__(self, failure: str | None) -> None:
         super().__init__()
         self.failure = failure
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if self.failure is not None and tool == "get_data" and args.get("place_types"):
+        if self.failure is not None and tool == VERSION_TYPES_TOOL:
             self.calls.append((tool, args))
             if self.failure == "refused":
                 return {"outcome": "refusal", "refusal": {"code": "service_unavailable"}}
@@ -4919,13 +4930,13 @@ class _KindsServedAs(HeldFrames):
 
 
 class _KindsRefusedForNow(WideFrameExecutor):
-    """`WideFrameExecutor`, which with `refuse_kinds` refuses a kinds read's `get_data`
-    for now, as a mint still running is."""
+    """`WideFrameExecutor`, which with `refuse_kinds` refuses a kinds read for now, as a
+    build still running is."""
 
     refuse_kinds = False
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if self.refuse_kinds and tool == "get_data" and args.get("place_types"):
+        if self.refuse_kinds and tool == VERSION_TYPES_TOOL:
             self.calls.append((tool, args))
             refusal = {"code": "mint_busy", "retry_mode": RetryMode.RETRY_AFTER_DELAY.value}
             return {"outcome": "refused", "refusal": refusal}
@@ -5936,16 +5947,16 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
 ) -> None:
     """Through Studio's own executor, `McpExecutor` behind the recording wrapper, a
     table of thirty providers on a dataset frame whose rows carry no kinds reads them
-    by reading its dataset again with `place_types`, and is cut to the largest 24."""
+    from the frame's own version with its types, and is cut to the largest 24."""
     monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     studio = McpExecutor(settings=Settings())
     sent: list[dict[str, Any]] = []
 
-    async def get_data(args: dict[str, Any], **_: Any) -> dict[str, Any]:
+    async def version_types(args: dict[str, Any], **_: Any) -> dict[str, Any]:
         sent.append(args)
-        return {"outcome": "ok", "frame_refs": [WIDE_REF], "store_refs": [KINDS_STORE_REF]}
+        return {"outcome": "ok", "frame_refs": [KINDS_STORE_REF], "store_refs": [KINDS_STORE_REF]}
 
-    monkeypatch.setattr(studio, "_get_data", get_data)
+    monkeypatch.setattr(studio, "_version_types", version_types)
     executor = RecordingExecutor(studio, store=unconnected_store())
     frame_id = frame_id_for(WIDE_REF)
     view = copy.deepcopy(WIDE_VIEW)
@@ -5958,7 +5969,7 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
     with frame_rows.frame_reads_once():
         plan = await charts_._decided(chart, request, frame, state, executor)
 
-    assert sent == [{"spec_id": WIDE_STORE_REF["spec_id"], "place_types": True}]
+    assert sent == [{"frame_ref": dict(WIDE_STORE_REF)}]
     assert isinstance(plan, ChartIntent), plan
     assert plan.select["financingProvider"] == [
         f"donor/{number:02d}" for number in range(29, 5, -1)
@@ -8380,7 +8391,7 @@ class ClaimingExecutor(CapExecutor):
         self.rows = rows
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if tool == "write_component" or (tool == "get_data" and args.get("place_types")):
+        if tool in ("write_component", VERSION_TYPES_TOOL):
             with self.budget.claim(self.rows):
                 return await super().__call__(tool=tool, args=args, on_progress=on_progress)
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
@@ -8412,9 +8423,9 @@ async def test_a_call_holds_no_frame_while_a_kind_read_or_a_write_claims_rows(
 
     assert "error" not in entry, entry
     assert _intents(executor)[-1]["select"] == _TOP_EIGHT
-    assert [args.get("place_types") for tool, args in executor.calls if tool == "get_data"] == [
-        None,
-        True,
+    assert [tool for tool, _ in executor.calls if tool in ("get_data", VERSION_TYPES_TOOL)] == [
+        "get_data",
+        VERSION_TYPES_TOOL,
     ]
     assert budget.in_flight == 0
 

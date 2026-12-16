@@ -33,7 +33,7 @@ from pydantic import ValidationError
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 
-async def test_server_exposes_its_seven_tools() -> None:
+async def test_server_exposes_its_eight_tools() -> None:
     async with Client(mcp) as client:
         tools = await client.list_tools()
 
@@ -45,6 +45,7 @@ async def test_server_exposes_its_seven_tools() -> None:
         "sources",
         "export_data",
         "resolve_definition",
+        "read_version_types",
     ]
 
 
@@ -65,6 +66,7 @@ async def test_every_tool_declares_a_version() -> None:
         "sources": "1",
         "export_data": "1",
         "resolve_definition": "1",
+        "read_version_types": "1",
     }
     assert all(tool.output_schema is None for tool in tools)
 

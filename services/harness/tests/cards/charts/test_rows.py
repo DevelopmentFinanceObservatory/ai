@@ -638,7 +638,6 @@ class _PairStore:
         return SimpleNamespace(num_rows=frame.num_rows, read=read)
 
 
-_READ = {"spec_id": _REF["spec_id"], "place_types": True}
 _SERVED = {"spec_id": _REF["spec_id"], "content_version": "cv_" + "c" * 32}
 _KINDS = {_PROVIDER: {"donor/00": "party", "donor/01": "total"}}
 
@@ -646,9 +645,9 @@ _KINDS = {_PROVIDER: {"donor/00": "party", "donor/01": "total"}}
 @pytest.mark.parametrize(
     ("spec_id", "served", "sent", "kinds"),
     [
-        (_REF["spec_id"], [_SERVED], [_READ], _KINDS),
+        (_REF["spec_id"], [_SERVED], [_REF["spec_id"]], _KINDS),
         ("ops_" + "a" * 32, [_SERVED], [], None),
-        (_REF["spec_id"], None, [_READ], None),
+        (_REF["spec_id"], None, [_REF["spec_id"]], None),
     ],
     ids=["dataset", "derived", "refused"],
 )
@@ -656,22 +655,24 @@ async def test_a_dataset_frames_kinds_are_read_from_its_dataset(
     monkeypatch: pytest.MonkeyPatch,
     spec_id: str,
     served: list[dict[str, Any]] | None,
-    sent: list[dict[str, Any]],
+    sent: list[str],
     kinds: dict[str, dict[str, str]] | None,
 ) -> None:
-    """A dataset frame's kinds are read by reading its dataset again with
-    `place_types`, and reading the served frame's cells. A derived frame sends
+    """A dataset frame's kinds are read from the version it holds, by the frame's own
+    pair with the places' types, and the served frame's cells. A derived frame sends
     nothing; a refused read gives no kinds."""
     frames = {_SERVED["content_version"]: _kinds_frame(_KINDS[_PROVIDER])}
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _PairStore(frames))
     asked: list[dict[str, Any]] = []
 
-    async def read(arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
-        asked.append(arguments)
+    async def read(ask: frame_rows.KindAsk) -> list[dict[str, Any]] | None:
+        asked.append(ask)
         return served
 
     ref = {"spec_id": spec_id, "content_version": "cv_" + "b" * 32}
     got = await frame_rows.member_kinds(ref, read)
 
     assert got == kinds
-    assert asked == sent
+    assert asked == [
+        frame_rows.KindAsk(frame_rows.VERSION_TYPES_TOOL, {"frame_ref": ref}) for _ in sent
+    ]
