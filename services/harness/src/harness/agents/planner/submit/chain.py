@@ -54,10 +54,8 @@ from typing import Annotated, Any, NamedTuple, cast
 from common.reading.lists import joined
 from data_mcp.definitions.writes import (
     Copy,
-    NeedsServer,
     Same,
     WindowEditNeedsServer,
-    unapplied_window,
     window_edit,
 )
 from data_mcp.settings import settings as data_mcp_settings
@@ -826,6 +824,9 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             narrowed={verdict.requirement_id for verdict in verdicts if verdict.narrowed},
         )
         verdicts = _verdicts_on_final_pins(verdicts, plan)
+    except WindowEditNeedsServer as exc:
+        # A version 2 pin over a window it does not already ask for (`_window_pins`).
+        return _invalid_data(exc, proposer)
     except (ValidationError, ValueError) as exc:
         # The plan-level rules: unique slots and ids, every citation naming
         # a decision, every decision cited, the length and count limits on
@@ -2051,8 +2052,6 @@ def _window_pins(
                 continue
             case Copy() as edit:
                 copy = pinned_copy(pin, recorded, edit)
-            case NeedsServer() as edit:
-                copy = pinned_copy(pin, recorded, unapplied_window(edit))
         pinning[requirement.id] = pin
         retrieved[requirement.id] = copy.spec_id
         # A copy that is a dataset on record is that dataset, not a copy.

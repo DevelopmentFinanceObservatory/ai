@@ -1,0 +1,179 @@
+[
+  {
+    "name": "no-family",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue"
+      },
+      "window": {
+        "kind": "all"
+      }
+    },
+    "canonical": "{\"identity_version\":2,\"shape\":{\"measure\":\"amount\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"window\":{\"kind\":\"all\"}}",
+    "id": "spec_f4373f718b995841abf8dad2fb50ce97"
+  },
+  {
+    "name": "absent",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue",
+        "slots": {
+          "sector": {
+            "absent": true
+          }
+        }
+      },
+      "family": "test-flow",
+      "window": {
+        "kind": "all"
+      }
+    },
+    "canonical": "{\"family\":\"test-flow\",\"identity_version\":2,\"shape\":{\"measure\":\"amount\",\"population_type\":\"FinancialFlow\",\"slots\":{\"sector\":{\"absent\":true}},\"stat_type\":\"measuredValue\"},\"window\":{\"kind\":\"all\"}}",
+    "id": "spec_b409e38adc3f3a597855171c90458a97"
+  },
+  {
+    "name": "unbound",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue",
+        "slots": {
+          "sector": null
+        }
+      },
+      "family": "test-flow",
+      "window": {
+        "kind": "all"
+      }
+    },
+    "canonical": "{\"family\":\"test-flow\",\"identity_version\":2,\"shape\":{\"measure\":\"amount\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"window\":{\"kind\":\"all\"}}",
+    "id": "spec_07e139aef8531190261f70b3aa652f73"
+  },
+  {
+    "name": "open-party-default",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue"
+      },
+      "family": "test-flow",
+      "open_roles": [
+        "recipient"
+      ],
+      "window": {
+        "kind": "all"
+      }
+    },
+    "canonical": "{\"family\":\"test-flow\",\"identity_version\":2,\"open_roles\":[\"recipient\"],\"party_totals\":\"left_out\",\"shape\":{\"measure\":\"amount\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"window\":{\"kind\":\"all\"}}",
+    "id": "spec_5382106b93b7cbbc462dfb1d9ca5b225"
+  },
+  {
+    "name": "open-party-kept",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue"
+      },
+      "family": "test-flow",
+      "party_totals": "kept",
+      "open_roles": [
+        "recipient"
+      ],
+      "window": {
+        "kind": "all"
+      }
+    },
+    "canonical": "{\"family\":\"test-flow\",\"identity_version\":2,\"open_roles\":[\"recipient\"],\"party_totals\":\"kept\",\"shape\":{\"measure\":\"amount\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"window\":{\"kind\":\"all\"}}",
+    "id": "spec_eb210c84fb789327d22f40728749d62e"
+  },
+  {
+    "name": "conversion-and-window",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue"
+      },
+      "window": {
+        "kind": "range",
+        "from": 2020,
+        "include": [
+          "projected",
+          "partial"
+        ]
+      },
+      "unit": {
+        "currency": {
+          "role": "recipient"
+        },
+        "prices": "constant",
+        "base_year": 2015
+      }
+    },
+    "canonical": "{\"identity_version\":2,\"shape\":{\"measure\":\"amount\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"unit\":{\"base_year\":2015,\"currency\":{\"role\":\"recipient\"},\"prices\":\"constant\"},\"window\":{\"from\":2020,\"include\":[\"partial\",\"projected\"],\"kind\":\"range\"}}",
+    "id": "spec_213be6f13a96c9e499306244230e0c61"
+  },
+  {
+    "name": "nullable-facet-and-entity-order",
+    "definition": {
+      "identity_version": 2,
+      "shape": {
+        "measure": "amount",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue"
+      },
+      "roles": {
+        "recipient": [
+          "country/SEN",
+          "country/BEN"
+        ]
+      },
+      "window": {
+        "kind": "all"
+      },
+      "facets": {
+        "measurement_method": null
+      }
+    },
+    "canonical": "{\"facets\":{\"measurement_method\":null},\"identity_version\":2,\"roles\":{\"recipient\":[\"country/BEN\",\"country/SEN\"]},\"shape\":{\"measure\":\"amount\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"window\":{\"kind\":\"all\"}}",
+    "id": "spec_869d58d6617a5c3dcd9706609db74255"
+  },
+  {
+    "name": "groupby-level",
+    "definition": {
+      "identity_version": 2,
+      "inputs": {
+        "base": "spec_f4373f718b995841abf8dad2fb50ce97"
+      },
+      "steps": [
+        {
+          "as": "total",
+          "input": "base",
+          "op": "aggregate",
+          "by": [
+            {
+              "role": "sector",
+              "level": 1
+            }
+          ],
+          "operation": "sum"
+        }
+      ]
+    },
+    "canonical": "{\"identity_version\":2,\"inputs\":{\"base\":\"spec_f4373f718b995841abf8dad2fb50ce97\"},\"steps\":[{\"as\":\"total\",\"by\":[{\"level\":1,\"role\":\"sector\"}],\"input\":\"base\",\"op\":\"aggregate\",\"operation\":\"sum\"}]}",
+    "id": "spec_eb128979dbdaaf502b97e98dc98d76b5"
+  }
+]

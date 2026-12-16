@@ -10,8 +10,9 @@ computes an identity over other years and `unit_identity` one in another unit, e
 the spec_id it hashes to (`edited_spec_id`). An edit of a version 2 identity raises
 `EditNeedsServer`: apis hashes those under rules this service does not hold.
 
-`window_edit` is the window edit a caller acts on, as a closed result: `Same`, `Copy`, or
-`NeedsServer` for a version 2 identity, whose one handler is `unapplied_window`.
+`window_edit` is the window edit a caller acts on, as a closed result: `Same` or `Copy`.
+The edit of a version 2 identity is a `NeedsServer`, which only this module builds and
+whose one handler is `unapplied_window`.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import rfc8785
+from common.apis.identity_window import identity_window, with_window
 from fastmcp.tools import ToolResult
 
 from data_mcp.definitions.holder import get_store
@@ -169,8 +171,7 @@ def windowed_identity(
     Raises:
         WindowEditNeedsServer: If `identity` is a version 2 identity.
     """
-    edit = edit_of({**identity, "requested_window": dict(window)})
-    copy = edit if isinstance(edit, Copy) else unapplied_window(edit)
+    copy = edit_of(with_window(identity, window))
     return copy.spec_id, copy.identity
 
 
@@ -235,7 +236,7 @@ class NeedsServer:
     identity: dict[str, Any]
 
 
-type WindowEdit = Same | Copy | NeedsServer
+type WindowEdit = Same | Copy
 
 # The code a window edit `unapplied_window` cannot make refuses with.
 WINDOW_EDIT_NEEDS_SERVER = "window_edit_needs_server"
@@ -255,20 +256,30 @@ class WindowEditNeedsServer(ValueError):  # noqa: N818 -- named for its code, `w
         self.edit = edit
 
 
-def edit_of(edited: Mapping[str, Any]) -> Copy | NeedsServer:
+def edit_of(edited: Mapping[str, Any]) -> Copy:
     """The edit that ends in `edited`, an identity whose window a caller changed: a `Copy`
-    under the spec_id it hashes to, or `NeedsServer` for a version 2 identity."""
+    under the spec_id it hashes to. The edit of a version 2 identity goes to its one
+    handler, `unapplied_window`.
+
+    Raises:
+        WindowEditNeedsServer: If `edited` is a version 2 identity.
+    """
     if identity_version(edited) == 2:
-        return NeedsServer(identity=dict(edited))
+        return unapplied_window(NeedsServer(identity=dict(edited)))
     return Copy(spec_id=edited_spec_id(edited), identity=dict(edited))
 
 
-def window_edit(identity: Mapping[str, Any], window: Mapping[str, Any]) -> WindowEdit:
-    """`identity` over `window` in place of its own years, as `windowed_identity` edits it:
-    `Same` when it already states `window`, else `edit_of` the edited identity."""
-    if identity.get("requested_window") == window:
+def window_edit(identity: Mapping[str, Any], window: Mapping[str, Any]) -> Same | Copy:
+    """`identity` over `window`, a window of the version 1 form, in place of its own years
+    (`common.apis.identity_window`): `Same` when it already asks for `window`, else
+    `edit_of` the edited identity.
+
+    Raises:
+        WindowEditNeedsServer: If `identity` is a version 2 identity not over `window`.
+    """
+    if identity_window(identity) == dict(window):
         return Same()
-    return edit_of({**identity, "requested_window": dict(window)})
+    return edit_of(with_window(identity, window))
 
 
 def unapplied_window(edit: NeedsServer) -> Copy:

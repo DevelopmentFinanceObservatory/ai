@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from common.apis.identity_window import identity_window, with_window
+
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
     SummedFrame,
@@ -188,7 +190,7 @@ def window_include(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     whole, else the one its block's identity requests."""
     window = (card.scope or {}).get("window")
     if not isinstance(window, Mapping):
-        window = ((block.get("definition") or {}).get("identity") or {}).get("requested_window")
+        window = identity_window((block.get("definition") or {}).get("identity") or {})
     include = window.get("include") if isinstance(window, Mapping) else None
     return {"include": list(include)} if isinstance(include, list) and include else {}
 
@@ -336,7 +338,7 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
             identity["open_roles"] = left
     window = drawn_window(card, block)
     if window is not None:
-        identity["requested_window"] = window
+        identity = with_window(identity, window)
     facets = bound_facets(card, block)
     if facets is not None:
         identity["facets"] = {
@@ -352,13 +354,11 @@ def years_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     card offers every year its spec holds over those places, and not only
     the ones it draws."""
     identity = effective_identity(card, block)
-    own = ((block.get("definition") or {}).get("identity") or {}).get("requested_window")
-    if isinstance(own, Mapping):
-        window = {k: v for k, v in own.items() if k != "include"}
-        identity["requested_window"] = {**window, **window_include(card, block)}
-    else:
-        identity.pop("requested_window", None)
-    return identity
+    own = identity_window((block.get("definition") or {}).get("identity") or {})
+    if own is None:
+        return with_window(identity, None)
+    window = {k: v for k, v in own.items() if k != "include"}
+    return with_window(identity, {**window, **window_include(card, block)})
 
 
 def _window_offer(

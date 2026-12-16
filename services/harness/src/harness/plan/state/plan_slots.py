@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
+from common.apis.identity_window import identity_window
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import (
     Copy,
@@ -434,7 +435,7 @@ def full_history(block: Mapping[str, Any]) -> FullHistory | None:
     first year.
     """
     identity = block_identity(block)
-    requested = identity.get("requested_window") if identity is not None else None
+    requested = identity_window(identity) if identity is not None else None
     if not isinstance(requested, Mapping) or requested.get("kind") != "all":
         return None
     resolved = block.get("resolved")

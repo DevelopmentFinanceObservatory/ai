@@ -19,6 +19,7 @@ from harness.plan.search.scope_choices import PartScope, ScopeDefinition
 from harness.studio.edit import reads
 from harness.studio.edit.reads import Read
 from harness.wire.units import UnitChoice
+from testkit import identity_v2
 
 _RECORDED = json.loads(
     (
@@ -165,17 +166,9 @@ async def test_a_unit_outside_the_normal_form_is_refused_before_search_is_asked(
 
 # A version 2 identity (dfo-apis `contract/identity-v2/vectors.json`, "no-family"),
 # whose edits only Search can hash.
-_V2_IDENTITY: dict[str, Any] = {
-    "identity_version": 2,
-    "shape": {
-        "measure": "amount",
-        "population_type": "FinancialFlow",
-        "stat_type": "measuredValue",
-    },
-    "window": {"kind": "all"},
-}
+_V2_IDENTITY: dict[str, Any] = identity_v2.vector("no-family")
 _V2_BLOCK: dict[str, Any] = {
-    "spec_id": "spec_f4373f718b995841abf8dad2fb50ce97",
+    "spec_id": identity_v2.vector_spec_id("no-family"),
     "definition": {"identity": _V2_IDENTITY},
 }
 

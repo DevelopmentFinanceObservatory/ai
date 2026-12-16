@@ -295,6 +295,7 @@ from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import DataMcpDefinitions
 from testkit.harness.turn_driver import unconnected_store
 
@@ -3263,7 +3264,7 @@ def _propose_pinned(
     )
 
 
-_AID_V2_IDENTITY: dict[str, Any] = {"identity_version": 2, "window": {"kind": "all"}}
+_AID_V2_IDENTITY: dict[str, Any] = identity_v2.vector("no-family")
 _AID_V2_SPEC = "spec_" + "ab" * 16
 
 

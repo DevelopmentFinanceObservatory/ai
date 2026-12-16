@@ -55,6 +55,7 @@ from harness.studio.answers import turn_opening
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.wire.requests import TurnRequest
+from testkit import identity_v2
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
@@ -96,13 +97,20 @@ _SEARCHED = {
 }
 _SEARCHED_SPEC = spec_id_for(canonicalize(_SEARCHED))
 # The same search answered with a version 2 identity, whose window only Search edits.
-_SEARCHED_V2 = {**_SEARCHED, "identity_version": 2}
+# Its spec_id is apis's to issue, so the test names one.
+_SEARCHED_V2 = identity_v2.edited(
+    "no-family", window={"kind": "range", "from": 2023, "to": 2025, "include": ["partial"]}
+)
 _SEARCHED_V2_SPEC = "spec_" + "cd" * 16
+# A version 2 dataset over 2023 to 2024 as Search answered it.
+_FIXED_V2 = identity_v2.edited("no-family", window={"kind": "range", "from": 2023, "to": 2024})
+_FIXED_V2_SPEC = "spec_" + "ef" * 16
 _IDENTITIES = (
     (_FIXED_SPEC, _FIXED),
     (_OPEN_SPEC, _OPEN),
     (_SEARCHED_SPEC, _SEARCHED),
     (_SEARCHED_V2_SPEC, _SEARCHED_V2),
+    (_FIXED_V2_SPEC, _FIXED_V2),
 )
 
 
@@ -295,6 +303,24 @@ def test_a_partial_year_a_model_written_search_served_is_refused_and_re_pinned_w
     assert changed["outcome"] == Outcome.OK.value, changed
     copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
     assert copy.identity["requested_window"] == _range(2023, 2024)
+
+
+def test_a_version_2_pin_already_over_the_period_is_read_as_it_stands(
+    decision: Callable[..., Decision],
+) -> None:
+    """A version 2 pin whose window is the requirement's period needs no copy, so
+    the plan reads the pin itself and nothing is refused."""
+    state: dict[str, Any] = {}
+
+    result = _propose(
+        [_aid(Period(start=2023, end=2024), spec=_FIXED_V2_SPEC)],
+        [decision()],
+        held_back=[],
+        state=state,
+    )
+
+    assert result["outcome"] == Outcome.OK.value, result
+    assert WINDOWED_PINS_SLOT.read(state) == {}
 
 
 @pytest.mark.parametrize(

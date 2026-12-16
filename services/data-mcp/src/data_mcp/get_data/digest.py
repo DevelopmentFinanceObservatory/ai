@@ -42,6 +42,7 @@ from typing import Any, NamedTuple, cast
 from common.apis.composite import ManifestComponent, manifest_components, year_spans, years_of
 from common.apis.dcid import ENTITY_DCID_MARKER
 from common.apis.held_back import served_window
+from common.apis.identity_window import identity_window
 from common.reading.breakdown_labels import BREAKDOWN_COLUMN_PREFIX
 from common.reading.figures import SERIES_LINE_CAP
 from common.reading.held_note import held_sentence, pertinent, reached_runs
@@ -279,7 +280,7 @@ def lead_line(
         flow = named.startswith(("from ", "to "))
         bare = (family is not None and not family_titled) or pieces[0] == _NO_SUBJECT
         pieces[0] += f" on flows {named}" if flow and bare else f" {named}"
-    span = _span_text(manifest.coverage, identity.get("requested_window"))
+    span = _span_text(manifest.coverage, identity_window(identity))
     if span and not states_span(pieces[0], span):
         pieces.append(span)
     if unit:
@@ -613,7 +614,7 @@ def held_line(manifest: Manifest) -> str | None:
     """One sentence per partial or projected run worth stating (`held_note.held_sentence`):
     each run the read's window reaches that the request's own window overlaps
     (`held_note.pertinent`). A range ending before a left-out year says nothing of it."""
-    requested = manifest.definition.identity.get("requested_window")
+    requested = identity_window(manifest.definition.identity)
     runs = reached_runs(manifest.coverage.model_dump(mode="json"))
     sentences = [held_sentence(run) for run in runs if pertinent(run, requested)]
     return " ".join(dict.fromkeys(sentences)) or None

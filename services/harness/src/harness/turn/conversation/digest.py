@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from common.apis.identity_window import identity_window, is_version_2
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -20,7 +21,6 @@ from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import (
     Copy,
     IdentityUnusable,
-    NeedsServer,
     Same,
     caller_definition,
     window_edit,
@@ -351,28 +351,26 @@ def copied_sources(
 ) -> set[str]:
     """The spec_ids of `candidates` that one of `sources` copies over another window.
 
-    A copy's identity is its source's with `requested_window` replaced
+    A copy's identity is its source's with its window replaced
     (`data_mcp.definitions.writes.window_edit`), so a candidate whose
     identity over the copy's window hashes to the copy's spec_id is the one
     it copies.
     """
     copied: set[str] = set()
     for source in sources:
-        window = (source.identity or {}).get("requested_window")
-        if not isinstance(window, dict):
+        window = identity_window(source.identity or {})
+        if window is None:
             continue
         for spec_id, recorded in candidates.items():
-            if spec_id == source.spec_id:
+            # No copy of a version 2 identity is made in this repository
+            # (`data_mcp.definitions.writes.unapplied_window` refuses each).
+            if spec_id == source.spec_id or is_version_2(recorded.identity):
                 continue
             match window_edit(recorded.identity, window):
                 case Copy(spec_id=windowed_id) if windowed_id == source.spec_id:
                     copied.add(spec_id)
                     break
                 case Same() | Copy():
-                    continue
-                case NeedsServer():
-                    # No copy of a version 2 identity is made in this repository
-                    # (`unapplied_window` refuses each), so none is the source.
                     continue
     return copied
 

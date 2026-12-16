@@ -101,13 +101,12 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
+from common.apis.identity_window import identity_window
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import (
     Copy,
-    NeedsServer,
     Same,
     WindowEditNeedsServer,
-    unapplied_window,
     window_edit,
 )
 from pydantic import JsonValue
@@ -505,7 +504,7 @@ async def _recorded_source(
         recorded is None
         or identity is None
         or not retrieves_period(
-            identity.get("requested_window"),
+            identity_window(identity),
             requirement,
             first_year=first_year,
             include=licensed_include(requirement, plan, block),
@@ -652,12 +651,11 @@ async def _licensed_outcome(
     and the source mentions it confirmed (`resolved_sources`,
     `_resolved_sources`), since an identity has no words. Any other answer is
     returned as it is. The licensed window is the window edit
-    `data_mcp.definitions.writes.window_edit` gives, and the edit of a version 2
-    identity goes to its one handler, `unapplied_window`.
+    `data_mcp.definitions.writes.window_edit` gives.
 
     Raises:
-        WindowEditNeedsServer: If the source's identity is version 2, from
-            `unapplied_window`.
+        WindowEditNeedsServer: If the source's identity is version 2 and not over
+            the licensed window.
         DefinitionNotResolvedError: If data-mcp's `resolve_definition` call did
             not complete.
         PartNotResolvedError: If Search did not answer the licensed window with
@@ -670,12 +668,11 @@ async def _licensed_outcome(
     blocks: list[dict[str, Any]] = []
     for source, block in zip(outcome.sources, outcome.blocks, strict=True):
         identity = source.identity
-        window = identity.get("requested_window") if identity is not None else None
-        if identity is None or not isinstance(window, Mapping):
+        window = identity_window(identity) if identity is not None else None
+        if identity is None or window is None:
             sources.append(source)
             blocks.append(block)
             continue
-        window = cast("Mapping[str, Any]", window)
         licensed = {key: value for key, value in window.items() if key != "include"}
         years = closed_range(window)
         if years is not None and (
@@ -689,9 +686,6 @@ async def _licensed_outcome(
                 continue
             case Copy() as edit:
                 spec_id, windowed = edit.spec_id, edit.identity
-            case NeedsServer() as edit:
-                copy = unapplied_window(edit)
-                spec_id, windowed = copy.spec_id, copy.identity
         # The source's rows and entity refs are carried after the resolve
         # (`named_by_part`), which `with_origin_showing_keys` does not carry.
         part = await resolve_definition(

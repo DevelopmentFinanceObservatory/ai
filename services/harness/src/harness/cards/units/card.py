@@ -62,6 +62,7 @@ from typing import Any
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
+from common.apis.identity_window import identity_window, with_window
 from common.materialisation.frame_ref import FrameRef
 from common.reading.periods import period_year
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -1075,10 +1076,10 @@ def _scope_over(base: Any, served: Any, *, bound: Mapping[str, str]) -> dict[str
         expected.pop("open_roles", None)
         if left := open_roles_left_open(base, entities):
             expected["open_roles"] = left
-    window = served.get("requested_window")
-    if window != base.get("requested_window") and isinstance(window, Mapping):
-        scope["window"] = dict(window)
-        expected["requested_window"] = window
+    window = identity_window(served)
+    if window is not None and window != identity_window(base):
+        scope["window"] = window
+        expected = with_window(expected, window)
     facets = served.get("facets")
     if facets != base.get("facets"):
         refs, own = _ref_facets(facets), _ref_facets(base.get("facets"))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from common.apis.identity_window import identity_window
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_severity, named_members
@@ -75,7 +76,7 @@ def asked_for(period: Period, evidence: RetrievalEvidence) -> str:
     is judged against `period`.
     """
     asked = f"the requirement asks for {period.start}-{period.end}"
-    requested = (evidence.identity or {}).get("requested_window")
+    requested = identity_window(evidence.identity or {})
     if not isinstance(requested, dict) or requested.get("kind") != "range":
         return asked
     start, end = requested.get("start_year"), requested.get("end_year")
@@ -118,7 +119,7 @@ def scope_issues(
         unnamed = sorted(bound.keys() - named.keys())
         if named and unnamed:
             issues.append(_unnamed_axes_issue(requirement, {axis: bound[axis] for axis in unnamed}))
-    requested = evidence.identity.get("requested_window")
+    requested = identity_window(evidence.identity)
     if isinstance(requested, dict):
         issues.extend(_scope_window_issues(requirement, requested))
     return issues

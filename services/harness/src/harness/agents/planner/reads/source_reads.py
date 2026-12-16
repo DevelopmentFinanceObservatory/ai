@@ -20,13 +20,11 @@ from collections.abc import (
 from datetime import datetime
 from typing import Any, NamedTuple, cast
 
+from common.apis.identity_window import with_window
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import (
-    Copy,
-    NeedsServer,
     WindowEditNeedsServer,
     edit_of,
-    unapplied_window,
 )
 from pydantic import JsonValue
 
@@ -157,20 +155,15 @@ async def read_full_history(
     does not answer with that one dataset, or its answer states no first year
     (`harness.plan.state.plan_slots.full_history`). The window is read for its first
     year only and is never retrieved. The window is the edit
-    `data_mcp.definitions.writes.edit_of` gives, and the edit of a version 2
-    identity goes to its one handler, `unapplied_window`.
+    `data_mcp.definitions.writes.edit_of` gives.
 
     Raises:
-        WindowEditNeedsServer: If `identity` is version 2, from `unapplied_window`.
+        WindowEditNeedsServer: If `identity` is version 2.
         DefinitionNotResolvedError: If the call did not complete, or did not
             answer within `deadline_s`, and can succeed later (`retryable`).
     """
-    match edit_of({**identity, "requested_window": {"kind": "all"}}):
-        case Copy() as edit:
-            spec_id, unwindowed = edit.spec_id, edit.identity
-        case NeedsServer() as edit:
-            copy = unapplied_window(edit)
-            spec_id, unwindowed = copy.spec_id, copy.identity
+    edit = edit_of(with_window(identity, {"kind": "all"}))
+    spec_id, unwindowed = edit.spec_id, edit.identity
     try:
         async with asyncio.timeout(deadline_s):
             # Read for its first year alone; its block is never held.

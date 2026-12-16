@@ -11,6 +11,7 @@ from itertools import chain
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
 import rfc8785
+from common.apis.identity_window import identity_window
 from data_mcp.search.scope import ChoiceOrigin
 from pydantic import JsonValue
 
@@ -411,7 +412,7 @@ class _Flows:
             and isinstance(slot["key"].get("property"), Mapping)
         }
         codes = slot_codes(resolved) or {}
-        window = scope.base.identity.get("requested_window") or {}
+        window = identity_window(scope.base.identity) or {}
         start, end = window.get("start_year"), window.get("end_year")
         return cls(
             donors=frozenset(bound_parties(scope, "origin")),

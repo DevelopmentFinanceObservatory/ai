@@ -142,6 +142,7 @@ from harness.plan.terms.workflow import (
     ResolvedEntity,
     SelectedSource,
 )
+from testkit import identity_v2
 from testkit.harness.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub
 
 from ...support.pipeline.unreachable_surface import unreachable_surface
@@ -1607,6 +1608,15 @@ def _over(window: dict[str, Any], *held_back: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
+def _over_v2(window: dict[str, Any], *held_back: dict[str, Any]) -> dict[str, Any]:
+    """`_over` with a version 2 identity from the dfo-apis contract over `window`, in
+    the version 2 form, under a spec_id the test names, as only apis issues one."""
+    block = _over({"kind": "all"}, *held_back)
+    block["spec_id"] = block["definition"]["spec_id"] = "spec_" + "cd" * 16
+    block["definition"]["identity"] = identity_v2.edited("no-family", window=window)
+    return block
+
+
 async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cut(
     draft: DraftFactory,
     requirement: RequirementFactory,
@@ -1661,9 +1671,10 @@ async def test_a_version_2_search_opting_into_an_unnamed_year_refuses_window_edi
     over the licensed years: discovery refuses `window_edit_needs_server`, resolves
     nothing again, and keeps no source over the window holding 2025."""
     crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
-    years = {"kind": "range", "start_year": 2015, "end_year": 2025}
-    searched = _over({**years, "include": ["partial"]}, {**crs, "served": True})
-    searched["definition"]["identity"]["identity_version"] = 2
+    searched = _over_v2(
+        {"kind": "range", "from": 2015, "to": 2025, "include": ["partial"]},
+        {**crs, "served": True},
+    )
     context = context_holding(
         draft(
             evidence_requirements=[
@@ -1753,20 +1764,14 @@ async def test_a_version_2_source_over_unlicensed_years_refuses_window_edit_need
     years = {"kind": "range", "start_year": 2015, "end_year": 2025}
     part = {
         "status": "definite",
-        "spec": _over({**years, "include": ["partial"]}, {**crs, "served": True}),
+        "spec": _over_v2(
+            {"kind": "range", "from": 2015, "to": 2025, "include": ["partial"]},
+            {**crs, "served": True},
+        ),
         "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
         "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
     }
     searched = outcome_from_envelope({"parts": [part]})
-    (source,) = searched.sources
-    assert source.identity is not None
-    searched = searched.model_copy(
-        update={
-            "sources": (
-                source.model_copy(update={"identity": {**source.identity, "identity_version": 2}}),
-            )
-        }
-    )
     plan = draft(
         evidence_requirements=[
             requirement(period=Period(start=2015, end=2025)),
@@ -1782,6 +1787,40 @@ async def test_a_version_2_source_over_unlicensed_years_refuses_window_edit_need
         await _licensed_outcome(resolving, searched, plan=plan, requirement=pinless, entities=())
 
     assert refused.value.code == "window_edit_needs_server"
+    assert resolving.calls == []
+
+
+async def test_a_version_2_source_already_over_its_licensed_years_is_kept(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+) -> None:
+    """A version 2 source whose window is the licensed one needs no copy, so discovery
+    keeps it as Search answered and resolves nothing again."""
+    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
+    part = {
+        "status": "definite",
+        "spec": _over_v2({"kind": "range", "from": 2015, "to": 2025}, crs),
+        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
+        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
+    }
+    searched = outcome_from_envelope({"parts": [part]})
+    plan = draft(
+        evidence_requirements=[
+            requirement(period=Period(start=2015, end=2025)),
+            derived_requirement(),
+        ],
+        named_years=(2015,),
+    )
+    pinless = plan.evidence_requirements[0]
+    assert isinstance(pinless, DatasetRequirement)
+    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[])
+
+    outcome = await _licensed_outcome(
+        resolving, searched, plan=plan, requirement=pinless, entities=()
+    )
+
+    assert outcome == searched
     assert resolving.calls == []
 
 

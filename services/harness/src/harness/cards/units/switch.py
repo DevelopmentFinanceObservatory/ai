@@ -29,11 +29,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from data_mcp.definitions.writes import (
-    Copy,
     EditNeedsServer,
-    NeedsServer,
     edit_of,
-    unapplied_window,
     unit_identity,
 )
 
@@ -189,12 +186,8 @@ async def scope_years(
         WindowEditNeedsServer: If `identity` is a version 2 identity, whose edit
             only Search can make (`data_mcp.definitions.writes.unapplied_window`).
     """
-    match edit_of(identity):
-        case Copy() as edit:
-            spec_id, scoped = edit.spec_id, edit.identity
-        case NeedsServer() as edit:
-            copy = unapplied_window(edit)
-            spec_id, scoped = copy.spec_id, copy.identity
+    edit = edit_of(identity)
+    spec_id, scoped = edit.spec_id, edit.identity
     try:
         # Read for its years alone; its block is never held.
         part = await resolve_definition(surface, spec_id=spec_id, identity=scoped, named_by=None)

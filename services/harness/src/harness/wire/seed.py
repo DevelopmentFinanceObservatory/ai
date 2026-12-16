@@ -7,6 +7,7 @@ import logging
 from enum import StrEnum
 from typing import Annotated, Any, Literal, cast, get_args
 
+from common.apis.identity_window import identity_window, window_key
 from dfo_analysis_engine.vocabulary.place_type import PartyClass
 from pydantic import (
     BaseModel,
@@ -98,18 +99,20 @@ class SeedDefinition(WireModel):
     def _what_the_harness_reads_is_bounded(self) -> SeedDefinition:
         """Hold the identity members a search reading states to their bounds.
 
-        `harness.pipeline.contracts` reads `requested_window` and lists the
+        `harness.pipeline.contracts` reads the window
+        (`common.apis.identity_window`) and lists the
         `entities` roles and the `shape` kind. The identity as a whole is
         bounded where it is stored
         (`data_mcp.definitions.writes.MAX_IDENTITY_BYTES`).
         """
-        window = _seed_mapping(self.identity.get("requested_window"))
-        _seed_text("definition.identity.requested_window.kind", window.get("kind"))
+        at = f"definition.identity.{window_key(self.identity)}"
+        window = _seed_mapping(identity_window(self.identity))
+        _seed_text(f"{at}.kind", window.get("kind"))
         for key in ("start_year", "end_year"):
             year = window.get(key)
             if year is not None and (isinstance(year, bool) or not isinstance(year, int)):
-                raise ValueError(f"definition.identity.requested_window.{key} is not a year")
-            _seed_count(f"definition.identity.requested_window.{key}", year)
+                raise ValueError(f"{at}.{key} is not a year")
+            _seed_count(f"{at}.{key}", year)
         roles = _seed_mapping(self.identity.get("entities"))
         if len(roles) > MAX_SEED_ROLES:
             raise ValueError(
