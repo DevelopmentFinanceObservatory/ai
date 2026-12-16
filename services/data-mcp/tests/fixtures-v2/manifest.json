@@ -1865,7 +1865,7 @@
   "format": 3,
   "imports": {
     "counts": {
-      "imported": 676,
+      "imported": 677,
       "no_family": 4,
       "pinned_variable": 2,
       "placement_error": 2,
@@ -2134,7 +2134,8 @@
       "services/harness/tests/fixtures/turn/family_spec_blocks.json",
       "services/harness/tests/fixtures/turn/gdp_guatemala_definitions.json",
       "services/harness/tests/fixtures/turn/search_spec_region_members.json",
-      "services/harness/tests/fixtures/turn/share_wholes_through_search.json"
+      "services/harness/tests/fixtures/turn/share_wholes_through_search.json",
+      "services/harness/tests/fixtures/turn/v1_price_decisions_conversation.json"
     ]
   },
   "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
