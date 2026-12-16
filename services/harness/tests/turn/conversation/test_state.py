@@ -2684,10 +2684,6 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
         "spec_a": {"unit": None, "route": None, "source": "user", "reason": None}
     }
     state.turn.unit_defaults = {"spec_b": [{"part": "spec_a", "unit": None, "facets": None}]}
-    state.turn.imported = {
-        "spec_a": {"dataset_id": "spec_c", "definition": {"identity_version": 2}},
-        "spec_b": {"refused": "no_family"},
-    }
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
     state.plan_version_ids = {1: "plan_a", 2: "plan_b"}
     state.latest_plan_version = 2
@@ -2749,7 +2745,6 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.turn.skills == {"dac-oda": "How DAC counts ODA."}
     assert loaded.turn.price_decisions == state.turn.price_decisions
     assert loaded.turn.unit_defaults == state.turn.unit_defaults
-    assert loaded.turn.imported == state.turn.imported
     assert loaded.timed_out_calls == state.timed_out_calls
     assert loaded.plan_version_ids == {1: "plan_a", 2: "plan_b"}
     assert loaded.latest_plan_version == 2

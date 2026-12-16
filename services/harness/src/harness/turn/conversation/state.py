@@ -919,8 +919,6 @@ class ConversationState:
         record["price_decisions"] = lasting(self.turn.price_decisions)
         if self.turn.unit_defaults:
             record["unit_defaults"] = dict(self.turn.unit_defaults)
-        if self.turn.imported:
-            record["imported"] = dict(self.turn.imported)
         if self.turn.currencies:
             record["currencies"] = dict(self.turn.currencies)
         if new_question:
@@ -1227,9 +1225,11 @@ class ConversationState:
         `harness.turn.slots.units.definitions_on_record` looks one up in a turn: the
         version 2 identity a search or plan of the conversation recorded for it
         (`recorded_identity`), the definition a stored version 1 dataset was converted
-        to among them (`harness.turn.conversation.store.convert`). `None` when none
-        did."""
-        recorded = self.recorded_identity(spec_id)
+        to among them (`harness.turn.conversation.store.convert`). A version 1 id the
+        conversion moved reads the definition of the `/v2` dataset it became
+        (`aliases`), as a converted card's stored version names its dataset by its
+        version 1 id. `None` when none did."""
+        recorded = self.recorded_identity(self.aliases.get(spec_id, spec_id))
         if recorded is None or recorded.identity.get("identity_version") != 2:
             return None
         return dict(recorded.identity)

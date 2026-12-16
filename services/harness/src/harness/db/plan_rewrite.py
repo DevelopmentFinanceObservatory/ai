@@ -64,7 +64,9 @@ Modes: `--count` reads every conversation in a read-only transaction and locks
 no row; like every mode it takes this tool's session advisory lock and, per
 conversation, the migrations' advisory lock (`bound_and_lock`), so it waits out
 a migration. The default dry run does every write, checks the deferred constraints,
-and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables.
+and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables, and
+refuses while a conversation is not converted to `/v2` datasets, whose load
+records its conversion in them.
 
 The tool has no restore. The before-images are for inspection, and
 `plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply
@@ -1739,9 +1741,21 @@ async def run(
                 return 1
             try:
                 if mode is Mode.DROP_BACKUP:
-                    await conn.execute(
-                        f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, {CONVERSATIONS_TABLE}"
-                    )
+                    if unconverted := await conn.fetchval(_UNCONVERTED):
+                        # A load converting one of them records its rows in these
+                        # tables (`harness.db.price_key_rewrite.convert_conversation`).
+                        print(
+                            f"plan_rewrite: --drop-backup refused: {unconverted} conversations "
+                            "are not converted to /v2 datasets; run "
+                            "`python -m harness.db.price_key_rewrite --apply` first",
+                            file=sys.stderr,
+                        )
+                        status = 1
+                    else:
+                        await conn.execute(
+                            f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, "
+                            f"{CONVERSATIONS_TABLE}"
+                        )
                 else:
                     named = list(dict.fromkeys(conversations))
                     records = await conn.fetch(
@@ -1780,6 +1794,15 @@ async def run(
 
 
 DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
+
+# The turn state key a conversation converted to `/v2` datasets is stamped with
+# (`harness.turn.conversation.store.serialize.KEY_CONVERTED`).
+CONVERSION_STAMP: Final = "v2_converted"
+# How many conversations are not stamped converted, each of which a load converts.
+_UNCONVERTED: Final = (
+    f"SELECT count(*) FROM conversations WHERE turn_state -> '{CONVERSION_STAMP}' "
+    "IS DISTINCT FROM 'true'::jsonb"
+)
 
 
 def lost(conn: Any, exc: BaseException) -> bool:

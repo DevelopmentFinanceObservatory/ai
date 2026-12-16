@@ -24,11 +24,17 @@ from harness.cards.frames.provenance import (
 )
 from harness.cards.units import card as card_unit
 from harness.db.migrate import _ADVISORY_LOCK_KEY as _MIGRATIONS_LOCK_KEY
-from harness.db.price_key_rewrite import ConversionOutcome, StoredValues
+from harness.db.price_key_rewrite import (
+    ConversionOutcome,
+    Outcome,
+    StoredValues,
+    convert_conversation,
+)
 from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
 from harness.studio.clients.summaries import retrieval_summary
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store import store as store_module
 from harness.turn.conversation.store.convert import (
     HISTORY_ONLY,
     HISTORY_STUBS_KEY,
@@ -42,7 +48,9 @@ from harness.turn.conversation.store.convert import (
 )
 from harness.turn.conversation.store.serialize import KEY_ALIASES, KEY_CONVERTED
 from harness.turn.conversation.store.store import StudioStore
+from sqlalchemy import exc as sqlalchemy_exc
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
@@ -51,6 +59,7 @@ from testkit.harness.data_mcp_definitions import (
     recorded_import,
     recorded_import_definition,
     serving_apis,
+    v1_id,
 )
 
 from ....support.studio.store_clock import StoreClock
@@ -184,25 +193,35 @@ async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:
 
 
 @pytest.mark.parametrize(
-    ("refusal", "refused"),
+    ("refusal", "refused", "transient"),
     [
-        (problem(404, "dataset_unknown", "stop", "gone"), "dataset_unknown"),
-        (problem(422, "describe_not_definite", "stop", "two parts"), "describe_not_definite"),
-        (problem(503, "upstream_unavailable", "retry", "down"), None),
-        (problem(429, "rate_limited", "retry", "slow down"), None),
+        (problem(404, "dataset_unknown", "stop", "gone"), "dataset_unknown", None),
+        (
+            problem(422, "describe_not_definite", "stop", "two parts"),
+            "describe_not_definite",
+            None,
+        ),
+        (problem(503, "upstream_unavailable", "retry", "down"), None, "upstream_unavailable"),
+        (problem(429, "rate_limited", "retry", "slow down"), None, "rate_limited"),
+        # The route group serving the describe is not mounted: `/v2`'s own 404.
+        (problem(404, "not_found", "stop", "no route"), None, "route_group_absent"),
+        (problem(403, "forbidden", "stop", "no grant"), None, "forbidden"),
+        # A 4xx with no problem document, as a proxy answers.
+        ({"status": 401}, None, "upstream_unavailable"),
     ],
-    ids=["unknown", "not-definite", "5xx", "429"],
+    ids=["unknown", "not-definite", "5xx", "429", "route-group-absent", "403", "codeless-401"],
 )
-async def test_a_describe_refusal_is_history_unless_it_can_pass(
-    refusal: _Json, refused: str | None
+async def test_a_describe_refusal_is_history_only_when_it_holds_for_the_dataset(
+    refusal: _Json, refused: str | None, transient: str | None
 ) -> None:
     search = SearchStub(refuse={_IMPORTED.id: refusal})
     async with serving_apis(search):
         conversion = await converted(_values(_record(_DAC2A)))
 
-    if refused is None:
+    if transient is not None:
         assert conversion.outcome is ConversionOutcome.TRANSIENT
-        assert conversion.transient == {_V1: refusal["code"]}
+        assert conversion.transient == {_V1: transient}
+        assert conversion.refused == {}
         return
     assert conversion.outcome is ConversionOutcome.CONVERTED
     assert conversion.refused == {_V1: refused}
@@ -212,6 +231,27 @@ async def test_a_describe_refusal_is_history_unless_it_can_pass(
     ]
     assert record["readings"] == []
     assert _V1 not in _strings_and_keys({k: v for k, v in record.items() if k != HISTORY_STUBS_KEY})
+
+
+async def test_two_version_1_datasets_imported_to_one_name_it_once() -> None:
+    """Two version 1 datasets that differ only by window, imported to one `/v2` dataset,
+    leave one entry under its id, the first's, and a list naming both names it once."""
+    other = copy.deepcopy(_DAC2A)
+    identity = other["definition"]["identity"]
+    identity["requested_window"] = {"end_year": 2020, "kind": "range", "start_year": 2018}
+    other["spec_id"] = other["definition"]["spec_id"] = v1_id(identity)
+    search = SearchStub(imports={other["spec_id"]: _IMPORTED})
+    record = _record(_DAC2A, other, pinned=[_V1, other["spec_id"]])
+    record["unit_defaults"] = {_V1: [{"part": "first"}], other["spec_id"]: [{"part": "second"}]}
+
+    async with serving_apis(search):
+        conversion = await converted(_values(record))
+
+    assert conversion.aliases == {_V1: _IMPORTED.id, other["spec_id"]: _IMPORTED.id}
+    (moved,) = conversion.values.turns
+    assert moved["pinned"] == [_IMPORTED.id]
+    assert moved["unit_defaults"] == {_IMPORTED.id: [{"part": "first"}]}
+    assert list(moved["specs"]) == [_IMPORTED.id]
 
 
 async def test_a_refused_dataset_leaves_every_structured_field_of_the_records() -> None:
@@ -479,6 +519,143 @@ async def test_a_load_converts_under_its_row_lock_alone(pg_engine: AsyncEngine) 
     assert set(state.aliases) == {_V1}
 
 
+class _LockProbe(SearchStub):
+    """A `SearchStub` that, at each describe, reads the locks other sessions hold on the
+    `conversations` table and whether conversation `pk`'s row can be locked at once."""
+
+    def __init__(self, engine: AsyncEngine, pk: int) -> None:
+        super().__init__()
+        self._engine, self._pk = engine, pk
+        self.seen: list[tuple[int, bool]] = []
+
+    async def _describe(self, dataset_id: str) -> Any:
+        async with self._engine.connect() as conn:
+            held = (
+                await conn.execute(
+                    text(
+                        "SELECT count(*) FROM pg_locks "
+                        "WHERE relation = 'conversations'::regclass "
+                        "AND pid <> pg_backend_pid()"
+                    )
+                )
+            ).scalar_one()
+            try:
+                await conn.execute(
+                    text("SELECT id FROM conversations WHERE id = :pk FOR UPDATE NOWAIT"),
+                    {"pk": self._pk},
+                )
+                free = True
+            except DBAPIError:
+                free = False
+            await conn.rollback()
+        self.seen.append((held, free))
+        return await super()._describe(dataset_id)
+
+
+@pytest.mark.parametrize("read", ["load", "peek"])
+async def test_a_load_asks_dfo_apis_holding_no_lock_or_transaction(
+    pg_engine: AsyncEngine, read: str
+) -> None:
+    """While the conversion's describe runs, no other session holds any lock on the
+    `conversations` table, so no transaction is open on it and its row locks at once."""
+    clock = await StoreClock.start(pg_engine)
+    pk = await _stored(pg_engine, "conv-load")
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+    probe = _LockProbe(pg_engine, pk)
+
+    async with serving_apis(probe):
+        if read == "load":
+            assert await store.load("p", "conv-load") is not None
+        else:
+            assert await store.peek("p", "conv-load") is not None
+
+    assert probe.seen == [(0, True)]
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+    assert turn_state[KEY_CONVERTED] is True
+
+
+@pytest.mark.parametrize("changes", [1, 2])
+async def test_a_conversation_changed_while_it_converts_converts_again(
+    pg_engine: AsyncEngine, changes: int
+) -> None:
+    """A write landing between the conversion's read and its lock sends the conversion
+    round once more; a second such write leaves the conversation `busy`, unwritten."""
+    pk = await _stored(pg_engine, "conv-load")
+    calls = 0
+
+    async def convert(values: StoredValues) -> Any:
+        nonlocal calls
+        calls += 1
+        conversion = await converted(values)
+        if calls <= changes:
+            async with pg_engine.begin() as conn:
+                await conn.execute(
+                    text("UPDATE conversations SET version = version + 1 WHERE id = :pk"),
+                    {"pk": pk},
+                )
+        return conversion
+
+    async with serving_apis(SearchStub()):
+        rewritten = await convert_conversation(pg_engine, pk, convert=convert, deadline_s=30)
+
+    assert calls == 2
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+    if changes == 1:
+        assert rewritten.outcome is Outcome.REWRITTEN
+        assert turn_state[KEY_CONVERTED] is True
+    else:
+        assert rewritten.outcome is Outcome.BUSY
+        assert KEY_CONVERTED not in turn_state
+
+
+async def test_a_conversion_past_its_deadline_is_refused_retryable(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = await StoreClock.start(pg_engine)
+    await _stored(pg_engine, "conv-load")
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+    monkeypatch.setattr(store_module, "CONVERSION_DEADLINE_S", 0.2)
+
+    async with serving_apis(SearchStub(delay_s={_IMPORTED.id: 5.0})):
+        with pytest.raises(ConversionPendingError) as pending:
+            await asyncio.wait_for(store.load("p", "conv-load"), timeout=4)
+
+    assert pending.value.retryable
+    assert pending.value.outcome == "deadline"
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+    assert KEY_CONVERTED not in turn_state
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        sqlalchemy_exc.TimeoutError("pool exhausted"),
+        sqlalchemy_exc.OperationalError("", {}, OSError()),
+    ],
+    ids=["pool-timeout", "connect-failed"],
+)
+async def test_a_pool_or_connect_failure_is_refused_retryable(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    clock = await StoreClock.start(pg_engine)
+    await _stored(pg_engine, "conv-load")
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+
+    async def failing(*_args: object, **_kwargs: object) -> Any:
+        raise error
+
+    monkeypatch.setattr(store_module, "convert_conversation", failing)
+
+    with pytest.raises(ConversionPendingError) as pending:
+        await store.load("p", "conv-load")
+
+    assert pending.value.retryable
+    assert pending.value.outcome == "error"
+
+
 # A card's stored lineage: the one retrieval of the sum by year of health aid to Kenya, as
 # a plan run recorded it, its version 1 manifest minted for `definition`'s dataset.
 _RECORDED_LINEAGE: Final[_Json] = json.loads(
@@ -502,7 +679,10 @@ def _v1_lineage(block: _Json) -> _Json:
     return {"spec_id": spec_id, "requested_spec_id": spec_id, "members": [member]}
 
 
-async def test_a_card_lineage_holds_the_version_result_of_its_imported_dataset() -> None:
+async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -> None:
+    """A converted lineage keeps the version 1 pair the version was stored under, which
+    dfo-apis' version routes serve it at; only the dataset the retrieval asked for moves
+    to the `/v2` dataset it was imported to."""
     stored = _v1_lineage(_DAC2A)
     values = replace(_values(_record(_DAC2A)), lineages={"card_1": stored})
     async with serving_apis(SearchStub()):
@@ -512,17 +692,45 @@ async def test_a_card_lineage_holds_the_version_result_of_its_imported_dataset()
     lineage = conversion.values.lineages["card_1"]
     (member,) = lineage["members"]
     retrieved = parse_retrieved(member["manifest"])
-    assert (lineage["spec_id"], lineage["requested_spec_id"]) == (new_id, new_id)
-    assert (member["spec_id"], member["requested_spec_id"]) == (new_id, new_id)
-    assert retrieved.version.dataset == new_id
-    assert retrieved.frame_ref.spec_id == new_id
-    assert retrieved.frame_ref.content_version == _FRAME_VERSION
+    assert (lineage["spec_id"], lineage["requested_spec_id"]) == (_V1, _V1)
+    assert (member["spec_id"], member["content_version"]) == (_V1, _FRAME_VERSION)
+    assert member["requested_spec_id"] == new_id
+    assert (retrieved.version.dataset, retrieved.version.id) == (
+        _V1,
+        stored["members"][0]["manifest"]["content_version"],
+    )
+    assert (retrieved.frame_ref.spec_id, retrieved.frame_ref.content_version) == (
+        _V1,
+        _FRAME_VERSION,
+    )
     assert {d.name: d.axis for d in retrieved.version.dimensions} == {
         "financingProvider": "origin",
         "financingRecipient": "destination",
         "years": None,
     }
-    assert _V1 not in _strings_and_keys(lineage)
+
+
+async def test_a_frame_pair_keeps_its_version_1_dataset() -> None:
+    """A `spec_id` beside a `content_version` names a stored version, which dfo-apis
+    serves at the pair it was minted as; the card's own dataset moves."""
+    pair = {"spec_id": _V1, "content_version": _FRAME_VERSION}
+    values = replace(
+        _values(_record(_DAC2A)),
+        components={
+            "card_1": {
+                "unit_card": {"spec_id": _V1},
+                "provenance": {"inputs": [dict(pair)]},
+                "frame_ref": dict(pair),
+            }
+        },
+    )
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    card = conversion.values.components["card_1"]
+    assert card["unit_card"]["spec_id"] == conversion.aliases[_V1]
+    assert card["provenance"]["inputs"] == [pair]
+    assert card["frame_ref"] == pair
 
 
 async def test_a_card_lineage_of_a_refused_dataset_is_left_out() -> None:
@@ -555,7 +763,9 @@ async def _store_lineage(engine: AsyncEngine, pk: int, component_id: str, row: _
         )
 
 
-async def _loaded_lineage(pg_engine: AsyncEngine) -> tuple[str, CardLineage]:
+async def _loaded_lineage(
+    pg_engine: AsyncEngine,
+) -> tuple[str, CardLineage, ConversationState]:
     clock = await StoreClock.start(pg_engine)
     pk = await _stored(pg_engine, "conv-load")
     await _store_lineage(pg_engine, pk, "card_1", _v1_lineage(_DAC2A))
@@ -564,9 +774,9 @@ async def _loaded_lineage(pg_engine: AsyncEngine) -> tuple[str, CardLineage]:
         state = await store.load("p", "conv-load")
     assert state is not None
     (new_id,) = state.aliases.values()
-    lineage = await store.card_lineage("p", "conv-load", frame=(new_id, _FRAME_VERSION))
+    lineage = await store.card_lineage("p", "conv-load", frame=(_V1, _FRAME_VERSION))
     assert lineage is not None
-    return new_id, lineage
+    return new_id, lineage, state
 
 
 def _unit_card_nouns(lineage: CardLineage) -> dict[str, Any]:
@@ -584,11 +794,11 @@ def _unit_card_nouns(lineage: CardLineage) -> dict[str, Any]:
 
 
 # Each reader of a card's lineage, with what it states of the recorded retrieval once the
-# load converted it; `{new}` is the `/v2` dataset the import gave.
+# load converted it.
 _READERS: Final = {
     "served_ref": (
         lambda lineage: lineage.lineage[0].served_ref,
-        {"spec_id": "{new}", "content_version": "cv_5c02a17be8c52d628d546bd285a8ab5c"},
+        {"spec_id": _V1, "content_version": "cv_5c02a17be8c52d628d546bd285a8ab5c"},
     ),
     "citation": (
         lambda lineage: merged_manifest(lineage.lineage)["citation"]["text"],
@@ -621,17 +831,29 @@ async def test_each_reader_of_a_loaded_card_lineage_states_its_converted_retriev
 ) -> None:
     """A conversation stored with a card whose lineage holds a version 1 manifest loads
     with that lineage holding a version result, which each reader states."""
-    new_id, lineage = await _loaded_lineage(pg_engine)
+    _, lineage, _ = await _loaded_lineage(pg_engine)
     read, expected = _READERS[reader]
 
-    stated = read(lineage)
+    assert read(lineage) == expected
+    assert lineage.frame == (_V1, _FRAME_VERSION)
 
-    if isinstance(expected, dict):
-        expected = {
-            k: v.format(new=new_id) if isinstance(v, str) else v for k, v in expected.items()
-        }
-    assert stated == expected
-    assert lineage.frame == (new_id, _FRAME_VERSION)
+
+async def test_a_converted_card_changes_the_v2_dataset_its_stored_version_was_imported_to(
+    pg_engine: AsyncEngine,
+) -> None:
+    """The card on a converted lineage reads its stored version at the version 1 pair and
+    changes the `/v2` dataset: the served version's dataset has no block, and its
+    definition on record is the one it was imported to."""
+    new_id, lineage, state = await _loaded_lineage(pg_engine)
+    blocks = card_unit.ConversationBlocks(
+        state.turn.specs, state.turns, definitions=state.held_definition
+    )
+    component = {"provenance": {"inputs": [{"spec_id": _V1, "content_version": _FRAME_VERSION}]}}
+
+    card = card_unit.unit_card(component, lineage, blocks)
+
+    assert card is not None
+    assert (card.spec_id, card.scope) == (new_id, None)
 
 
 async def test_a_load_deletes_the_card_lineage_of_a_refused_dataset(

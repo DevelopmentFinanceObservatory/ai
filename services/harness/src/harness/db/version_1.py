@@ -350,33 +350,32 @@ def manifest_spec_id(manifest: Mapping[str, Any]) -> str | None:
     return text(mapping(manifest.get("definition")).get("spec_id"))
 
 
-def version_result(
-    manifest: Mapping[str, Any], *, dataset_id: str, aliases: Mapping[str, str]
-) -> dict[str, Any]:
+def version_result(manifest: Mapping[str, Any]) -> dict[str, Any]:
     """`manifest`, a version 1 `get_data` manifest, as the version result a `get_data`
-    call on `/v2` dataset `dataset_id` returns
-    (`harness.pipeline.surface.retrieved.Retrieved`): the version its content version
+    call returns (`harness.pipeline.surface.retrieved.Retrieved`): the version its
+    content version names, of the version 1 dataset it was minted for, the pair dfo-apis
+    serves the stored version under (routes 10 and 11 read a version by its own row),
     names, built when the mint was confirmed (`trace.confirmed_at`), its rows, series and
     served window as its coverage, its cited sources, its dimensions, each on the flow
     axis its role column sits on, and the source revisions, facets and continuations
     its trace states; and the frame's `role_keys`, `stat_var_count` and
-    `entity_labels`. The frame keeps the content version it is held under, its dataset
-    moved by `aliases`.
+    `entity_labels`. The frame keeps the pair it is held under.
 
     What only a version 1 manifest states (its definition, artifacts, resolved StatVars,
     summed counts and held-back runs) has no place in a version result and is left out.
 
     Raises:
-        ValueError: If `manifest` states no content version, mint time, role keys or
-            StatVar count, or a dimension naming no column.
+        ValueError: If `manifest` states no dataset, content version, mint time, role
+            keys or StatVar count, or a dimension naming no column.
     """
+    dataset_id = manifest_spec_id(manifest)
     content_version = text(manifest.get("content_version"))
     trace = mapping(manifest.get("trace"))
     built_at = text(trace.get("confirmed_at"))
     role_keys = manifest.get("role_keys")
     stat_var_count = manifest.get("stat_var_count")
-    if content_version is None or built_at is None:
-        raise ValueError("the manifest states no content version or mint time")
+    if dataset_id is None or content_version is None or built_at is None:
+        raise ValueError("the manifest states no dataset, content version or mint time")
     if not isinstance(role_keys, list) or not all(isinstance(key, str) for key in role_keys):
         raise ValueError("the manifest states no role keys")
     if not isinstance(stat_var_count, int) or isinstance(stat_var_count, bool):
@@ -429,7 +428,7 @@ def version_result(
     return {
         "version": version,
         "frame_ref": {
-            "spec_id": aliases.get(frame_spec_id, frame_spec_id) if frame_spec_id else dataset_id,
+            "spec_id": frame_spec_id or dataset_id,
             "content_version": frame_version or content_version,
         },
         "role_keys": list(role_keys),

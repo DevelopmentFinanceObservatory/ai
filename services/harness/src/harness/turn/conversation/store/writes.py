@@ -48,7 +48,6 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_CHAIN_RESET_SLOT,
     ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
-    ORCHESTRATOR_IMPORTED_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
@@ -407,8 +406,7 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     """Keep the plan records, search readings, skill descriptions, spec blocks,
     the turn's lasting decisions on prices, the series its fetches
     defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
-    as `turn.identities`), the links of the version 1 datasets it imported
-    (`ORCHESTRATOR_IMPORTED_KEY`, as `turn.imported`), the currencies route 7 lists for
+    as `turn.identities`), the currencies route 7 lists for
     the datasets it read (`ORCHESTRATOR_CURRENCIES_KEY`, as `turn.currencies`), and applied chip `state`, a turn's state, holds, for
     `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
@@ -456,13 +454,6 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
                 spec_id: RecordedIdentity(identity=dict(definition)).model_dump(mode="json")
                 for spec_id, definition in definitions.items()
             },
-        }
-    # The links of the version 1 datasets the turn imported only grow: a link is the
-    # import's lasting answer.
-    if imported := ORCHESTRATOR_IMPORTED_SLOT.read(state):
-        conversation.turn.imported = {
-            **conversation.turn.imported,
-            **{spec_id: dict(link) for spec_id, link in imported.items()},
         }
     # The currencies of the datasets the turn read route 7 for only grow: each
     # dataset's are read once a conversation.
