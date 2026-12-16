@@ -8747,6 +8747,33 @@
         "to": 2024
       }
     },
+    "spec_6a5892b44a7e86fffa15fdb3a3788581": {
+      "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+      "identity_version": 2,
+      "roles": {
+        "provider": [
+          "country/DEU"
+        ],
+        "recipient": [
+          "country/KEN"
+        ]
+      },
+      "shape": {
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+          "crsTypeOfFlow": "CRSTypeOfFlow10",
+          "financialFlowType": "Disbursement",
+          "nettingBasis": "Gross"
+        },
+        "stat_type": "measuredValue"
+      },
+      "window": {
+        "from": 2015,
+        "kind": "range"
+      }
+    },
     "spec_6a6d1530cbee0dfdcd9e848e318f646d": {
       "family": "provenance/OECDCreditorReportingSystem@FinancialObligation|amount|measuredValue|Nominal|",
       "identity_version": 2,
@@ -22902,6 +22929,10 @@
     },
     "spec_729102f6607e773a1f549ada0728eaec": {
       "dataset": "spec_037bf116fdbe45386759a75669dc5bfc",
+      "status": 201
+    },
+    "spec_72d4a067a3cff10bf8a20a7fe9858833": {
+      "dataset": "spec_6a5892b44a7e86fffa15fdb3a3788581",
       "status": 201
     },
     "spec_73d6e536446c9b1bd073384fbff2e79e": {

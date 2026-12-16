@@ -50,7 +50,7 @@ from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.plan import PlanRecord, RecordedIdentity
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import whole_unit_options, whole_units
-from harness.cards.units.price_decisions import part_identity
+from harness.cards.units.price_decisions import part_key
 from harness.db import engine as engine_module
 from harness.db.commit import transaction_committed
 from harness.pipeline.surface.context import current_conversation_key
@@ -115,6 +115,7 @@ from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from testkit.harness.data_mcp_definitions import StubDataset, recorded_import
 
 from ...support import drawn_cards
 from ...support.cards.turn_records import (
@@ -1374,11 +1375,10 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
     that read "US ODA" again under another spec_id. No decision is read off
     such a record, so the next turn's ledger decides none of these parts,
     nor another window of the plan row's part a later search answers. A
-    record that kept `price_decisions` is read for that alone."""
+    record that kept `price_decisions` is read for that alone, a default keyed
+    through the dataset dfo-apis imports the plan row's part to."""
     part = _FAMILY_BLOCK["spec_id"]
-    window = copy.deepcopy(_FAMILY_BLOCK)
-    window["definition"]["identity"]["requested_window"] = {"kind": "range", "start_year": 2015}
-    window["spec_id"] = window["definition"]["spec_id"] = "spec_" + "9" * 32
+    window = _V1_CONVERSATION_BLOCKS["germany_oda_to_kenya_from_2015"]
     used = _PLAN.sources[0].spec_id
     plan = json.loads(json.dumps(_PLAN_JSON).replace(used, part))
     plan["decisions"].append(
@@ -1426,8 +1426,13 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
     # A default under the part's identity yields to the user's pick under
     # its spec_id, as `harness.turn.slots.units.price_decision` reads them.
     default = {**user, "route": "unit_request", "source": "default"}
-    state.turns[0]["price_decisions"] = {part_identity(_FAMILY_BLOCK, part): default, part: user}
-    assert part_identity(_FAMILY_BLOCK, part) != part
+    imported = recorded_import(_FAMILY_BLOCK["definition"]["identity"])
+    assert isinstance(imported, StubDataset)
+    link = {"dataset_id": imported.id, "definition": dict(imported.definition)}
+    state.turns[0]["imported"] = {part: link}
+    key = part_key(part, block=_FAMILY_BLOCK, definition_of=state.held_definition)
+    state.turns[0]["price_decisions"] = {key: default, part: user}
+    assert key != part
     assert state.price_decision(part) == user
 
 
@@ -1504,6 +1509,12 @@ _SPEC_BLOCKS = json.loads(
 )
 _ONE_STAT_VAR_BLOCK = _SPEC_BLOCKS["population_kenya"]["parts"][0]["spec"]
 _FAMILY_BLOCK = _SPEC_BLOCKS["germany_oda_to_kenya"]["parts"][0]["spec"]
+# Version 1 blocks of a conversation stored before turn records kept `price_decisions`.
+_V1_CONVERSATION_BLOCKS = json.loads(
+    (
+        Path(__file__).parents[2] / "fixtures" / "turn" / "v1_price_decisions_conversation.json"
+    ).read_text()
+)
 
 
 @pytest.mark.parametrize("block", [_ONE_STAT_VAR_BLOCK, _FAMILY_BLOCK], ids=["one", "family"])
