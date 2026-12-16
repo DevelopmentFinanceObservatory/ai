@@ -30,9 +30,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import datetime
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from typing import Any, cast
 
 import httpx2
@@ -270,6 +271,14 @@ async def _proposal_calls(
     if live_apis is not None:
         surface = RecordedSurface(recording["tools"], live=live, live_apis=live_apis)
         return await _proposals_recorded(task, recording, surface, wall_s=wall_s)
+    async with _at_apis(wall_s) as at_apis:
+        surface = RecordedSurface(recording["tools"], live=live, live_apis=at_apis)
+        return await _proposals_recorded(task, recording, surface, wall_s=wall_s)
+
+
+@contextlib.asynccontextmanager
+async def _at_apis(wall_s: float) -> AsyncGenerator[LiveApisCall]:
+    """A `LiveApisCall` to dfo-apis at `DFO_APIS_URL`, each exchange bounded by `wall_s`."""
     async with httpx2.AsyncClient(base_url=DataSettings().dfo_apis_url, timeout=wall_s) as apis:
 
         async def at_apis(method: str, path: str, body: Any) -> dict[str, Any]:
@@ -280,8 +289,7 @@ async def _proposal_calls(
                 "location": answer.headers.get("location"),
             }
 
-        surface = RecordedSurface(recording["tools"], live=live, live_apis=at_apis)
-        return await _proposals_recorded(task, recording, surface, wall_s=wall_s)
+        yield at_apis
 
 
 async def _proposals_recorded(
@@ -316,11 +324,13 @@ class TranslationRecordError(RuntimeError):
 
 async def _translation_calls(
     client: Any, task: Task, recording: Mapping[str, Any], *, wall_s: float
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Every call the translation of each of `task`'s payloads makes, as the recording's
-    `translation` holds them: answered from `recording` where it holds the call under
-    the same arguments, and made now otherwise. Calls no payload makes are left
-    out. Each entry may take `wall_s`, a served request's wall-clock bound.
+    `translation` holds them, and each dfo-apis exchange it makes that the recording's
+    `tools` lack, such as the route 6 read of a dataset discovery found, by the key
+    `entry.RecordedSurface` looks it up under: answered from `recording` where it holds
+    the call under the same arguments, and made now otherwise. Calls no payload makes
+    are left out. Each entry may take `wall_s`, a served request's wall-clock bound.
 
     Raises:
         TranslationRecordError: If an entry errored or ran out of time, a live call
@@ -335,28 +345,48 @@ async def _translation_calls(
     schemas = await tool_schemas()
     calls = TranslationCalls(recording.get("translation") or {}, schemas=schemas, live=live)
     payloads = proposed(task)
-    for proposer, payload in payloads:
-        run = await accepted_run(proposer, recording, payload, calls, timeout_s=wall_s)
-        if run.timed_out:
-            raise TranslationRecordError(f"{payload.label}: ran past {wall_s:g} s")
-        if calls.failures:
-            raise TranslationRecordError(f"{payload.label}: {calls.failures[0]}")
-        if run.error is not None:
-            raise TranslationRecordError(f"{payload.label}: {run.error.splitlines()[0]}")
-    kept = calls.kept()
-    replay = TranslationCalls(kept, schemas=schemas)
-    for proposer, payload in payloads:
-        await accepted_run(proposer, recording, payload, replay)
-        if replay.misses:
-            raise TranslationRecordError(
-                f"{payload.label}: a replay misses {replay.misses[0]}, which the live "
-                "translation never asked"
+    async with _at_apis(wall_s) as at_apis:
+        surface = RecordedSurface(recording["tools"], live_apis=at_apis)
+        for proposer, payload in payloads:
+            run = await accepted_run(
+                proposer, recording, payload, calls, timeout_s=wall_s, surface=surface
             )
-    return kept
+            if run.timed_out:
+                raise TranslationRecordError(f"{payload.label}: ran past {wall_s:g} s")
+            if failures := [*calls.failures, *surface.failures]:
+                raise TranslationRecordError(f"{payload.label}: {failures[0]}")
+            if run.error is not None:
+                raise TranslationRecordError(f"{payload.label}: {run.error.splitlines()[0]}")
+        kept = calls.kept()
+        # A live search's digest reads its datasets' definitions in data-mcp, which a
+        # replay reads through the process's dfo-apis client: those exchanges are made now.
+        filling = RecordedSurface({**recording["tools"], **surface.added}, live_apis=at_apis)
+        for proposer, payload in payloads:
+            await accepted_run(
+                proposer,
+                recording,
+                payload,
+                TranslationCalls(kept, schemas=schemas),
+                timeout_s=wall_s,
+                surface=filling,
+            )
+            if filling.failures:
+                raise TranslationRecordError(f"{payload.label}: {filling.failures[0]}")
+    read = {**surface.added, **filling.added}
+    replay = TranslationCalls(kept, schemas=schemas)
+    replayed = {**recording, "tools": {**recording["tools"], **read}}
+    for proposer, payload in payloads:
+        run = await accepted_run(proposer, replayed, payload, replay)
+        if replay.misses or run.surface_misses:
+            missed = [*replay.misses, *run.surface_misses][0]
+            raise TranslationRecordError(
+                f"{payload.label}: a replay misses {missed}, which the live translation never asked"
+            )
+    return kept, read
 
 
 async def record_task(client: Any, task: Task) -> dict[str, Any]:
-    """`task`'s recording: its searches' envelopes, every skill they name, each
+    """`task`'s recording: its searches' route 4 answers, every skill they name, each
     first-year read the planner can make, every call its payloads' proposals make, and
     every call their translations make."""
     resolver = RecordingResolver(client)
@@ -373,7 +403,10 @@ async def record_task(client: Any, task: Task) -> dict[str, Any]:
     wall_s = Settings().turn_wall_s
     recording["tools"] |= await _first_year_results(client, task, recording)
     recording["tools"] |= await _proposal_calls(client, task, recording, wall_s=wall_s)
-    recording["translation"] = await _translation_calls(client, task, recording, wall_s=wall_s)
+    recording["translation"], read = await _translation_calls(
+        client, task, recording, wall_s=wall_s
+    )
+    recording["tools"] |= read
     return recording
 
 
@@ -410,8 +443,9 @@ async def main_async(args: argparse.Namespace) -> int:
                     held = {**held, "tools": held["tools"] | added}
                     proposed = await _proposal_calls(client, task, held, wall_s=wall_s)
                     held = {**held, "tools": held["tools"] | proposed}
-                    translation = await _translation_calls(client, task, held, wall_s=wall_s)
-                    if added or proposed or translation != held.get("translation"):
+                    translation, read = await _translation_calls(client, task, held, wall_s=wall_s)
+                    held = {**held, "tools": held["tools"] | read}
+                    if added or proposed or read or translation != held.get("translation"):
                         save_recording(task.id, {**held, "translation": translation})
                         print(
                             f"ok   {task.id}: first-year reads {len(added)}, proposal calls "
@@ -428,7 +462,7 @@ async def main_async(args: argparse.Namespace) -> int:
         statuses = [
             part.get("status")
             for call in recording["searches"]
-            for part in (call.get("answer") or call.get("envelope") or {}).get("parts") or []
+            for part in (call.get("answer") or {}).get("parts") or []
         ]
         print(
             f"ok   {task.id}: searches {len(recording['searches'])} {statuses}, "

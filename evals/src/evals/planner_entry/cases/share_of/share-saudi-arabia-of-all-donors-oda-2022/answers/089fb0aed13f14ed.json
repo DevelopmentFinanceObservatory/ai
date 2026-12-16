@@ -1,0 +1,305 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "oda-dac1",
+          "oda-dataset-selection",
+          "oda-measures"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "held"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_1c99f0124604f2728f1e0c9141200a02",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_e6c313e9cc217ad09a4d7693f806f268",
+                  "id": "spec_e6c313e9cc217ad09a4d7693f806f268"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "reason": "measure_not_published",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2022,
+              "gaps_known": true,
+              "kind": "breadth",
+              "places": 55,
+              "rows": 55,
+              "rows_exact": true,
+              "series": 55,
+              "to": 2022
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_1c99f0124604f2728f1e0c9141200a02",
+              "id": "spec_1c99f0124604f2728f1e0c9141200a02"
+            },
+            "entity_axes": [
+              {
+                "members": 50,
+                "role": "provider"
+              }
+            ],
+            "guides": [
+              "oda-dataset-selection",
+              "oda-measures",
+              "oda-dac1"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 1,
+              "digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Grant equivalents",
+                "node": "grantEquivalent",
+                "role": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "50 providers",
+                "role": "asked"
+              },
+              {
+                "about": "how:dac1AidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC1AidType1010",
+                "role": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "in 2022",
+                "role": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "role": "asked"
+              },
+              {
+                "about": "source:",
+                "kind": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "role": "provider_reported"
+              }
+            ],
+            "preview": {
+              "label": "grant equivalents",
+              "period": "2022",
+              "unit": "US Dollar",
+              "value": 211214627240.0
+            },
+            "question": "spec_1c99f0124604f2728f1e0c9141200a02",
+            "sentence": "Grant equivalents from 50 providers for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "grantEquivalent",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Grant equivalents"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "50 providers"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac1AidType",
+                "kind": "slot",
+                "node": "DAC1AidType1010",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "in 2022"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "about": "source:",
+                "kind": "source",
+                "node": "provenance/OECDDAC1",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC1"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No provider was named, so the answer covers all 50 providers with data.",
+                "params": {
+                  "axis": "origin"
+                },
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "spec_1c99f0124604f2728f1e0c9141200a02",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "Grant equivalents from 50 providers for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1.",
+        "status": "definite"
+      }
+    },
+    "structured_content": {
+      "sentence": "Grant equivalents from 50 providers for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1.",
+      "spec_id": "spec_1c99f0124604f2728f1e0c9141200a02",
+      "status": "definite"
+    },
+    "text": "spec_1c99f0124604f2728f1e0c9141200a02: Grant equivalents from 50 providers for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1."
+  },
+  "call": "resolve_definition {\"spec_id\":\"spec_1c99f0124604f2728f1e0c9141200a02\"}"
+}

@@ -1,0 +1,51 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "open_roles": [
+          "provider"
+        ],
+        "party_totals": "left_out",
+        "roles": {
+          "recipient": [
+            "country/GHA",
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "crsPurpose": {
+              "set": [
+                "CRSPurposeCode120",
+                "CRSPurposeCode130"
+              ]
+            },
+            "crsTypeOfFlow": "CRSTypeOfFlow10",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2020,
+          "kind": "range",
+          "to": 2024
+        }
+      },
+      "id": "spec_e80fef19d263ae31f4cdd50081dac23b",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_e80fef19d263ae31f4cdd50081dac23b/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_e80fef19d263ae31f4cdd50081dac23b {\"body\":null}"
+}

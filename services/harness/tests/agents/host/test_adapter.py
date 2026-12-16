@@ -2266,7 +2266,6 @@ def _gdp_plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan
     )
 
 
-@RERECORD
 async def test_the_planner_runs_on_the_model_and_translation_the_adapter_is_given() -> None:
     """Every draft the model writes is translated by the translation the adapter
     was given, which here gives no verdict, so no plan is ever ready."""
@@ -2937,9 +2936,9 @@ async def _a_second_first_draft() -> None:
     [
         pytest.param(_first_draft_proposes, marks=RERECORD),
         _first_draft_asks,
-        pytest.param(_asks_after_a_referral, marks=RERECORD),
+        _asks_after_a_referral,
         pytest.param(_resumed_after_an_answer, marks=RERECORD),
-        pytest.param(_resumed_proposes_and_asks_again, marks=RERECORD),
+        _resumed_proposes_and_asks_again,
         pytest.param(_opened_by_a_card_pick, marks=RERECORD),
         pytest.param(_amended, marks=RERECORD),
         pytest.param(_replanned_on_a_refusal, marks=RERECORD),

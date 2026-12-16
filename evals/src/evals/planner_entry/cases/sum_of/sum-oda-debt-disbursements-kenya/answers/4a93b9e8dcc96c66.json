@@ -1,0 +1,71 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "facets": {
+          "provenance": "provenance/WorldBankInternationalDebtStatistics"
+        },
+        "family": "provenance/WorldBankInternationalDebtStatistics@FinancialFlow|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "open_roles": [
+          "provider"
+        ],
+        "party_totals": "left_out",
+        "roles": {
+          "recipient": [
+            "country/KEN"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialFlow",
+          "slots": {
+            "financialFlowType": "Disbursement",
+            "financingResource": {
+              "absent": true
+            },
+            "guaranteeStatus": {
+              "absent": true
+            },
+            "idsConcessionality": {
+              "absent": true
+            },
+            "idsCreditorType": {
+              "absent": true
+            },
+            "idsDebtorType": {
+              "absent": true
+            },
+            "includesIMFCredit": "WithIMFCredit",
+            "interestRateVariability": {
+              "absent": true
+            },
+            "maturityBand": "LongTermMaturity",
+            "netOf": {
+              "absent": true
+            },
+            "nettingBasis": {
+              "absent": true
+            }
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2015,
+          "kind": "range",
+          "to": 2022
+        }
+      },
+      "id": "spec_3a4645017c5f8cdafdf72b232b6fc5c4",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_3a4645017c5f8cdafdf72b232b6fc5c4/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_3a4645017c5f8cdafdf72b232b6fc5c4 {\"body\":null}"
+}

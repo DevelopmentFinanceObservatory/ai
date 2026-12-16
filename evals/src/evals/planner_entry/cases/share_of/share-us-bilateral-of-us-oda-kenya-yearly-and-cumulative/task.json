@@ -33,7 +33,7 @@
       ]
     }
   ],
-  "brief": "What share of total US ODA was US bilateral aid to Kenya, 2015 to 2023? Bilateral aid to Kenya from DAC2a (spec_55e36a53947b41245078ab6c7028e50b) and total US ODA from DAC1 (spec_1a83f5a1bf85b1e5efbc374166647776). Open prices: current prices or constant prices.",
+  "brief": "What share of total US ODA was US bilateral aid to Kenya, 2015 to 2023? Bilateral aid to Kenya from DAC2a (spec_099b134ac11331be64bfa960f05ee50d) and total US ODA from DAC1 (spec_6022cd4a95c31a9f0ebde4d159718171). Open prices: current prices or constant prices.",
   "asks": [
     {
       "across_years": false,
@@ -92,7 +92,7 @@
             "role": "recipient"
           }
         ],
-        "source_spec_id": "spec_55e36a53947b41245078ab6c7028e50b",
+        "source_spec_id": "spec_099b134ac11331be64bfa960f05ee50d",
         "period": {
           "end": 2023,
           "start": 2015
@@ -133,7 +133,7 @@
         "scope_options": [
           "provider:contributions"
         ],
-        "source_spec_id": "spec_1a83f5a1bf85b1e5efbc374166647776",
+        "source_spec_id": "spec_6022cd4a95c31a9f0ebde4d159718171",
         "source": "OECD DAC1",
         "decision_ids": [
           "price_basis"
@@ -180,7 +180,7 @@
         "kind": "share_of"
       }
     ],
-    "question": "What share of total US ODA was US bilateral aid to Kenya, 2015 to 2023? Bilateral aid to Kenya from DAC2a (spec_55e36a53947b41245078ab6c7028e50b) and total US ODA from DAC1 (spec_1a83f5a1bf85b1e5efbc374166647776). Open prices: current prices or constant prices.",
+    "question": "What share of total US ODA was US bilateral aid to Kenya, 2015 to 2023? Bilateral aid to Kenya from DAC2a (spec_099b134ac11331be64bfa960f05ee50d) and total US ODA from DAC1 (spec_6022cd4a95c31a9f0ebde4d159718171). Open prices: current prices or constant prices.",
     "decisions": [
       {
         "rationale": "Current US dollars are the standard presentation when no price basis is requested and both pinned sources report in current USD.",
