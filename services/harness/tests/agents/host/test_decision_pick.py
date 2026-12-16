@@ -74,6 +74,7 @@ from ...support.agents.planner_agent import (
     _share,
     _show_block,
     _unit_answered,
+    compiles_among,
     show_constant_part,
     show_edit,
     show_part,
@@ -82,15 +83,6 @@ from ...support.agents.planner_agent import (
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
 from ...support.agents.route5_wholes import Route5Edits
 from ...support.agents.session_events import response_event, user_answer
-
-# A provider read as its published total binds no party, and admission then refuses.
-_TOTAL_PARTY_UNBOUND = pytest.mark.xfail(
-    strict=True,
-    reason="total_party_unbound: a DAC1 row whose provider is the published DAC countries total names it "
-    "with total_of, which binds no provider entity (the contract's Name.total_of), and admission "
-    "then refuses the share or comparison bases_unaligned on provider:multilateral",
-)
-
 
 DAC_TOTAL = "spec_" + "d" * 32
 EVERY_DONOR = "spec_" + "e" * 32
@@ -901,7 +893,7 @@ def test_a_contradicted_decision_is_named_not_the_kept_requirement_it_sits_on(
     assert result["detail"]["kept"] == "prices"
 
 
-def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_derives_for_it() -> (
+async def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_derives_for_it() -> (
     None
 ):
     """The card shares US multilateral ODA over the US total, and admission
@@ -921,8 +913,11 @@ def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_deri
     )
     ctx = _FakeToolContext()
     show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    card = propose(
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
+    )
+    card = await propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([SHARE_MEASURE, part]),
@@ -947,7 +942,7 @@ def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_deri
     assert pick is not None
     save_decision_pick(ctx.state, pick)
 
-    result = propose(
+    result = await propose(
         amends_version=card["version"],
         decisions=drafts(
             [
@@ -1008,8 +1003,7 @@ def test_the_picked_share_proposed_with_no_pick_held_is_refused() -> None:
     assert load_plan(ctx.state) is None
 
 
-@_TOTAL_PARTY_UNBOUND
-def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
+async def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     """The card shares US multilateral ODA over the US total in 2019, both inputs
     citing the year. The user picks 2018, and the replan rewrites both inputs, pinning
     each on the US total. The pick moved only the year; the planner put the two sides
@@ -1026,8 +1020,11 @@ def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     cited = {"decision_ids": ("measure", "year")}
     ctx = _FakeToolContext()
     show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    card = propose(
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
+    )
+    card = await propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([SHARE_MEASURE, year]),
@@ -1052,7 +1049,7 @@ def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     save_decision_pick(ctx.state, pick)
     in_2018 = {**cited, "period": Period(start=2018, end=2018)}
 
-    result = propose(
+    result = await propose(
         amends_version=card["version"],
         decisions=drafts(
             [
@@ -1074,8 +1071,7 @@ def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     assert result["code"] == ProblemCode.SHARE_OF_ITSELF.value, result
 
 
-@_TOTAL_PARTY_UNBOUND
-def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None:
+async def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None:
     """The user's pick put the first share's numerator on the US total, a share of
     itself admitted as theirs. A second pick, of the year a second share's inputs
     cite, keeps the first share as the card holds it, which the planner may not
@@ -1104,8 +1100,11 @@ def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None
     fourth = _dac_countries("fourth", _US_TOTAL).model_copy(update=cites_year)
     ctx = _FakeToolContext()
     show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    card = propose(
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
+    )
+    card = await propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([SHARE_MEASURE, part, year]),
@@ -1162,7 +1161,7 @@ def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None
         )
         assert pick is not None
         save_decision_pick(ctx.state, pick)
-        result = propose(
+        result = await propose(
             amends_version=version,
             decisions=drafts([picked]),
             evidence_requirements=requirements,
@@ -1182,8 +1181,7 @@ def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None
         pytest.param("first", False, id="kept-on-its-input"),
     ],
 )
-@_TOTAL_PARTY_UNBOUND
-def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused(
+async def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused(
     reads: str, refused: bool
 ) -> None:
     """The card divides US multilateral ODA summed over its years by the US total's
@@ -1209,8 +1207,11 @@ def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused
     )
     ctx = _FakeToolContext()
     show_parts(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    card = propose(
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
+    propose = functools.partial(
+        call_planner_tool, planner_tools(surface=compiles_among())["propose_plan"]
+    )
+    card = await propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([SHARE_MEASURE, how]),
@@ -1243,7 +1244,7 @@ def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused
     assert pick is not None
     save_decision_pick(ctx.state, pick)
 
-    result = propose(
+    result = await propose(
         amends_version=card["version"],
         decisions=drafts(
             [

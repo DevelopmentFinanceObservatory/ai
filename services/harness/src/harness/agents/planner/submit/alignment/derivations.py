@@ -47,6 +47,7 @@ from harness.agents.planner.submit.alignment.pins import (
     ALIGNED_AXES,
     MONEY_WORDS,
     PROVIDER_ALIGNED,
+    Realignment,
     SearchedPin,
     Unpinned,
     unpinned,
@@ -201,7 +202,8 @@ def aligned_bases(
     the provider scope its calculation counts, or offers it unavailable,
     answers `PROVIDERS_UNALIGNED` (`_providers_unaligned`); the same on the
     measure basis, and an input two calculations want on different options
-    of one axis, answer `OPERATION_UNSUPPORTED`.
+    of one axis, answer `OPERATION_UNSUPPORTED`, the latter once each move a
+    calculation with two sides makes of it is compiled (`_conflicts_uncompiled`).
 
     Returns the requirements, each search's pin taken, the compile
     each input or whole moves to (`AlignedPin`), by requirement id, and each pinned
@@ -911,6 +913,17 @@ def _alignment_targets(
             if len(kept) == len(aligning):
                 break
             aligning = kept
+        uncompiled = _conflicts_uncompiled(
+            [
+                (candidates[index], target)
+                for (index, _), target in zip(aligning, chosen, strict=True)
+            ],
+            axis,
+            targets,
+            compiles=compiles,
+        )
+        if uncompiled:
+            raise Unservable(bases_unaligned(uncompiled, by_axis))
         aligned = {index for index, _ in aligning}
         for index, candidate in enumerate(candidates):
             if index in aligned:
@@ -949,6 +962,55 @@ def _alignment_targets(
                 proposer=proposer,
             )
     return targets
+
+
+def _conflicts_uncompiled(
+    aligning: Sequence[tuple[_Aligning, str]],
+    axis: str,
+    targets: Mapping[tuple[str, str], tuple[str, str]],
+    *,
+    compiles: Mapping[tuple[str, tuple[str, ...]], Series],
+) -> list[Realignment]:
+    """The compiles to ask for before an input two calculations want on different
+    options of `axis` is refused (`_claim`): each move of such an input, by a
+    calculation with two sides, onto options no pin is compiled on yet (`compiles`).
+
+    Whether a move puts a calculation's two sides on one series is known only once
+    its compile is read (`_sides_one_series`), and a calculation whose move would is
+    left unaligned, which can settle the input on one option. So "what share of US
+    ODA goes to multilaterals" beside a comparison of the total with France's
+    bilateral ODA compiles the total on the multilateral row first: the compile is
+    the numerator's own dataset, the share keeps the total where it is, and the
+    comparison alone moves it. `aligning` holds each aligning group with the option
+    it counts its inputs on, and `targets` the options taken on earlier axes and
+    each declared one (`declared_claims`)."""
+    wanted: dict[str, set[str]] = {}
+    sided: dict[str, dict[str, str]] = {}
+    bases: dict[str, InputBasis] = {}
+    for candidate, target in aligning:
+        for basis in candidate.inputs:
+            bases[basis.requirement_id] = basis
+            wanted.setdefault(basis.requirement_id, set()).add(target)
+            if candidate.group.sides is not None:
+                sided.setdefault(basis.requirement_id, {}).setdefault(target, candidate.step.id)
+    realign: list[Realignment] = []
+    for requirement_id, moves in sided.items():
+        held = targets.get((requirement_id, axis))
+        if len(wanted[requirement_id] | ({held[0]} if held is not None else set())) < 2:
+            continue
+        basis = bases[requirement_id]
+        actives = dict(basis.held.actives)
+        others = {
+            other: targets.get((requirement_id, other), (active, ""))[0]
+            for other, active in actives.items()
+            if other != axis
+        }
+        for target, step_id in sorted(moves.items()):
+            counted = {**others, axis: target}
+            moved = tuple(sorted(o for a, o in counted.items() if o != actives.get(a)))
+            if moved and (basis.pin, moved) not in compiles:
+                realign.append(Realignment(basis.pin, moved, requirement_id, step_id))
+    return realign
 
 
 class _Aligning(NamedTuple):

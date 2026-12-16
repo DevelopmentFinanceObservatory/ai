@@ -389,6 +389,7 @@ from ...support.agents.planner_agent import (
     _us_block,
     block_part,
     compile_edit,
+    compiles_among,
     held_copy_id,
     held_definition,
     held_part,
@@ -417,6 +418,7 @@ from ...support.agents.route5_wholes import (
     RELEASE,
     SETTLED_BY,
     WHOLE_ANSWER_META_KEY,
+    CompilesAmong,
     Route5Edits,
     compiled_answer,
     definition_of,
@@ -7867,27 +7869,13 @@ async def test_a_provider_difference_names_namesake_inputs_by_the_scope_each_cou
         assert stated.rationale.count(label) == 1, (label, stated.rationale)
 
 
-# A shown part names its measure where it offers other measures, and the part a compile
-# answers names none, so the card names one input two ways.
-_MEASURE_NAMED_TWO_WAYS = pytest.mark.xfail(
-    strict=True,
-    reason="measure named two ways: planner_agent.block_part names the shown "
-    "part's measure (resolved.measure_label, as it offers other measures), which "
-    "source_of_answer reads as SelectedSource.measure_label and the card names the "
-    "input by, while route5_wholes.compiled_answer's compiled part names none, so "
-    "the stated difference and the compiled card name the input differently",
-)
-
-
 @pytest.mark.parametrize(
     "cited",
     [
-        pytest.param((), id="difference-uncited", marks=_MEASURE_NAMED_TWO_WAYS),
+        pytest.param((), id="difference-uncited"),
         # The comparison cites the difference decision code writes for it, so the
         # check made before any Search read takes the slot as one code writes.
-        pytest.param(
-            (f"bases_differ_{_COMPARE}",), id="difference-cited", marks=_MEASURE_NAMED_TWO_WAYS
-        ),
+        pytest.param((f"bases_differ_{_COMPARE}",), id="difference-cited"),
     ],
 )
 async def test_a_basis_difference_names_namesake_inputs_by_the_basis_each_is_counted_on_once(
@@ -7944,7 +7932,12 @@ async def test_a_basis_difference_names_namesake_inputs_by_the_basis_each_is_cou
     assert plan is not None
     (stated,) = [d for d in plan.decisions if d.caveat == "bases_differ"]
     assert stated.slot in plan.requirement(_COMPARE).decision_ids
-    pinned = {block["spec_id"]: held_source(block) for block in blocks.values()}
+    # The card reads each input off the dataset it pins, route 5's copy over 2023.
+    pinned = {
+        str(requirement.source_spec_id): held_source(blocks[requirement.id])
+        for requirement in plan.evidence_requirements
+        if isinstance(requirement, DatasetRequirement)
+    }
     words = plan_words(plan, pinned=pinned)
     for requirement_id, block in blocks.items():
         (choice,) = [
@@ -8048,7 +8041,6 @@ async def test_a_carried_share_restates_its_provider_difference_when_an_input_is
             "US aid " + "m" * 190,
             "counted",
             id="counted",
-            marks=_MEASURE_NAMED_TWO_WAYS,
         ),
     ],
 )
@@ -8070,6 +8062,8 @@ def test_a_provider_difference_over_four_inputs_is_stated_within_the_rationale_l
             active="provider:bilateral" if index < 2 else "provider:inclusive",
         )
         block["resolved"]["facets"] = {"provenance": {"ref": "dataset", "label": title}}
+        # A part offering no other measure names none, so the planner's words name it.
+        block["resolved"]["alternative_measures"] = []
         blocks[input_id] = block
     requirements: list[EvidenceRequirement] = [
         DatasetRequirement(
@@ -10179,7 +10173,7 @@ async def test_a_sum_of_provider_rows_searched_in_words_keeps_each_row(
     show_parts(ctx, *blocks.values())
 
     result = await call_planner_tool(
-        planner_tools(surface=_compiles_among(*blocks.values()))["propose_plan"],
+        planner_tools(surface=compiles_among(*blocks.values()))["propose_plan"],
         question="How much US bilateral plus multilateral ODA was there in 2019?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -10384,57 +10378,6 @@ def _added(left: str, right: str) -> SumOfRequirement:
     )
 
 
-class _CompilesAmong:
-    """A tool surface whose `resolve_definition` applies route 5's edit of scope options
-    to a spec block of `blocks` (`compiled_answer`): the edit stores the dataset of the
-    first block of `blocks` sharing the edited block's scope base and counted on each
-    option the edited one holds, the edit's options in place of its own on their axes,
-    so a DAC1 total counted on the multilateral row is the multilateral ODA part already
-    shown. Each call's arguments are recorded in `calls`."""
-
-    def __init__(self, *blocks: Mapping[str, Any]) -> None:
-        self.blocks = blocks
-        self.calls: list[Mapping[str, Any]] = []
-        self.definitions: dict[str, dict[str, Any]] = {}
-
-    async def list_tools(self) -> list[Any]:
-        return []
-
-    @staticmethod
-    def _counted_on(block: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
-        scope = block["resolved"]["scope_choices"]
-        return scope["base"]["spec_id"], {c["axis"]: c["active"] for c in scope["choices"]}
-
-    async def call_tool(
-        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
-    ) -> ToolCallResult:
-        del on_progress
-        assert op == "resolve_definition", op
-        self.calls.append(arguments)
-        edited = next(b for b in self.blocks if b["spec_id"] == arguments["spec_id"])
-        base, actives = self._counted_on(edited)
-        options = arguments["scope_options"]
-        wanted = (base, {**actives, **{o.partition(":")[0]: o for o in options}})
-        block = next(
-            b
-            for b in self.blocks
-            if (b["resolved"].get("scope_choices") or {}).get("base")
-            and self._counted_on(b) == wanted
-        )
-        return compiled_answer(block, self.definitions, options=options)
-
-
-def _compiles_among(*blocks: Mapping[str, Any]) -> _CompilesAmong:
-    """A `_CompilesAmong` over `blocks`, then the DAC1 rows these tests read
-    (`_US_TOTAL`, `_US_MULTILATERAL` and `_SUM_BLOCKS`'s spec blocks)."""
-    return _CompilesAmong(
-        *blocks,
-        _US_TOTAL,
-        _US_MULTILATERAL,
-        *(b for b in _SUM_BLOCKS.values() if isinstance(b, dict) and "resolved" in b),
-    )
-
-
 @pytest.mark.parametrize(
     ("blocks", "steps", "realigned", "caveated"),
     [
@@ -10517,14 +10460,6 @@ def _compiles_among(*blocks: Mapping[str, Any]) -> _CompilesAmong:
                 None,
                 [_SHARE, _COMPARE],
                 id=f"two-calculations-want-the-total-on-two-rows-{order}",
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="claim before compile: alignment.derivations._claim holds the "
-                    "total for the share's multilateral row before route 5 compiles it, "
-                    "so the comparison's bilateral row is refused as a second way to "
-                    "count one requirement; the share's one series is known only once "
-                    "the compile is read (_sides_one_series)",
-                ),
             )
             for order, steps in (
                 ("share-first", [_share("first", "second"), _difference("second", "other")]),
@@ -10591,7 +10526,7 @@ async def test_two_sides_never_read_one_series(
     input and the option route 5 counts it on)."""
     ctx = _FakeToolContext()
     show_parts(ctx, *blocks.values())
-    surface = _compiles_among(*blocks.values())
+    surface = compiles_among(*blocks.values())
 
     result = await call_planner_tool(
         planner_tools(surface=surface)["propose_plan"],
@@ -10730,7 +10665,7 @@ async def test_a_share_of_one_series_over_itself_is_refused(
     show_parts(ctx, *{block["spec_id"]: block for block in blocks.values()}.values())
 
     result = await call_planner_tool(
-        planner_tools(surface=_compiles_among(*blocks.values()))["propose_plan"],
+        planner_tools(surface=compiles_among(*blocks.values()))["propose_plan"],
         question="What share of US ODA went to multilateral organisations?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts(
@@ -10938,7 +10873,7 @@ async def test_sides_read_one_series_only_through_one_derivation(
             source_spec_id=pin,
         )
 
-    surface = _CompilesAmong(gross, net) if realigned is None else None
+    surface = CompilesAmong(gross, net) if realigned is None else None
     answer = call_planner_tool(
         planner_tools(surface=surface)["propose_plan"],
         question=question,
@@ -11268,7 +11203,7 @@ async def test_leaves_with_no_choice_read_one_series_only_in_one_frame(
             right=RequirementSide(input_id=right),
         )
 
-    surface = None if realigned else _CompilesAmong(gross, net)
+    surface = None if realigned else CompilesAmong(gross, net)
     answer = call_planner_tool(
         planner_tools(surface=surface)["propose_plan"],
         question=question,
@@ -19463,14 +19398,17 @@ async def test_a_double_count_refusal_names_the_wider_figure_by_its_label(
 
 def _education_block(name: str, *, spec_id: str) -> dict[str, Any]:
     """`US_2023`'s health part `name` bound to CRS 110, education, in place of
-    health, under `spec_id`: the sector its identity, its resolved slot with the
-    codes the code index widens 110 to, and its sector choice name."""
+    health, under `spec_id`: the sector its base and compiled identities bind, its
+    resolved slot with the codes the code index widens 110 to, and its sector choice
+    name."""
     block = json.loads(json.dumps(us_2023_block(name)))
     block["spec_id"] = spec_id
     resolved = block["resolved"]
-    for slot in resolved["scope_choices"]["base"]["identity"]["slots"]:
-        if slot["property"] == "crsPurpose":
-            slot["binding"] = {"state": "value", "ref": "CRSPurposeCode110"}
+    scope = resolved["scope_choices"]
+    for identity in (scope["base"]["identity"], scope["compiled"]["identity"]):
+        for slot in identity["slots"]:
+            if slot["property"] == "crsPurpose":
+                slot["binding"] = {"state": "value", "ref": "CRSPurposeCode110"}
     for slot in resolved["slots"]:
         if slot["key"].get("property", {}).get("ref") == "crsPurpose":
             slot["binding"] = {
@@ -19741,13 +19679,6 @@ def _inclusive_health(spec_id: str) -> dict[str, Any]:
             lambda: _education_block("health_inclusive", spec_id=_EDUCATION_INCLUSIVE),
             Outcome.OK.value,
             id="disjoint-sectors",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="sector unstated in the double's definitions: "
-                "route5_wholes.stored_definition writes no shape.slots, and the education "
-                "part keeps health's compiled identity, so alignment.bases._Flows reads no "
-                "crsPurpose codes to tell the two sectors apart",
-            ),
         ),
         pytest.param(
             lambda b: _windowed(b, 2015, 2018),

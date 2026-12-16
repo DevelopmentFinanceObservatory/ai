@@ -125,15 +125,6 @@ from ....support.agents.route5_wholes import (
 )
 from ....support.agents.stated_drop_answers import stated_drop_answer
 
-# A provider read as its published total binds no party, and admission then refuses.
-_TOTAL_PARTY_UNBOUND = pytest.mark.xfail(
-    strict=True,
-    reason="total_party_unbound: a DAC1 row whose provider is the published DAC countries total names it "
-    "with total_of, which binds no provider entity (the contract's Name.total_of), and admission "
-    "then refuses the share or comparison bases_unaligned on provider:multilateral",
-)
-
-
 _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _RECORDED: dict[str, Any] = json.loads(
     (_FIXTURES / "agents" / "g7_inclusive_share_spec_blocks.json").read_text()
@@ -805,12 +796,13 @@ def _dac1_row(spec_id: str, active: str) -> dict[str, Any]:
     return block
 
 
-@_TOTAL_PARTY_UNBOUND
 async def test_core_contributions_over_their_total_stay_two_rows() -> None:
     """ "What share of US ODA goes to multilaterals?": declaring nothing, the
     numerator on DAC1's multilateral row, as the words name it, and the total on total
     ODA stay two rows, since alignment would divide one row by itself, and neither
-    row reads a line."""
+    row reads a line. Route 5's compile of the total on the multilateral row answers
+    the numerator's own dataset, as dfo-apis' ids are content-addressed, which is how
+    alignment learns the share would read one series."""
     ctx = _Context()
     multilateral = _dac1_row(f"spec_{'8' * 32}", "provider:multilateral")
     total = _dac1_row(f"spec_{'9' * 32}", "provider:contributions")
@@ -826,7 +818,9 @@ async def test_core_contributions_over_their_total_stay_two_rows() -> None:
 
     assert result["outcome"] == Outcome.OK.value, result
     assert _pins(ctx) == {"multilateral": multilateral["spec_id"], "total": total["spec_id"]}
-    assert surface.calls == []
+    assert surface.calls == [
+        {"spec_id": total["spec_id"], "scope_options": ["provider:multilateral"]}
+    ]
     assert _notes(ctx) == {}
 
 
