@@ -113,6 +113,7 @@ from ...support.tools.orchestrator_tools import (
     oda_dataset,
     over_window,
     search_answer,
+    stored_copies,
 )
 
 _CURRENT = Unit(currency="USD", prices="current")
@@ -754,8 +755,8 @@ async def test_a_pin_its_own_search_confirms_reads_the_decided_unit(
     assert _unit_requested(retrieved) == _CONSTANT_2024
     assert retrieved["window"] == _window(_FOUND_YEARS)
     # The series over the years Search found the part over is the one the
-    # fetch read, a dataset on record, pinned as itself.
-    (series,) = conversation.fetch_search.stored
+    # fetch read through its window copy, a dataset on record, pinned as itself.
+    (series,) = stored_copies(conversation.fetch_search)
     assert conversation.stated_pin("us_oda") == series
 
 

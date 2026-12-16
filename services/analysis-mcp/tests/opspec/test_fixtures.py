@@ -77,8 +77,13 @@ def test_runner_replies_are_recorded_at_the_engine_pin(
     package: str, suite: str, suite_args: str
 ) -> None:
     replies = _SERVICES / suite / "tests" / "fixtures" / "runner_replies.json"
-    if os.getenv("RUNNER_RECORD_PACKAGE") == package:
+    recording = os.getenv("RUNNER_RECORD_PACKAGE")
+    if recording == package:
         replies = Path(os.environ["RUNNER_STAGED_REPLIES"])
+    elif recording is not None:
+        # A recording round writes one package's replies; the other's are
+        # recorded by their own run, in either order.
+        pytest.skip(f"recording {recording}'s replies")
     engine = engine_pin()
     recorded = recorded_with(replies)
     assert recorded_replies(replies)
