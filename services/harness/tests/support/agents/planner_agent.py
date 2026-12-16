@@ -86,7 +86,13 @@ from .basis_alignment import (
     us_2023_block,
 )
 from .decision_drafts import drafts
-from .route5_wholes import Route5Edits, described, window_copy_id
+from .route5_wholes import (
+    Route5Edits,
+    definition_of,
+    described,
+    minted_id,
+    window_copy_id,
+)
 from .session_events import (
     model_response,
     one_answer,
@@ -934,19 +940,25 @@ def _read_in(spec_id: str, unit: dict[str, Any]) -> dict[str, Any]:
 
 
 def _unit_answered(
-    ctx: _FakeToolContext, chose: dict[str, Any], fetched: str, served: dict[str, Any]
+    ctx: _FakeToolContext,
+    chose: dict[str, Any],
+    fetched: str,
+    served: dict[str, Any],
+    *,
+    part: str = _GROSS,
 ) -> None:
-    """The user answered the unit question on the gross part with `chose`, and
-    the `ask` node recorded that the agent fetches `fetched`, served in `served`."""
-    question = {**_UNIT_QUESTION, "unit": {**_UNIT_QUESTION["unit"], "parts": [_GROSS]}}
-    if fetched != _GROSS:
-        record_unit_read(ctx.state, _GROSS, fetched)
+    """The user answered the unit question on `part`, the gross part by default, with
+    `chose`, and the `ask` node recorded that the agent fetches `fetched`, served in
+    `served`."""
+    question = {**_UNIT_QUESTION, "unit": {**_UNIT_QUESTION["unit"], "parts": [part]}}
+    if fetched != part:
+        record_unit_read(ctx.state, part, fetched)
     record_unit_served(
         ctx.state,
-        _GROSS,
+        part,
         fetched,
         UnitChoice.model_validate(served),
-        group=_GROSS,
+        group=part,
         chosen=UnitChoice.model_validate(chose),
     )
     ctx.records = [
@@ -1014,6 +1026,49 @@ def import_described(edits: Route5Edits, block: Mapping[str, Any]) -> str:
         )
     )
     return dataset
+
+
+def hold_described(edits: Route5Edits, block: Mapping[str, Any]) -> str:
+    """Hold the dataset of `block`, a spec block no import is recorded for, in `edits`:
+    the definition route 6 stores for it (`definition_of`) under the id route 5 stores it
+    by (`minted_id`), described as route 4 describes it, from `block`. Returns the
+    dataset's id."""
+    definition = definition_of(block)
+    dataset = minted_id(definition)
+    edits.search.hold(
+        StubDataset(part=described({**block, "spec_id": dataset}), definition=definition)
+    )
+    return dataset
+
+
+def show_described(ctx: _FakeToolContext, edits: Route5Edits, block: Mapping[str, Any]) -> str:
+    """`hold_described` of `block`, shown in `ctx` as a settled `/v2` part: the dataset's id."""
+    dataset = hold_described(edits, block)
+    show_dataset(ctx, edits, dataset)
+    return dataset
+
+
+# Route 5's `set.unit` of constant 2023 US dollars.
+CONSTANT_2023 = {"currency": "USD", "prices": "constant", "base_year": 2023}
+
+
+def show_part(
+    ctx: _FakeToolContext, edits: Route5Edits, block: Mapping[str, Any] = _FRANCE_KENYA
+) -> str:
+    """Show the dataset of `block`, French aid to Kenya by default, in `ctx` as a settled
+    `/v2` part held in `edits` (`import_described`): the dataset's id."""
+    part = import_described(edits, copy.deepcopy(dict(block)))
+    show_dataset(ctx, edits, part)
+    return part
+
+
+def show_constant_part(
+    ctx: _FakeToolContext, edits: Route5Edits, block: Mapping[str, Any] = _FRANCE_KENYA
+) -> tuple[str, str]:
+    """`show_part` of `block`, beside route 5's copy of it in constant 2023 US dollars,
+    also shown: the part's dataset id, and the constant copy's."""
+    part = show_part(ctx, edits, block)
+    return part, show_edit(ctx, edits, part, {"unit": CONSTANT_2023})
 
 
 def show_edit(

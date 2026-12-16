@@ -217,15 +217,32 @@ async def _minted(wanted: Iterable[WindowWanted], state: SessionState) -> None:
             (await mint_window(item))(state)
 
 
+def with_window_copies(
+    state: SessionState, attempt: Callable[[], dict[str, object]]
+) -> dict[str, object]:
+    """`attempt`'s answer, an admission on `state` such as a switch's revision, once
+    route 5 answered every windowed copy it was refused for, served by `route5_wholes`,
+    each copy asked once, as `harness.agents.planner.reads.source_reads.with_source_reads`
+    asks them."""
+    return _run(_attempted_with_windows(attempt, state=state))
+
+
 async def _proposed_with_windows(
     call: SessionCall, arguments: Mapping[str, Any], *, state: SessionState
 ) -> dict[str, object]:
-    """`propose`'s answer once route 5 answered every windowed copy it was refused for,
-    each copy asked once, as `harness.agents.planner.reads.source_reads.with_source_reads`
-    asks them."""
+    """`propose`'s answer once route 5 answered every windowed copy it was refused for
+    (`with_window_copies`)."""
+    return await _attempted_with_windows(
+        lambda: planner_functions.propose(call, arguments), state=state
+    )
+
+
+async def _attempted_with_windows(
+    attempt: Callable[[], dict[str, object]], *, state: SessionState
+) -> dict[str, object]:
     async with route5_wholes(None, state):
         while True:
-            result = planner_functions.propose(call, arguments)
+            result = attempt()
             windows = windows_wanted(result)
             held = MINTED_WINDOWS_SLOT.read(state)
             if not windows or any(

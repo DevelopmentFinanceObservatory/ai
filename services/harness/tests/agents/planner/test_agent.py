@@ -25,6 +25,7 @@ import inspect
 import json
 import logging
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast, override
@@ -393,11 +394,14 @@ from ...support.agents.planner_agent import (
     _us_block,
     compile_edit,
     held_window,
+    hold_described,
     import_dataset,
     import_described,
     import_shown,
     show_dataset,
+    show_described,
     show_edit,
+    show_part,
 )
 from ...support.agents.planner_tools import (
     PlannerTool,
@@ -406,6 +410,7 @@ from ...support.agents.planner_tools import (
     planner_tools,
     serve_planner_tool,
     session_call,
+    with_window_copies,
 )
 from ...support.agents.route5_wholes import (
     SETTLED_BY,
@@ -11910,21 +11915,6 @@ def test_what_counts_as_the_user_speaking_after_the_plan_was_recorded(
 _LCU_PART = "spec_" + "f" * 32
 
 
-def _lcu_block() -> dict[str, Any]:
-    """A second part: the same series in Kenyan shillings at current prices."""
-    block = copy.deepcopy(_FRANCE_KENYA)
-    block["spec_id"] = _LCU_PART
-    block["definition"]["spec_id"] = _LCU_PART
-    block["resolved"]["alternative_measures"] = []
-    block["resolved"]["facets"]["unit"] = {
-        "basis": "fallback",
-        "ref": "CurrencyKES",
-        "label": "Kenyan Shilling",
-        "currency": "KES",
-    }
-    return block
-
-
 def _propose_one(
     tools: dict[str, PlannerTool],
     ctx: _FakeToolContext,
@@ -12045,34 +12035,29 @@ def _prices_refused_event(part: str, *, asks_user: bool) -> Any:
 _LANDED = response_event("propose_plan", {"outcome": "ok", "status": "draft", "version": 1})
 
 
-def _net_parts(*blocks: dict[str, Any]) -> Any:
-    """The `Parts` of the France to Kenya part, which offers net disbursements,
-    with each of `blocks` also shown."""
-    ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA, *blocks)
-    sources = _shown_readings(ctx)
-    return Parts(sources.get, sources.block, shown=PIN_SOURCES_SLOT.read(ctx.state).keys())
-
-
 def test_prices_unserved_names_the_series_the_requirement_pins(
     requirement: Callable[..., DatasetRequirement],
 ) -> None:
     """The user kept constant prices for the gross part, and the plan reads the
-    net count it offers, with no constant series of it shown. The hand-back
-    names net as the reading to search for."""
-    net = requirement(id="net", source_spec_id=_NET, unit=None)
+    net count it offers, route 5's edit counting the part on net disbursements,
+    which the planner compiled from the part, with no constant series of it
+    shown. The hand-back names net as the reading to search for."""
+    ctx = _FakeToolContext()
+    edits, gross = _gross_part(ctx)
+    counted = compile_edit(ctx, edits, gross, ["measure_basis:net"])
+    net = requirement(id="net", source_spec_id=counted, unit=None)
 
     refused = prices_decisions(
-        {_GROSS: PricesChoice("constant", asked=True)},
+        {gross: PricesChoice("constant", asked=True)},
         [net],
         [net],
-        parts=_net_parts(),
+        parts=_parts_on_record(ctx),
         propose="propose_plan",
     )
 
     assert isinstance(refused, dict), refused
     assert refused["code"] == ProblemCode.PRICES_UNSERVED.value
-    assert (refused["detail"]["part"], refused["detail"]["reading"]) == (_GROSS, _NET)
+    assert (refused["detail"]["part"], refused["detail"]["reading"]) == (gross, counted)
 
 
 _CONSTANT_2023 = {"currency": "USD", "prices": "constant", "base_year": 2023}
@@ -12121,6 +12106,14 @@ def _gross_part(ctx: _FakeToolContext) -> tuple[Route5Edits, str]:
     edits.count_on(gross, "measure_basis:net", net, holds="measure_basis:gross")
     show_dataset(ctx, edits, gross)
     return edits, gross
+
+
+def _constant_part(ctx: _FakeToolContext) -> tuple[Route5Edits, str, str]:
+    """Show the gross part in `ctx` (`_gross_part`) and route 5's copy of it in constant
+    2023 US dollars: the edits serving dfo-apis, the gross dataset's id, and the
+    constant copy's."""
+    edits, gross = _gross_part(ctx)
+    return edits, gross, show_edit(ctx, edits, gross, {"unit": _CONSTANT_2023})
 
 
 def test_current_prices_move_a_constant_net_pin_to_the_net_count(
@@ -12484,7 +12477,8 @@ def _switch_unit_row(
     """Admission of the revision a switch of `plan`'s unit rows to `units`,
     by slot, proposes: `requirements`, each restated in its row's unit, as
     `harness.graph.nodes.switch` re-pins them, with no model call
-    (`harness.agents.host.adapter.PlannerAdapter.revise`)."""
+    (`harness.agents.host.adapter.PlannerAdapter.revise`), over the windowed
+    copies route 5 answers for its pins (`with_window_copies`)."""
     unit_of = {
         requirement.id: next(
             (unit for slot, unit in units.items() if slot in requirement.decision_ids),
@@ -12492,16 +12486,19 @@ def _switch_unit_row(
         )
         for requirement in requirements
     }
-    return submission_service.submit(
-        RevisionSession(call=session_call(ctx), units=dict(units)),
-        submission_service.Proposal(
-            evidence_requirements=[
-                r.model_copy(update={"unit": unit_of[r.id]}).model_dump(mode="json")
-                for r in requirements
-            ],
-            amends_version=plan.version,
+    return with_window_copies(
+        ctx.state,
+        lambda: submission_service.submit(
+            RevisionSession(call=session_call(ctx), units=dict(units)),
+            submission_service.Proposal(
+                evidence_requirements=[
+                    r.model_copy(update={"unit": unit_of[r.id]}).model_dump(mode="json")
+                    for r in requirements
+                ],
+                amends_version=plan.version,
+            ),
+            proposer=submission_service.PROPOSE_PLAN,
         ),
-        proposer=submission_service.PROPOSE_PLAN,
     )
 
 
@@ -12527,10 +12524,12 @@ def _gross_2020_2024() -> dict[str, Any]:
 def _eur_served_over_both_windows(
     ctx: _FakeToolContext,
     reads: Sequence[tuple[str, str]] | None = None,
+    *,
+    group: str = _GROSS,
 ) -> None:
     """The `ask` node recorded both windows of the gross part read and served
     in current euros: each `(part, read)` of `reads`, by default `_EUR_READ` and
-    `_EUR_READ_2020`."""
+    `_EUR_READ_2020`, in the unit question's `group`."""
     for part, read in reads or ((_GROSS, _EUR_READ), (_GROSS_2020, _EUR_READ_2020)):
         record_unit_read(ctx.state, part, read)
         record_unit_served(
@@ -12538,7 +12537,7 @@ def _eur_served_over_both_windows(
             part,
             read,
             UnitChoice.model_validate(_EUR),
-            group=_GROSS,
+            group=group,
             chosen=UnitChoice.model_validate(_EUR),
         )
 
@@ -13119,114 +13118,103 @@ def test_a_planner_unit_decision_stays_whole_on_a_requirement_the_user_s_unit_do
     assert revised.requirement("germany").unit == Unit(**_EUR)
 
 
-# The gross part's net count as Search names it beside the part's read in
-# current euros, and the gross part as Search reads it in current pounds.
-_EUR_NET = "spec_" + "e7" * 16
+# The gross part as Search reads it in current pounds.
 _GBP_READ = "spec_" + "e8" * 16
 _GBP = {"currency": "GBP", "prices": "current"}
 
 
-def _read_in_euros_offering_net() -> dict[str, Any]:
-    """The gross part's read in current euros under `_EUR_READ`, naming its
-    net count in current euros beside it under `_EUR_NET`."""
-    block = _read_in(_EUR_READ, _EUR)
-    (net,) = copy.deepcopy(_FRANCE_KENYA["resolved"]["alternative_measures"])
-    net["definition"] = {
-        **net["definition"],
-        "spec_id": _EUR_NET,
-        "identity": {**net["definition"]["identity"], "facets": {"unit": {"request": _EUR}}},
-    }
-    block["resolved"]["alternative_measures"] = [net]
-    return block
-
-
-_DE_KENYA_USD = "spec_" + "d2" * 16
-_TO_POUNDS = {"inherits": {_GBP_READ: _EUR_READ}, "units": {f"user_unit_{_GROSS}": Unit(**_GBP)}}
-
-
-def _germany_in_dollars() -> dict[str, Any]:
-    """Aid from Germany to Kenya in current US dollars under `_DE_KENYA_USD`,
-    another measure than the gross part's."""
-    block = _read_in(_DE_KENYA_USD, _USD)
-    block["definition"]["identity"]["entities"] = {
-        "destination": ["country/KEN"],
-        "origin": ["country/DEU"],
-    }
-    return block
-
-
 @pytest.mark.parametrize(
-    ("switch", "pin", "proposed", "cites_row", "told"),
+    ("count", "proposed", "cites_row", "told"),
     [
-        (
-            {"inherits": {_EUR_NET: _EUR_READ}, "picked": frozenset({_EUR_NET})},
-            _EUR_NET,
-            _NET,
-            True,
-            (_EUR, _EUR_NET),
-        ),
-        (_TO_POUNDS, _GBP_READ, _GROSS, False, (_GBP, _GBP_READ)),
-        (_TO_POUNDS, _GBP_READ, _DE_KENYA_USD, True, (_GBP, None)),
+        (True, "net", True, (_EUR, "net_eur")),
+        (False, "gross", False, (_GBP, "gbp")),
+        (False, "germany", True, (_GBP, None)),
     ],
     ids=["count-the-part-s-own", "unit-the-part-citing-nothing", "unit-another-measure-citing-it"],
 )
 def test_a_re_proposal_after_a_switch_is_told_the_series_and_unit_the_plan_holds(
     decision: DecisionFactory,
     requirements: RequirementPair,
-    switch: dict[str, Any],
-    pin: str,
+    count: bool,
     proposed: str,
     cites_row: bool,
     told: tuple[dict[str, Any], str | None],
 ) -> None:
     """The user chose current euros for the gross part, which Search re-read
-    in them, and a switch of the card moved the plan to the net count Search
-    named beside that read, or its unit row to current pounds, which Search
-    read the part in. The unit answer's record still names the euro read.
-    A proposal in US dollars is refused and told what the plan holds: one
+    in them, and a switch of the card moved the plan to the net count the
+    euro read offers, or its unit row to current pounds, which Search read
+    the part in. The unit answer's record still names the euro read. A
+    proposal in US dollars is refused and told what the plan holds: one
     pinning the part's own net count, to pin the net count in euros; one
     pinning the part itself, citing no decision, to pin its read in pounds;
-    one pinning another measure while citing the unit row, to state pounds."""
+    one pinning another measure while citing the unit row, to state pounds.
+    The part is a `/v2` dataset offering net disbursements with route 5's
+    ready edit, which the planner compiled, and each read route 5's copy of it
+    in a unit; the euro read offers the net count in euros, which the count
+    switch posts. Aid from Germany is a dataset of its own in US dollars."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(
-        ctx,
-        _FRANCE_KENYA,
-        _read_in_euros_offering_net(),
-        _read_in(_GBP_READ, _GBP),
-        _germany_in_dollars(),
-    )
-    _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
+    edits, gross = _gross_part(ctx)
+    net = compile_edit(ctx, edits, gross, ["measure_basis:net"])
+    eur = show_edit(ctx, edits, gross, {"unit": _EUR})
+    net_eur = show_edit(ctx, edits, net, {"unit": _EUR})
+    _unshow(ctx, net_eur)
+    edits.count_on(eur, "measure_basis:net", net_eur, holds="measure_basis:gross")
+    show_dataset(ctx, edits, eur)
+    germany = copy.deepcopy(_FRANCE_KENYA)
+    germany["definition"]["identity"]["entities"] = {
+        "destination": ["country/KEN"],
+        "origin": ["country/DEU"],
+    }
+    held = {
+        "net": net,
+        "net_eur": net_eur,
+        "gross": gross,
+        "gbp": show_edit(ctx, edits, gross, {"unit": _GBP}),
+        "germany": show_described(ctx, edits, germany),
+    }
+    _unit_answered(ctx, _EUR, eur, _EUR, part=gross)
     dataset, derived = requirements
     landed = _propose_one(
         tools,
         ctx,
         decision(),
-        [dataset.model_copy(update={"source_spec_id": _EUR_READ, "unit": Unit(**_EUR)}), derived],
+        [dataset.model_copy(update={"source_spec_id": eur, "unit": Unit(**_EUR)}), derived],
     )
     assert landed["outcome"] == Outcome.OK.value, landed
     _landed(ctx, landed)
     plan = load_plan(ctx.state)
     assert plan is not None
-    # The unit switch restates the requirement in the unit it picked.
-    restated = {"unit": Unit(**_GBP)} if "units" in switch else {}
-    switched = submission_service.submit(
-        RevisionSession(call=session_call(ctx), **switch),
-        submission_service.Proposal(
-            evidence_requirements=[
-                plan.requirement(dataset.id)
-                .model_copy(update={"source_spec_id": pin, **restated})
-                .model_dump(mode="json")
-            ],
-            amends_version=plan.version,
+    if count:
+        pin = show_edit(ctx, edits, eur, options=["measure_basis:net"])
+        assert pin == net_eur
+        switch: dict[str, Any] = {"inherits": {pin: eur}, "picked": frozenset({pin})}
+        restated = {}
+    else:
+        pin = held["gbp"]
+        switch = {"inherits": {pin: eur}, "units": {f"user_unit_{gross}": Unit(**_GBP)}}
+        # The unit switch restates the requirement in the unit it picked.
+        restated = {"unit": Unit(**_GBP)}
+    switched = with_window_copies(
+        ctx.state,
+        lambda: submission_service.submit(
+            RevisionSession(call=session_call(ctx), **switch),
+            submission_service.Proposal(
+                evidence_requirements=[
+                    plan.requirement(dataset.id)
+                    .model_copy(update={"source_spec_id": pin, **restated})
+                    .model_dump(mode="json")
+                ],
+                amends_version=plan.version,
+            ),
+            proposer=submission_service.PROPOSE_PLAN,
         ),
-        proposer=submission_service.PROPOSE_PLAN,
     )
     assert switched["outcome"] == Outcome.OK.value, switched
     moved = load_plan(ctx.state)
     assert moved is not None
-    held = moved.requirement(dataset.id)
-    cited = held.decision_ids if cites_row else ()
+    holding = moved.requirement(dataset.id)
+    cited = holding.decision_ids if cites_row else ()
 
     refused = call_planner_tool(
         tools["propose_plan"],
@@ -13235,15 +13223,23 @@ def test_a_re_proposal_after_a_switch_is_told_the_series_and_unit_the_plan_holds
         amends_version=moved.version,
         decisions=[],
         evidence_requirements=[
-            held.model_copy(
-                update={"source_spec_id": proposed, "unit": Unit(**_USD), "decision_ids": cited}
+            holding.model_copy(
+                update={
+                    "source_spec_id": held[proposed],
+                    "unit": Unit(**_USD),
+                    "decision_ids": cited,
+                }
             )
         ],
         tool_context=ctx,
     )
 
+    unit, series = told
     assert refused["code"] == ProblemCode.USER_DECISION_CONTRADICTED.value, refused
-    assert (refused["detail"]["unit"], refused["detail"].get("pin")) == told
+    assert (refused["detail"]["unit"], refused["detail"].get("pin")) == (
+        unit,
+        held[series] if series is not None else None,
+    )
 
 
 def _two_windows_answered(ctx: _FakeToolContext) -> None:
@@ -13463,25 +13459,53 @@ def test_a_unit_switch_after_a_typed_message_moves_the_row_s_decision(
     assert [d.chosen for d in revised.decisions if d.slot == row] == ["current prices in USD"]
 
 
-# The gross part's 2020-2024 window as Search reads it in current US dollars.
-_USD_READ_2020 = "spec_" + "4c" * 16
+@dataclass(frozen=True)
+class _TwoWindows:
+    """The gross part over every year and over 2020-2024 as `/v2` parts, with the reads
+    Search made of them: route 5's copy of each window in current euros, and of the
+    whole history in current US dollars, each shown, and the edits serving dfo-apis."""
+
+    edits: Route5Edits
+    gross: str
+    recent: str
+    eur: str
+    eur_recent: str
+    usd: str
+
+    @property
+    def row(self) -> str:
+        """The unit row of the question covering both windows."""
+        return f"user_unit_{self.gross}"
 
 
-def _window_reread(ctx: _FakeToolContext) -> None:
-    """Record that a switch of the gross part's unit row to current US
-    dollars read the 2020-2024 window, which the plan left out, as
-    `_USD_READ_2020`, its block on record."""
-    block = _read_in(_USD_READ_2020, _USD)
-    block["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start_year": 2020,
-        "end_year": 2024,
-    }
-    PIN_SOURCES_SLOT.write(
-        ctx.state,
-        {**PIN_SOURCES_SLOT.read(ctx.state), _USD_READ_2020: PinSource(block=block, settled=True)},
+def _two_windows_shown(ctx: _FakeToolContext) -> _TwoWindows:
+    """The user answered one unit question covering both windows of the gross part
+    (`_TwoWindows`) with current euros, and Search re-read each window in them."""
+    edits = Route5Edits()
+    gross = show_part(ctx, edits)
+    recent = show_edit(ctx, edits, gross, {"window": {"kind": "range", "from": 2020, "to": 2024}})
+    windows = _TwoWindows(
+        edits=edits,
+        gross=gross,
+        recent=recent,
+        eur=show_edit(ctx, edits, gross, {"unit": _EUR}),
+        eur_recent=show_edit(ctx, edits, recent, {"unit": _EUR}),
+        usd=show_edit(ctx, edits, gross, {"unit": _USD}),
     )
-    record_units_reread(ctx.state, {_GROSS_2020: (_USD_READ_2020, Unit(**_USD))})
+    _eur_served_over_both_windows(
+        ctx, ((gross, windows.eur), (recent, windows.eur_recent)), group=gross
+    )
+    _answered_in_eur(ctx, [gross, recent])
+    return windows
+
+
+def _recent_reread(ctx: _FakeToolContext, windows: _TwoWindows) -> str:
+    """Record that a switch of the gross part's unit row to current US dollars read
+    the 2020-2024 window, which the plan left out, in them: route 5's copy of that
+    window in current US dollars, shown. Returns its id."""
+    read = show_edit(ctx, windows.edits, windows.recent, {"unit": _USD})
+    record_units_reread(ctx.state, {windows.recent: (read, Unit(**_USD))})
+    return read
 
 
 def _window_left_out_then_switched(
@@ -13489,25 +13513,19 @@ def _window_left_out_then_switched(
     ctx: _FakeToolContext,
     dataset: DatasetRequirement,
     decision: Decision,
-) -> Plan:
+) -> tuple[_TwoWindows, Plan]:
     """The unit question covers two windows of the gross part, answered in
-    current euros; the plan reads the whole history alone, and a switch of
-    its unit row to current US dollars lands. The plan the switch revised."""
-    _two_windows_answered(ctx)
-    PIN_SOURCES_SLOT.write(
-        ctx.state,
-        {
-            **PIN_SOURCES_SLOT.read(ctx.state),
-            _USD_READ: PinSource(block=_read_in(_USD_READ, _USD), settled=True),
-        },
-    )
+    current euros (`_two_windows_shown`); the plan reads the whole history alone,
+    and a switch of its unit row to current US dollars lands. The windows, and the
+    plan the switch revised."""
+    windows = _two_windows_shown(ctx)
     landed = _propose_one(
         tools,
         ctx,
         decision,
         [
             dataset.model_copy(
-                update={"id": "all", "source_spec_id": _EUR_READ, "unit": Unit(**_EUR)}
+                update={"id": "all", "source_spec_id": windows.eur, "unit": Unit(**_EUR)}
             )
         ],
         answer_mode=AnswerMode.SERIES,
@@ -13519,22 +13537,20 @@ def _window_left_out_then_switched(
     switched = _switch_unit_row(
         ctx,
         plan,
-        [plan.requirement("all").model_copy(update={"source_spec_id": _USD_READ})],
-        {f"user_unit_{_GROSS}": Unit(**_USD)},
+        [plan.requirement("all").model_copy(update={"source_spec_id": windows.usd})],
+        {windows.row: Unit(**_USD)},
     )
     assert switched["outcome"] == Outcome.OK.value, switched
     revised = load_plan(ctx.state)
     assert revised is not None
-    return revised
+    return windows, revised
 
 
 @pytest.mark.parametrize(
-    ("reread", "told"),
-    [(True, _USD_READ_2020), (False, _USD_READ)],
-    ids=["window-read-by-the-switch", "window-never-read"],
+    "reread", [True, False], ids=["window-read-by-the-switch", "window-never-read"]
 )
 def test_a_window_the_plan_left_out_is_told_a_series_in_the_unit_a_switch_picked(
-    decision: DecisionFactory, requirements: RequirementPair, reread: bool, told: str
+    decision: DecisionFactory, requirements: RequirementPair, reread: bool
 ) -> None:
     """The unit question covers two windows of the gross part, and the user
     chose current euros. The plan reads the whole history alone, and a
@@ -13543,13 +13559,13 @@ def test_a_window_the_plan_left_out_is_told_a_series_in_the_unit_a_switch_picked
     its euros read is refused and told dollars and the window's read in
     them, and a proposal on that read lands. With no read of the window
     in dollars on record, the window is on no row: the proposal is told
-    the series the row reads in dollars, and following it lands."""
+    the series the row reads in dollars, and following it lands. Each window
+    and read is a `/v2` dataset (`_two_windows_shown`)."""
     tools = planner_tools()
     ctx = _FakeToolContext()
     dataset, _ = requirements
-    revised = _window_left_out_then_switched(tools, ctx, dataset, decision())
-    if reread:
-        _window_reread(ctx)
+    windows, revised = _window_left_out_then_switched(tools, ctx, dataset, decision())
+    told = _recent_reread(ctx, windows) if reread else windows.usd
     recent = dataset.model_copy(update={"id": "recent", "period": Period(start=2020, end=2024)})
 
     refused = call_planner_tool(
@@ -13559,7 +13575,7 @@ def test_a_window_the_plan_left_out_is_told_a_series_in_the_unit_a_switch_picked
         amends_version=revised.version,
         decisions=[],
         evidence_requirements=[
-            recent.model_copy(update={"source_spec_id": _EUR_READ_2020, "unit": Unit(**_EUR)})
+            recent.model_copy(update={"source_spec_id": windows.eur_recent, "unit": Unit(**_EUR)})
         ],
         tool_context=ctx,
     )
@@ -13835,17 +13851,22 @@ def test_a_count_switch_after_a_refused_amendment_keeps_the_switched_unit(
     row to current US dollars. A count or scope switch's revision, which
     moves no unit row, still holds the row to dollars: one re-pinning the
     part on its euro read is refused and told dollars and their read. The
-    amendment came before the unit switch's plan, so it releases nothing."""
+    amendment came before the unit switch's plan, so it releases nothing.
+    The reads are route 5's copies of the part in current euros and in
+    current US dollars."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
-    _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
+    edits = Route5Edits()
+    gross = show_part(ctx, edits)
+    eur_read = show_edit(ctx, edits, gross, {"unit": _EUR})
+    usd_read = show_edit(ctx, edits, gross, {"unit": _USD})
+    _unit_answered(ctx, _EUR, eur_read, _EUR, part=gross)
     dataset, _ = requirements
     landed = _propose_one(
         tools,
         ctx,
         decision(),
-        [dataset.model_copy(update={"source_spec_id": _EUR_READ, "unit": Unit(**_EUR)})],
+        [dataset.model_copy(update={"source_spec_id": eur_read, "unit": Unit(**_EUR)})],
         answer_mode=AnswerMode.SERIES,
     )
     assert landed["outcome"] == Outcome.OK.value, landed
@@ -13857,11 +13878,11 @@ def test_a_count_switch_after_a_refused_amendment_keeps_the_switched_unit(
         turn_pause("approve", "int_card", {}),
         user_answer("int_card", {"amendment": "Add 2023 too."}),
     ]
-    row = f"user_unit_{_GROSS}"
+    row = f"user_unit_{gross}"
     switched = _switch_unit_row(
         ctx,
         plan,
-        [plan.requirement(dataset.id).model_copy(update={"source_spec_id": _USD_READ})],
+        [plan.requirement(dataset.id).model_copy(update={"source_spec_id": usd_read})],
         {row: Unit(**_USD)},
     )
     assert switched["outcome"] == Outcome.OK.value, switched
@@ -13873,14 +13894,14 @@ def test_a_count_switch_after_a_refused_amendment_keeps_the_switched_unit(
         revised,
         [
             revised.requirement(dataset.id).model_copy(
-                update={"source_spec_id": _EUR_READ, "unit": Unit(**_EUR)}
+                update={"source_spec_id": eur_read, "unit": Unit(**_EUR)}
             )
         ],
         {},
     )
 
     assert counted["code"] == ProblemCode.USER_DECISION_CONTRADICTED.value, counted
-    assert (counted["detail"]["unit"], counted["detail"].get("pin")) == (_USD, _USD_READ)
+    assert (counted["detail"]["unit"], counted["detail"].get("pin")) == (_USD, usd_read)
 
 
 def test_a_unit_switch_discards_a_unit_answer_whose_entry_was_refused(
@@ -13963,25 +13984,20 @@ def test_a_fresh_plan_does_not_read_what_an_earlier_plan_s_unit_row_absorbed(
     switch of that plan's unit row to current US dollars lands, reading the
     2020-2024 window in them. That plan's row never absorbed the window, so
     a later proposal adding it in euros is refused and told the window's
-    read in dollars, as for any window the plan left out."""
+    read in dollars, as for any window the plan left out. Each window and read
+    is a `/v2` dataset (`_two_windows_shown`), and aid from Germany route 5's
+    copy in current euros of a dataset of its own."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _two_windows_answered(ctx)
-    germany = _read_in(_DE_KENYA_EUR, _EUR)
+    windows = _two_windows_shown(ctx)
+    germany = copy.deepcopy(_FRANCE_KENYA)
     germany["definition"]["identity"]["entities"] = {
         "destination": ["country/KEN"],
         "origin": ["country/DEU"],
     }
-    PIN_SOURCES_SLOT.write(
-        ctx.state,
-        {
-            **PIN_SOURCES_SLOT.read(ctx.state),
-            _USD_READ: PinSource(block=_read_in(_USD_READ, _USD), settled=True),
-            _DE_KENYA_EUR: PinSource(block=germany, settled=True),
-        },
-    )
+    in_euros = show_edit(ctx, windows.edits, hold_described(windows.edits, germany), {"unit": _EUR})
     dataset, _ = requirements
-    recent = {"period": Period(start=2020, end=2024), "source_spec_id": _EUR_READ_2020}
+    recent = {"period": Period(start=2020, end=2024), "source_spec_id": windows.eur_recent}
     first = _propose_one(
         tools,
         ctx,
@@ -13994,10 +14010,10 @@ def test_a_fresh_plan_does_not_read_what_an_earlier_plan_s_unit_row_absorbed(
     clear_plan(ctx.state)
 
     whole = dataset.model_copy(
-        update={"id": "r1", "source_spec_id": _EUR_READ, "unit": Unit(**_EUR)}
+        update={"id": "r1", "source_spec_id": windows.eur, "unit": Unit(**_EUR)}
     )
     german = dataset.model_copy(
-        update={"id": "de", "source_spec_id": _DE_KENYA_EUR, "unit": Unit(**_EUR)}
+        update={"id": "de", "source_spec_id": in_euros, "unit": Unit(**_EUR)}
     )
     fresh = _propose_one(
         tools,
@@ -14027,11 +14043,11 @@ def test_a_fresh_plan_does_not_read_what_an_earlier_plan_s_unit_row_absorbed(
     switched = _switch_unit_row(
         ctx,
         plan,
-        [plan.requirement("r1").model_copy(update={"source_spec_id": _USD_READ})],
-        {f"user_unit_{_GROSS}": Unit(**_USD)},
+        [plan.requirement("r1").model_copy(update={"source_spec_id": windows.usd})],
+        {windows.row: Unit(**_USD)},
     )
     assert switched["outcome"] == Outcome.OK.value, switched
-    _window_reread(ctx)
+    reread = _recent_reread(ctx, windows)
     revised = load_plan(ctx.state)
     assert revised is not None
 
@@ -14048,10 +14064,7 @@ def test_a_fresh_plan_does_not_read_what_an_earlier_plan_s_unit_row_absorbed(
     )
 
     assert refused["code"] == ProblemCode.USER_DECISION_CONTRADICTED.value, refused
-    assert (refused["detail"]["unit"], refused["detail"].get("pin")) == (
-        _USD,
-        _USD_READ_2020,
-    ), refused
+    assert (refused["detail"]["unit"], refused["detail"].get("pin")) == (_USD, reread), refused
 
 
 def test_a_carried_planner_decision_stating_the_unit_the_user_answered_goes_on_amendment(
@@ -14237,39 +14250,48 @@ def _counted_net(block: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("ref", "currency", "provenance", "pinned", "found"),
+    ("currency", "provenance", "net", "found"),
     [
-        ("ConstantUSD_2023", "USD", _DAC2A, _GROSS, True),
-        ("ConstantUSD_2023", "USD", _DAC2A, _NET, True),
-        ("ConstantEUR_2023", "EUR", _DAC2A, _GROSS, False),
-        ("ConstantUSD_2023", "USD", "provenance/OECDCreditorReportingSystem", _GROSS, False),
+        ("USD", _DAC2A, False, True),
+        ("USD", _DAC2A, True, True),
+        ("EUR", _DAC2A, False, False),
+        ("USD", "provenance/OECDCreditorReportingSystem", False, False),
     ],
     ids=["same-measure", "other-count", "other-currency", "other-provenance"],
 )
 def test_constant_prices_a_later_search_found_name_that_series(
     decision: DecisionFactory,
     requirements: RequirementPair,
-    ref: str,
     currency: str,
     provenance: str,
-    pinned: str,
+    net: bool,
     found: bool,
 ) -> None:
-    """The user picked constant prices no search listed, and a later search
-    found a series in constant 2023 prices. When it measures what the
-    requirement's pin measures, the part's own count or the other count the
-    part offers, from the part's provenance and in its currency, a plan on the
-    pin's current series is told to pin it, and the plan pinning it lands
+    """The user picked constant prices no search listed for the gross part, and
+    a later search found a series in constant 2023 prices: route 5's copy, in
+    those prices, of a dataset from `provenance`. When it measures what the
+    requirement's pin measures, the part's own count or the other count the part
+    offers, route 5's edit counting the part on net disbursements, which the
+    planner compiled, from the part's provenance and in its currency, a plan on
+    the pin's current series is told to pin it, and the plan pinning it lands
     with the user's decision cited. A series from another provenance or in
     another currency is not named, and the planner asks the user."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    later = _with_provenance(_constant_block(), provenance)
-    later["resolved"]["facets"]["unit"] = {"basis": "fallback", "ref": ref, "currency": currency}
-    if pinned == _NET:
-        _counted_net(later)
-    _show_blocks(ctx, _with_provenance(_FRANCE_KENYA, _DAC2A), later)
-    ctx.records = _prices_ask_events()
+    edits = Route5Edits()
+    gross = hold_described(edits, _with_provenance(_FRANCE_KENYA, _DAC2A))
+    counted = hold_described(edits, _counted_net(_with_provenance(_FRANCE_KENYA, _DAC2A)))
+    edits.count_on(gross, "measure_basis:net", counted, holds="measure_basis:gross")
+    show_dataset(ctx, edits, gross)
+    pinned = compile_edit(ctx, edits, gross, ["measure_basis:net"]) if net else gross
+    base = (
+        pinned
+        if provenance == _DAC2A
+        else hold_described(edits, _with_provenance(_FRANCE_KENYA, provenance))
+    )
+    unit = {"currency": "USD", "prices": "constant", "base_year": 2023}
+    later = show_edit(ctx, edits, base, {"unit": {**unit, "currency": currency}})
+    ctx.records = _prices_ask_events(gross)
     dataset, derived = requirements
 
     refused = _propose_one(
@@ -14280,23 +14302,20 @@ def test_constant_prices_a_later_search_found_name_that_series(
     )
 
     if not found:
-        assert refused["detail"] == _user_prices(_GROSS, dataset.id), refused
+        assert refused["detail"] == _user_prices(gross, dataset.id), refused
         assert refused["action"]["call"] == PLANNER_ASK
         return
-    unit = {"currency": "USD", "prices": "constant", "base_year": 2023}
-    assert refused["detail"] == _user_prices(_GROSS, dataset.id, unit=unit, pin=_CONSTANT_GROSS), (
-        refused
-    )
+    assert refused["detail"] == _user_prices(gross, dataset.id, unit=unit, pin=later), refused
     assert refused["action"] == {"call": "propose_plan", "needs": ["evidence_requirements"]}
 
     ctx.records = [*ctx.records, response_event("propose_plan", refused)]
-    moved = dataset.model_copy(update={"source_spec_id": _CONSTANT_GROSS, "unit": Unit(**unit)})
+    moved = dataset.model_copy(update={"source_spec_id": later, "unit": Unit(**unit)})
     landed = _propose_one(tools, ctx, decision(), [moved, derived])
 
     assert landed["outcome"] == Outcome.OK.value, landed
     plan = load_plan(ctx.state)
     assert plan is not None
-    assert f"user_prices_{_GROSS}" in plan.requirement(dataset.id).decision_ids
+    assert f"user_prices_{gross}" in plan.requirement(dataset.id).decision_ids
 
 
 async def test_a_part_alignment_moves_is_held_to_the_user_s_prices(
@@ -14376,37 +14395,35 @@ def test_a_direct_pin_of_an_unshown_compile_is_held_to_the_user_s_prices(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
     """The user picked constant prices for gross French aid to Kenya. A pin compiled
-    for another input over the years 2020 to 2024 of that series is held as a
-    compile only, never shown to the planner. A plan pinning it directly, with no
-    unit, reads what the priced part measures, so it is refused as dropping the
-    user's choice."""
+    for another input over the years 2020 to 2024 of that series, route 5's copy
+    of the part over those years, is held as a compile only, never shown to the
+    planner. A plan pinning it directly, with no unit, reads what the priced part
+    measures, so it is refused as dropping the user's choice."""
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
-    compiled = copy.deepcopy(_FRANCE_KENYA)
-    compiled["spec_id"] = "spec_" + "3" * 32
-    compiled["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start_year": 2020,
-        "end_year": 2024,
-    }
+    edits = Route5Edits()
+    gross = show_part(ctx, edits)
+    compiled = show_edit(ctx, edits, gross, {"window": {"kind": "range", "from": 2020, "to": 2024}})
+    held = PIN_SOURCES_SLOT.read(ctx.state)[compiled]
+    _unshow(ctx, compiled)
     save_aligned_pin(
         ctx.state,
         AlignedPin(
             origin="spec_" + "4" * 32,
             option_ids=("measure_basis:gross",),
-            spec_id=compiled["spec_id"],
-            digest={"spec_block": compiled},
+            spec_id=compiled,
+            digest={"spec_block": held.block},
+            definition=held.definition,
         ),
         warnings=(),
     )
-    ctx.records = _prices_ask_events()
+    ctx.records = _prices_ask_events(gross)
     dataset, derived = requirements
-    direct = dataset.model_copy(update={"source_spec_id": compiled["spec_id"], "unit": None})
+    direct = dataset.model_copy(update={"source_spec_id": compiled, "unit": None})
 
     refused = _propose_one(planner_tools(), ctx, decision(), [direct, derived])
 
     assert refused["code"] == ProblemCode.USER_DECISION_DROPPED.value, refused
-    assert refused["detail"]["part"] == _GROSS
+    assert refused["detail"]["part"] == gross
     assert refused["detail"]["requirement_id"] == dataset.id
 
 
@@ -14436,16 +14453,17 @@ def test_an_answer_to_another_question_leaves_the_prices_choice_standing(
 def test_a_constant_unit_with_no_base_year_is_told_the_base_year_its_source_states(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
-    """The user picked the constant-price series. A unit stating constant prices
-    with no base year on it is refused naming the base year that series states,
-    so the planner restates the unit in place of dropping it."""
+    """The user picked the constant-price series, route 5's copy of the gross part
+    in constant 2023 US dollars. A unit stating constant prices with no base year
+    on it is refused naming the base year that series states, so the planner
+    restates the unit in place of dropping it."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block())
-    ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS)
+    _, gross, constant = _constant_part(ctx)
+    ctx.records = _prices_ask_events(gross, constant_spec_id=constant)
     dataset, derived = requirements
     stated = dataset.model_dump(mode="json") | {
-        "source_spec_id": _CONSTANT_GROSS,
+        "source_spec_id": constant,
         "unit": {"currency": "USD", "prices": "constant"},
     }
 
@@ -14453,7 +14471,7 @@ def test_a_constant_unit_with_no_base_year_is_told_the_base_year_its_source_stat
 
     assert refused["code"] == ProblemCode.INVALID_PLAN.value, refused
     assert refused["detail"] == _user_prices(
-        _GROSS, dataset.id, unit={"currency": "USD", "prices": "constant", "base_year": 2023}
+        gross, dataset.id, unit={"currency": "USD", "prices": "constant", "base_year": 2023}
     )
     assert refused["action"] == {"call": "propose_plan", "needs": ["evidence_requirements"]}
 
@@ -14488,24 +14506,25 @@ def test_current_prices_on_the_constant_series_get_one_instruction(
     decision: DecisionFactory, requirements: RequirementPair, unit: dict[str, str] | None
 ) -> None:
     """The user chose current prices, and the plan pins the part's count in
-    constant prices: whether its unit lacks a base year or is left out, the
-    refusal names current prices and the part's own series."""
+    constant prices, route 5's copy of the gross part in constant 2023 US
+    dollars: whether its unit lacks a base year or is left out, the refusal
+    names current prices and the part's own series."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block())
-    ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS, pick="o1")
+    _, gross, constant = _constant_part(ctx)
+    ctx.records = _prices_ask_events(gross, constant_spec_id=constant, pick="o1")
     dataset, derived = requirements
-    stated = dataset.model_dump(mode="json") | {"source_spec_id": _CONSTANT_GROSS, "unit": unit}
+    stated = dataset.model_dump(mode="json") | {"source_spec_id": constant, "unit": unit}
 
     refused = _propose_one(tools, ctx, decision(), [stated, derived.model_dump(mode="json")])
 
     assert refused["detail"] == {
-        "slot": f"user_prices_{_GROSS}",
+        "slot": f"user_prices_{gross}",
         "chosen": "current prices",
-        "part": _GROSS,
+        "part": gross,
         "requirement_id": dataset.id,
         "unit": {"currency": "USD", "prices": "current"},
-        "pin": _GROSS,
+        "pin": gross,
     }, refused
     assert refused["action"] == {"call": "propose_plan", "needs": ["evidence_requirements"]}
 
@@ -14538,33 +14557,33 @@ def test_constant_prices_on_the_current_series_name_the_series_the_user_picked(
 def test_a_prices_choice_binds_only_the_part_it_was_asked_about(
     decision: DecisionFactory, requirement: Callable[..., DatasetRequirement]
 ) -> None:
-    """The user picked the constant-price series for the aid part. A second
-    requirement, pinned to a current-price series of another measure with no
-    unit, is not told to take the aid series' base year or spec_id: the plan
-    lands, with the user's prices on the aid requirement alone."""
+    """The user picked the constant-price series for the aid part, route 5's copy
+    of it in constant 2023 US dollars. A second requirement, pinned to a
+    current-price series of another measure with no unit, Kenya's GNI in
+    Kenyan shillings, is not told to take the aid series' base year or spec_id:
+    the plan lands, with the user's prices on the aid requirement alone."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block(), _lcu_block())
-    ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS)
+    edits, gross, constant = _constant_part(ctx)
+    gni = show_described(ctx, edits, _priced_block(_LCU_PART, "CurrencyKES", "KES", measured="gni"))
+    ctx.records = _prices_ask_events(gross, constant_spec_id=constant)
     aid = requirement(
         id="oda",
-        source_spec_id=_CONSTANT_GROSS,
+        source_spec_id=constant,
         unit=Unit(currency="USD", prices="constant", base_year=2023),
     )
-    other = requirement(id="gni", source_spec_id=_LCU_PART, unit=None)
+    other = requirement(id="gni", source_spec_id=gni, unit=None)
 
     result = _propose_one(tools, ctx, decision(), [aid, other], answer_mode=AnswerMode.SERIES)
 
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
     assert plan is not None
-    assert f"user_prices_{_GROSS}" in plan.requirement("oda").decision_ids
-    assert f"user_prices_{_GROSS}" not in plan.requirement("gni").decision_ids
+    assert f"user_prices_{gross}" in plan.requirement("oda").decision_ids
+    assert f"user_prices_{gross}" not in plan.requirement("gni").decision_ids
 
 
-_CONSTANT_2015_USD = "spec_" + "d" * 32
 _GDP_PART = "spec_" + "9" * 32
-_GDP_CONSTANT = "spec_" + "8" * 32
 
 
 def _priced_block(
@@ -14602,16 +14621,16 @@ def _priced_block(
 
 
 @pytest.mark.parametrize(
-    ("pick", "pins", "units"),
+    ("current", "pins", "units"),
     [
         (
-            "o1",
-            (_GROSS, _NET),
+            True,
+            ("gross", "net_eur"),
             (Unit(currency="USD", prices="current"), Unit(currency="EUR", prices="current")),
         ),
         (
-            _CONSTANT_GROSS,
-            (_CONSTANT_GROSS, _CONSTANT_2015_USD),
+            False,
+            ("constant_2023", "constant_2015"),
             (
                 Unit(currency="USD", prices="constant", base_year=2023),
                 Unit(currency="USD", prices="constant", base_year=2015),
@@ -14623,33 +14642,47 @@ def _priced_block(
 def test_one_prices_choice_fixes_the_price_basis_alone(
     decision: DecisionFactory,
     requirement: Callable[..., DatasetRequirement],
-    pick: str,
+    current: bool,
     pins: tuple[str, str],
     units: tuple[Unit, Unit],
 ) -> None:
     """One prices choice for a part, and two requirements reading the part in
-    different currencies or base years, the other count fetched in euros among
+    different currencies or base years, route 5's copies of the gross part in
+    constant 2023 and 2015 US dollars, or the other count fetched in euros, the
+    net count in current euros that the planner compiled from the part, among
     them: the plan honours the choice, so it lands."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(
-        ctx,
-        _priced_block(_GROSS, "CurrencyUSD", "USD", offers=(_CONSTANT_GROSS, _CONSTANT_2015_USD)),
-        _priced_block(_CONSTANT_GROSS, "ConstantUSD_2023", "USD"),
-        _priced_block(_CONSTANT_2015_USD, "ConstantUSD_2015", "USD"),
-    )
+    edits = Route5Edits()
+    gross = show_part(ctx, edits)
+    net = hold_described(edits, _counted_net(_priced_block(_NET, "CurrencyEUR", "EUR")))
+    edits.count_on(gross, "measure_basis:net", net, holds="measure_basis:gross")
+    held = {
+        "gross": gross,
+        "constant_2023": show_edit(ctx, edits, gross, {"unit": _CONSTANT_2023}),
+        "constant_2015": show_edit(
+            ctx,
+            edits,
+            gross,
+            {"unit": {"currency": "USD", "prices": "constant", "base_year": 2015}},
+        ),
+        "net_eur": compile_edit(ctx, edits, gross, ["measure_basis:net"]),
+    }
+    show_dataset(ctx, edits, held["net_eur"])
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
     PIN_SOURCES_SLOT.write(
         ctx.state,
         {
-            **PIN_SOURCES_SLOT.read(ctx.state),
-            _NET: PinSource(
-                block=_priced_block(_NET, "CurrencyEUR", "EUR"), settled=True, other_count_of=_GROSS
-            ),
+            **shown,
+            held["net_eur"]: shown[held["net_eur"]].model_copy(update={"other_count_of": gross}),
         },
     )
-    ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS, pick=pick)
+    constant = held["constant_2023"]
+    ctx.records = _prices_ask_events(
+        gross, constant_spec_id=constant, pick="o1" if current else constant
+    )
     first, second = (
-        requirement(id=rid, source_spec_id=pin, unit=unit)
+        requirement(id=rid, source_spec_id=held[pin], unit=unit)
         for rid, pin, unit in zip(("first", "second"), pins, units, strict=True)
     )
 
@@ -14659,37 +14692,48 @@ def test_one_prices_choice_fixes_the_price_basis_alone(
     plan = load_plan(ctx.state)
     assert plan is not None
     for rid in ("first", "second"):
-        assert f"user_prices_{_GROSS}" in plan.requirement(rid).decision_ids
+        assert f"user_prices_{gross}" in plan.requirement(rid).decision_ids
+
+
+def _aid_and_gdp(ctx: _FakeToolContext) -> tuple[str, str, str]:
+    """Show French aid to Kenya and Kenya's GDP in current US dollars in `ctx` as two
+    `/v2` parts, beside route 5's copy of the GDP part in constant 2015 US dollars, and
+    the user's answers to a prices question on each: current prices for aid, the
+    constant copy for GDP. Returns the aid part's id, the GDP part's, and the constant
+    copy's."""
+    edits = Route5Edits()
+    gross = show_part(ctx, edits)
+    gdp = show_described(ctx, edits, _priced_block(_GDP_PART, "CurrencyUSD", "USD", measured="gdp"))
+    gdp_constant = show_edit(
+        ctx, edits, gdp, {"unit": {"currency": "USD", "prices": "constant", "base_year": 2015}}
+    )
+    ctx.records = [
+        _clarify_ask_event(
+            _prices_candidates(gross),
+            _prices_candidates(gdp, constant_spec_id=gdp_constant),
+        ),
+        _clarify_answer_event(_option("o1"), _option(gdp_constant)),
+    ]
+    return gross, gdp, gdp_constant
 
 
 def test_current_prices_for_aid_and_constant_prices_for_gdp_both_hold(
     decision: DecisionFactory, requirement: Callable[..., DatasetRequirement]
 ) -> None:
     """Two prices questions answered differently, current prices for aid and
-    constant prices for GDP: a plan honouring both lands, each under its part."""
+    constant prices for GDP, route 5's copy of the GDP part in constant 2015 US
+    dollars: a plan honouring both lands, each under its part."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(
-        ctx,
-        _priced_block(_GROSS, "CurrencyUSD", "USD"),
-        _priced_block(_GDP_PART, "CurrencyUSD", "USD", offers=(_GDP_CONSTANT,), measured="gdp"),
-        _priced_block(_GDP_CONSTANT, "ConstantUSD_2015", "USD", measured="gdp"),
-    )
-    ctx.records = [
-        _clarify_ask_event(
-            _prices_candidates(_GROSS),
-            _prices_candidates(_GDP_PART, constant_spec_id=_GDP_CONSTANT),
-        ),
-        _clarify_answer_event(_option("o1"), _option(_GDP_CONSTANT)),
-    ]
-    aid = requirement(id="oda", source_spec_id=_GROSS, unit=Unit(currency="USD", prices="current"))
-    gdp = requirement(
+    gross, gdp, gdp_constant = _aid_and_gdp(ctx)
+    aid = requirement(id="oda", source_spec_id=gross, unit=Unit(currency="USD", prices="current"))
+    gdp_reqt = requirement(
         id="gdp",
-        source_spec_id=_GDP_CONSTANT,
+        source_spec_id=gdp_constant,
         unit=Unit(currency="USD", prices="constant", base_year=2015),
     )
 
-    result = _propose_one(tools, ctx, decision(), [aid, gdp], answer_mode=AnswerMode.SERIES)
+    result = _propose_one(tools, ctx, decision(), [aid, gdp_reqt], answer_mode=AnswerMode.SERIES)
 
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
@@ -14699,7 +14743,7 @@ def test_current_prices_for_aid_and_constant_prices_for_gdp_both_hold(
         for d in plan.decisions
         if d.slot.startswith("user_prices_")
     }
-    assert fixed == {f"user_prices_{_GROSS}": "current", f"user_prices_{_GDP_PART}": "constant"}
+    assert fixed == {f"user_prices_{gross}": "current", f"user_prices_{gdp}": "constant"}
 
 
 def test_each_prices_row_of_the_card_names_its_part(
@@ -14708,40 +14752,28 @@ def test_each_prices_row_of_the_card_names_its_part(
     """Prices chosen for two parts give two card rows, each naming the inputs it covers."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(
-        ctx,
-        _priced_block(_GROSS, "CurrencyUSD", "USD"),
-        _priced_block(_GDP_PART, "CurrencyUSD", "USD", offers=(_GDP_CONSTANT,), measured="gdp"),
-        _priced_block(_GDP_CONSTANT, "ConstantUSD_2015", "USD", measured="gdp"),
-    )
-    ctx.records = [
-        _clarify_ask_event(
-            _prices_candidates(_GROSS),
-            _prices_candidates(_GDP_PART, constant_spec_id=_GDP_CONSTANT),
-        ),
-        _clarify_answer_event(_option("o1"), _option(_GDP_CONSTANT)),
-    ]
+    gross, gdp, gdp_constant = _aid_and_gdp(ctx)
     aid = requirement(
         id="oda",
         measure="aid to Kenya",
-        source_spec_id=_GROSS,
+        source_spec_id=gross,
         unit=Unit(currency="USD", prices="current"),
     )
-    gdp = requirement(
+    gdp_reqt = requirement(
         id="gdp",
         measure="Kenya's GDP",
-        source_spec_id=_GDP_CONSTANT,
+        source_spec_id=gdp_constant,
         unit=Unit(currency="USD", prices="constant", base_year=2015),
     )
-    result = _propose_one(tools, ctx, decision(), [aid, gdp], answer_mode=AnswerMode.SERIES)
+    result = _propose_one(tools, ctx, decision(), [aid, gdp_reqt], answer_mode=AnswerMode.SERIES)
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
     assert plan is not None
     names = plan_words(plan).names
     rows = card_questions(plan)
 
-    assert rows[f"user_prices_{_GROSS}"] == f"Prices: {names['oda']}"
-    assert rows[f"user_prices_{_GDP_PART}"] == f"Prices: {names['gdp']}"
+    assert rows[f"user_prices_{gross}"] == f"Prices: {names['oda']}"
+    assert rows[f"user_prices_{gdp}"] == f"Prices: {names['gdp']}"
     assert names["oda"] != names["gdp"]
 
 
@@ -14751,16 +14783,16 @@ async def test_constant_prices_restated_with_their_base_year_land_as_the_user_s_
     """The plan restated with the unit the refusal names is admitted. It
     records constant prices as the user's decision on the part, fixing the
     price basis alone, cited by the requirement, and compiles against the
-    constant-price series."""
+    constant-price series, route 5's copy of the part in constant 2023 US
+    dollars, over the requirement's years."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    constant = _constant_block()
-    _show_blocks(ctx, _offering_constant(), constant)
-    ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS)
+    _, gross, constant = await asyncio.to_thread(_constant_part, ctx)
+    ctx.records = _prices_ask_events(gross, constant_spec_id=constant)
     dataset, derived = requirements
     priced = dataset.model_copy(
         update={
-            "source_spec_id": _CONSTANT_GROSS,
+            "source_spec_id": constant,
             "unit": Unit(currency="USD", prices="constant", base_year=2023),
         }
     )
@@ -14770,18 +14802,22 @@ async def test_constant_prices_restated_with_their_base_year_land_as_the_user_s_
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
     assert plan is not None
-    (prices,) = [d for d in plan.decisions if d.slot == f"user_prices_{_GROSS}"]
+    (prices,) = [d for d in plan.decisions if d.slot == f"user_prices_{gross}"]
     assert (prices.chosen, prices.resolved_by) == ("constant prices", ResolvedBy.USER)
     assert prices.fixes == DecisionFixes(prices="constant")
     assert prices.slot in plan.requirement(dataset.id).decision_ids
     schemas = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
+    pin = plan.requirement(dataset.id).source_spec_id
+    assert pin is not None
+    copied = WINDOWED_PINS_SLOT.read(ctx.state)[pin]
+    assert (copied.windowed_from, copied.block is not None) == (constant, True)
     compiled = compile_plan(
         plan=plan,
-        translation=build_translation(plan, {dataset.id: _CONSTANT_GROSS}),
+        translation=build_translation(plan, {dataset.id: pin}),
         schemas={tool.name: tool for tool in schemas},
-        discovered={dataset.id: source_from_spec_block(constant)},
+        discovered={dataset.id: block_source(copied.block or {}, definition=copied.identity)},
     )
     assert compiled.workflow is not None, compiled.issues
 

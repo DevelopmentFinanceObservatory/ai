@@ -510,14 +510,20 @@ class Parts:
         source translation's discovery found that a referral offers in place
         of a pin (`harness.plan.state.standing.held_sources`), is a reading of its own too,
         its measure read off the block `block_of` holds for it. So the
-        user's prices choice on that measure holds it. `definitions` looks up the
-        version 2 definition on record for a dataset (`measure`), and `compiled` the
-        datasets compiled from a part on other scope options (`offers`)."""
+        user's prices choice on that measure holds it. A pin compiled from a shown
+        part on other scope options is that part's other count (`offers`), as a
+        series fetched as another count is, so the user's prices choice on the part
+        holds it. `definitions` looks up the version 2 definition on record for a
+        dataset (`measure`), and `compiled` the datasets compiled from a part on
+        other scope options (`offers`)."""
         pinned_only = [
             spec_id
             for spec_id in dict.fromkeys(pinned)
             if spec_id not in shown and block_of(spec_id) is not None
         ]
+        counts = (
+            {count for part in shown for count in compiled(part)} if compiled is not None else set()
+        )
         return cls(
             source_of,
             block_of,
@@ -528,7 +534,7 @@ class Parts:
                     for spec_id, source in shown.items()
                     if source.settled and source.other_count_of is None
                 ),
-                *pinned_only,
+                *(spec_id for spec_id in pinned_only if spec_id not in counts),
             ],
             definitions=definitions,
             compiled=compiled,
