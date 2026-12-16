@@ -44,9 +44,11 @@ from common.materialisation.records.record_lookup import (
 )
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
+from harness.db import version_1
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.log import load_log
 from harness.plan.search.alternatives import DatasetWhole
+from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_block
 from harness.plan.search.families import count
 from harness.plan.search.groups import (
@@ -57,7 +59,7 @@ from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.plan_slots import dataset_window, recorded_identity, requested_window
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
-from harness.plan.terms.workflow import OpenEntityAxis
+from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, problem
 
 # What a `/v2` part states as settling a scope choice of each v1 provenance.
@@ -838,3 +840,29 @@ def _offering(part: Mapping[str, Any], base: str, active: str, other: str) -> li
             "edit": {"base": base, "options": [other]},
         },
     ]
+
+
+def described_v1(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The `/v2` part route 4 describes the dataset of `block`, a recorded version 1 spec
+    block, with (`described`), stating too the axes its family varies along and the
+    members it counts on each entity axis it leaves open, as the version 1 reader
+    (`harness.db.version_1.source`) reads them off the block."""
+    part = described(block)
+    read = version_1.source(block)
+    part["open_axes"] = [
+        {"axis": axis.property, "summable": axis.summable} for axis in read.open_axes
+    ]
+    part["entity_axes"] = [
+        {"role": _PUBLIC_ROLE[axis.column], "members": axis.member_count}
+        for axis in read.open_entity_axes or ()
+        if axis.column in _PUBLIC_ROLE and axis.member_count is not None
+    ]
+    return part
+
+
+def v1_block_source(block: Mapping[str, Any]) -> SelectedSource:
+    """The source a plan reads off the `/v2` part route 4 describes the dataset of
+    `block`, a recorded version 1 spec block, with (`described_v1`), holding the
+    definition route 6 stores for it (`definition_of`)."""
+    part = described_v1(block)
+    return source_from_spec_block(spec_block_view(part, part=part), definition=definition_of(block))

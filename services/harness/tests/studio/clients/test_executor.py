@@ -35,7 +35,6 @@ from common.mcp.meta_keys import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     SEARCH_ANSWER_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
     SESSION_META_KEY,
     TAGS_META_KEY,
     USER_META_KEY,
@@ -62,8 +61,8 @@ from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
 from data_mcp.get_data import admission as mint_admission
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.manifest import Manifest
+from data_mcp.search import answer_route
 from data_mcp.search import tool as search_tool
-from data_mcp.search.answer import render_answer
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
@@ -83,7 +82,7 @@ from harness.cards.frames.provenance import (
     ProvenanceStore,
 )
 from harness.cards.rolling.cards import AdmittedWrite, RollingCards
-from harness.pipeline.contracts import HarnessCode, ResolverError, graph_envelope
+from harness.pipeline.contracts import HarnessCode, ResolverError
 from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP
 from harness.pipeline.surface.context import (
     current_conversation_id,
@@ -218,49 +217,6 @@ async def test_a_search_sends_its_parts_alone(
     assert client.arguments == [{"parts": [{"variable": "ODA"}]}]
 
 
-async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The context rides the call's `_meta` to data-mcp's own `search`, which
-    posts it to Search as the parsed input's members."""
-    monkeypatch.setenv("SEARCH_SENDS_CONVERSATION_CONTEXT", "true")
-    envelope = json.loads(
-        (
-            Path(__file__).parents[4]
-            / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
-        ).read_text()
-    )
-    posted: list[dict[str, Any]] = []
-
-    def search_api(request: httpx2.Request) -> httpx2.Response:
-        posted.append(json.loads(request.content))
-        return httpx2.Response(200, json=envelope)
-
-    carried = {
-        "axis": "region",
-        "option_id": "region:members_only",
-        "provenance": "carried",
-        "origin": {"kind": "choice", "choice_id": "spec_0123:region"},
-    }
-    context = SearchContext(
-        user_message="aid to Africa\n(then: now Kenya)", carried_entries=[carried]
-    )
-    client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(search_api))
-    )
-    _serve(monkeypatch, data_mcp)
-    resolver = McpResolver(settings=Settings())
-    try:
-        digest = await resolver(parts=[{"variable": "aid"}], context=context)
-    finally:
-        client_holder.set_client(None)
-
-    (body,) = posted
-    assert body["input"]["user_message"] == "aid to Africa\n(then: now Kenya)"
-    assert body["input"]["carried_entries"] == [carried]
-    assert digest["part_digests"]
-
-
 async def _in_process_search(caller: str) -> Mapping[str, Any] | None:
     """The `_meta` of a `search` for aid that `caller` makes in process: `InProcessCalls`
     (the Studio resolver) or the Studio surface (discovery and the planner's reads)."""
@@ -329,7 +285,6 @@ async def test_an_in_process_search_reads_the_answer_route_with_the_v2_answer_on
 
     assert [r.url.path for r in seen if "search" in r.url.path] == ["/v2/search/resolve"]
     assert (meta or {}).get(SEARCH_ANSWER_META_KEY) == answer
-    assert SEARCH_ENVELOPE_META_KEY not in (meta or {})
 
 
 async def test_the_resolver_digests_the_v2_answer_and_sends_the_context_as_its_member(
@@ -2549,11 +2504,13 @@ async def test_a_background_get_data_marks_its_mint_post_and_is_sent_once(
 ) -> None:
     """Through the real data-mcp to a fake apis: the background call's mint POST
     carries the admission header and is not retried, apis' decline reads as
-    `declined`, and a run's own `get_data` call sends no header."""
+    `declined`, and a run's own `get_data` call, which asks for the stored dataset
+    through the version request, sends no header."""
     posts: list[str | None] = []
+    paths: list[str] = []
 
     def apis(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.path == "/api/datasets", request.url.path
+        paths.append(request.url.path)
         posts.append(request.headers.get("X-DFO-Mint-Admission"))
         body = {"title": "refused", "detail": "busy", "retryable": True, **problem}
         return httpx2.Response(status, json=body, headers={"Retry-After": "1"})
@@ -2571,6 +2528,8 @@ async def test_a_background_get_data_marks_its_mint_post_and_is_sent_once(
         client_holder.set_client(None)
 
     assert background == outcome
+    assert paths[0] == "/api/datasets"
+    assert set(paths[1:]) == {f"/v2/datasets/spec_{'1' * 32}/versions"}
     assert set(posts[1:]) == {None}
 
 
@@ -2678,108 +2637,12 @@ def test_manifest_summary_is_none_when_the_manifest_carries_nothing_to_say() -> 
     assert manifest_summary({}) is None
 
 
-# --- a `search` success carries its envelope in `_meta`. --------------------------
+# --- a `search` success carries route 4's answer in `_meta`. ----------------------
 # `structuredContent` is the small answer a host may show a model, and the
 # resolver never reads it.
 
-_SEARCH_FIXTURES = (
-    "resolve_population_guatemala",
-    "resolve_gdp_per_capita_guatemala",
-    "resolve_health_spending_broad",
-)
-_DATA_MCP_FIXTURES = Path(__file__).parents[4] / "data-mcp" / "tests" / "fixtures"
 
-
-def _search_success(envelope: dict[str, Any]) -> SimpleNamespace:
-    return SimpleNamespace(
-        is_error=False,
-        structured_content=render_answer(envelope),
-        content=[],
-        meta={SEARCH_ENVELOPE_META_KEY: envelope},
-    )
-
-
-@pytest.mark.parametrize("fixture", _SEARCH_FIXTURES)
-async def test_the_resolver_reads_a_search_envelope_from_meta_whole(
-    fixture: str,
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-) -> None:
-    """The digest and the whole `spec` block the planner receives are the ones
-    the envelope alone determines, whatever `structuredContent` holds."""
-    envelope = json.loads((_DATA_MCP_FIXTURES / "definitions" / f"{fixture}.json").read_text())
-    scripted_presentation_client([_search_success(envelope)])
-    resolver = McpResolver(settings=Settings())
-
-    digest = await resolver(parts=[{"variable": "x"}])
-
-    expected = graph_envelope(envelope)
-    expected["spec_block"] = envelope["parts"][0]["spec"]
-    for part, summary in zip(envelope["parts"], expected["part_digests"], strict=True):
-        summary["spec_block"] = part.get("spec") if summary["status"] == "definite" else None
-        summary["candidate_blocks"] = {
-            spec["spec_id"]: spec for spec in (part.get("candidates") or {}).get("specs") or []
-        }
-    assert digest == expected
-    assert all("spec_block" in summary for summary in digest["part_digests"])
-
-
-async def test_the_resolver_puts_each_parts_block_and_skills_on_the_digest(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-) -> None:
-    """A three-part envelope: the definite part's own block rides on its
-    digest, a candidates part and a `no_data` part carry none, each carries
-    the blocks of the series it offers (a `no_data` part's nearest real
-    series, which `fetch` and a pin read), and the envelope's `skills` map
-    reaches the digest as `graph_envelope`'s
-    `{"id", "description"}` list."""
-    first = json.loads(
-        (_DATA_MCP_FIXTURES / "definitions" / f"{_SEARCH_FIXTURES[0]}.json").read_text()
-    )
-    definite = first["parts"][0]
-    candidates = {
-        "variable_text": "GDP",
-        "status": "candidates",
-        # A skill reaches the digest only where a spec the result shows names it.
-        "candidates": {
-            "specs": [{"spec_id": "spec_" + "c" * 32, "resolved": {"skills": ["oda-measures"]}}]
-        },
-    }
-    nearest = {"spec_id": "spec_" + "d" * 32, "resolved": {}}
-    no_data = {
-        "variable_text": "net flows",
-        "status": "no_data",
-        "no_data": {"reason": "no_observations", "nearest_real": [nearest]},
-    }
-    envelope = {
-        **first,
-        "kind": "resolution",
-        "parts": [definite, candidates, no_data],
-        "skills": {"oda-measures": {"name": "ODA measures", "description": "What counts."}},
-    }
-    scripted_presentation_client([_search_success(envelope)])
-    resolver = McpResolver(settings=Settings())
-
-    digest = await resolver(
-        parts=[{"variable": "x"}, {"variable": "GDP"}, {"variable": "net flows"}]
-    )
-
-    assert [part["status"] for part in digest["part_digests"]] == [
-        "definite",
-        "candidates",
-        "no_data",
-    ]
-    assert digest["part_digests"][0]["spec_block"] == definite["spec"]
-    assert digest["part_digests"][1]["spec_block"] is None
-    assert digest["part_digests"][1]["candidate_blocks"] == {
-        "spec_" + "c" * 32: candidates["candidates"]["specs"][0]
-    }
-    assert digest["part_digests"][2]["spec_block"] is None
-    assert digest["part_digests"][2]["candidate_blocks"] == {nearest["spec_id"]: nearest}
-    assert digest["skills"] == [{"id": "oda-measures", "description": "What counts."}]
-    assert digest["spec_block"] == definite["spec"]
-
-
-async def test_the_resolver_refuses_a_search_success_that_carries_no_envelope(
+async def test_the_resolver_refuses_a_search_success_that_carries_no_answer(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
     only_the_answer = SimpleNamespace(
@@ -2791,7 +2654,7 @@ async def test_the_resolver_refuses_a_search_success_that_carries_no_envelope(
     scripted_presentation_client([only_the_answer])
     resolver = McpResolver(settings=Settings())
 
-    with pytest.raises(ResolverError, match="no envelope"):
+    with pytest.raises(ResolverError, match="carried no answer"):
         await resolver(parts=[{"variable": "x"}])
 
 
@@ -3305,12 +3168,8 @@ class _ChildSees(Middleware):
 def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
     """What the scripted child answers `tool` with."""
     if tool == "search":
-        envelope = json.loads(
-            (_DATA_MCP_FIXTURES / "definitions" / "resolve_population_guatemala.json").read_text()
-        )
-        return ToolResult(
-            structured_content=render_answer(envelope), meta={SEARCH_ENVELOPE_META_KEY: envelope}
-        )
+        answer = json.loads(_V2_ANSWER.read_text())
+        return ToolResult(structured_content={}, meta={SEARCH_ANSWER_META_KEY: answer})
     if tool == "get_data":
         if seen["admission"] is not None:
             outcome = {"spec_id": _PARITY_SPEC, mint_admission.BACKGROUND_OUTCOME_KEY: "posted"}
@@ -3572,7 +3431,7 @@ async def _classified_call(
         )
         added: Middleware | None = None
         if kind == "tool-raises" and child == "data":
-            patch.setattr(search_tool, "get_client", _raising_tool)
+            patch.setattr(answer_route, "get_client", _raising_tool)
         elif kind == "tool-raises":
             # Tests start presentation-mcp with no platform, so it mounts no tools.
             presentation_mcp_server.mcp.tool(name="describe_frame")(_raising_describe_frame)

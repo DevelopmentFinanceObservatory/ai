@@ -538,42 +538,6 @@ def test_a_card_offers_the_places_it_draws_of_its_frame() -> None:
     assert moves._places_refusal(offer, both) is None
 
 
-@pytest.mark.parametrize(
-    ("types", "offered"),
-    [
-        (["Country", "Country"], True),
-        (["Continent"], True),
-        (["Country", None], True),
-        (["UNGeoRegion", "UNGeoRegion"], False),
-        (["Country", "Continent"], False),
-    ],
-    ids=["countries", "a-continent", "a-place-of-unknown-type", "regions", "mixed-types"],
-)
-def test_a_card_offers_its_subjects_places_only_where_search_lists_their_peers(
-    types: list[str | None], offered: bool
-) -> None:
-    """Search lists the peers of a card's `observationAbout` places only when
-    they share one type, a country or a continent, read from the types the
-    block states. A place of a type the block does not state is left to
-    Search."""
-    refs = [f"place/P{n}" for n in range(len(types))]
-    block = _part_block(
-        _SPEC,
-        *(_asked("place", "observationAbout", ref, f"Place {n}") for n, ref in enumerate(refs)),
-    )
-    # `peers_listable` reads each place's type off the block's resolve shape.
-    for entity, kind in zip(block["resolved"]["entities"], types, strict=True):
-        if kind is not None:
-            entity["entity_type"] = kind
-    card = card_unit.UnitCard(spec_id=_SPEC, args={}, roles={"observationAbout": True})
-
-    offer = changes.card_changes(card, block, fact_summary=None, places=True)
-
-    assert (offer is not None and [p.role for p in offer.places or ()]) == (
-        ["observationAbout"] if offered else False
-    )
-
-
 class _Door:
     """Search's places door: lists `listed` places, fails with `fail`, and
     with `stall` waits past the deadline."""

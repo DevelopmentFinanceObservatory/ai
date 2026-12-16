@@ -75,7 +75,6 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     SumOfRequirement,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
@@ -116,6 +115,7 @@ from harness.plan.terms.workflow import (
 )
 from harness.studio.translate.recording import RecordingSurface
 
+from ..support.agents.route5_wholes import v1_block_source
 from ..support.plan.split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
 
 _BLOCKS: dict[str, Any] = json.loads(
@@ -149,7 +149,9 @@ async def schemas() -> dict[str, ToolSchema]:
 
 
 def _recorded(name: str) -> SelectedSource:
-    return source_from_spec_block(_BLOCKS[name]["parts"][0]["spec"])
+    """The source a plan reads off the `/v2` part describing the recorded spec block
+    `name`'s dataset (`v1_block_source`)."""
+    return v1_block_source(_BLOCKS[name]["parts"][0]["spec"])
 
 
 def _family(spec_char: str, label: str) -> SelectedSource:
