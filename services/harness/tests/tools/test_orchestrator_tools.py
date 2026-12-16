@@ -10314,3 +10314,50 @@ async def test_a_describe_refusal_names_the_part_not_its_series() -> None:
 
     assert found["frames_unavailable"] == [f"{_US_TOTAL_ID} not held."]
     assert search.stored[0] not in json.dumps(found)
+
+
+async def test_a_fetch_over_another_window_reads_route_5_s_copy_over_it() -> None:
+    """A one-year fetch of US total ODA, a dataset over 2010 to 2023: one route 5 edit
+    copies it over 2022, and `get_data` reads that copy as stored, with no scope."""
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
+
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_ONE_YEAR)
+
+    copy, _ = over_window(US_TOTAL_DEFINITION, (2022, 2022))
+    windowed = [body for body in search.search.edited() if "window" in (body.get("set") or {})]
+    assert windowed == [
+        {"base": _US_TOTAL_ID, "set": {"window": {"kind": "range", "from": 2022, "to": 2022}}}
+    ]
+    assert [args for tool, args in executor.calls if tool == "get_data"] == [{"spec_id": copy}]
+    assert found["spec_id"] == _US_TOTAL_ID
+    assert copy not in json.dumps(found)
+
+
+_EVERY_YEAR_DEFINITION = {**US_TOTAL_DEFINITION, "window": {"kind": "all"}}
+
+
+@pytest.mark.parametrize(
+    ("definition", "window"),
+    [
+        (US_TOTAL_DEFINITION, {"kind": "range", "start_year": 2010, "end_year": 2023}),
+        (_EVERY_YEAR_DEFINITION, {"kind": "all"}),
+    ],
+    ids=["its-own-range", "every-year"],
+)
+async def test_a_fetch_over_the_window_its_dataset_holds_posts_no_copy(
+    definition: dict[str, Any], window: dict[str, Any]
+) -> None:
+    """A fetch over the window the dataset's definition states, such as every year on a
+    dataset over every year, reads the dataset itself: no route 5 edit sets a window,
+    and `get_data` is sent no scope."""
+    search = _UnitSearch()
+    dataset = search.hold(oda_dataset(minted_id(definition), definition))
+    tools, ctx, executor = await _searched_parts(search, dataset)
+
+    await tools["fetch"](dataset, ctx, scope={"window": window})
+
+    assert [b for b in search.search.edited() if "window" in (b.get("set") or {})] == []
+    reads = [args for tool, args in executor.calls if tool == "get_data"]
+    assert reads
+    assert all("scope" not in args for args in reads), reads

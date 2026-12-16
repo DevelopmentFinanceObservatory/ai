@@ -23,6 +23,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.pipeline.window_copy import read_as_stored
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.search.dataset_edit import described_count, described_count_block
@@ -170,6 +171,14 @@ def _named_as(value: Any, series: str, part: str) -> Any:
         return {key: _named_as(item, series, part) for key, item in value.items()}
     if isinstance(value, list):
         return [_named_as(item, series, part) for item in value]
+    return value
+
+
+def _copies_named(value: Any, copies: Mapping[str, str]) -> Any:
+    """`value`, part of a `fetch` result, with every mention of each copy over a window
+    in `copies` naming the dataset it copies: no surface the model reads names a copy."""
+    for copied, origin in copies.items():
+        value = _named_as(value, copied, origin)
     return value
 
 
@@ -524,8 +533,19 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         def read_earlier(sent: dict[str, Any], key_block: Mapping[str, Any] | None) -> Any:
             return answered_earlier(key_of(sent, key_block))
 
+        # Each copy over a window a read was answered from (`read_as_stored`), and the
+        # dataset it copies, which the frames it served are named as.
+        copies: dict[str, str] = {}
+
+        async def stored(read: dict[str, Any]) -> dict[str, Any]:
+            return await executor(tool="get_data", args=read)
+
         async def get_data(sent: dict[str, Any], seconds: float | None) -> dict[str, Any]:
-            return await within(executor(tool="get_data", args=sent), seconds)
+            held = definition if sent["spec_id"] == spec_id else None
+            data, copied = await within(read_as_stored(sent, stored, definition=held), seconds)
+            if copied is not None:
+                copies[copied] = sent["spec_id"]
+            return data
 
         gated = await serve_part(
             call.state,
@@ -618,7 +638,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                     },
                 )
             # A series' refusal names the part, as its frames would.
-            return _Fetched(refused, series=named)
+            return _Fetched(_copies_named(refused, copies), series=named)
         described: list[DescribedFrame] = []
         unavailable: list[str] = []
         for ref, store_ref in stated_frames(data):
@@ -626,7 +646,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             if view.get("outcome") == "ok":
                 # The view the turn keeps names the part the model fetched,
                 # as the result does (`fetch`).
-                shown = view.get("view") or {}
+                shown = _copies_named(view.get("view") or {}, copies)
                 described.append(
                     (ref, _named_as(shown, named, spec_id) if named else shown, store_ref)
                 )
@@ -649,7 +669,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 "frames": [entry["frame"] for entry in found["frames"]],
             }
             _FETCHES_SLOT.write(call.state, fetches)
-        return _Fetched(found, series=named, args=shaped)
+        return _Fetched(_copies_named(found, copies), series=named, args=shaped)
 
     async def fetch(
         spec_id: str,
