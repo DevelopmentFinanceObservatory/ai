@@ -46,10 +46,36 @@ from ..graph.orchestrate_ask import FK_DEFINITION
 from ..resolved_revision import resolved_revision
 from .studio_app import COMPONENT, VIEW, france_kenya_converted
 
+# The version 1 search envelope for France's aid to Kenya, which
+# `tests/studio/test_full_history.py` still answers its first turn with.
 ENVELOPE = france_kenya_converted()
 
 
-SPEC = ENVELOPE["parts"][0]["spec"]["spec_id"]
+# The identity data-mcp serves a `get_data` of France's gross disbursements to Kenya
+# for bilateral ODA under, as a mint manifest states it in `definition.identity`
+# (`fixtures/studio/mint_manifest_recent_years.json`).
+SERVED_IDENTITY: dict[str, Any] = {
+    "identity_version": "spec1",
+    "shape": {
+        "kind": "statvar_schema",
+        "population_type": "FinancialFlow",
+        "measured_property": "amount",
+        "stat_type": "measuredValue",
+        "measurement_qualifier": "Nominal",
+    },
+    "slots": [
+        {"property": "dac2aAidType", "binding": {"state": "value", "ref": "DAC2aAidType206"}},
+        {"property": "dacTypeOfFinance", "binding": {"state": "unbound"}},
+        {"property": "financialFlowType", "binding": {"state": "value", "ref": "Disbursement"}},
+        {"property": "nettingBasis", "binding": {"state": "value", "ref": "Gross"}},
+    ],
+    "entities": {"destination": ["country/KEN"], "origin": ["country/FRA"]},
+    "requested_window": {"kind": "all"},
+}
+
+
+# The dataset France's aid to Kenya is: the id of the identity it is served under.
+SPEC = spec_id_for(canonicalize(SERVED_IDENTITY))
 
 
 REF = {"spec_id": SPEC, "content_version": "cv_" + "4" * 32}
@@ -247,20 +273,22 @@ def _part_for(
         rows=years[1] - years[0] + 1,
         years=years,
     )
+    # dfo-apis names the recipient before the provider here, as its answer for
+    # Nigeria's education and health aid does.
     part["names"] = [
-        {
-            "kind": "provider",
-            "label": provider,
-            "node": places["origin"],
-            "role": "asked",
-            "about": "origin:",
-        },
         {
             "kind": "recipient",
             "label": recipient,
             "node": places["destination"],
             "role": "asked",
             "about": "destination:",
+        },
+        {
+            "kind": "provider",
+            "label": provider,
+            "node": places["origin"],
+            "role": "asked",
+            "about": "origin:",
         },
         {"kind": "unit", "label": _unit_label(served), "node": unit, "role": "asked"},
     ]
@@ -384,14 +412,14 @@ class Search:
         self, currencies: Callable[[str], tuple[Mapping[str, Any], ...]] | None = None
     ) -> None:
         self._currencies = currencies
-        self.identities: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(dict(BASE_IDENTITY))}
+        self.identities: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(dict(SERVED_IDENTITY))}
         self.search = _ServingStub(
             edits=self._edit, describe=self.part_for, imports=self._imports()
         )
         self._surface = DataMcpDefinitions(search=self.search)
         self.search.hold(
             StubDataset(
-                part=_part_for(BASE_IDENTITY, SPEC, _SPEC_YEARS),
+                part=_part_for(SERVED_IDENTITY, SPEC, _SPEC_YEARS),
                 definition=DEFINITION,
                 currencies=currencies(SPEC) if currencies is not None else (),
             )
@@ -402,9 +430,9 @@ class Search:
         answer imports it to (`recorded_import`), standing for the France to Kenya
         identity as `SPEC` does, so route 5 stores its edits too, and listing on route 7
         the currencies `currencies` names for it."""
-        imported = recorded_import(BASE_IDENTITY)
+        imported = recorded_import(SERVED_IDENTITY)
         assert isinstance(imported, StubDataset)
-        self.identities[imported.id] = copy.deepcopy(dict(BASE_IDENTITY))
+        self.identities[imported.id] = copy.deepcopy(dict(SERVED_IDENTITY))
         if self._currencies is not None:
             imported = replace(imported, currencies=self._currencies(imported.id))
         return {SPEC: imported}
@@ -544,7 +572,7 @@ class Changer:
 
     def _identity(self, spec_id: str) -> Mapping[str, Any] | None:
         if spec_id == SPEC:
-            return BASE_IDENTITY
+            return SERVED_IDENTITY
         return self.search.identity(spec_id) if self.search is not None else _SERVED.get(spec_id)
 
     async def __call__(self, *, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
@@ -593,7 +621,7 @@ class Changer:
 
 def change_move(title: str, change: Any) -> ChangeMove:
     """A change of France's aid to Kenya, drawn 2015 to 2023, titled `title`."""
-    block = ENVELOPE["parts"][0]["spec"]
+    block = spec_block()
     shown = {"destination": ["country/KEN"], "origin": ["country/FRA"]}
     card = UnitCard(spec_id=SPEC, args={"stat_vars": "sum"}, roles={"destination": False})
     offer = CardChanges(
@@ -655,9 +683,6 @@ class Places:
 UGANDA = {"kind": "places", "role": "destination", "entities": ["country/UGA"]}
 
 
-BASE_IDENTITY = ENVELOPE["parts"][0]["spec"]["definition"]["identity"]
-
-
 def default_series(facets: Mapping[str, Any] | None = None) -> str:
     """The series a trend fetch of the France to Kenya part over `facets`
     serves it through in constant 2023 US dollars, the default: the dataset route 5
@@ -683,7 +708,7 @@ def answer(
     """Route 4's answer to "aid from France to Kenya": one `definite` part, `part`, by
     default the one describing `SPEC` in current US dollars over the years Search serves
     it (`_part_for`)."""
-    described = dict(part) if part is not None else _part_for(BASE_IDENTITY, SPEC, _SPEC_YEARS)
+    described = dict(part) if part is not None else _part_for(SERVED_IDENTITY, SPEC, _SPEC_YEARS)
     return {"status": "definite", "release": RELEASE, "parts": [{**described, "index": 0}]}
 
 
@@ -731,7 +756,7 @@ def spec_part(unit: Mapping[str, Any] | None = None, *, converts: bool = True) -
     """`SPEC`'s route 4 part over the years Search serves it, in `unit`, by default current
     US dollars, listing each other unit of `_UNITS` with its ready route 5 edit where it
     `converts`, else the unit it is served in alone."""
-    identity: dict[str, Any] = copy.deepcopy(dict(BASE_IDENTITY))
+    identity: dict[str, Any] = copy.deepcopy(dict(SERVED_IDENTITY))
     if unit is not None:
         identity["facets"] = {"unit": {"state": "value", "request": dict(unit)}}
     part = _part_for(identity, SPEC, _SPEC_YEARS)
