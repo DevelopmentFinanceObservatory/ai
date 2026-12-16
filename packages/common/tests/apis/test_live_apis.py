@@ -420,6 +420,18 @@ async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page
     assert (second_page["currency"], second_page["page_token"]) == ("EUR", "t")
 
 
+async def test_an_options_page_repeating_a_page_token_is_invalid() -> None:
+    # Calls repeats its last answer, so a client reading on would never stop.
+    calls = Calls(ok({"items": [{"id": "2015", "label": "2015"}], "next_page_token": "t"}))
+
+    async with make_client(calls) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.read_base_year_options(dataset_id=SPEC, currency="EUR")
+
+    assert raised.value.code == RESPONSE_INVALID
+    assert len(calls.requests) == 2
+
+
 async def test_describe_dataset_posts_the_base_and_returns_the_answer() -> None:
     calls = Calls(ok(V2_ANSWER))
 

@@ -60,6 +60,8 @@ UPSTREAM_CODE_MAP: dict[str, ToolErrorCode] = {
     # tool always requests Parquet rendering, so this code is reachable on
     # every call.
     "parquet_size_bound": ToolErrorCode.OVER_CEILING,
+    # `/v2`'s code for a version past dfo-apis' row ceiling (422, action `fix`).
+    "too_many_rows": ToolErrorCode.OVER_CEILING,
     "capability_unavailable": ToolErrorCode.CAPABILITY_UNAVAILABLE,
     "upstream_version_changed": ToolErrorCode.UPSTREAM_VERSION_CHANGED,
     "upstream_error": ToolErrorCode.UPSTREAM_ERROR,

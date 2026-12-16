@@ -33,6 +33,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from common.apis.parsers import segment
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import StoreUnread, stored_version
 from common.mcp.frame_line import frame_line
@@ -43,9 +44,10 @@ from mcp.types import ResourceLink, TextContent
 from pydantic import ValidationError
 
 from data_mcp.get_data import version_path
-from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
+from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
+from data_mcp.refusals.v2_problem import problem_of, refusal_for_v2_error
 from data_mcp.upstream.deadline import DEADLINE_RETRY_AFTER_S
-from data_mcp.upstream.errors import UpstreamError, UpstreamTransportError
+from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
@@ -72,36 +74,18 @@ class _NotAVersion(Exception):  # noqa: N818 -- a branch to the version 1 door, 
 
 
 def _problem_code(exc: UpstreamError) -> str | None:
-    if isinstance(exc, UpstreamTransportError):
-        return None
-    problem = version_path.problem_of(exc)
+    problem = problem_of(exc)
     return None if problem is None else str(problem["code"])
 
 
 def _refusal(exc: UpstreamError, *, spec_id: str) -> ToolRefusal:
-    """The refusal of a `/v2` read dfo-apis refused or failed."""
-    problem = None if isinstance(exc, UpstreamTransportError) else version_path.problem_of(exc)
-    if problem is None:
-        return from_upstream_error(exc, tool="export_data")
-    code = str(problem["code"])
+    """The refusal of a `/v2` read dfo-apis refused or failed: `frame_unavailable` for a
+    version it does not hold or no longer serves, else the refusal the problem's code
+    maps to (`v2_problem.refusal_for_v2_error`)."""
+    code = _problem_code(exc)
     if code in _NOT_HELD_CODES | _GONE_CODES:
         return ToolRefusal.frame_unavailable(spec_id=spec_id, upstream_code=code)
-    retry_after = problem.get("retry_after")
-    detail = problem.get("detail")
-    if problem["action"] == "retry":
-        return ToolRefusal.service_unavailable(
-            service="dfo-apis",
-            detail=detail if isinstance(detail, str) else code,
-            retry_after_s=float(retry_after)
-            if type(retry_after) is int
-            else DEADLINE_RETRY_AFTER_S,
-        )
-    return ToolRefusal.upstream_error(
-        upstream_code=code,
-        detail=detail if isinstance(detail, str) else None,
-        retry_after_s=None,
-        service_failure=exc.status is None or exc.status >= 500,
-    )
+    return refusal_for_v2_error(exc, tool="export_data")
 
 
 async def _pair_facts(version: FrameRef, *, deadline: CallDeadline, stored: bool) -> dict[str, Any]:
@@ -122,11 +106,17 @@ async def _pair_facts(version: FrameRef, *, deadline: CallDeadline, stored: bool
         if not stored and _problem_code(exc) in _NOT_HELD_CODES:
             raise _NotAVersion from exc
         raise
-    response = await client.request(
-        "GET",
-        version_path.VERSIONS_ROUTE.format(id=version.spec_id),
+    # Route 10 follows a pinned version's 308 to the version it kept, whose facts name
+    # the dataset it is listed under.
+    dataset = facts.get("dataset")
+    cv = facts.get("id")
+    response = await version_path.get_following(
+        client,
+        version_path.VERSIONS_ROUTE.format(
+            id=segment(dataset if isinstance(dataset, str) else version.spec_id)
+        ),
         route=version_path.VERSIONS_ROUTE,
-        params={"version": version.content_version},
+        params={"version": cv if isinstance(cv, str) else version.content_version},
         deadline=deadline,
     )
     listed = version_path.json_object(response, what="version list")

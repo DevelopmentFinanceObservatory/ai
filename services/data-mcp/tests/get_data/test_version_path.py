@@ -237,6 +237,93 @@ async def test_a_version_built_by_a_job_is_followed_to_its_file(
     assert result.structured_content["frame_ref"] == {"spec_id": _DATASET, "content_version": _CV}
 
 
+async def test_a_held_read_waits_past_the_hold_it_asks_for(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    """The version request and the job read ask dfo-apis to hold them, and each read's
+    timeout outlasts that hold, whatever the client's own read timeout (1 s here)."""
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+            ("GET", f"/v2/jobs/{_JOB}"): [
+                httpx2.Response(
+                    200,
+                    json={
+                        "id": _JOB,
+                        "status": "succeeded",
+                        "dataset": _DATASET,
+                        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
+                    },
+                    headers={"Preference-Applied": "wait=1"},
+                )
+            ],
+            ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=_facts())],
+            **_STORED_FILE,
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is False, result.structured_content
+    held = [request for request in apis.calls if "Prefer" in request.headers]
+    assert [request.method for request in held] == ["POST", "GET"]
+    for request in held:
+        wait = int(request.headers["Prefer"].removeprefix("wait="))
+        assert wait > 1
+        assert request.extensions["timeout"]["read"] > wait
+
+
+async def test_a_succeeded_job_is_read_at_the_version_its_href_links(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    """A job built under the dataset an identity version 1 id maps to links that
+    dataset's version, whatever `dataset` member it states."""
+    apis = _apis(
+        {
+            ("POST", f"/v2/datasets/{_OLD_ID}/versions"): [
+                httpx2.Response(202, json={"id": _JOB, "status": "queued"})
+            ],
+            ("GET", f"/v2/jobs/{_JOB}"): [
+                httpx2.Response(
+                    200,
+                    json={
+                        "id": _JOB,
+                        "status": "succeeded",
+                        "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
+                    },
+                    headers={"Preference-Applied": "wait=1"},
+                )
+            ],
+            ("GET", f"{_VERSIONS}/{_CV}"): [httpx2.Response(200, json=_facts())],
+            **_STORED_FILE,
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _OLD_ID})
+
+    assert result.is_error is False, result.structured_content
+    assert f"GET {_VERSIONS}/{_CV}" in apis.routes()
+
+
+async def test_a_version_past_the_row_ceiling_refuses_before_its_file_is_read() -> None:
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [
+                httpx2.Response(
+                    200, json=_facts(coverage={"places": 2, "series": 2, "rows": 10**9})
+                )
+            ],
+            **_STORED_FILE,
+        }
+    )
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "over_ceiling"
+    assert apis.routes() == [f"POST {_VERSIONS}"]
+
+
 async def test_a_job_outlasting_the_deadline_refuses_still_processing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -283,10 +370,17 @@ _FAILED_JOB = {
     [
         pytest.param(
             {("POST", _VERSIONS): [_problem(503, "capacity_exhausted", "retry", retry_after=7)]},
+            "upstream_error",
+            "retry_after_delay",
+            {"kind": "service_failure"},
+            id="retry",
+        ),
+        pytest.param(
+            {("POST", _VERSIONS): [_problem(503, "service_unavailable", "retry", retry_after=7)]},
             "service_unavailable",
             "retry_after_delay",
-            {"service": "dfo-apis"},
-            id="retry",
+            {},
+            id="service_unavailable",
         ),
         pytest.param(
             {("POST", _VERSIONS): [_problem(404, "dataset_unknown", "fix")]},
@@ -297,10 +391,60 @@ _FAILED_JOB = {
         ),
         pytest.param(
             {("POST", _VERSIONS): [_problem(422, "too_many_rows", "fix")]},
+            "over_ceiling",
+            "correct_and_retry",
+            {},
+            id="too_many_rows",
+        ),
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [
+                    _problem(422, "facet_not_available", "fix", pointer="/scope/unit")
+                ]
+            },
+            "facet_not_available",
+            "correct_and_retry",
+            {},
+            id="facet_not_available",
+        ),
+        pytest.param(
+            {("POST", _VERSIONS): [_problem(422, "unit_request_unsupported", "fix")]},
             "upstream_error",
             "do_not_retry",
             {"detail": "because"},
             id="fix",
+        ),
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+                ("GET", f"/v2/jobs/{_JOB}"): [_problem(404, "not_found", "stop")],
+            },
+            "service_unavailable",
+            "retry_after_delay",
+            {"service": "dfo-apis"},
+            id="job_no_longer_held",
+        ),
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [httpx2.Response(202, json={"id": _JOB, "status": "queued"})],
+                ("GET", f"/v2/jobs/{_JOB}"): [
+                    httpx2.Response(
+                        200,
+                        json={
+                            "id": _JOB,
+                            "status": "succeeded",
+                            "dataset": _DATASET,
+                            "result": {"version": _CV, "href": f"{_VERSIONS}/{_CV}"},
+                        },
+                        headers={"Preference-Applied": "wait=1"},
+                    )
+                ],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem(404, "not_found", "stop")],
+            },
+            "upstream_error",
+            "do_not_retry",
+            {},
+            id="version_not_found",
         ),
         pytest.param(
             {
@@ -319,9 +463,33 @@ _FAILED_JOB = {
             {"kind": "service_failure"},
             id="failed_job",
         ),
+        pytest.param(
+            {
+                **_FAILED_JOB,
+                ("GET", f"/v2/jobs/{_JOB}"): [
+                    httpx2.Response(
+                        200,
+                        json={
+                            "id": _JOB,
+                            "status": "failed",
+                            "problem": {
+                                "code": "member_not_resolvable",
+                                "action": "fix",
+                                "status": 422,
+                            },
+                        },
+                        headers={"Preference-Applied": "wait=1"},
+                    )
+                ],
+            },
+            "member_not_resolvable",
+            "do_not_retry",
+            {},
+            id="failed_job_with_a_mapped_code",
+        ),
     ],
 )
-async def test_a_problem_maps_by_its_action_onto_a_get_data_refusal(
+async def test_a_problem_maps_by_its_code_onto_a_get_data_refusal(
     answers: dict[tuple[str, str], list[httpx2.Response]],
     code: str,
     retry_mode: str,
@@ -334,8 +502,16 @@ async def test_a_problem_maps_by_its_action_onto_a_get_data_refusal(
     assert refusal is not None
     assert (refusal["code"], refusal["retry_mode"]) == (code, retry_mode)
     assert fix.items() <= refusal["fix"].items()
-    if code == "service_unavailable":
-        assert refusal["retry_after_s"] == 7
+
+
+@pytest.mark.parametrize("code", ["capacity_exhausted", "service_unavailable"])
+async def test_a_retry_problem_refuses_with_the_wait_it_names(code: str) -> None:
+    answers = {("POST", _VERSIONS): [_problem(503, code, "retry", retry_after=7)]}
+
+    result = await _call_get_data(_apis(answers), _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.structured_content is not None
+    assert result.structured_content["retry_after_s"] == 7
 
 
 async def test_a_file_whose_rows_differ_from_the_version_is_refused(

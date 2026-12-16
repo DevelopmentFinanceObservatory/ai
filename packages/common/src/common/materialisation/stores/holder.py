@@ -18,7 +18,9 @@ from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import (
     FrameNotNamed,
     NamedRecord,
+    NameUnread,
     named_record,
+    served_version,
 )
 from common.materialisation.store import (
     PERMANENT_STORE_ERRORS,
@@ -83,10 +85,12 @@ async def frame_mint_record(
     or what dfo-apis names for it (`record_lookup.named_record`):
 
     - the `MintRecord` the store keeps, or the one dfo-apis names;
-    - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, a pair
-      neither names, and a frame the store holds as one read from a `/v2` dataset
-      version (`stored_version`), whose record dfo-apis' version 1 route never names,
-      so it is not asked;
+    - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair
+      neither names; and with its `version` for a frame the store holds as one read
+      from a `/v2` dataset version (`stored_version`), or a pair the store does not hold
+      that dfo-apis serves as one (`record_lookup.served_version`, asked before the
+      version 1 lookup), whose record dfo-apis' version 1 route never names, so it is
+      not asked;
     - `NameOutsideContract` for a dfo-apis answer outside the route's contract or a
       fault in the lookup's code;
     - `FrameGone` and `FrameRevoked` for a file or dataset version dfo-apis no longer
@@ -104,10 +108,14 @@ async def frame_mint_record(
     if isinstance(version, StoreUnread):
         return version
     if version is not None:
-        return FrameNotNamed()
-    return await named_record(
-        FrameRef(spec_id=spec_id, content_version=content_version), logger=logger
-    )
+        return FrameNotNamed(version=version)
+    ref = FrameRef(spec_id=spec_id, content_version=content_version)
+    served = await served_version(ref, logger=logger)
+    if isinstance(served, NameUnread):
+        return served
+    if served is not None:
+        return FrameNotNamed(version=served)
+    return await named_record(ref, logger=logger)
 
 
 async def stored_mint_record(

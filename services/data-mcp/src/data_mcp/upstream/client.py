@@ -286,6 +286,11 @@ class UpstreamClient:
         """Release the underlying connection pool."""
         await self._client.aclose()
 
+    @property
+    def read_timeout_s(self) -> float:
+        """The read timeout of an attempt that passes no `timeout` (`request`)."""
+        return self._read_timeout_s
+
     def public_url(self, link: str) -> str:
         """`link`, a root-relative apis path, as a caller outside this service reaches it.
 
