@@ -56,6 +56,7 @@ from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
+    END_CALLER_HEADER,
     TURN_HEADER,
     conversation_caller,
 )
@@ -14412,7 +14413,7 @@ async def _in_process_dfo_apis_call() -> dict[str, str | None]:
     async with UpstreamClient(settings=settings, transport=httpx2.MockTransport(handler)) as apis:
         await apis.request("GET", "/api/datasets/spec_1/cv_1", route="/api/datasets/{id}/{cv}")
     (request,) = [r for r in sent if r.url.path == "/api/datasets/spec_1/cv_1"]
-    names = (CALLER_PRINCIPAL_HEADER, CALLER_HEADER, TURN_HEADER)
+    names = (CALLER_PRINCIPAL_HEADER, CALLER_HEADER, TURN_HEADER, END_CALLER_HEADER)
     return {name: request.headers.get(name) for name in names} | {
         "mcp_clients": str(current_caller_turn())
     }
@@ -14424,7 +14425,9 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
     """On a turn and on the resume an approval sends, a dfo-apis call made in
     process, outside any MCP request, carries the conversation's caller and the
     turn's trace id beside the caller principal, and the harness's MCP clients
-    are keyed on the same caller and turn."""
+    are keyed on the same caller and turn. Each call also names the caller the
+    request's `x-dfo-caller` identified, a signed-in account on the turn and a
+    visitor on the approval, whose allowance dfo-apis counts it under."""
     seen: dict[str, dict[str, str | None]] = {}
 
     class CallingExecutor(ScriptedExecutor):
@@ -14460,28 +14463,46 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
 
     caller = conversation_caller(f"{PRINCIPAL}/{CONVERSATION}")
 
-    def expected(turn: str) -> dict[str, str | None]:
+    account = "user:" + "0123456789abcdef" * 2
+    visitor = "ip:" + "f" * 32
+
+    def expected(turn: str, end_caller: str) -> dict[str, str | None]:
         return {
             CALLER_PRINCIPAL_HEADER: _CALLER_PRINCIPAL,
             CALLER_HEADER: caller,
             TURN_HEADER: turn,
+            END_CALLER_HEADER: end_caller,
             "mcp_clients": str(CallerTurn(caller, turn)),
         }
 
+    settings = Settings(studio_api_token="test-token")
     # Each turn streams in a task of its own, so its context stays out of the
     # resume's, as two requests' contexts do in production.
-    turn_app = build_app(fetch_call(SPEC_A), plain_text_part("Kenya."), executor=CallingExecutor())
+    turn_app = build_app(
+        fetch_call(SPEC_A),
+        plain_text_part("Kenya."),
+        executor=CallingExecutor(),
+        settings=settings,
+    )
     async with app_client(turn_app) as client:
+        client.headers[CALLER_HEADER] = account
         fetched = await asyncio.create_task(
             stream_frames(client, "/api/studio/turn", studio_turn_body())
         )
-    plan_app = build_app(*_plan(), planner=TurnPlanner(real_schemas), tool_surface=CallingSurface())
+    plan_app = build_app(
+        *_plan(),
+        planner=TurnPlanner(real_schemas),
+        tool_surface=CallingSurface(),
+        settings=settings,
+    )
     async with app_client(plan_app) as client:
+        client.headers[CALLER_HEADER] = account
         first = await asyncio.create_task(
             stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         )
         plan = frame_of(first, "plan.proposed")
         (planned_turn,) = planned_in
+        client.headers[CALLER_HEADER] = visitor
         await stream_frames(
             client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
@@ -14490,7 +14511,10 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
     fetched_turn = frame_of(fetched, "done")["trace_id"]
     assert planned_turn is not None
     assert fetched_turn != planned_turn
-    assert seen == {"turn": expected(fetched_turn), "resume": expected(planned_turn)}
+    assert seen == {
+        "turn": expected(fetched_turn, account),
+        "resume": expected(planned_turn, visitor),
+    }
 
 
 async def test_a_turn_that_abandons_a_pause_streams_before_a_slow_flush_ends(

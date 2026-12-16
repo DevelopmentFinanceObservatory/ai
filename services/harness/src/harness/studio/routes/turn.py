@@ -8,7 +8,11 @@ from types import FunctionType
 from typing import Any
 
 from common.mcp.refusal import RetryMode
-from common.service.caller import set_supplied_caller, set_supplied_turn
+from common.service.caller import (
+    set_supplied_caller,
+    set_supplied_end_caller,
+    set_supplied_turn,
+)
 from fastapi import Header
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -39,6 +43,7 @@ from harness.studio.routes.claim import (
     close_stopped_turn,
     release_claim,
     streaming_conflict_response,
+    studio_caller,
     studio_identity,
     unclaimed,
 )
@@ -117,6 +122,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )
+        end_caller = studio_caller(caller=x_dfo_caller, settings=settings)
         hold = await acquire_or_conflict(studio.store, principal, body.conversation_id)
         if isinstance(hold, JSONResponse):
             return hold
@@ -199,6 +205,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             current_conversation_id.set(ledger_conversation_id(principal, body.conversation_id))
             current_conversation_key.set((principal, body.conversation_id))
             set_supplied_caller(current_conversation_caller())
+            set_supplied_end_caller(end_caller)
             usage = TurnUsage(
                 caller=current_conversation_caller(),
                 account=account,
