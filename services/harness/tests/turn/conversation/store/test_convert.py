@@ -253,7 +253,28 @@ async def test_a_failed_import_leaves_the_conversation_unconverted() -> None:
     assert conversion.values is values
 
 
-async def test_an_open_turn_holding_a_version_1_block_closes_abandoned() -> None:
+@pytest.mark.parametrize(
+    "open_turn",
+    [
+        ({"orchestrator:pin_sources": {_V1: _DAC2A}}, copy.deepcopy(_DAC2A)),
+        # A plan awaiting approval, which the cursor holds as JSON text, pinning the
+        # version 1 id: converting it would move the plan's revision under the card.
+        (
+            {
+                "plan": json.dumps(
+                    {
+                        "status": "pending_approval",
+                        "evidence_requirements": [{"source_spec_id": _V1}],
+                    }
+                )
+            },
+        ),
+    ],
+    ids=["block", "plan-pin"],
+)
+async def test_an_open_turn_holding_a_version_1_dataset_closes_abandoned(
+    open_turn: tuple[object, ...],
+) -> None:
     earlier = _record(_DAC2A)
     values = StoredValues(
         turn_state={
@@ -263,7 +284,7 @@ async def test_an_open_turn_holding_a_version_1_block_closes_abandoned() -> None
             "trace_id": "tr_open",
         },
         turns=(earlier,),
-        open_turn=({"orchestrator:pin_sources": {_V1: _DAC2A}}, copy.deepcopy(_DAC2A)),
+        open_turn=open_turn,
     )
     async with serving_apis(SearchStub()):
         conversion = await converted(values)

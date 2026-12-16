@@ -47,6 +47,7 @@ pin or fetch the model writes, through the ids the turn opens with
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -212,14 +213,15 @@ async def _import(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Ref
 
 def _holds_version_1(values: Iterable[object], ids: set[str]) -> bool:
     """Whether `values` hold a version 1 identity, or name any of `ids` as a value or
-    a map key."""
+    a map key, a JSON document held as a string included, as a turn's state holds
+    its plan (`harness.plan.state.plan_slots.PLAN_SLOT`)."""
     values = list(values)
     if version_1_identities(values):
         return True
 
     def names(value: object) -> bool:
         if isinstance(value, str):
-            return value in ids
+            return value in ids or (value[:1] in ("{", "[") and names(_decoded(value)))
         if isinstance(value, Mapping):
             return any(key in ids or names(member) for key, member in value.items())
         if isinstance(value, list):
@@ -227,6 +229,14 @@ def _holds_version_1(values: Iterable[object], ids: set[str]) -> bool:
         return False
 
     return any(names(value) for value in values)
+
+
+def _decoded(text: str) -> object:
+    """The JSON document `text` holds, `None` where it holds none."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
 
 
 def _abandoned(values: StoredValues) -> StoredValues:

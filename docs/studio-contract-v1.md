@@ -599,7 +599,7 @@ Every stream, from `/turn`, `/interrupt` and `/resume`, names the index of the t
 
 ### `GET /api/studio/state`
 
-`GET /api/studio/state?conversation_id=<id>&since=<n>` answers `ConversationRead` as a JSON body. It takes no lock and no lease, so it answers while a turn streams on any instance, and it changes nothing. An unknown `conversation_id` answers 404 `not_found`. Members with no value are left out, as frames leave them out.
+`GET /api/studio/state?conversation_id=<id>&since=<n>` answers `ConversationRead` as a JSON body. It takes no lock and no lease, so it answers while a turn streams on any instance, and it changes nothing but the one conversion of a conversation stored before `/v2` datasets (see [A conversation stored before `/v2` datasets](#a-conversation-stored-before-v2-datasets)). An unknown `conversation_id` answers 404 `not_found`. Members with no value are left out, as frames leave them out.
 
 | Member         | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -906,6 +906,20 @@ A page can hold a place for each card a turn is about to draw, so the canvas sho
 - A removal is reported at most once, whichever mode each request of a turn asks for, and exactly once except in the case above. A removal reported by a segment, at its drain or as it ends, is not sent again by a later `/interrupt` or `/resume` in either mode. A removal an earlier segment left marked goes out from the later stream at its first drain, ahead of that drain's frames, without `hold_removals`, and held to that stream's next drawing line or its end with it.
 
 Each member is left out when it has no value. `event-24-activity-step-coming-cards.json` shows a running line with `coming`, and `event-06-component-created.json` a card naming its placeholder.
+
+## A conversation stored before `/v2` datasets
+
+A conversation stored before Studio read `/v2` datasets holds version 1 dataset ids. The first request on it, `GET /api/studio/state` and `GET /api/studio/places` included, converts its records once: each version 1 dataset becomes the `/v2` dataset dfo-apis imports it to, and every read and stream after that names the `/v2` id. A turn left open on a version 1 dataset closes `abandoned`, so a plan it awaited approval for is set aside and the user asks again.
+
+| Case                                                                                                  | Answer                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| the conversion cannot finish yet, such as when dfo-apis does not answer                               | 503 `transient_unavailable`, `retry_after_delay`, `constraint_id: "conversation_converting"`, `retry_after_seconds: 2` |
+| the conversion can never finish                                                                       | 503 `capability_unavailable`, `do_not_retry`, `constraint_id: "conversation_unconvertible"`                            |
+| `apply_choice`, `apply_unit` or `apply_change` names a dataset the conversation holds as history only | 422 `constraint_violation`, `do_not_retry`, `constraint_id: "dataset_history_only"`, `pointer` the member              |
+
+On `conversation_converting`, send the same request again after `retry_after_seconds`; nothing of the conversation was served or changed. On `conversation_unconvertible`, start a new conversation.
+
+A dataset dfo-apis refuses to import stays in the conversation as history only: its turns keep their replies, and no chip, unit change or card change can name it. On `dataset_history_only`, search again for the data. A request naming a version 1 id the conversation converted reads the `/v2` dataset it became.
 
 ## Sample fixture values
 

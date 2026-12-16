@@ -755,6 +755,15 @@ schema validation gets a 422 with `{"detail": [...]}` (FastAPI's format).
 - `detail` is text you can show. The `done` frame carries the turn's
   `trace_id`; error `detail` text names the trace id when the failure is
   server-side. Show it so users can report it.
+- A conversation stored before Studio read `/v2` datasets converts on its
+  first request (`docs/studio-contract-v1.md`, "A conversation stored before
+  `/v2` datasets"). While it cannot, every route answers 503
+  `transient_unavailable` with `constraint_id: "conversation_converting"`,
+  to retry after `retry_after_seconds`, or 503 `capability_unavailable` with
+  `constraint_id: "conversation_unconvertible"`, after which the page starts
+  a new conversation. A chip, unit change or card change naming a dataset
+  the conversation holds as history only answers 422 `constraint_violation`
+  with `constraint_id: "dataset_history_only"`; search again.
 - `not_found` with `pointer: "/conversation_id"` is what `/interrupt` and
   `/composition` answer for a `conversation_id` the server has never seen,
   and what `/turn` answers when its body carries `component_ref` for one

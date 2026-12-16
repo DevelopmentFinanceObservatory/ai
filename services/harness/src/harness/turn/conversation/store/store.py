@@ -556,7 +556,7 @@ class StudioStore:
 
     async def peek(self, principal: str, conversation_id: str) -> StoredConversation | None:
         """`conversation_id` as its row stands, for a read that changes
-        nothing: no lock, no lease, and this instance's live state left as
+        nothing but a conversion: no lock, no lease, and this instance's live state left as
         it is, so a stream running here keeps its own. `None` when the store
         does not hold the conversation.
 
@@ -566,8 +566,19 @@ class StudioStore:
         lease live, an Edit Card turn whose closing write failed or a turn
         claimed and never opened, is shown recorded `abandoned`, as the next
         turn records it (`ConversationState.begin_turn`). Both are on the
-        copy alone: nothing is written."""
+        copy alone: nothing is written.
+
+        A conversation stored before Studio read `/v2` datasets is converted
+        first, as `load` converts it (`_convert`), so no read serves its
+        version 1 records.
+
+        Raises:
+            ConversionPendingError: If the conversation could not be converted.
+        """
         stored = await self._read(principal, conversation_id)
+        if stored is not None and stored[1].get(KEY_CONVERTED) is not True:
+            await self._convert(stored[0].id)
+            stored = await self._read(principal, conversation_id)
         if stored is None:
             return None
         row, flat, disagreeing, at = stored

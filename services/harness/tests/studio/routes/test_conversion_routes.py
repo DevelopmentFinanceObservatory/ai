@@ -26,6 +26,7 @@ from harness.turn.conversation.store.serialize import KEY_ALIASES, KEY_CONVERTED
 from harness.wire.requests import TurnRequest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.data_mcp_definitions import SearchStub, serving_apis
 from testkit.harness.studio_routes import AUTH
 
 from ...support.studio.studio_app import app_client, build_app, studio_turn_body
@@ -100,6 +101,42 @@ async def test_a_conversation_whose_conversion_failed_is_refused_503_retryable(
     async with pg_engine.connect() as conn:
         turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
     assert KEY_CONVERTED not in turn_state
+
+
+@pytest.mark.parametrize("imports", [True, False], ids=["converted", "converting"])
+async def test_a_state_read_converts_an_unconverted_conversation_or_refuses_503(
+    pg_engine: AsyncEngine, imports: bool
+) -> None:
+    """`GET /state` reads through `StudioStore.peek`, which converts as a load does, so
+    it serves the `/v2` records or refuses as a turn would, and never version 1 ones."""
+    await _store(
+        pg_engine,
+        {"turn_index": 1, "turn_recorded": True},
+        {"user": "Aid to Kenya?", "assistant": "Here.", "specs": {_V1: _DAC2A}},
+    )
+    search = SearchStub()
+    async with app_client(build_app(engine=pg_engine)) as client:
+        if imports:
+            async with serving_apis(search):
+                response = await client.get(
+                    "/api/studio/state", params={"conversation_id": _CONVERSATION}, headers=AUTH
+                )
+        else:
+            response = await client.get(
+                "/api/studio/state", params={"conversation_id": _CONVERSATION}, headers=AUTH
+            )
+
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+    if imports:
+        assert response.status_code == 200, response.text
+        assert search.imported == [_V1]
+        assert _V1 not in response.text
+        assert turn_state[KEY_CONVERTED] is True
+    else:
+        assert response.status_code == 503
+        assert response.json()["constraint_id"] == CONVERSION_PENDING
+        assert KEY_CONVERTED not in turn_state
 
 
 @pytest.mark.parametrize("member", ["apply_choice", "apply_unit", "apply_change"])

@@ -31,7 +31,6 @@ from common.service.caller import (
     conversation_caller,
     current_caller,
 )
-from data_mcp.definitions import registration as definition_registration
 from data_mcp.definitions.holder import get_store, set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
@@ -329,7 +328,6 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     )
     previous_store = get_store()
     set_store(store)
-    definition_registration._registered.clear()
     client_holder.set_client(
         UpstreamClient(
             settings=DataMcpSettings(dfo_caller_principal=_CALLER_PRINCIPAL),
