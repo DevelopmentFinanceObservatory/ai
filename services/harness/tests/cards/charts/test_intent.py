@@ -62,7 +62,6 @@ from harness.cards.charts.revise import (
 )
 from harness.cards.charts.rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.pipeline.contracts import HarnessCode
-from harness.pipeline.surface.retrieved import RetrievedError
 from harness.tools import charts
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 from presentation_mcp.assembler.contract import ChartLimits
@@ -70,6 +69,7 @@ from testkit.harness.chart_limits import LIMITS
 
 from ...support.cards.chart_intent_parity import (
     ROWS,
+    UNREAD_V2_ROWS,
     held_frame,
     requests,
 )
@@ -119,13 +119,7 @@ async def _studio_refuses(row_id: str, platform: Platform) -> dict[str, Any]:
     return decided.refusal
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=RetrievedError,
-    reason="data-mcp get_data serves a scoped read through the version 1 mint path "
-    "(`attempt_mint`), whose manifest is no version result; a scoped read on /v2 is a "
-    "route 5 derive, not yet built",
-)
+@pytest.mark.xfail(strict=True, reason=UNREAD_V2_ROWS)
 async def test_an_unbound_select_over_the_cap_is_cut_and_ordered_at_the_cut(
     platform: Platform,
 ) -> None:
@@ -138,13 +132,6 @@ async def test_an_unbound_select_over_the_cap_is_cut_and_ordered_at_the_cut(
     assert decided.order == _LARGEST_FIRST_2024
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=RetrievedError,
-    reason="data-mcp get_data serves a scoped read through the version 1 mint path "
-    "(`attempt_mint`), whose manifest is no version result; a scoped read on /v2 is a "
-    "route 5 derive, not yet built",
-)
 async def test_a_listed_select_over_the_cap_is_refused_naming_the_cap(
     platform: Platform,
 ) -> None:
@@ -156,13 +143,6 @@ async def test_a_listed_select_over_the_cap_is_refused_naming_the_cap(
     assert (refusal["fix"]["dimension"], refusal["fix"]["cap"]) == ("financingProvider", 8)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=RetrievedError,
-    reason="data-mcp get_data serves a scoped read through the version 1 mint path "
-    "(`attempt_mint`), whose manifest is no version result; a scoped read on /v2 is a "
-    "route 5 derive, not yet built",
-)
 async def test_an_unbound_select_over_the_cap_on_a_moving_period_is_refused(
     platform: Platform,
 ) -> None:
@@ -174,13 +154,6 @@ async def test_an_unbound_select_over_the_cap_on_a_moving_period_is_refused(
     assert refusal["fix"]["dimension"] == "financingProvider"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=RetrievedError,
-    reason="data-mcp get_data serves a scoped read through the version 1 mint path "
-    "(`attempt_mint`), whose manifest is no version result; a scoped read on /v2 is a "
-    "route 5 derive, not yet built",
-)
 async def test_a_headline_states_no_change(platform: Platform) -> None:
     """Studio's stat card of one donor states its value and
     no change."""
