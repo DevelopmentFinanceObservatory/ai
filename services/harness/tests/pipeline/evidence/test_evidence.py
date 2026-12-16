@@ -3557,6 +3557,35 @@ def test_a_retrieval_of_a_set_bound_as_its_total_holds_the_total_party(
     assert _entity_codes(issues) == codes
 
 
+@pytest.mark.parametrize(
+    "entities",
+    [
+        (ResolvedEntity(role="origin", ref="groups/G7", label="G7"),),
+        (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
+    ],
+    ids=["set-node-on-the-column", "nothing-on-the-column"],
+)
+def test_a_retrieval_holding_the_sets_total_meets_it_where_the_approved_source_lists_no_total(
+    requirement: RequirementFactory, source: SourceFactory, entities: tuple[ResolvedEntity, ...]
+) -> None:
+    # A `/v2` definition binds the total (`DACCountriesTotal`), while the source
+    # resolves the set's node on the column ("DAC countries") or nothing there
+    # ("official donors (DAC)").
+    approved = source(
+        entities=entities,
+        groups=(ResolvedGroup(role="origin", label="G7", ref="groups/G7", total="GroupOfSeven"),),
+        identity=None,
+    )
+
+    issues = check_evidence(
+        requirement(entities=[Entity(name="G7", role="donor")]),
+        _g7_retrieval("GroupOfSeven"),
+        approved=approved,
+    )
+
+    assert _entity_codes(issues) == []
+
+
 @pytest.mark.parametrize(("members", "codes"), [(False, []), (True, ["group_read_as_total"])])
 def test_a_union_of_whole_totals_meets_a_bare_name_and_refuses_members(
     requirement: RequirementFactory, source: SourceFactory, members: bool, codes: list[str]
