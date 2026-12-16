@@ -83,7 +83,7 @@ from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import DecisionPick, authored, plan_revision
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Entity, RankRequirement, Unit
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import ANSWER_ENTRY_KEY, measure_alternatives, spec_block_view
 from harness.plan.search.dataset_definition import CurrencyOption, currency_items
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope
@@ -147,7 +147,7 @@ from testkit.harness.scripted_plan import scripted_fetch_series_stats
 from testkit.harness.scripted_tools import plan_call, scripted_orchestrator
 from testkit.harness.turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
 
-from ...support.agents.planner_entry import RERECORD, base_program
+from ...support.agents.planner_entry import base_program
 from ...support.agents.planner_host import node_ctx, served_planner
 from ...support.agents.planner_host import plan_call as minimal_plan
 from ...support.agents.route5_wholes import (
@@ -2086,24 +2086,22 @@ async def _hold_state(engine: AsyncEngine, cursor: Cursor, state: Mapping[str, A
 
 _SHARE_TASK = "share-kenya-health-of-oda-2024"
 # The reading the share's health part searched, whose block offers the sector row.
-_HEALTH_SPEC = "spec_b0aaab8a459bac00041b9681016cdbdc"
+_HEALTH_SPEC = "spec_17281b51ed6e48cf7a393689c4f0b24e"
 
 
 class _SectorSwitchedSearch(SearchStub):
     """dfo-apis' `/v2` routes for a switch of the sector of the dataset `block` reads, or
     of a copy route 5 made of it over a window (`copies`, a `Route5Wholes`).
 
-    Route 4 describes either with the options of each scope choice its block states,
-    each available one not active with its ready route 5 edit (`described`). Route 5
-    stores the edit picking `option` on either as a dataset of its own: the block with
-    its sector on `option`, held as the user's explicit choice, and the CRS purpose bound
-    to that option's one code (`code`)."""
+    Route 4 describes either as the `/v2` part its block keeps (`described`), each
+    available scope option not active with its ready route 5 edit. Route 5 stores the
+    edit picking `option` on either as a dataset of its own: the part with its sector
+    on `option`, asked, under a spec_id of its own."""
 
-    def __init__(self, block: Mapping[str, Any], option: str, code: str) -> None:
+    def __init__(self, block: Mapping[str, Any], option: str) -> None:
         super().__init__(edits=self._sector_edit)
         self._blocks: dict[str, Mapping[str, Any]] = {block["spec_id"]: block}
         self._option = option
-        self._code = code
         self.copies: Route5Wholes | None = None
         self.hold(self._dataset(block))
 
@@ -2125,11 +2123,11 @@ class _SectorSwitchedSearch(SearchStub):
     def _dataset(
         block: Mapping[str, Any], *, made_by: tuple[dict[str, Any], ...] = ()
     ) -> StubDataset:
-        """`block` as route 4 describes it, each available option of a scope choice it
-        does not hold active with the route 5 edit picking it."""
+        """`block` as route 4 describes it, each available scope option it does not hold
+        active with the route 5 edit picking it on the block's dataset."""
         part = described(block)
         for alternative in part["alternatives"]:
-            if alternative["available"] and not alternative["active"]:
+            if alternative["available"] and not alternative["active"] and "id" in alternative:
                 alternative["edit"] = {"base": block["spec_id"], "options": [alternative["id"]]}
         return StubDataset(part=part, definition={"identity_version": 2}, made_by=made_by)
 
@@ -2137,18 +2135,19 @@ class _SectorSwitchedSearch(SearchStub):
         base = self._blocks.get(str(body.get("base")))
         if base is None or body.get("options") != [self._option]:
             return None
-        block = copy.deepcopy(dict(base))
-        identity = block["definition"]["identity"]
-        for slot in identity.get("slots") or ():
-            if slot["property"] == "crsPurpose":
-                slot["binding"] = {"ref": self._code, "state": "value"}
-        spec_id = spec_id_for(canonicalize(identity))
-        block["spec_id"] = spec_id
-        block["definition"]["spec_id"] = spec_id
-        scope = block["resolved"]["scope_choices"]
-        (sector,) = [c for c in scope["choices"] if c["axis"] == "sector"]
-        sector["active"] = self._option
-        sector["provenance"] = "explicit"
+        digest = hashlib.sha256(f"{base['spec_id']}|{self._option}".encode()).hexdigest()
+        spec_id = f"spec_{digest[:32]}"
+        part = copy.deepcopy(dict(base[ANSWER_ENTRY_KEY]))
+        part["dataset"] = {"id": spec_id, "href": f"/v2/datasets/{spec_id}"}
+        for alternative in part["alternatives"]:
+            if alternative.get("axis") != "sector":
+                continue
+            alternative["active"] = alternative.get("id") == self._option
+            alternative.pop("edit", None)
+            alternative.pop("settled_by", None)
+            if alternative["active"]:
+                alternative["settled_by"] = "asked"
+        block = {**base, "spec_id": spec_id, ANSWER_ENTRY_KEY: part}
         self._blocks[spec_id] = block
         return self._dataset(block, made_by=(dict(body),))
 
@@ -2181,7 +2180,6 @@ async def _serving_copies(search: _SectorSwitchedSearch) -> AsyncIterator[None]:
         await reset_record_lookup()
 
 
-@RERECORD
 async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) -> None:
     """A turn on the recorded share of Kenya's ODA that goes to health: the planner
     asks which reading the user means, is answered, and drafts the plan from the
@@ -2244,7 +2242,7 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
         [reply(ask), reply(minimal_plan(program)), reply(text_part("Planned."))]
     )
     adapter = served_planner(scripted, surface=surface.tools, translate=translate)
-    search = _SectorSwitchedSearch(block, "sector:120", "CRSPurposeCode120")
+    search = _SectorSwitchedSearch(block, "sector:120")
     # Route 5 copies a pinned dataset over the plan's window from the blocks the turn
     # shows, and the search double answers the switch of the copy's sector.
     shown = cast(SessionState, {})
@@ -2295,17 +2293,27 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
 # --- a switch of the row stating how a pin is counted ---------------------------------
 
 
+# The one `/v2` planner-entry recording whose reference plan holds a count row,
+# sum-oda-oof-ethiopia, holds it on a side of a sum: a count switch re-pins that side to
+# other datasets, which admission refuses until the user agrees to add them again
+# (`combination_unasked`), so no revision reaches translation.
+_COUNT_ROW_ON_A_SUM = pytest.mark.xfail(
+    strict=True, reason="the only /v2 count row sits on a summed side: combination_unasked"
+)
+
+
 class _Admitted(Exception):  # noqa: N818 -- a stop signal, not a fault
     """Raised by `_admitted_plan`'s translate once the revision's proposal is admitted."""
 
 
 async def _counted_entry(
-    task_id: str = "aggregate-total-oda-kenya",
+    task_id: str = "sum-oda-oof-ethiopia",
 ) -> tuple[PlannerPlan, dict[str, Any], dict[str, Any]]:
     """The plan admission records for task `task_id` (`evals/src/evals/planner_entry`), its
     reference plan proposed over the task's recording, with the turn's state and the
-    recording. For total ODA to Kenya, the default, admission wrote the row stating
-    how its one pin is counted, gross disbursements, beside net disbursements."""
+    recording. For ODA and OOF to Ethiopia, the default, admission wrote the row stating
+    how its OOF pin is counted, gross disbursements, beside the net disbursements its
+    `/v2` part offers as another measure."""
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
     (payload,) = [p for p in validate.task_payloads(task) if p.label == "reference"]
     recording = recordings.load_recording(task.id)
@@ -2315,13 +2323,37 @@ async def _counted_entry(
     return run.plan, run.state, recording
 
 
-@RERECORD
+def _other_count(block: Mapping[str, Any], label: str) -> StubDataset:
+    """The dataset of the `label` measure the `/v2` part `block` keeps offers as another
+    count of its flow (`measure_alternatives`), as route 4 describes it: the part with
+    that dataset's id, `label` as its measure, and the part's own measure offered back
+    as the other count."""
+    part = copy.deepcopy(dict(block[ANSWER_ENTRY_KEY]))
+    (other,) = [a for a in measure_alternatives(part) if a.label == label]
+    own = next(name for name in part["names"] if name["kind"] == "measure")
+    back = {
+        "relation": "measure",
+        "axis": other.axis,
+        "label": own["label"],
+        "dataset": {"id": block["spec_id"], "href": f"/v2/datasets/{block['spec_id']}"},
+    }
+    own["label"] = label
+    part["dataset"] = {"id": other.spec_id, "href": f"/v2/datasets/{other.spec_id}"}
+    part["alternatives"] = [
+        *(a for a in part["alternatives"] if a.get("relation") != "measure"),
+        back,
+    ]
+    return StubDataset(part=part, definition={"identity_version": 2})
+
+
+@_COUNT_ROW_ON_A_SUM
 async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_search() -> None:
     """The card's count row switched from gross to net disbursements re-pins
-    the requirement to the net count Search named beside the pin, posts nothing
-    to Search, and admission, run for real, writes the row on the new pin as
-    the user's choice, under the same row id. The same option again, the one
-    the row holds, is refused unchanged."""
+    the requirement to the net count the pin's `/v2` part offers beside it, posts
+    no edit to dfo-apis and only describes that count on route 4, and admission,
+    run for real, writes the row on the new pin as the user's choice, under the
+    same row id. The same option again, the one the row holds, is refused
+    unchanged."""
     plan, state, recording = await _counted_entry()
     (counted,) = [d for d in plan.decisions if d.slot.startswith("source_")]
     row = count_choice_id(plan, counted)
@@ -2329,9 +2361,9 @@ async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_sea
     pin = counted.fixes.source_spec_id
     block = state[ORCHESTRATOR_SPECS_KEY][pin]
     (net,) = [
-        alternative["definition"]["spec_id"]
-        for alternative in block["resolved"]["alternative_measures"]
-        if alternative["axis"] == "what"
+        alternative.spec_id
+        for alternative in measure_alternatives(block[ANSWER_ENTRY_KEY])
+        if alternative.axis == "what"
     ]
     admitted: list[PlannerPlan] = []
 
@@ -2345,6 +2377,7 @@ async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_sea
     adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
     conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
+    search = SearchStub((_other_count(block, "net disbursements"),))
     token = current_recorded_identity.set(conversation.recorded_identity)
     try:
         ctx = node_ctx(state=copy.deepcopy(state))
@@ -2353,35 +2386,37 @@ async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_sea
                 ctx,
                 plan,
                 choice_id=row or "",
-                option_id=decision_option_id("gross disbursements"),
+                option_id=decision_option_id("Gross disbursements"),
                 planner=cast(Any, adapter),
                 surface=surface,
             )
         with pytest.raises(_Admitted):
-            await switch_module._switched_plan(
-                ctx,
-                plan,
-                choice_id=row or "",
-                option_id=decision_option_id("net disbursements"),
-                planner=cast(Any, adapter),
-                surface=surface,
-            )
+            async with serving_apis(search):
+                await switch_module._switched_plan(
+                    ctx,
+                    plan,
+                    choice_id=row or "",
+                    option_id=decision_option_id("net disbursements"),
+                    planner=cast(Any, adapter),
+                    surface=surface,
+                )
     finally:
         current_recorded_identity.reset(token)
 
-    assert row == "oda:count"
+    assert row == "oof:count"
     assert same.value.code == SCOPE_CHOICE_NOT_APPLIED
     assert not any(name == "resolve_definition" for name in surface.misses)
+    assert (search.edited(), search.described()) == ([], [net])
     (revised,) = admitted
-    (dataset,) = [r for r in revised.evidence_requirements if isinstance(r, DatasetRequirement)]
-    assert dataset.source_spec_id == net
+    (dataset,) = [r for r in revised.evidence_requirements if r.id == "oof"]
+    assert isinstance(dataset, DatasetRequirement) and dataset.source_spec_id == net
     (moved,) = [d for d in revised.decisions if d.slot.startswith("source_")]
     assert (moved.chosen, moved.resolved_by) == ("net disbursements", ResolvedBy.USER)
     assert moved.fixes is not None and moved.fixes.source_spec_id == net
     assert count_choice_id(revised, moved) == row
 
 
-@RERECORD
+@_COUNT_ROW_ON_A_SUM
 async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_it_back() -> None:
     """A count switch's revision, admitted for real, records how many
     transcript records it read as the point the plan on record landed
@@ -2391,6 +2426,7 @@ async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_
     plan, state, recording = await _counted_entry()
     (counted,) = [d for d in plan.decisions if d.slot.startswith("source_")]
     row = count_choice_id(plan, counted)
+    block = state[ORCHESTRATOR_SPECS_KEY][counted.fixes.source_spec_id if counted.fixes else ""]
     state["plan"] = plan.model_dump_json()
     state[PLAN_READ_STATE_KEY] = 1
     read: list[object] = []
@@ -2404,7 +2440,7 @@ async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_
     conversation = ConversationState(conversation_id="c1")
     conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     records = [
-        transcript.user_message("Total ODA to Kenya."),
+        transcript.user_message("ODA and OOF to Ethiopia."),
         turn_pause("approve", "int_card", {}),
         user_answer("int_card", {"approved": None}),
     ]
@@ -2412,15 +2448,16 @@ async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_
     node = switch_module.switch_node(planner=cast(Any, adapter), definition_surface=surface)
     token = current_recorded_identity.set(conversation.recorded_identity)
     try:
-        offered = await node.run(
-            ctx,
-            {
-                "switch": {
-                    "choice_id": row,
-                    "option_id": decision_option_id("net disbursements"),
-                }
-            },
-        )
+        async with serving_apis(SearchStub((_other_count(block, "net disbursements"),))):
+            offered = await node.run(
+                ctx,
+                {
+                    "switch": {
+                        "choice_id": row,
+                        "option_id": decision_option_id("net disbursements"),
+                    }
+                },
+            )
     finally:
         current_recorded_identity.reset(token)
 
@@ -2429,7 +2466,9 @@ async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_
     assert ctx.state[PLAN_READ_STATE_KEY] == 1
 
 
-@RERECORD
+@pytest.mark.xfail(
+    strict=True, reason="no /v2 planner-entry recording pins two sources under one count row"
+)
 async def test_a_count_row_standing_for_two_pins_switches_both() -> None:
     """Germany's share of ODA to Ethiopia pins two sources, each counted as
     gross disbursements beside net, and the card lists their counts as one

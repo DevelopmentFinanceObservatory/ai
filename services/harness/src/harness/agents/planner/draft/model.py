@@ -583,10 +583,10 @@ def _reading(
     (`harness.turn.slots.units.definitions_on_record`): the window the definition asks
     for, the parties and sets the source the block keeps binds, read with the
     definition so it states the entity axes the part leaves open, the unit the part is
-    served in (`harness.plan.search.part_reads.served_unit_facts`), and the party
-    words the definition's slots call for (`_party_words`). A `/v2` part states no
-    open CRS purpose and no sector options, so a reading leaves `sector` and `sectors`
-    unset."""
+    served in (`harness.plan.search.part_reads.served_unit_facts`), the party words
+    the definition's slots call for (`_party_words`), and whether the part leaves the
+    CRS purpose open (`_sector_open`). A `/v2` part names no sector options, so a
+    reading leaves `sectors` unset."""
     window = None if reading.window is None else (reading.window.start, reading.window.end)
     if block is None:
         return Reading(spec_id=str(reading.spec_id), text=reading.text, window=window)
@@ -603,6 +603,7 @@ def _reading(
         across=_open_sides(reading, words),
         unit=_served_unit(block),
         providers=_provider_choice(str(reading.spec_id), block),
+        sector=_sector_open(source),
         source=source,
         words=words,
     )
@@ -627,6 +628,19 @@ def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, 
         sides[axis.column]
         for axis in reading.open_axes
         if axis.column in sides and (axis.column != PLACE_COLUMN or axis.members != 1)
+    )
+
+
+# The property a CRS part's sector codes are read on.
+_SECTOR_PROPERTY = "crsPurpose"
+
+
+def _sector_open(source: SelectedSource | None) -> bool:
+    """Whether `source` leaves the CRS purpose open as an axis its members sum over
+    (`SelectedSource.open_axes`), which a `/v2` part lists only where its definition
+    binds the purpose to no code."""
+    return source is not None and any(
+        axis.property == _SECTOR_PROPERTY and axis.summable for axis in source.open_axes
     )
 
 

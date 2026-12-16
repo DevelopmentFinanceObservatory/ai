@@ -312,6 +312,51 @@ def test_a_held_v2_block_reads_its_identity_open_roles_and_components_off_the_wi
     assert (bare.identity, bare.open_entity_axes) == (None, None)
 
 
+@pytest.mark.parametrize(
+    ("axis", "roles", "named", "open_axes"),
+    [
+        ("place", {}, [], (OpenEntityAxis(column="observationAbout", member_count=210),)),
+        ("place", {"place": ["country/KEN"]}, [], ()),
+        (
+            "place",
+            {},
+            [{"about": "where:", "kind": "place", "label": "Kenya", "node": "country/KEN"}],
+            (),
+        ),
+        (
+            "provider",
+            {"recipient": ["country/KEN"]},
+            [],
+            (OpenEntityAxis(column="origin", member_count=210),),
+        ),
+    ],
+    ids=["every_place", "definition_binds_a_place", "names_bind_a_place", "every_provider"],
+)
+def test_a_role_the_part_counts_and_its_definition_binds_none_of_is_open(
+    axis: str,
+    roles: dict[str, Any],
+    named: list[dict[str, Any]],
+    open_axes: tuple[OpenEntityAxis, ...],
+) -> None:
+    """A part counting entities on a role, as GDP across 210 places or CRS ODA to
+    Kenya from 74 providers does, holds that role open where neither its definition
+    nor its names bind it, though the definition's `open_roles` do not list it: the
+    place axis is never listed, and the CRS publishes no total over providers."""
+    answer = _one_part("definite")
+    part = {
+        **answer["parts"][0],
+        "names": [
+            {"kind": "measure", "label": "GDP", "node": "amount", "role": "asked"},
+            *({**name, "role": "asked"} for name in named),
+        ],
+        "entity_axes": [{"role": axis, "members": 210}],
+    }
+    (block,) = outcome_from_answer({**answer, "parts": [part]}).blocks
+    definition = {"identity_version": 2, "shape": {"measure": "amount"}, "roles": roles}
+
+    assert block_source(block, definition=definition).open_entity_axes == open_axes
+
+
 def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provider() -> None:
     """A definite part's members state how many series the mint serves, its open axes
     whether its members sum over each, its entity axes how many members each open role

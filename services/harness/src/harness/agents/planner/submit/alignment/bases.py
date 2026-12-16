@@ -301,13 +301,20 @@ class SourceReadings:
         return self._blocks[spec_id]
 
     def get(self, spec_id: str) -> SelectedSource | None:
-        """The source `spec_id`'s `/v2` part and stored definition state
-        (`source_of_answer`), else its block; `None` where neither is held or the one
-        held is not readable."""
+        """The source `spec_id`'s `/v2` part and stored definition state: read through
+        the block that keeps the part (`readable_source`), which carries the rows the
+        search bound (`_bound_refs`), else from the part alone (`source_of_answer`);
+        with no part held, its block's. `None` where neither is held or the one held is
+        not readable."""
         if spec_id not in self._sources:
             answered = self._answered_of(spec_id) if self._answered_of is not None else None
             if answered is not None and answered.answer:
-                self._sources[spec_id] = _answer_source(answered.answer, answered.definition)
+                block = answered.block
+                self._sources[spec_id] = (
+                    readable_source(block, definition=answered.definition)
+                    if block is not None
+                    else _answer_source(answered.answer, answered.definition)
+                )
             else:
                 block = self.block(spec_id)
                 self._sources[spec_id] = readable_source(block) if block is not None else None

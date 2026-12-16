@@ -52,6 +52,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import Period
+from harness.plan.terms.workflow import BoundEntity
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, serving_apis
 
 from ...support.agents.decision_drafts import drafts
@@ -240,6 +241,24 @@ async def test_the_planner_reads_a_shown_part_as_its_source() -> None:
 
     assert source is not None
     assert (source.spec_id, source.sentence) == (spec_id, part["sentence"])
+
+
+def test_a_shown_part_reads_with_the_rows_its_block_binds() -> None:
+    """A shown part's source keeps the rows the search that carried it bound
+    (`_bound_refs`), so a set named by the user's words, "DAC countries", binds its
+    ref at admission as it does in the block's own source."""
+    (part,) = _definite(stated_drop=False)["parts"]
+    spec_id = part["dataset"]["id"]
+    row = BoundEntity(
+        identity="DACCountries", text="DAC countries", role="from", refs=("dc/g/DACCountries",)
+    )
+    block = {**spec_block_view(part), "_bound_refs": [row.model_dump(mode="json")]}
+    shown = {spec_id: PinSource(block=block, answer=dict(part), settled=True)}
+
+    source = SourceReadings.of_shown(shown).get(spec_id)
+
+    assert source is not None
+    assert source.bound_refs == (row,)
 
 
 # A base definition as dfo-apis' route 6 serves it (`read_dataset_definition`).

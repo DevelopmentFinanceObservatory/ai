@@ -9,7 +9,7 @@
           "id": "s1",
           "op": "read",
           "from": "2015",
-          "spec": "spec_6fb69c1183cb8a1903e771811a2a36e1"
+          "spec": "spec_cb14765ddbb5ea1b4bed2aaa77194132"
         },
         {
           "how": "average",
@@ -63,7 +63,7 @@
     "draft": {
       "steps": [
         {
-          "spec": "spec_37a5407f7d8434be976859753597979c",
+          "spec": "spec_afe3900e819025b95f0562bde543902e",
           "id": "oda_read",
           "op": "read",
           "from": "2023",
@@ -97,7 +97,7 @@
       "steps": [
         {
           "to": "2023",
-          "spec": "spec_37a5407f7d8434be976859753597979c",
+          "spec": "spec_afe3900e819025b95f0562bde543902e",
           "id": "s1",
           "op": "read",
           "from": "2023"
@@ -133,7 +133,7 @@
           "id": "r1",
           "from": "2024",
           "op": "read",
-          "spec": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+          "spec": "spec_cef2d255f2f875a72522d3b5b04081b7",
           "to": "2024"
         },
         {
@@ -174,7 +174,7 @@
         {
           "id": "r1",
           "from": "2024",
-          "spec": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+          "spec": "spec_cef2d255f2f875a72522d3b5b04081b7",
           "op": "read",
           "to": "2024"
         },
@@ -214,7 +214,7 @@
     "draft": {
       "steps": [
         {
-          "spec": "spec_c028a8f36889c5d8d693a0a43c37c9be",
+          "spec": "spec_46fb76002a998a72bb1b64c3aafd26b7",
           "ask": [
             0
           ],
@@ -310,7 +310,7 @@
       "steps": [
         {
           "id": "s1",
-          "spec": "spec_f0dd68bae2abc685668382b756b7d7c6",
+          "spec": "spec_5f5ebe8412f41146d222f1dea3335a79",
           "op": "read",
           "to": "2024",
           "from": "2020"
@@ -359,7 +359,7 @@
           "from": "2018",
           "op": "read",
           "to": "2023",
-          "spec": "spec_b1c621f1c99339fe9301f668844bc7ad",
+          "spec": "spec_ade8f5be5bc8c529297628578d57490f",
           "id": "s1"
         },
         {
@@ -384,7 +384,7 @@
           "to": "2023",
           "from": "2014",
           "id": "r1",
-          "spec": "spec_bffad92a5a891f080d65023aa313335c"
+          "spec": "spec_009824ab898595856241b0ccaf9996e3"
         },
         {
           "of": "r1",

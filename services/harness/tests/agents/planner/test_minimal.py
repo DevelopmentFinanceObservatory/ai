@@ -1075,11 +1075,6 @@ def test_a_candidate_is_offered_for_ask_user_and_a_read_of_one_is_told_to_ask() 
     assert (step, code) == ("oda", "unknown_spec") and "ask_user" in say
 
 
-# On the /v2 recording the brief's line for the CRS reading spec_aae4062ed5a008d3d95f9ec99d68c7cc
-# ("Gross ODA disbursements to Kenya from 74 providers in 2022") states no open sides.
-@pytest.mark.xfail(
-    strict=True, reason="the brief's /v2 reading line states no open sides: 'open donor, sector'"
-)
 async def test_the_brief_lists_sector_among_a_crs_readings_open_sides() -> None:
     run, _ = await run_minimal([], task_id="series-oda-by-sector-kenya")
 

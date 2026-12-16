@@ -348,8 +348,9 @@ def source_of_answer(
     `splices_components`). The answer states no definition: `definition`, the one
     dfo-apis stores for the dataset
     (`harness.plan.search.dataset_definition.read_dataset_definition`), is the source's
-    `identity` when given, the roles it asks for member by member are the part's
-    open entity axes, each with the members the part counts on it (`entity_axes`), and
+    `identity` when given, the roles it asks for member by member, and those the part
+    counts entities on that it binds none of, are the part's open entity axes
+    (`_open_entity_axes`), each with the members the part counts on it (`entity_axes`), and
     the codes each slot it binds admits are its `slot_codes`
     (`harness.plan.search.families.definition_slot_codes`).
     `sent` are the entity rows the part was asked with, in row order; the part's
@@ -483,9 +484,10 @@ def part_open_entity_axes(
     """The entity axes `part`, a definite `/v2` part, leaves open, sorted by column,
     each with the members the part's `entity_axes` count on it (`None` where they count
     none). Read with `definition`, its dataset's stored definition, they are the roles
-    the definition asks for member by member, as `source_of_answer` reads them; with no
-    definition read, the roles the part's `entity_axes` count. A column the part's names
-    bind (`part_entity_roles`) is not open."""
+    the definition asks for member by member and those the part counts entities on
+    that the definition binds none of (`_open_entity_axes`), as `source_of_answer`
+    reads them; with no definition read, the roles the part's `entity_axes` count. A
+    column the part's names bind (`part_entity_roles`) is not open."""
     bound = set(part_entity_roles(part))
     if definition is not None:
         return _open_entity_axes(part, definition, bound=bound)
@@ -511,18 +513,26 @@ def role_column(role: str) -> str:
 def _open_entity_axes(
     part: Mapping[str, object], definition: Mapping[str, Any], *, bound: Collection[str]
 ) -> tuple[OpenEntityAxis, ...]:
-    """The entity axes `part` leaves open: the roles `definition` asks for member by
-    member (`definition_open_axes`), each with the members the part's `entity_axes`
-    count on it, `None` where it counts none."""
-    counts = {
-        column: members
-        for axis in sequence(part.get("entity_axes"))
-        if (column := _ROLE_COLUMNS.get(str(axis.get("role"))))
-        and whole(members := axis.get("members"))
-    }
+    """The entity axes `part` leaves open, each with the members the part's
+    `entity_axes` count on it, `None` where it counts none: the roles `definition` asks
+    for member by member (`definition_open_axes`), and each role the part counts
+    entities on (`entity_axes`) that neither the definition's `roles` nor the part's
+    names bind. A role in neither `roles` nor `open_roles` reads as the total over it
+    only where the dataset publishes one, which the part then names; where it
+    publishes none, as the CRS publishes no total over providers, and on the place
+    axis, which `open_roles` never lists, the part counts the role's entities and
+    serves one series each."""
+    counts: dict[str, int | None] = {}
+    for axis in sequence(part.get("entity_axes")):
+        if (column := _ROLE_COLUMNS.get(str(axis.get("role")))) is not None:
+            members = axis.get("members")
+            counts[column] = members if whole(members) else None
+    roles = definition.get("roles")
+    held = {role_column(str(role)) for role in roles} if isinstance(roles, Mapping) else set()
+    columns = {axis.column for axis in definition_open_axes(definition, bound=bound)}
+    columns |= set(counts) - held - set(bound)
     return tuple(
-        axis.model_copy(update={"member_count": counts.get(axis.column)})
-        for axis in definition_open_axes(definition, bound=bound)
+        OpenEntityAxis(column=column, member_count=counts.get(column)) for column in sorted(columns)
     )
 
 
