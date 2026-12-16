@@ -47,8 +47,7 @@ from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
-from data_mcp.search.answer import CANDIDATE_CAP, NEAREST_REAL_CAP
-from data_mcp.search.digest import render
+from data_mcp.search.digest import CANDIDATE_CAP, NEAREST_REAL_CAP, render
 from data_mcp.search.digest_v2 import collect_v2, part_refused
 from data_mcp.search.scope import MAX_CARRIED_ENTRIES, MAX_USER_MESSAGE_CHARS
 from data_mcp.skills.client import SkillReadRefused, fetch_skill_list

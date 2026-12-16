@@ -86,6 +86,7 @@ from harness.plan.model.requirements import (
     WholeOf,
 )
 from harness.plan.search.alternatives import carried_entries, scope_held
+from harness.plan.search.answer import spec_block_view
 from harness.plan.search.scope_choices import PartScope
 from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource
 from harness.plan.state.slot import SessionState
@@ -157,6 +158,7 @@ from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.scripted import SCRIPTED_SPEC, ScriptedSurface
 from testkit.harness.scripted_genai import (
     Reply,
@@ -444,6 +446,42 @@ def test_a_plan_proposed_ask_without_asks_leaves_them_unset() -> None:
 
 _LINE = "Your words name grant equivalents, and no figure in this plan is counted that way."
 
+# What settled a scope choice, as a `/v2` part's active option states it.
+_SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
+
+
+def _scope_part(dataset_id: str, scope: Mapping[str, Any]) -> dict[str, Any]:
+    """The `/v2` part describing `dataset_id`, listing `scope`'s choices as its scope
+    alternatives: each option with its availability's code as `reason`, its detail as
+    `params` and a partial option's `years`, the active one `settled_by` what settled
+    the choice."""
+    part = described_part(dataset_id, "US health aid to Africa")
+    part["alternatives"] = [
+        {
+            "relation": "scope",
+            "axis": choice["axis"],
+            "id": option["option_id"],
+            "label": option["label"],
+            "active": option["option_id"] == choice["active"],
+            "available": option["availability"]["status"] != "unavailable",
+        }
+        | (
+            {"settled_by": _SETTLED_BY[choice["provenance"]]}
+            if option["option_id"] == choice["active"]
+            else {}
+        )
+        | ({"reason": code} if (code := option["availability"].get("code")) else {})
+        | {"params": dict(option["availability"].get("detail") or {})}
+        | (
+            {"years": option["availability"]["years"]}
+            if option["availability"]["status"] == "partial"
+            else {}
+        )
+        for choice in scope["choices"]
+        for option in choice["options"]
+    ]
+    return part
+
 
 @pytest.mark.parametrize(
     ("rationale", "line", "reason"),
@@ -478,8 +516,8 @@ def test_a_scope_decision_on_the_card_carries_its_choice_and_every_option(
         "code": "imputed_coverage",
         "detail": {},
     }
-    block = {"spec_id": pin, "resolved": {"scope_choices": scope}}
-    scoped = scope_choice_decisions({pin: PinSource(block=block, settled=True)})[pin]
+    answer = _scope_part(pin, scope)
+    scoped = scope_choice_decisions({pin: PinSource(answer=answer, settled=True)})[pin]
     if rationale is not None:
         basis_row = scoped[2]
         assert basis_row.scope is not None
@@ -4874,12 +4912,27 @@ async def test_a_turn_its_cards_answer_says_each_run_whatever_its_narration_says
     assert translator._conversation.turns[-1]["held_line"] == _PROJECTED_LEFT_LINE
 
 
+def _ids_block() -> dict[str, Any]:
+    """The block of `spec_0`, a `/v2` part counting from International Debt Statistics."""
+    part = described_part("spec_0", "external debt service paid by Kenya")
+    part["names"] = [
+        {
+            "about": "source:",
+            "kind": "source",
+            "label": "International Debt Statistics",
+            "node": "dataset/IDS",
+            "role": "provider_reported",
+        }
+    ]
+    return spec_block_view(part, part=part)
+
+
 @pytest.mark.parametrize(
     ("specs", "prompt"),
     [
         pytest.param(
-            {"spec_0": {"resolved": {"concept_label": "external debt service"}}},
-            "Show projected external debt service for 2026 to 2030",
+            {"spec_0": _ids_block()},
+            "Show projected International Debt Statistics for 2026 to 2030",
             id="labelled",
         ),
         pytest.param({}, "Show projections for 2026 to 2030", id="unlabelled"),
@@ -4888,8 +4941,8 @@ async def test_a_turn_its_cards_answer_says_each_run_whatever_its_narration_says
 async def test_a_card_leaving_projections_out_offers_the_chip_named_by_its_part(
     specs: dict[str, Any], prompt: str
 ) -> None:
-    """The chip names the card's part by Search's label for the spec it reads,
-    and by its label alone where no block names it."""
+    """The chip names the card's part by the dataset its spec's part counts from,
+    and by its label alone where no block names one."""
     _, frames = await _answered([], held=[[_PROJECTED_LEFT]], specs=specs)
 
     assert _projection_chips(frames) == [

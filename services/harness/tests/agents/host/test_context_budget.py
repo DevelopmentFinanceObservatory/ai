@@ -33,8 +33,7 @@ context-baseline` because a deliberate change means re-measuring as well as rais
 number. The diff of `context_baseline.json` is the review artifact, and it shows which
 bucket moved and by how much.
 
-Three gates, following `services/data-mcp/tests/search/test_digest_budget.py`'s shape,
-because a checked-in baseline on its own rots: the pairing gate (every scenario has a
+Three gates, because a checked-in baseline on its own rots: the pairing gate (every scenario has a
 row and every row has a scenario), the ceilings as named constants in this file that
 regeneration cannot move, and mechanism assertions that state a property, not a
 number. The mechanism assertions are what survives someone running `just

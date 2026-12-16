@@ -1,58 +1,47 @@
-"""Renders the Search API's resolve-door response envelope into the model-facing digest.
+"""Renders a search answer's digest entries into the model-facing digest.
 
-The digest is built in two steps. `collect(envelope)` reads the envelope into
-`DigestEntries`: small frozen records of what the digest shows, holding plain
-strings, numbers and `common.apis.held_back.HeldBack` runs and no wire model, so
-another reader of another answer shape can fill them too. `render(entries)` writes
-those entries as text. `render_digest(envelope)` is `render(collect(envelope))`, the
-public entry point: the digest corpus imports it to exercise rendering with no
-network and no tool.
+`DigestEntries` are small frozen records of what the digest shows, holding plain
+strings, numbers and `common.apis.held_back.HeldBack` runs and no wire model.
+`data_mcp.search.digest_v2.collect_v2` fills them from dfo-apis' route 4 answer, and
+`render(entries)` writes them as text.
 
-The envelope carries one part per variable asked, in query order. Each part
-is shaped by its own status (`definite`/`candidates`/`no_data`/`unsupported`),
-rendered as its own block. A part's departures, Search's own sentences, and
-its own warnings render inside its block, a
-refused part (`unsupported`, or `no_data` that never resolved the ask) limited
-to warnings about the caller's own input. Beneath
-every block come the skills the envelope attaches to its specs, then the
-envelope's diagnostics warnings as a shared trailer. A part that found nothing to
-offer ends with where to read
-what DFO holds, the `sources` tool by default (`SOURCES_POINTER`); a server that
-lists another call for it passes its own sentence. `render_answer(envelope)` is
-its data-shaped twin: the identifiers, labels, statuses, skill ids and warnings
-the digest names, as the small `structuredContent` a host may hand a model.
+The entries hold one part per variable asked, in query order. Each part is shaped by
+its own status (`definite`/`candidates`/`no_data`/`unsupported`), rendered as its own
+block. A part's departures, Search's own sentences, and its own warnings render inside
+its block, a refused part (`unsupported`, or `no_data` that never resolved the ask)
+limited to warnings about the caller's own input. Beneath every block come the skills
+the answer names, then the answer's own warnings as a shared trailer. A part that found
+nothing to offer ends with where to read what DFO holds, the `sources` tool by default
+(`SOURCES_POINTER`); a server that lists another call for it passes its own sentence.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
-from common.apis.held_back import HeldBack, held_back_of, served_window
+from common.apis.held_back import HeldBack
 from common.mcp.echoed_text import quoted_value, truncate_value
 from common.mcp.refusal import detail_sentence
 from common.reading.figures import unit_reading
-from common.reading.held_note import held_fact_line, pertinent, reached_runs
+from common.reading.held_note import held_fact_line
 from common.reading.lists import joined
 from common.reading.periods import span_words, states_span
 from common.reading.role_nouns import role_nouns
 
-from data_mcp.search.answer import (
-    CANDIDATE_CAP,
-    CHOICE_AXIS_LEADS,
-    NEAREST_REAL_CAP,
-    ambiguous_entities,
-    capitalised,
-    dropped_scope_entries,
-    measure,
-    measure_choice,
-    model_diagnostics_warnings,
-    model_part_warnings,
-    part_departures,
-    scope_choices,
-    shown_skill_ids,
-)
+# Up to two nearest-real suggestions are ever rendered on a no_data part,
+# matching the engine's own cap on how many it returns.
+NEAREST_REAL_CAP = 2
+
+# Up to six candidates are ever rendered on a candidates part, matching the
+# door's own ceiling on how many it returns. The full list stays in the
+# result's `_meta` answer; only the model-facing surface is bounded.
+CANDIDATE_CAP = 6
+
+# The `axis` of another measure a part offers, a `/v2` part's `measure` alternative,
+# and the words that introduce it on a definite block's measure choice line. A part
+# offers its other units on its unit axis, as scope alternatives with ready edits.
+CHOICE_AXIS_LEADS: dict[str, str] = {"what": "other counts"}
 
 # Where a part that found nothing says to read what DFO holds, on a server that lists `sources`.
 SOURCES_POINTER = "The `sources` tool lists what DFO holds and documents each dataset."
@@ -408,59 +397,6 @@ class DigestEntries:
 # Public entry points -----------------------------------------------------------------
 
 
-def render_digest(
-    envelope: Mapping[str, Any],
-    *,
-    sources_pointer: str = SOURCES_POINTER,
-) -> str:
-    """Render the resolve door's envelope into the model-facing digest:
-    `render(collect(envelope))`.
-
-    One block per entry in `envelope["parts"]`, in query order, each shaped
-    by that part's own status: `definite`, `candidates`, `no_data`, and
-    `unsupported` each get their own rendering. A definite block also names
-    the values of each facet axis the read could be narrowed to
-    (`_facet_options_lines`). Every spec_id the digest offers is
-    followed by what it measures (`_measure_line`), which neither names nor
-    counts a member indicator. A part with an unrecognised status renders too, naming itself,
-    rather than discarding it behind a refusal. A single-part envelope renders that one
-    block bare; an envelope of two or more parts labels each block by its
-    `variable_text`. A definite block also names the measure Search elected
-    and each sibling measure's own spec_id (`_measure_choice_line`).
-    A mixed envelope leads with Search's "Answered 2 of 3 parts.", the text of
-    its `sentence_plan` tokens of segment `coverage` (`_answered_line`); an
-    envelope with none has no leading line. A part whose ask named
-    sources ends its block with one line saying which it asked for and
-    which it excluded (`_sources_line`). Each departure Search states on a
-    part that did not refuse (`part_departures`) renders inside its block as
-    Search's own sentence, verbatim, unless a warning the block prints
-    discloses it (`_DISCLOSED_BY`). Each
-    part's own warnings render after the departures, each only when a model reads
-    it (`common.mcp.warning_audience`) and without the spec_id of the block it
-    sits in, and a refused part (`_is_refusal`)
-    limits its warnings to those about the caller's own input or the
-    refusal. A `no_data` part that offers nothing nearby ends with
-    `sources_pointer`. The skills the envelope's specs name render next, each with its
-    id and description, most specific first, every one a shown spec names, so a
-    model can load one with `get_skill`. The envelope's diagnostics warnings a
-    model reads render as a shared trailer beneath everything, each with the spec_id
-    it names. The digest surfaces summaries and metadata only;
-    `resolved.observations` values never reach it, regardless of what an
-    envelope happens to carry.
-    """
-    return render(collect(envelope), sources_pointer=sources_pointer)
-
-
-def collect(envelope: Mapping[str, Any]) -> DigestEntries:
-    """Read the resolve door's envelope into the entries the digest shows."""
-    return DigestEntries(
-        parts=tuple(_collect_part(part) for part in envelope.get("parts") or []),
-        answered=_answered_line(envelope),
-        skills=_collect_skills(envelope),
-        warnings=_warning_entries(model_diagnostics_warnings(envelope)),
-    )
-
-
 def render(entries: DigestEntries, *, sources_pointer: str = SOURCES_POINTER) -> str:
     """Write the digest's entries as the model-facing text."""
     if not entries.parts:
@@ -480,24 +416,6 @@ def render(entries: DigestEntries, *, sources_pointer: str = SOURCES_POINTER) ->
 # Collecting --------------------------------------------------------------------------
 
 
-def _collect_skills(envelope: Mapping[str, Any]) -> tuple[SkillEntry, ...]:
-    """The skills a spec the digest shows names (`data_mcp.search.answer.shown_skill_ids`),
-    the most specific skill of the first result first."""
-    skills = envelope.get("skills") or {}
-    return tuple(
-        SkillEntry(skill_id, str(skills[skill_id].get("description") or ""))
-        for skill_id in shown_skill_ids(envelope)
-    )
-
-
-def _answered_line(envelope: Mapping[str, Any]) -> str | None:
-    """The text of the envelope sentence's `coverage` tokens, the "Answered N of M parts."
-    the Search API opens a mixed resolution with, or None when it sends none."""
-    plan = envelope.get("sentence_plan") or []
-    text = "".join(token.get("text", "") for token in plan if token.get("segment") == "coverage")
-    return text.strip() or None
-
-
 # The warning codes that disclose each departure code Search raises beside a
 # warning, mirroring the `FactsByWarning` tables dfo-apis keeps for
 # `search.engine.departures.surviving_facts`: a departure prints only when no
@@ -514,340 +432,8 @@ _DISCLOSED_BY: Mapping[str, frozenset[str]] = {
 _DIRECTION_DISCARDED = "direction_discarded"
 
 
-def _collect_part(part: Mapping[str, Any]) -> PartEntry:
-    model_warnings = model_part_warnings(part)
-    warned = {code for warning in model_warnings if (code := warning.get("code"))}
-    departures = tuple(
-        DepartureEntry(str(d["code"]), str(d["text"]))
-        for d in part_departures(part)
-        if not _DISCLOSED_BY.get(d["code"], frozenset()) & warned
-    )
-    discarded = tuple(
-        str(d["asked"])
-        for d in part.get("departures") or ()
-        if d.get("code") == _DIRECTION_DISCARDED and d.get("asked")
-    )
-    text = part.get("variable_text")
-    body = _collect_body(part)
-    own = body.spec.spec_id if isinstance(body, DefiniteEntry) else None
-    return PartEntry(
-        variable_text=str(text) if text else None,
-        body=body,
-        sources=_collect_sources(part),
-        departures=departures,
-        warnings=_warning_entries(model_warnings, own=own),
-        discarded_places=discarded,
-    )
-
-
-def _collect_body(part: Mapping[str, Any]) -> PartBody:
-    status = part.get("status")
-    if status == "definite":
-        return _collect_definite(part.get("spec") or {})
-    if status == "candidates":
-        candidates = part.get("candidates") or {}
-        specs = candidates.get("specs") or []
-        return CandidatesEntry(
-            specs=tuple(_spec_summary_of(spec) for spec in specs[:CANDIDATE_CAP]),
-            matched=len(specs),
-            # Search sets `truncated` when it held more matches than it sent, so their
-            # count is unknown past the ones sent.
-            truncated=bool(candidates.get("truncated")),
-        )
-    if status == "no_data":
-        return _collect_no_data(part)
-    if status == "unsupported":
-        unsupported = part.get("unsupported") or {}
-        code = unsupported.get("code")
-        return UnsupportedEntry(
-            code=str(code) if code else None,
-            detail=unsupported.get("detail") or "",
-            field=_unsupported_field_name(unsupported.get("pointer") or ""),
-        )
-    return UnknownEntry(status)
-
-
-def _collect_sources(part: Mapping[str, Any]) -> tuple[SourceAsked, ...]:
-    """The sources the part's ask named or excluded, read from its
-    `restatement.sources`, each with the label the part's spec gives its ref."""
-    sources = (part.get("restatement") or {}).get("sources") or []
-    if not sources:
-        return ()
-    labels = _spec_ref_labels(part.get("spec") or {})
-    entries = []
-    for source in sources:
-        ref = source.get("ref") or None
-        entries.append(
-            SourceAsked(
-                text=str(source.get("text")),
-                excluded=source.get("polarity") == "exclude",
-                ref=str(ref) if ref else None,
-                label=(labels.get(ref) or None) if ref else None,
-            )
-        )
-    return tuple(entries)
-
-
-def _spec_ref_labels(spec: Mapping[str, Any]) -> dict[str, str]:
-    """The label of each ref the spec's facets and facet options name."""
-    resolved = spec.get("resolved") or {}
-    labels: dict[str, str] = {}
-    for facet in (resolved.get("facets") or {}).values():
-        if facet.get("ref") and facet.get("label"):
-            labels[facet["ref"]] = facet["label"]
-    for axis_options in resolved.get("facet_options") or []:
-        for option in axis_options.get("options") or []:
-            ref = (option.get("value") or {}).get("ref") or {}
-            if ref.get("ref") and ref.get("label"):
-                labels[ref["ref"]] = ref["label"]
-    return labels
-
-
-def _warning_entries(
-    warnings: Sequence[Mapping[str, Any]], *, own: str | None = None
-) -> tuple[WarningEntry, ...]:
-    """The warnings as entries. A warning naming `own`, the spec of the definite part it sits
-    on, concerns the part itself, as one naming no spec does, so it names none."""
-    entries = []
-    for warning in warnings:
-        code = warning.get("code")
-        spec_id = warning.get("spec_id")
-        entries.append(
-            WarningEntry(
-                message=str(warning.get("message", "")),
-                code=str(code) if code else None,
-                spec_id=None if spec_id is None or spec_id == own else str(spec_id),
-            )
-        )
-    return tuple(entries)
-
-
-def _spec_summary_of(spec: Mapping[str, Any]) -> SpecSummary:
-    """A spec's sentence, spec_id, confidence, served years and measure.
-
-    The served years are the coverage window ending at the newest complete year
-    where runs left out hold its last years (`common.apis.held_back.served_window`),
-    read for an exact coverage only."""
-    resolved = spec.get("resolved") or {}
-    coverage = resolved.get("coverage") or {}
-    confidence = resolved.get("confidence")
-    served = _served_span(spec)
-    requested = _requested_window(spec)
-    asked = (
-        served is not None
-        and isinstance(requested, Mapping)
-        and requested.get("kind") == "range"
-        and (requested.get("start_year"), requested.get("end_year")) == served
-    )
-    return SpecSummary(
-        spec_id=str(spec.get("spec_id", "")),
-        sentence=str(resolved.get("rendered_sentence") or ""),
-        confidence=str(confidence) if confidence else None,
-        served=served,
-        served_is_asked=asked,
-        has_data=bool(coverage.get("has_data")),
-        measure=_measure_entry(spec),
-    )
-
-
-def _measure_entry(spec: Mapping[str, Any]) -> MeasureEntry:
-    """What `spec` measures (`data_mcp.search.answer.measure`), naming no member
-    indicator and no count of them."""
-    facts = measure(spec)
-    return MeasureEntry(
-        label=facts.get("measure"),
-        varies_by=tuple(facts.get("varies_by") or ()),
-        source_codes=tuple(
-            SourceCode(code["code"], code.get("source")) for code in facts.get("source_codes") or ()
-        ),
-    )
-
-
-def _served_span(spec: Mapping[str, Any]) -> YearSpan | None:
-    """The years the coverage window serves, `(start, end)`, or `None` for a coverage
-    that is not exact."""
-    coverage = (spec.get("resolved") or {}).get("coverage") or {}
-    window = coverage.get("window")
-    if coverage.get("kind") != "exact" or not isinstance(window, Mapping):
-        return None
-    served = served_window(window, held_back_of(coverage))
-    return served.get("start_year"), served.get("end_year")
-
-
-def _measured_property(spec: Mapping[str, Any]) -> str | None:
-    """The measured property of the spec's shape (`definition.identity.shape`)."""
-    shape = ((spec.get("definition") or {}).get("identity") or {}).get("shape") or {}
-    found = shape.get("measured_property")
-    return str(found) if found else None
-
-
-def _requested_window(spec: Mapping[str, Any]) -> object:
-    """The identity's record of the years asked (`definition.identity.requested_window`)."""
-    return ((spec.get("definition") or {}).get("identity") or {}).get("requested_window")
-
-
-def _collect_definite(spec: Mapping[str, Any]) -> DefiniteEntry:
-    resolved = spec.get("resolved") or {}
-    choice = measure_choice(spec)
-    coverage = resolved.get("coverage") or {}
-    requested = _requested_window(spec)
-    return DefiniteEntry(
-        spec=_spec_summary_of(spec),
-        measure_choice=MeasureChoiceEntry(
-            counted_as=choice["counted_as"],
-            alternatives=tuple(
-                MeasureAlternative(a["spec_id"], a["label"], a["axis"])
-                for a in choice["alternatives"]
-            ),
-            measured_property=_measured_property(spec),
-        )
-        if choice
-        else None,
-        scope_choices=tuple(
-            ScopeChoiceEntry(
-                axis=str(c["axis"]),
-                active_label=str(c["active"]["label"]),
-                others=tuple(
-                    ScopeOption(
-                        str(o["label"]),
-                        tuple((span[0], span[1]) for span in o.get("years") or ()),
-                    )
-                    for o in c["other_options"]
-                ),
-            )
-            for c in scope_choices(spec)
-        ),
-        dropped_scope=tuple(
-            DroppedScopeEntry(
-                requested_label=str(d["requested"]["label"]),
-                served_label=str(d["served"]["label"]) if d["served"] else None,
-                reason=str(d["reason"]),
-            )
-            for d in dropped_scope_entries(spec)
-        ),
-        per_series_axes=tuple(
-            str(axis)
-            for axis, facet in (resolved.get("facets") or {}).items()
-            if isinstance(facet, Mapping) and facet.get("selection") == "per_series"
-        ),
-        facet_options=_collect_facet_options(resolved),
-        held_back=tuple(run for run in reached_runs(coverage) if pertinent(run, requested)),
-    )
-
-
-def _collect_facet_options(resolved: Mapping[str, Any]) -> tuple[FacetAxisEntry, ...]:
-    """Each facet axis whose observed values the read could be narrowed to, in wire
-    order, holding the values other than the elected one.
-
-    An axis observed with one value holds only the elected facet's own data (for a
-    composite, its component table) and is left out, as is one whose only value is
-    the elected one.
-    """
-    facets = resolved.get("facets") or {}
-    entries: list[FacetAxisEntry] = []
-    for axis_options in resolved.get("facet_options") or []:
-        axis = str(axis_options.get("axis") or "")
-        truncated = bool(axis_options.get("truncated"))
-        values = [
-            ref
-            for option in axis_options.get("options") or []
-            if isinstance(ref := (option.get("value") or {}).get("ref"), Mapping) and ref.get("ref")
-        ]
-        if len(values) < 2 and not truncated:
-            continue
-        elected = (facets.get(axis) or {}).get("ref")
-        shown = tuple(
-            FacetValue(str(ref["ref"]), str(ref.get("label") or "") or None)
-            for ref in values
-            if ref.get("ref") != elected
-        )
-        if shown:
-            entries.append(FacetAxisEntry(axis, bool(elected), shown, truncated))
-    return tuple(entries)
-
-
-def _collect_no_data(part: Mapping[str, Any]) -> NoDataEntry:
-    no_data = part.get("no_data") or {}
-    message = no_data.get("message")
-    reason = no_data.get("reason")
-    gate = no_data.get("gate")
-    flagged = no_data.get("flagged_match")
-    return NoDataEntry(
-        message=str(message) if message else None,
-        unresolved=no_data.get("category") == "unresolved",
-        reason=reason if isinstance(reason, str) else None,
-        gate=str(gate) if gate else None,
-        unbound_qualifiers=tuple(
-            UnboundQualifier(str(q["text"]), q.get("disposition") == "no_vocabulary")
-            for q in no_data.get("unbound_qualifiers") or []
-            if q.get("text")
-        ),
-        ambiguous_entities=tuple(
-            AmbiguousEntity(
-                text=str(group["text"]),
-                role=group["role"],
-                candidates=tuple(
-                    EntityCandidate(str(c["label"]), str(c["dcid"])) for c in group["candidates"]
-                ),
-                more=group.get("more") or 0,
-            )
-            for group in ambiguous_entities(part)
-        ),
-        ambiguous_sources=tuple(
-            AmbiguousSource(
-                text=str(group.get("text")),
-                candidates=tuple(
-                    SourceCandidate(str(c.get("label")), str(c.get("ref")), str(c.get("kind")))
-                    for c in group.get("candidates") or []
-                ),
-            )
-            for group in no_data.get("ambiguous_sources") or []
-        ),
-        checked=_checked_count(no_data),
-        nearest=tuple(
-            NearbyEntry(
-                _spec_summary_of(spec),
-                str(axis) if (axis := (spec.get("relaxation") or {}).get("axis")) else None,
-            )
-            for spec in (no_data.get("nearest_real") or [])[:NEAREST_REAL_CAP]
-        ),
-        flagged=_flagged_match(flagged) if flagged else None,
-    )
-
-
-def _checked_count(no_data: Mapping[str, Any]) -> int:
-    """How many StatVars a no_data check confirmed and found empty (`elected_count`), naming none."""
-    count = no_data.get("elected_count")
-    return count if isinstance(count, int) and not isinstance(count, bool) else 0
-
-
-def _flagged_match(spec: Mapping[str, Any]) -> FlaggedMatch:
-    sentence = (spec.get("resolved") or {}).get("rendered_sentence")
-    return FlaggedMatch(
-        spec_id=str(spec.get("spec_id", "")),
-        sentence=str(sentence) if sentence else None,
-        entities=_named_entities(spec),
-    )
-
-
 # The other side of a flow, which a party named on the wrong side may sit on.
 _OTHER_SIDE = {"origin": "destination", "destination": "origin"}
-
-
-def _named_entities(spec: Mapping[str, Any]) -> tuple[NamedEntity, ...]:
-    """The entities the flagged match resolved the ask's names to, each as its label
-    and its flow side (`origin`, `destination`, or `None` for a place), in the order
-    Search lists them. An entity with no label is left out, since its id means nothing
-    to a model."""
-    resolved = spec.get("resolved")
-    entities = resolved.get("entities") if isinstance(resolved, Mapping) else None
-    named: list[NamedEntity] = []
-    for entity in entities if isinstance(entities, Sequence) else ():
-        if not isinstance(entity, Mapping) or not entity.get("label"):
-            continue
-        role = entity.get("role")
-        named.append(NamedEntity(str(entity["label"]), role if role in _OTHER_SIDE else None))
-    return tuple(named)
 
 
 def _unsupported_field_name(pointer: str) -> str | None:
@@ -1008,9 +594,9 @@ def _unapplied_phrase_header(unbound_qualifiers: Sequence[UnboundQualifier]) -> 
 
 
 def _ambiguous_entity_lines(groups: Sequence[AmbiguousEntity]) -> list[str]:
-    """One line per ambiguous entity wording (`data_mcp.search.answer.ambiguous_entities`),
-    naming each candidate's label and dcid, then how to settle it. A wording with more
-    candidates than `data_mcp.search.answer.CANDIDATE_CAP` is stated as their count,
+    """One line per ambiguous entity wording, naming each candidate's label and dcid,
+    then how to settle it. A wording with more candidates than `CANDIDATE_CAP` is stated
+    as their count,
     and the user is asked to name it more precisely.
 
     The role reads as the noun for the side's members ("recipient",
@@ -1061,8 +647,7 @@ def _ambiguous_source_lines(groups: Sequence[AmbiguousSource]) -> list[str]:
 
     Each candidate reads as its label, then its ref and kind (`provenance`,
     `dataset` or `source`), so a model can ask the user which one is meant. A wording
-    with more candidates than `data_mcp.search.answer.CANDIDATE_CAP` is stated as their
-    count, and the user is asked to name it more precisely.
+    with more candidates than `CANDIDATE_CAP` is stated as their count, and the user is asked to name it more precisely.
     """
     lines = []
     for group in groups:
@@ -1385,12 +970,6 @@ def _unbound_qualifier_lines(unbound_qualifiers: Sequence[UnboundQualifier]) -> 
     return lines
 
 
-def _skills_section(envelope: Mapping[str, Any]) -> str | None:
-    """The skills section of `envelope`'s digest, or `None` when a shown spec names no
-    skill."""
-    return _skills_text(_collect_skills(envelope))
-
-
 def _skills_text(skills: Sequence[SkillEntry]) -> str | None:
     """The skills the specs the digest shows name, one line each, every one of them, or
     `None` for no skill."""
@@ -1474,3 +1053,8 @@ def _prefixed(message: str, spec_ids: Sequence[str]) -> str:
     if len(spec_ids) <= _NAMED_MOST:
         return f"[{', '.join(spec_ids)}] {message}"
     return f"For {len(spec_ids):,} definitions: {message}"
+
+
+def capitalised(text: str) -> str:
+    """`text` with its first letter upper-case, for a sentence Search sent in lower case."""
+    return text[:1].upper() + text[1:]
