@@ -449,6 +449,44 @@ def clamped_window_served(v1: Mapping[str, Any], v2: Mapping[str, Any], part: in
     )
 
 
+def _scope_labels(options: Sequence[Mapping[str, Any]]) -> dict[str, set[str]]:
+    """The labels of `options` by axis, the source axis left out."""
+    by_axis: dict[str, set[str]] = {}
+    for option in options:
+        axis = option.get("axis")
+        if axis and axis != "source":
+            by_axis.setdefault(str(axis), set()).add(str(option.get("label")))
+    return by_axis
+
+
+def unavailable_scope_options_withheld(
+    v1: Mapping[str, Any], v2: Mapping[str, Any], part: int
+) -> bool:
+    """Whether v1's other scope options on `part` relate to v2's: both sides list the same
+    options on each axis (the register's `ScopeChoice.options`), and each option v1 offers
+    that v2's digest leaves out v2 states `available: false`. v1 marked the option
+    available; v2 says route 5 cannot apply it, so the digest offers only the others."""
+    pair = _part_pair(v1, v2, part)
+    if pair is None:
+        return False
+    a, b = pair
+    choices = (((a.get("spec") or {}).get("resolved") or {}).get("scope_choices") or {}).get(
+        "choices"
+    ) or []
+    v1_options = [
+        {"axis": choice.get("axis"), "label": option.get("label")}
+        for choice in choices
+        for option in choice.get("options") or []
+    ]
+    scope = [alt for alt in b.get("alternatives") or [] if alt.get("relation") == "scope"]
+    withheld = [alt for alt in scope if not alt.get("active") and not alt.get("available")]
+    return (
+        bool(withheld)
+        and _scope_labels(v1_options) == _scope_labels(scope)
+        and all(alt.get("available") is False for alt in withheld)
+    )
+
+
 def related_keys(
     v1: Mapping[str, Any], v2: Mapping[str, Any], part: int
 ) -> tuple[set[str], set[str]]:

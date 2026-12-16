@@ -114,6 +114,7 @@ from evals.planner_entry.entry import (
     EntryEnded,
     RecordedResolver,
     TaskStateError,
+    apis_installed,
     inputs_digest,
     no_anchor_read,
     orchestrator_state,
@@ -471,7 +472,7 @@ async def served_run(
     timed_out = False
     limit = asyncio.timeout(settings.timeout_s)
     try:
-        async with limit:
+        async with limit, apis_installed(surface.tools):
             answer: dict[str, Any] | None = None
             while True:
                 # Each request of the entry runs under a budget of its own, as each

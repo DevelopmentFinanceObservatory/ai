@@ -669,6 +669,15 @@ async def first_year_gaps(state: Mapping[str, Any], recording: Mapping[str, Any]
     return surface.misses
 
 
+def apis_installed(tools: object) -> contextlib.AbstractAsyncContextManager[Any]:
+    """The block an entry runs in over `tools`: the dfo-apis client `tools` answers
+    (`RecordedSurface.apis`) where it is a recorded surface, and nothing where it is a
+    surface of another kind, whose reads are made some other way."""
+    if isinstance(tools, RecordedSurface):
+        return tools.apis()
+    return contextlib.nullcontext()
+
+
 def recorded_surface(
     recording: Mapping[str, Any], *, schemas: Sequence[ToolSchema]
 ) -> EntrySurface:
@@ -689,6 +698,7 @@ __all__ = [
     "RecordedSurface",
     "TaskStateError",
     "Translated",
+    "apis_installed",
     "eval_module",
     "first_year_gaps",
     "inputs_digest",

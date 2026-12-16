@@ -38,15 +38,29 @@ _BEFORE = _answer("answer-definite-fetch.exchanges_0")
 _AFTER = _answer("choose-part-by-mention.exchanges_1")
 _PART = _BEFORE["parts"][0]
 
+# The `/v2` problem a read the scenarios hold no answer for is refused with.
+_UNRECORDED = {
+    "type": "about:blank",
+    "title": "Not recorded",
+    "status": 503,
+    "code": "upstream_unavailable",
+    "action": "retry",
+    "detail": "the scenarios hold no answer for this read",
+}
+
 
 @pytest.fixture
 async def requests() -> AsyncIterator[list[httpx2.Request]]:
-    """dfo-apis storing every edit as `_AFTER`'s dataset and describing it as `_AFTER`."""
+    """dfo-apis storing every edit as `_AFTER`'s dataset and describing it as `_AFTER`.
+    The scenarios record no route 6 definition or route 7 currencies for it, so those
+    reads are answered as an apis that did not answer."""
     seen: list[httpx2.Request] = []
     stored = {"id": _AFTER["parts"][0]["dataset"]["id"], "kind": "base"}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
+        if request.method == "GET":
+            return httpx2.Response(503, json=_UNRECORDED)
         if request.url.path == "/v2/datasets":
             return httpx2.Response(201, json=stored)
         return httpx2.Response(200, json=_AFTER)
@@ -75,7 +89,11 @@ async def test_a_switch_posts_the_alternatives_edit_and_holds_the_described_part
 
     edited = await _edited(_target(), axis="provider", option_id=option.id, label=option.label)
 
-    post, describe = requests
+    post, describe = [r for r in requests if r.method == "POST"]
+    assert [r.url.path for r in requests if r.method == "GET"] == [
+        f"/v2/datasets/{edited.spec_id}",
+        f"/v2/datasets/{edited.spec_id}/options",
+    ]
     assert json.loads(post.content) == option.edit
     assert json.loads(describe.content) == {"base": edited.spec_id}
     assert edited.spec_id == _AFTER["parts"][0]["dataset"]["id"]
@@ -110,7 +128,7 @@ async def test_an_alignment_compiles_its_input_through_the_options_edit(
     assert isinstance(compiled, _Compiled)
     option = part_alternatives(_PART).option("provider:inclusive")
     assert option is not None
-    (post, _) = requests
+    (post, _) = [r for r in requests if r.method == "POST"]
     assert json.loads(post.content) == option.edit
     assert compiled.spec_id == _AFTER["parts"][0]["dataset"]["id"]
     assert compiled.answer == _AFTER
@@ -150,6 +168,6 @@ async def test_a_source_of_the_resolve_route_is_described_before_its_edit_is_pos
     assert surface.posted == [{"spec_id": old}]
     option = part_alternatives(_PART).option("provider:inclusive")
     assert option is not None
-    (post, _) = requests
+    (post, _) = [r for r in requests if r.method == "POST"]
     assert json.loads(post.content) == option.edit
     assert edited.target.pin == old

@@ -14,9 +14,6 @@ settled into the entries a later search posts as `carried_entries`. Search attac
 each to a part by axis and concept and reports those it drops in
 `PartScope.dropped_entries`; the harness never matches an entry to a part.
 
-`switch_entries` builds the entries a switch of one choice to another option posts
-over the part's base identity, which the planner-entry evals' house policy compiles.
-
 `ServedScope` is how the figures a retrieval served were counted, read from
 its `get_data` manifest (`served_facts`): the entities bound on each role,
 the measure basis and the components. `harness.cards.records.chips.basis_line`
@@ -33,7 +30,6 @@ from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.apis.composite import manifest_components, year_spans, years_of
 from data_mcp.search.scope import (
-    ChoiceOrigin,
     ChoiceProvenance,
     OptionId,
     ScopeAxis,
@@ -569,28 +565,6 @@ def part_scope(spec_id: str, block: Mapping[str, Any] | None) -> PartScope | Non
     except ValidationError as exc:
         logger.warning("scope choices unreadable: spec_id=%s: %s", spec_id, exc)
         return None
-
-
-def switch_entries(scope: PartScope, *, choice: ScopeChoice, option_id: str) -> list[ScopeEntry]:
-    """The scope entries a switch of `choice` to `option_id` posts over `scope.base`.
-
-    The scope's own entries, less any on the choice's axis, then the switch
-    as an explicit entry from the choice (`ChoiceOrigin`), so Search
-    compiles the other choices as they were settled. The switch keeps the
-    concept of the entry it replaces, so a later search carries it to the
-    same concept only.
-    """
-    replaced = next((entry for entry in scope.entries if entry.axis == choice.axis), None)
-    return [
-        *(entry for entry in scope.entries if entry.axis != choice.axis),
-        ScopeEntry(
-            axis=choice.axis,
-            option_id=option_id,
-            provenance="explicit",
-            concept=replaced.concept if replaced is not None else None,
-            origin=ChoiceOrigin(choice_id=choice.id),
-        ),
-    ]
 
 
 class ServedRole(StrictModel):

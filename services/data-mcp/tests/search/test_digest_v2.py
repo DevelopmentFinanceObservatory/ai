@@ -128,6 +128,7 @@ _ENTRY_KEYS: Mapping[str, tuple[str, ...]] = {
 _ENTRY_RELATIONS: Mapping[str, Callable[[Mapping[str, Any], Mapping[str, Any], int], bool]] = {
     ".parts[].body.spec.confidence": eq.merged_spec_unrated,
     ".parts[].body.spec.served_is_asked": eq.clamped_window_served,
+    ".parts[].body.scope_choices[].others": eq.unavailable_scope_options_withheld,
 }
 
 # The members that hold an entry's words, and those that hold the id beside them. Words

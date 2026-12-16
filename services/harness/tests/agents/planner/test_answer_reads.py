@@ -52,6 +52,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import Period
+from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, serving_apis
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_agent import _FakeToolContext
@@ -253,21 +254,18 @@ _DEFINITION: dict[str, Any] = {
 
 @pytest.mark.parametrize("definition", [_DEFINITION, None], ids=["read", "unread"])
 async def test_a_held_part_puts_its_datasets_stored_definition_on_record(
-    monkeypatch: pytest.MonkeyPatch, definition: dict[str, Any] | None
+    definition: dict[str, Any] | None,
 ) -> None:
     answer = _definite(stated_drop=False)
     (part,) = answer["parts"]
     spec_id = part["dataset"]["id"]
-    asked: list[str] = []
+    held = () if definition is None else (StubDataset(part=part, definition=definition),)
 
-    async def stored(dataset_id: str) -> dict[str, Any] | None:
-        asked.append(dataset_id)
-        return definition
+    async with serving_apis(SearchStub(held)) as apis:
+        shown = PIN_SOURCES_SLOT.read(await _held(answer))
 
-    monkeypatch.setattr(source_reads, "read_dataset_definition", stored)
-    shown = PIN_SOURCES_SLOT.read(await _held(answer))
-
-    assert asked == [spec_id]
+    assert apis.read == [spec_id]
+    assert apis.options == [(spec_id, "currency")]
     assert shown[spec_id].definition == definition
     on_record = identity_or_refusal(spec_id, shown=shown)
     source = SourceReadings.of_shown(shown).get(spec_id)

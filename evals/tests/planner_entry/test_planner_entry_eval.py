@@ -26,7 +26,8 @@ from types import SimpleNamespace
 from typing import Any, get_args
 
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.materialisation.records.record_lookup import record_lookup_client
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
 from evals.planner_entry import (
     decide,
     entry,
@@ -44,6 +45,7 @@ from evals.planner_entry import (
 from evals.planner_entry import record as recorder
 from evals.planner_entry import recordings as recordings_
 from evals.planner_entry.recordings import CASES_DIR, EVAL_DIR
+from evals.planner_entry.replay_drafts import UNTRANSLATED
 from google.genai import Client, types
 from harness.agents.planner import carried
 from harness.agents.planner import run as minimal_agent
@@ -52,7 +54,7 @@ from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.pipeline.surface.skills import GET_SKILL
-from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
@@ -739,6 +741,45 @@ async def _served(
         settings=run_types.EntrySettings(client=model.client, timeout_s=timeout_s),
     )
     return _entry_record(task, found), model
+
+
+async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() -> None:
+    """The dfo-apis client installed during the entry answers from the recording's
+    dfo-apis exchanges, and the client installed before the entry stands after it."""
+    entry.quiet_logs()
+    task = _task("series-gdp-ghana")
+    recording = recordings_.load_recording(task.recording_id)
+    whole = {"base": "spec_" + "a" * 32, "whole": {"axis": "origin"}}
+    minted = {"id": "spec_" + "b" * 32, "kind": "base", "whole": {"axis": "origin"}}
+    held = {
+        **recording,
+        "tools": {
+            **recording["tools"],
+            entry.apis_key("POST", "/v2/datasets", whole): {"status": 201, "body": minted},
+        },
+    }
+    surface = entry.recorded_surface(held, schemas=await validate.tool_schemas())
+    served: list[Any] = []
+
+    async def translate(call: Any) -> dict[str, object]:
+        del call
+        client = record_lookup_client()
+        assert client is not None
+        served.append(await client.post_dataset_whole(base=whole["base"], whole=whole["whole"]))
+        return dict(UNTRANSLATED)
+
+    model = validate.ScriptedModel([[("plan", await _program(task))]])
+    await minimal_entry.minimal_entry(
+        task,
+        held,
+        surface,
+        settings=run_types.EntrySettings(client=model.client, timeout_s=60.0),
+        translate=translate,
+    )
+
+    assert served == [minted]
+    assert surface.tools.misses == []
+    assert record_lookup_client() is None
 
 
 # The stalled case waits out a one-second run limit. The scripted cases finish in a tenth
@@ -1883,6 +1924,80 @@ def test_departures_admit_search_defaults_and_stated_options_only(
     found = house_policy.departures({"spec_x": blocks[block]}, texts, picks)
 
     assert [(d.code, d.active) for d in found] == codes
+
+
+def _described(active: str) -> dict[str, Any]:
+    """A route 4 part describing the dataset route 5 stored for the US-Kenya part,
+    counted on `active` on its measure basis and bilateral on its provider."""
+    return {
+        "status": "definite",
+        "dataset": {"id": "ds_us_kenya_edited"},
+        "alternatives": [
+            {"relation": "scope", "axis": axis, "id": option, "label": option, "active": on}
+            for axis, option, on in [
+                ("measure_basis", "measure_basis:gross", active == "measure_basis:gross"),
+                ("measure_basis", "measure_basis:net", active == "measure_basis:net"),
+                ("provider", "provider:bilateral", True),
+            ]
+        ],
+    }
+
+
+class _Describing:
+    """A tool surface answering `resolve_definition` with `part` and keeping each call."""
+
+    def __init__(self, part: dict[str, Any]) -> None:
+        self.part = part
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def call_tool(
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
+    ) -> ToolCallResult:
+        del on_progress
+        self.calls.append((op, dict(arguments)))
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [self.part]}})
+
+
+@pytest.mark.parametrize(
+    ("described", "read"),
+    [
+        pytest.param(
+            "measure_basis:gross", ("ds_us_kenya_edited", "stated", None), id="edited-on-gross"
+        ),
+        pytest.param(
+            "measure_basis:net",
+            (None, "failed", "compile holds another option on ['measure_basis']"),
+            id="stored-off-the-stated-option",
+        ),
+    ],
+)
+async def test_a_stated_option_pins_the_dataset_route_5_stores_for_the_part(
+    described: str, read: tuple[str | None, str, str | None]
+) -> None:
+    block = _US_KENYA_SCOPE["default"]
+    surface = _Describing(_described(described))
+    texts = house_policy.Texts(words=("gross oda to kenya",), stated=frozenset({_GROSS}))
+
+    pin = await house_policy.resolve_pin(surface, block, texts, held=block)
+
+    assert surface.calls == [
+        (
+            "resolve_definition",
+            {"spec_id": block["spec_id"], "scope_options": ["measure_basis:gross"]},
+        )
+    ]
+    assert (pin.spec_id, pin.how, pin.failure) == read
+    if pin.how == "stated":
+        assert pin.aligned is not None
+        assert (pin.aligned["origin"], pin.aligned["option_ids"], pin.aligned["spec_id"]) == (
+            block["spec_id"],
+            ["measure_basis:gross"],
+            "ds_us_kenya_edited",
+        )
+        assert [(r["axis"], r["old_active"], r["new_active"], r["stated"]) for r in pin.axes] == [
+            ("measure_basis", "measure_basis:net", "measure_basis:gross", True),
+            ("provider", "provider:bilateral", "provider:bilateral", False),
+        ]
 
 
 _US_BILATERAL = json.loads(

@@ -644,7 +644,9 @@ class DiscoveryLog(StrictModel):
                 if identity is None:
                     continue
                 if identity.get("identity_version") == 2 and source.spec_id == spec_id:
-                    return _RecordedSourceDefinition(identity, source.groups, source.resolved_sources)
+                    return _RecordedSourceDefinition(
+                        identity, source.groups, source.resolved_sources
+                    )
                 try:
                     caller_definition(
                         {"schema_version": 1, "spec_id": spec_id, "identity": identity}
