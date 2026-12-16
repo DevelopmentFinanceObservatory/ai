@@ -864,7 +864,10 @@ def unit_card(
     own roles, labelled by the names the retrieval resolved them by
     (`get_data`'s `entity_labels`). The served definition is the one source,
     since the model's `get_data` arguments name places as spoken, under its
-    own role names, and may name facets the scope cannot carry. A retrieval
+    own role names, and may name facets the scope cannot carry. A served
+    definition equal to the requested spec's reads it with no scope, as a
+    converted card's stored version 1 version does: its dataset has no block,
+    and its definition is the `/v2` one it was imported to. A retrieval
     recorded without the requested spec reads the one block that
     matches so; with several, or none, it reads its own spec and offers no
     change. A served definition that differs in anything else offers no
@@ -930,12 +933,12 @@ def _retrieval_card(
     requested = member.requested_spec_id
     if requested is not None:
         scope = scope_of(requested, blocks.get(requested))
-        matched = [(requested, scope)] if scope else []
+        matched = [(requested, scope)] if scope is not None else []
     else:
         matched = [
             (base_id, scope)
             for base_id, block in blocks.items()
-            if (scope := scope_of(base_id, block))
+            if (scope := scope_of(base_id, block)) is not None
         ]
     if len(matched) != 1:
         return UnitCard(spec_id=spec_id, args=args, nouns=nouns)
@@ -952,7 +955,7 @@ def _retrieval_card(
     return UnitCard(
         spec_id=base_id,
         args=args,
-        scope=scope,
+        scope=scope or None,
         labels=labels or None,
         nouns=nouns,
     )

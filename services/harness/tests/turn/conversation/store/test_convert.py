@@ -679,7 +679,10 @@ def _v1_lineage(block: _Json) -> _Json:
     return {"spec_id": spec_id, "requested_spec_id": spec_id, "members": [member]}
 
 
-async def test_a_card_lineage_holds_the_version_result_of_its_imported_dataset() -> None:
+async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -> None:
+    """A converted lineage keeps the version 1 pair the version was stored under, which
+    dfo-apis' version routes serve it at; only the dataset the retrieval asked for moves
+    to the `/v2` dataset it was imported to."""
     stored = _v1_lineage(_DAC2A)
     values = replace(_values(_record(_DAC2A)), lineages={"card_1": stored})
     async with serving_apis(SearchStub()):
@@ -689,17 +692,45 @@ async def test_a_card_lineage_holds_the_version_result_of_its_imported_dataset()
     lineage = conversion.values.lineages["card_1"]
     (member,) = lineage["members"]
     retrieved = parse_retrieved(member["manifest"])
-    assert (lineage["spec_id"], lineage["requested_spec_id"]) == (new_id, new_id)
-    assert (member["spec_id"], member["requested_spec_id"]) == (new_id, new_id)
-    assert retrieved.version.dataset == new_id
-    assert retrieved.frame_ref.spec_id == new_id
-    assert retrieved.frame_ref.content_version == _FRAME_VERSION
+    assert (lineage["spec_id"], lineage["requested_spec_id"]) == (_V1, _V1)
+    assert (member["spec_id"], member["content_version"]) == (_V1, _FRAME_VERSION)
+    assert member["requested_spec_id"] == new_id
+    assert (retrieved.version.dataset, retrieved.version.id) == (
+        _V1,
+        stored["members"][0]["manifest"]["content_version"],
+    )
+    assert (retrieved.frame_ref.spec_id, retrieved.frame_ref.content_version) == (
+        _V1,
+        _FRAME_VERSION,
+    )
     assert {d.name: d.axis for d in retrieved.version.dimensions} == {
         "financingProvider": "origin",
         "financingRecipient": "destination",
         "years": None,
     }
-    assert _V1 not in _strings_and_keys(lineage)
+
+
+async def test_a_frame_pair_keeps_its_version_1_dataset() -> None:
+    """A `spec_id` beside a `content_version` names a stored version, which dfo-apis
+    serves at the pair it was minted as; the card's own dataset moves."""
+    pair = {"spec_id": _V1, "content_version": _FRAME_VERSION}
+    values = replace(
+        _values(_record(_DAC2A)),
+        components={
+            "card_1": {
+                "unit_card": {"spec_id": _V1},
+                "provenance": {"inputs": [dict(pair)]},
+                "frame_ref": dict(pair),
+            }
+        },
+    )
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    card = conversion.values.components["card_1"]
+    assert card["unit_card"]["spec_id"] == conversion.aliases[_V1]
+    assert card["provenance"]["inputs"] == [pair]
+    assert card["frame_ref"] == pair
 
 
 async def test_a_card_lineage_of_a_refused_dataset_is_left_out() -> None:
@@ -732,7 +763,9 @@ async def _store_lineage(engine: AsyncEngine, pk: int, component_id: str, row: _
         )
 
 
-async def _loaded_lineage(pg_engine: AsyncEngine) -> tuple[str, CardLineage]:
+async def _loaded_lineage(
+    pg_engine: AsyncEngine,
+) -> tuple[str, CardLineage, ConversationState]:
     clock = await StoreClock.start(pg_engine)
     pk = await _stored(pg_engine, "conv-load")
     await _store_lineage(pg_engine, pk, "card_1", _v1_lineage(_DAC2A))
@@ -741,9 +774,9 @@ async def _loaded_lineage(pg_engine: AsyncEngine) -> tuple[str, CardLineage]:
         state = await store.load("p", "conv-load")
     assert state is not None
     (new_id,) = state.aliases.values()
-    lineage = await store.card_lineage("p", "conv-load", frame=(new_id, _FRAME_VERSION))
+    lineage = await store.card_lineage("p", "conv-load", frame=(_V1, _FRAME_VERSION))
     assert lineage is not None
-    return new_id, lineage
+    return new_id, lineage, state
 
 
 def _unit_card_nouns(lineage: CardLineage) -> dict[str, Any]:
@@ -761,11 +794,11 @@ def _unit_card_nouns(lineage: CardLineage) -> dict[str, Any]:
 
 
 # Each reader of a card's lineage, with what it states of the recorded retrieval once the
-# load converted it; `{new}` is the `/v2` dataset the import gave.
+# load converted it.
 _READERS: Final = {
     "served_ref": (
         lambda lineage: lineage.lineage[0].served_ref,
-        {"spec_id": "{new}", "content_version": "cv_5c02a17be8c52d628d546bd285a8ab5c"},
+        {"spec_id": _V1, "content_version": "cv_5c02a17be8c52d628d546bd285a8ab5c"},
     ),
     "citation": (
         lambda lineage: merged_manifest(lineage.lineage)["citation"]["text"],
@@ -798,17 +831,29 @@ async def test_each_reader_of_a_loaded_card_lineage_states_its_converted_retriev
 ) -> None:
     """A conversation stored with a card whose lineage holds a version 1 manifest loads
     with that lineage holding a version result, which each reader states."""
-    new_id, lineage = await _loaded_lineage(pg_engine)
+    _, lineage, _ = await _loaded_lineage(pg_engine)
     read, expected = _READERS[reader]
 
-    stated = read(lineage)
+    assert read(lineage) == expected
+    assert lineage.frame == (_V1, _FRAME_VERSION)
 
-    if isinstance(expected, dict):
-        expected = {
-            k: v.format(new=new_id) if isinstance(v, str) else v for k, v in expected.items()
-        }
-    assert stated == expected
-    assert lineage.frame == (new_id, _FRAME_VERSION)
+
+async def test_a_converted_card_changes_the_v2_dataset_its_stored_version_was_imported_to(
+    pg_engine: AsyncEngine,
+) -> None:
+    """The card on a converted lineage reads its stored version at the version 1 pair and
+    changes the `/v2` dataset: the served version's dataset has no block, and its
+    definition on record is the one it was imported to."""
+    new_id, lineage, state = await _loaded_lineage(pg_engine)
+    blocks = card_unit.ConversationBlocks(
+        state.turn.specs, state.turns, definitions=state.held_definition
+    )
+    component = {"provenance": {"inputs": [{"spec_id": _V1, "content_version": _FRAME_VERSION}]}}
+
+    card = card_unit.unit_card(component, lineage, blocks)
+
+    assert card is not None
+    assert (card.spec_id, card.scope) == (new_id, None)
 
 
 async def test_a_load_deletes_the_card_lineage_of_a_refused_dataset(

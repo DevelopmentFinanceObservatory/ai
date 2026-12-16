@@ -13,16 +13,20 @@ Search does. Each version 1 block becomes that part's block
 (`harness.plan.search.answer.spec_block_view`), keeping the old block's record of the
 search that served it (`harness.plan.state.standing.SHOWING_KEYS`); each version 1
 identity becomes the imported definition; and every structured occurrence of the
-version 1 id, as a value or a map key, becomes the `/v2` id. Free text keeps the ids
-it names. The conversation records `aliases`, each version 1 id to its `/v2` id, and
-its stamp (`KEY_CONVERTED`), so a second run changes nothing.
+version 1 id, as a value or a map key, becomes the `/v2` id, but a frame pair's.
+Free text keeps the ids it names. The conversation records `aliases`, each version 1
+id to its `/v2` id, and its stamp (`KEY_CONVERTED`), so a second run changes nothing.
 
-Each card's stored lineage (`conversation_card_lineage`) moves too: a member holding a
-version 1 `get_data` manifest holds instead the version result a `get_data` call on
-the `/v2` dataset it was imported to returns (`harness.db.version_1.version_result`),
-so every reader of a lineage reads a version result
-(`harness.pipeline.surface.retrieved.Retrieved`). A lineage holding a member that
-cannot move, its dataset refused say, is deleted (`_Moves.lineage`).
+A stored frame or version keeps the pair it was minted as, a `spec_id` with a
+`content_version` beside it, its version 1 id included: dfo-apis' version routes read a
+version by its own row, so the version 1 pair is the one they serve it at. Each card's
+stored lineage (`conversation_card_lineage`) moves too: a member holding a version 1
+`get_data` manifest holds instead the version result of that stored version
+(`harness.db.version_1.version_result`), so every reader of a lineage reads a version
+result (`harness.pipeline.surface.retrieved.Retrieved`), and the dataset the card's
+retrieval asked for (`requested_spec_id`) becomes the `/v2` dataset it was imported
+to. A lineage holding a member that cannot move, its dataset refused say, is deleted
+(`_Moves.lineage`).
 
 A dataset dfo-apis refuses to import (`harness.plan.search.dataset_definition.importer_refused`)
 leaves history only: its blocks and identities are dropped, and each turn's reading of
@@ -234,6 +238,13 @@ async def _import(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Ref
     return _Imported(dataset_id, dict(link["definition"]), dict(described.answer["parts"][0]))
 
 
+def _is_frame_pair(value: Mapping[str, Any]) -> bool:
+    """Whether `value` names a stored frame or version by its pair, a `spec_id` with a
+    `content_version` beside it, which keeps the version 1 id it was stored under:
+    dfo-apis serves a stored version at the pair it was minted as."""
+    return isinstance(value.get("spec_id"), str) and isinstance(value.get("content_version"), str)
+
+
 def _holds_version_1(values: Iterable[object], ids: set[str]) -> bool:
     """Whether `values` hold a version 1 identity, or name any of `ids` as a value or
     a map key, a JSON document held as a string included, as a turn's state holds
@@ -396,6 +407,9 @@ class _Moves:
                 continue
             if history and self._names_refused(member):
                 continue
+            if key == "spec_id" and _is_frame_pair(value):
+                out[key] = member
+                continue
             moved_key = self.aliases.get(key, key)
             # The entry the map holds under the `/v2` id, or the first of two version 1
             # ids imported to one dataset, is the one kept.
@@ -411,9 +425,10 @@ class _Moves:
 
     def lineage(self, entry: Mapping[str, Any]) -> Mapping[str, Any] | None:
         """A card's stored lineage (`StoredValues.lineages`) with each version 1 member
-        moved to the `/v2` dataset its manifest's dataset was imported to: the member's
-        frame datasets aliased, and its manifest the version result a `get_data` call
-        on that dataset returns (`version_1.version_result`). `entry` itself when it
+        moved: its frame key and the row's kept, the dataset it asked for
+        (`requested_spec_id`) the
+        `/v2` dataset that dataset was imported to, and its manifest the version result
+        of the stored version (`version_1.version_result`). `entry` itself when it
         holds no version 1 member.
 
         `None`, which deletes the row, when a member is neither a version result nor
@@ -433,9 +448,11 @@ class _Moves:
         moved = [self._member(member) for member in members]
         if any(member is None for member in moved):
             return None
+        # The row's frame pairs (`spec_id`, `requested_spec_id`, each beside its
+        # content version column) keep the version 1 ids they were stored under.
         return {
-            "spec_id": self._alias(entry.get("spec_id")),
-            "requested_spec_id": self._alias(entry.get("requested_spec_id")),
+            "spec_id": entry.get("spec_id"),
+            "requested_spec_id": entry.get("requested_spec_id"),
             "members": moved,
         }
 
@@ -449,9 +466,7 @@ class _Moves:
             if imported is None:
                 return None
             try:
-                manifest = version_1.version_result(
-                    manifest, dataset_id=imported.dataset_id, aliases=self.aliases
-                )
+                manifest = version_1.version_result(manifest)
             except ValueError:
                 logger.warning(
                     "a stored lineage manifest of %s does not convert",
@@ -465,7 +480,6 @@ class _Moves:
             return None
         return {
             **member,
-            "spec_id": self._alias(member.get("spec_id")),
             "manifest": dict(manifest),
             **(
                 {"requested_spec_id": self._alias(member["requested_spec_id"])}
