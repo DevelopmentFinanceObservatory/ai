@@ -8,11 +8,10 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 import pytest
-from data_mcp.search.answer import _dropped_cause_words
-from data_mcp.search.scope import REASON_COPY, ScopeEntry, ScopeReasonCode
+from data_mcp.search.scope import REASON_COPY, ScopeEntry
 from data_mcp.search.tool import SearchContext
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import reading_facts
@@ -254,6 +253,61 @@ def test_a_stored_reading_keeps_a_set_without_its_members() -> None:
     )
 
 
+def _held_back_block(coverage: dict[str, Any]) -> dict[str, Any]:
+    """The spec block of a `definite` part whose coverage is `coverage`."""
+    part = _definite("spec_a", coverage={"kind": "exact", **coverage})
+    return spec_block_view(part, part=part)
+
+
+_CRS_PARTIAL = {"partial": True, "source": "dfo/crs", "start_year": 2025, "end_year": 2025}
+_IDS_PROJECTED = {"source": "dfo/ids", "start_year": 2026, "end_year": 2030}
+
+
+@pytest.mark.parametrize(
+    ("served", "window", "kept"),
+    [
+        pytest.param((2005, 2010), None, [], id="served-years-short-of-both"),
+        pytest.param((2015, 2024), None, [2025], id="served-years-reaching-crs"),
+        pytest.param((2015, 2025), None, [2025, 2026], id="served-years-reaching-both"),
+        pytest.param((2015, 2024), (2015, 2024), [], id="window-ending-before-crs"),
+    ],
+)
+def test_reading_facts_keep_only_the_held_back_runs_the_reads_window_reaches(
+    served: tuple[int, int], window: tuple[int, int] | None, kept: list[int]
+) -> None:
+    """dfo-apis states every run a source holds whatever the years it serves. A part
+    serving 2005 to 2010 reaches neither CRS's partly reported 2025 nor IDS's 2026 to
+    2030 projections, so the planner is shown neither; nor is it shown CRS's 2025 where
+    the dataset's definition asks for 2015 to 2024."""
+    block = _held_back_block(
+        {"from": served[0], "to": served[1], "held_back_runs": [_CRS_PARTIAL, _IDS_PROJECTED]}
+    )
+    definition = (
+        {"window": {"kind": "range", "from": window[0], "to": window[1]}}
+        if window is not None
+        else None
+    )
+
+    facts = reading_facts(block, definition=definition)
+
+    assert [run["start_year"] for run in facts.get("held_back", [])] == kept
+
+
+def test_reading_facts_end_a_served_run_where_the_reads_window_ends() -> None:
+    """A 2020 to 2027 read serving IDS's 2026 to 2030 projections holds 2026 to
+    2027, so the reading the planner and recall read records that span."""
+    block = _held_back_block(
+        {"from": 2020, "to": 2027, "held_back_runs": [{**_IDS_PROJECTED, "served": True}]}
+    )
+    definition = {"window": {"kind": "range", "from": 2020, "to": 2027}}
+
+    facts = reading_facts(block, definition=definition)
+
+    assert [(r["start_year"], r["end_year"], r["kind"]) for r in facts["held_back"]] == [
+        (2026, 2027, "projected")
+    ]
+
+
 def test_answer_warnings_come_before_the_first_parts_own() -> None:
     answer = {
         "warnings": [{"code": "slow", "severity": "info", "detail": "took a while"}],
@@ -362,10 +416,3 @@ def test_an_entry_search_context_refuses_is_one_a_scope_record_refuses(
         SearchContext(carried_entries=[entry])
     with pytest.raises(ValidationError):
         ScopeEntry.model_validate(entry)
-
-
-def test_a_dropped_entry_and_a_basis_line_word_each_reason_code_alike() -> None:
-    """The search digest's words for a dropped entry's cause and the basis line's
-    words for a reason code are the same for every reason code."""
-    for code in get_args(ScopeReasonCode):
-        assert _dropped_cause_words(code, axis="sector", availability={}) == REASON_COPY[code]

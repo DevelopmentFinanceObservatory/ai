@@ -6,8 +6,9 @@ rank needs no reduction. `harness.plan.model.requirements._rank_reduction_reason
 rank where every role but its axis names one entity (`RoleDimension.single`),
 and `propose_plan` reads the pinned source to check that the name binds one
 party alone and that no other axis is open
-(`harness.agents.planner.submit.pins._rank_roles_expand`). The blocks are the ones Search
-returned for the planner entry eval's tasks.
+(`harness.agents.planner.submit.pins._rank_roles_expand`). Each pin is the `/v2` part
+describing the dataset a block Search returned for one of the planner entry eval's tasks
+imports to (`converted_pin`).
 """
 
 from __future__ import annotations
@@ -19,7 +20,6 @@ from typing import Any
 
 import pytest
 from evals.planner_entry.recordings import recording_path
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision
@@ -34,6 +34,7 @@ from harness.plan.terms.records import Period, RankAmong, RankDirection
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
+from ...support.pipeline.converted_blocks import converted_pin
 
 ASK = "the top recipients"
 
@@ -47,17 +48,18 @@ POPULATION = Decision(
 )
 
 
-def _block(task: str) -> dict[str, Any]:
-    """The spec block, with its bound refs, of the one search part the task's recording holds."""
+def _pin(task: str) -> PinSource:
+    """The pin source of the dataset the one `definite` search part the task's recording
+    holds imports to (`converted_pin`)."""
     recording = json.loads(recording_path(task).read_text())
     (search,) = recording["searches"]
-    block = resolver_digest(search["envelope"])["spec_block"]
-    assert block is not None
-    return block
+    (part,) = search["envelope"]["parts"]
+    assert part["status"] == "definite"
+    return converted_pin(part["spec"])
 
 
 def _dataset(
-    block: dict[str, Any],
+    pin: PinSource,
     entities: tuple[Entity, ...],
     *,
     across: tuple[str, ...] = (),
@@ -70,18 +72,23 @@ def _dataset(
         entities=entities,
         across=across,
         period=Period(start=year, end=year),
-        source_spec_id=block["spec_id"],
+        source_spec_id=_spec_id(pin),
     )
 
 
+def _spec_id(pin: PinSource) -> str:
+    assert pin.block is not None
+    return str(pin.block["spec_id"])
+
+
 def _propose(
-    block: dict[str, Any],
+    pin: PinSource,
     dataset: DatasetRequirement,
     axis: str,
     decision: Callable[..., Decision],
 ) -> tuple[dict[str, Any], Any]:
     state: dict[str, Any] = {ASKS_STATE_KEY: [ASK]}
-    PIN_SOURCES_SLOT.write(state, {block["spec_id"]: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {_spec_id(pin): pin})
     ctx = SimpleNamespace(state=state, function_call_id=None, run_ended=False, records=[])
     rank = RankRequirement(
         id="ranked",
@@ -110,11 +117,11 @@ def test_a_rank_beside_one_donor_over_one_year_needs_no_reduction(
 ) -> None:
     """IDA binds one party on the donor column, and the recipients are the
     open axis the rank orders."""
-    block = _block("rank-top-ida-recipients-2022")
+    pin = _pin("rank-top-ida-recipients-2022")
     ida = Entity(name="International Development Association", role="donor")
 
     result, ctx = _propose(
-        block, _dataset(block, (ida,), across=("recipient",), year=2022), "recipient", decision
+        pin, _dataset(pin, (ida,), across=("recipient",), year=2022), "recipient", decision
     )
 
     assert result["outcome"] == Outcome.OK.value, result
@@ -128,7 +135,7 @@ def test_a_rank_beside_one_donor_over_one_year_needs_no_reduction(
     [
         pytest.param(
             "rank-dac-humanitarian-2023",
-            (Entity(name="DAC countries", role="donor"),),
+            (Entity(name="OECD Development Assistance Committee", role="donor"),),
             ("recipient",),
             "recipient",
             2023,
@@ -171,14 +178,12 @@ def test_a_rank_beside_a_role_holding_several_parties_states_a_reduction(
     year: int,
     held: str,
 ) -> None:
-    """One name on the other role, but Search reads "DAC countries" as its 32
-    members, and the Malawi source holds every donor open beside the two the
+    """One name on the other role, but Search reads "DAC countries" as the 32
+    members of the set it labels "OECD Development Assistance Committee", and the Malawi source holds every donor open beside the two the
     rank orders. Each ranked entity keeps several rows."""
-    block = _block(task)
+    pin = _pin(task)
 
-    result, ctx = _propose(
-        block, _dataset(block, entities, across=across, year=year), axis, decision
-    )
+    result, ctx = _propose(pin, _dataset(pin, entities, across=across, year=year), axis, decision)
 
     assert result["code"] == ProblemCode.INVALID_PLAN.value, result
     assert held in result["message"]

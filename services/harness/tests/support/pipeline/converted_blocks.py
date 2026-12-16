@@ -18,6 +18,7 @@ from typing import Any
 
 from harness.db import version_1
 from harness.plan.search.answer import block_source, spec_block_view
+from harness.plan.state.plan_slots import PinSource
 from harness.plan.state.standing import SHOWING_KEYS
 from harness.plan.terms.workflow import SelectedSource
 
@@ -173,3 +174,17 @@ def converted_source(block: Mapping[str, Any]) -> SelectedSource:
     _, definition = imported(block)
     source = block_source(converted, definition=definition)
     return source.model_copy(update={"bound_refs": version_1.source(block).bound_refs})
+
+
+def converted_pin(block: Mapping[str, Any], *, settled: bool = True) -> PinSource:
+    """The pin source of the dataset `block`, a version 1 spec block, imports to: its
+    converted block (`converted_block`), the part route 4 describes it with
+    (`described_part`) and the definition route 6 stores for it (`imported`). A plan
+    pins it by the converted block's spec_id."""
+    _, definition = imported(block)
+    return PinSource(
+        block=converted_block(block),
+        answer=described_part(block),
+        definition=definition,
+        settled=settled,
+    )
