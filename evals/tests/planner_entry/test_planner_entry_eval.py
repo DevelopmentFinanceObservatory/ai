@@ -66,14 +66,14 @@ from pydantic import ValidationError
 # one the orchestrator's search settled on (aggregate-health-oda-kenya-ghana pins
 # spec_3cc208204c984ea87585607fd1f7e9f4), so translation refuses `pinned_source_not_found`
 # for 20 tasks of the /v2 recordings.
-_PIN_NOT_DISCOVERED = pytest.mark.xfail(
+_SUM_OVERLAP_UNDECIDED = pytest.mark.xfail(
     strict=True,
-    reason="translation pinned_source_not_found: discovery's search answers another dataset "
-    "than the pinned one",
+    reason="sum-net-flows-aid-debt-ghana: sum_overlap_undecided, since /v2 definitions list "
+    "bound slots only and DAC2a aid and IDS debt are not shown disjoint",
 )
 
 
-@_PIN_NOT_DISCOVERED
+@_SUM_OVERLAP_UNDECIDED
 async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
     # Each recorded plan has to compile, so a task dividing by `share_of` fails
     # where the share's denominator shows it does not hold a party its numerator
