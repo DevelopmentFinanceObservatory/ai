@@ -6,7 +6,11 @@ import json
 from types import FunctionType
 
 from common.mcp.refusal import RetryMode
-from common.service.caller import set_supplied_caller, set_supplied_turn
+from common.service.caller import (
+    set_supplied_caller,
+    set_supplied_end_caller,
+    set_supplied_turn,
+)
 from fastapi import Header
 from fastapi.responses import JSONResponse, Response
 
@@ -26,6 +30,7 @@ from harness.studio.routes.claim import (
     release_claim,
     release_claim_save,
     streaming_conflict_response,
+    studio_caller,
     studio_identity,
     unclaimed,
 )
@@ -202,6 +207,7 @@ def build_resume(
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )
+        end_caller = studio_caller(caller=x_dfo_caller, settings=settings)
         conversation_id = body.conversation_id
         hold = await acquire_or_conflict(studio.store, principal, conversation_id)
         if isinstance(hold, JSONResponse):
@@ -275,6 +281,7 @@ def build_resume(
                 current_conversation_key.set((principal, conversation_id))
                 current_turn_id.set(work.trace_id)
                 set_supplied_caller(current_conversation_caller())
+                set_supplied_end_caller(end_caller)
                 set_supplied_turn(work.trace_id)
                 surface = cursor.state.get("surface") if cursor is not None else None
                 work.take_identity(

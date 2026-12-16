@@ -39,10 +39,14 @@ demand by the recall function
 (`harness.turn.conversation.store.live.make_recall_part`).
 
 Who asks (`harness.studio.routes.claim.studio_identity`): the website's proxy names a signed-in account in
-`x-dfo-account` and the visitor's address in `x-dfo-caller`. The harness reads
+`x-dfo-account`, and in `x-dfo-caller` the caller it identified, the account as a
+`user:` key or else the visitor's address as an `ip:` key. The harness reads
 both only on a request the bearer check admitted with `STUDIO_API_TOKEN` set,
 keeps them on the turn (`harness.turn.conversation.usage.TurnUsage`), and writes them on
-the turn's spans and its `studio.turn` log line.
+the turn's spans and its `studio.turn` log line. Every dfo-apis call the turn makes
+names the `x-dfo-caller` caller as the one it serves
+(`harness.studio.routes.claim.studio_caller`), so dfo-apis counts the call under that
+account's or visitor's allowance, and names the conversation as its caller.
 """
 
 from __future__ import annotations

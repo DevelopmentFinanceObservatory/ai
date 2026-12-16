@@ -16,6 +16,7 @@ from common.service.caller import (
     ANONYMOUS_WRITER,
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
+    END_CALLER_HEADER,
     MAX_CALLER_CHARS,
     MAX_USER_AGENT_CHARS,
     MCP_CLIENT_HEADER,
@@ -31,6 +32,7 @@ from common.service.caller import (
     current_user_agent,
     current_writer,
     set_supplied_caller,
+    set_supplied_end_caller,
     set_supplied_turn,
     shared_work_context,
     supplied_caller,
@@ -394,6 +396,49 @@ async def test_a_supplied_turn_names_an_in_process_call() -> None:
         CALLER_HEADER: _CONVERSATION,
         TURN_HEADER: _TURN,
     }
+
+
+def _vouched_in_a_turn(
+    caller: str | None, end_caller: str | None, *, shared: bool = False
+) -> dict[str, str]:
+    """The vouched headers of a call in a fresh context naming `caller` and the
+    `end_caller` it serves, inside shared work when `shared`."""
+
+    def call() -> dict[str, str]:
+        set_supplied_caller(caller)
+        set_supplied_end_caller(end_caller)
+        if shared:
+            return shared_work_context(surface="studio").run(vouched_caller_headers, "p")
+        return vouched_caller_headers("p")
+
+    return copy_context().run(call)
+
+
+@pytest.mark.parametrize(
+    ("caller", "end_caller", "sent"),
+    [
+        (_CONVERSATION, _ACCOUNT, _ACCOUNT),
+        (_CONVERSATION, _ADDRESS, _ADDRESS),
+        (_CONVERSATION, None, None),
+        (_CONVERSATION, "conversation:" + "0" * 32, None),
+        (_CONVERSATION, "user:edge", None),
+        (_ADDRESS, _ACCOUNT, None),
+    ],
+    ids=["account", "visitor", "none", "a-conversation", "malformed", "beside-a-website-caller"],
+)
+def test_a_conversation_names_the_caller_it_serves(
+    caller: str, end_caller: str | None, sent: str | None
+) -> None:
+    """A Studio conversation's call names the visitor or account the turn serves, so
+    dfo-apis counts its allowance there; the conversation stays the caller."""
+    headers = _vouched_in_a_turn(caller, end_caller)
+
+    assert headers[CALLER_HEADER] == caller
+    assert headers.get(END_CALLER_HEADER) == sent
+
+
+def test_shared_work_names_no_end_caller() -> None:
+    assert END_CALLER_HEADER not in _vouched_in_a_turn(_CONVERSATION, _ACCOUNT, shared=True)
 
 
 _STUDIO = {CALLER_PRINCIPAL_HEADER: "p", SURFACE_HEADER: "studio"}

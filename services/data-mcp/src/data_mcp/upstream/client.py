@@ -308,8 +308,10 @@ class UpstreamClient:
         `x-dfo-caller`, `x-dfo-surface: mcp`, `x-dfo-user-agent`, the whole
         User-Agent clipped to 256 characters, and `x-dfo-mcp-client`, the name
         in the client's `clientInfo` when the call carries one. For a harness `conversation:`
-        caller they are the principal, the caller, and the Studio turn's id as
-        `x-dfo-turn` when the harness names one. In shared work, such as a
+        caller they are the principal, the caller, the Studio turn's id as
+        `x-dfo-turn` when the harness names one, and as `x-dfo-end-caller` the
+        `user:` account or `ip:` visitor the turn serves, whose allowance dfo-apis's
+        `/v2` routes count the call under, when the harness names one. In shared work, such as a
         series-statistics fetch, they are the principal and `x-dfo-surface` as
         the surface the work serves, except on a `caller_required` call, to a
         door that names the caller an allowance counts against, which gets

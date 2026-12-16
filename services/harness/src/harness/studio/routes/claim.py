@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from common.mcp.refusal import RetryMode
-from common.service.caller import ADDRESS_CALLER
+from common.service.caller import ADDRESS_CALLER, WEBSITE_CALLER
 from common.telemetry.tracing import flush_telemetry
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -56,6 +56,19 @@ def studio_identity(
         account if _ACCOUNT_DIGEST.fullmatch(account) else None,
         caller if ADDRESS_CALLER.fullmatch(caller) else None,
     )
+
+
+def studio_caller(*, caller: str | None, settings: Settings) -> str | None:
+    """The caller a Studio request serves, whose allowance its dfo-apis calls count
+    under (`common.service.caller.set_supplied_end_caller`): `caller`, the
+    `x-dfo-caller` the website's proxy identified, when it is a `user:` account or an
+    `ip:` visitor (`common.service.caller.WEBSITE_CALLER`), `None` otherwise. As with
+    `studio_identity`, only a request the bearer check admitted with
+    `settings.studio_api_token` set names one."""
+    if settings.studio_api_token is None:
+        return None
+    caller = (caller or "").strip().lower()
+    return caller if WEBSITE_CALLER.fullmatch(caller) else None
 
 
 def streaming_conflict_response(detail: str, *, retry_after_seconds: int = 5) -> JSONResponse:
