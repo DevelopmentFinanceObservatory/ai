@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from common.apis.identity_view import engine_view, identity_window, with_window
+from common.apis.identity_view import engine_view, identity_window, is_version_2, with_window
+from data_mcp.definitions.writes import EditNeedsServer
 
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
@@ -327,10 +328,18 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
     `open_roles` on an axis they bind closed, as the data API closes it),
     the window it draws (`drawn_window`), and the facets a change's fetch
     binds (`bound_facets`), each bound by value, in place of the block's
-    own, as the data API reads `get_data`'s scope over it."""
+    own, as the data API reads `get_data`'s scope over it.
+
+    Raises:
+        EditNeedsServer: If the block's identity is a version 2 one and the card
+            scopes other places or binds facets, an edit only Search makes.
+    """
     own = (block.get("definition") or {}).get("identity") or {}
     identity = dict(own)
     scoped = _scoped_entities(card)
+    facets = bound_facets(card, block)
+    if is_version_2(own) and (scoped is not None or facets is not None):
+        raise EditNeedsServer
     if scoped is not None:
         identity["entities"] = scoped
         identity.pop("open_roles", None)
@@ -339,7 +348,6 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
     window = drawn_window(card, block)
     if window is not None:
         identity = with_window(identity, window)
-    facets = bound_facets(card, block)
     if facets is not None:
         identity["facets"] = {
             axis: {"state": "value", "ref": binding["ref"]} for axis, binding in facets.items()
@@ -347,12 +355,29 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
     return identity
 
 
+def places_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
+    """The identity a read of the places `card` can change to states
+    (`effective_identity`), for a card whose places can change.
+
+    Raises:
+        EditNeedsServer: If the block's identity is a version 2 one, whose
+            identity over other places only Search makes.
+    """
+    if is_version_2((block.get("definition") or {}).get("identity") or {}):
+        raise EditNeedsServer
+    return effective_identity(card, block)
+
+
 def years_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     """The identity whose years Search states for the places `card`'s scope
     names (`harness.cards.units.switch.scope_years`): `effective_identity`, over the
     years its block requests with the `include` the card reads, since the
     card offers every year its spec holds over those places, and not only
-    the ones it draws."""
+    the ones it draws.
+
+    Raises:
+        EditNeedsServer: As `effective_identity` does.
+    """
     identity = effective_identity(card, block)
     own = identity_window((block.get("definition") or {}).get("identity") or {})
     if own is None:

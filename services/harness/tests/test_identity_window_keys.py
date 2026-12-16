@@ -31,13 +31,13 @@ _MEMBERS = frozenset({"window", "entities", "slots", "facets", "open_roles", "sh
 # The views a member key may be read on.
 _VIEWS = frozenset({"engine_view", "dataset_view"})
 
-# The local edits that write version 1 members, by file. `unit_identity`,
-# `series_identity` and `_scope_over` refuse a version 2 identity; `effective_identity`
-# and `years_identity` write `entities`, `open_roles` and `facets` onto one as they stand.
+# The local edits that write version 1 members, by file. Each runs on a version 1
+# identity only: it refuses a version 2 one (`EditNeedsServer`, or `_scope_over`'s
+# version check), or only such an edit calls it (`open_roles_left_open`).
 _V1_EDITS = {
     "services/data-mcp/src/data_mcp/definitions/writes.py": {"unit_identity"},
     "services/harness/src/harness/cards/units/card.py": {"_scope_over", "open_roles_left_open"},
-    "services/harness/src/harness/cards/units/changes.py": {"effective_identity", "years_identity"},
+    "services/harness/src/harness/cards/units/changes.py": {"effective_identity"},
     "services/harness/src/harness/cards/units/series.py": {"series_identity"},
 }
 

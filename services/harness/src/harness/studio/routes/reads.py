@@ -10,12 +10,13 @@ from types import FunctionType
 from typing import Any
 
 from common.mcp.refusal import RetryMode
+from data_mcp.definitions.writes import EditNeedsServer
 from fastapi import Header, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from harness.cards.units.changes import effective_identity, stored_card_changes, stored_unit_change
-from harness.cards.units.moves import PLACES_UNREAD_NOTE, changeable
+from harness.cards.units.changes import places_identity, stored_card_changes, stored_unit_change
+from harness.cards.units.moves import PLACES_NEED_SERVER, PLACES_UNREAD_NOTE, changeable
 from harness.cards.units.place_options import (
     PlaceOptionsReader,
     PlacesNotServedError,
@@ -345,14 +346,15 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         (`harness.wire.PlacesOptions`), read from Search's places door
         (`harness.place_options.read_role_places`) for the identity the card
         reads now, its Search block's with the places and years its scope names
-        (`harness.card_unit.effective_identity`), read with no lock and no
+        (`harness.cards.units.changes.places_identity`), read with no lock and no
         lease, as `/state` reads.
 
         An unknown conversation answers 404 `not_found`; a card off the
         canvas or offering no change 422 `scope_choice_stale`, pointer
         `/component_id`; a role the card does not offer 422
         `change_not_offered`, pointer `/role`, and so does a role whose
-        places Search refuses to list (a 400 or 422); a door that fails or
+        places Search refuses to list (a 400 or 422), and a card whose spec is a
+        version 2 identity, whose places only Search changes, before any read; a door that fails or
         misses its deadline 503 `transient_unavailable`
         (`place_options_unavailable`), to retry; and an apis learnt to serve
         no options door (`harness.place_options.places_offered`), 503
@@ -387,11 +389,13 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         try:
             listed = await read_role_places(
                 reader,
-                identity=effective_identity(card, block),
+                identity=places_identity(card, block),
                 role=role,
                 conversation_id=conversation_id,
                 component_id=component_id,
             )
+        except EditNeedsServer:
+            return places_refusal(*PLACES_NEED_SERVER, pointer="/role")
         except PlacesNotServedError:
             return places_not_served_response()
         except PlacesRefusedError:

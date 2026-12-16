@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, get_args
 
-from data_mcp.definitions.writes import WindowEditNeedsServer
+from data_mcp.definitions.writes import EditNeedsServer, WindowEditNeedsServer
 
 from harness.cards.charts.facts import ChartType
 from harness.cards.frames.provenance import CardLineage, ProvenanceStore
@@ -296,7 +296,7 @@ async def with_years(
     read that fails leaves the card with no years, and it offers none
     (`harness.cards.units.changes.card_changes`), as does a spec of a version 2
     identity read over anything but its own identity, which only Search edits
-    (`WindowEditNeedsServer`)."""
+    (`WindowEditNeedsServer`, `EditNeedsServer`)."""
     block = read.specs.get(read.spec_id) or stored_block(
         conversation.turn.specs, conversation.turns, read.spec_id
     )
@@ -321,7 +321,7 @@ async def with_years(
             base=definition.get("identity") or {},
             identity=years_identity(card, block),
         )
-    except WindowEditNeedsServer as exc:
+    except (WindowEditNeedsServer, EditNeedsServer) as exc:
         # A version 2 spec's years over other places are Search's to read, so the
         # card offers none (`data_mcp.definitions.writes.unapplied_window`).
         logger.info("years over the card's places not offered for %s: %s", card.spec_id, exc)
