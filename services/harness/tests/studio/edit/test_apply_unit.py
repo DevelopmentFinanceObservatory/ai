@@ -1854,7 +1854,29 @@ async def test_a_changed_cards_drawn_block_keeps_the_rows_that_still_name_its_pl
     retrieval a changed card drew for its dataset with no words, and the block
     the turn records holds the rows that still name its places: both after a
     change of years, France's alone after the card moves to Uganda."""
-    app = _changes_app(pg_engine)
+    _, *drawn = first_turn()
+    named = call_part(
+        "search",
+        {
+            "parts": [
+                {
+                    "variable": "aid from France to Kenya",
+                    "entities": [
+                        {"text": "France", "role": "from"},
+                        {"text": "Kenya", "role": "to"},
+                    ],
+                }
+            ]
+        },
+    )
+    app = build_app(
+        named,
+        *drawn,
+        resolver=Answers(),
+        executor=ScriptedExecutor(first_turn_results()),
+        tool_surface=Search(),  # ty: ignore[invalid-argument-type] -- the one tool a change reads
+        engine=pg_engine,
+    )
     app.state.studio.place_options = Places()
     changer = Changer()
     async with app_client(app) as client:
