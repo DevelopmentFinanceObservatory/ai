@@ -17,24 +17,32 @@ For each conversation:
 
 1. Lock its row `FOR UPDATE NOWAIT` (`harness.db.plan_rewrite.locked`); a refused
    lock or a live lease is `busy`. A paused turn holds no lease and counts as idle.
-2. Collect what the conversation holds on record for every spec_id
-   (`collect`): each spec block (a turn's `turn_specs` row, a turn record's
-   `specs`, a held source's block) and each definition (a recorded identity, a
-   plan source's identity, a `/v2` definition a fetch or a held source read).
-   A spec_id holding no identity version 2 definition but a version 1 identity
-   gets the definition dfo-apis imports that identity to (`with_imports`), read
-   through route 5's `{"import": ...}` as Studio reads it.
-3. Compute each spec_id's old keys (`old_keys`) and its new key (`new_key`). An
-   old key held in a decision map that maps to two outcomes (two new keys, or a
-   new key and none) is a `collision`: the conversation stays as it is.
-4. Rewrite the keys of each decision map. A key with one new key moves to it.
+2. Convert the conversation's stored records to `/v2` datasets (`Convert`, the
+   harness's `harness.turn.conversation.store.convert.converted`, read by name in
+   `wired_convert`): each version 1 dataset becomes the dataset dfo-apis imports it
+   to, a reading dfo-apis refuses to import becomes a history stub, and the
+   conversation is stamped. A stamped conversation converts to itself. A conversion
+   that failed for a reason a later run can mend (`ConversionOutcome.TRANSIENT`)
+   leaves the conversation as it is, as `transient`.
+3. Collect what the conversation holds on record for every spec_id, before and
+   after the conversion (`collect`): each spec block (a turn's `turn_specs` row, a
+   turn record's `specs`, a held source's block) and each definition (a recorded
+   identity, a plan source's identity, a `/v2` definition a fetch or a held source
+   read).
+4. Compute each spec_id's old keys (`old_keys`) from the conversation before the
+   conversion, and its new key (`new_key`) from it after: a version 1 dataset's
+   old keys, and the key its block gave with the imported definition, move to the
+   new key of the dataset it converted to. An old key held in a decision map that
+   maps to two outcomes (two new keys, or a new key and none) is a `collision`:
+   the conversation stays as it is.
+5. Rewrite the keys of each decision map. A key with one new key moves to it.
    Two keys landing on one key keep the decision a reader of both would read
    (`harness.cards.units.price_decisions.held_decision_at`): a `user` decision
    over any other, else the first held (`merged`). A key no spec_id maps is kept
    and reported (`unmapped`), as is an old key whose spec_id has no new key
    (`no_new_key`). A key that already is a new key is left alone, so a re-run
    changes nothing.
-5. Write the changed rows. A `json` column is re-encoded only where its stored
+6. Write the converted and rekeyed rows together. A `json` column is re-encoded only where its stored
    text is what its writer's encoder (`harness.db.jsonb.to_json_param`) gives
    for its value (`not_round_trip` otherwise). Record the conversation in
    `plan_rewrite_conversations` under targets `price_key_rewrite` and the
@@ -50,21 +58,28 @@ Modes: the default dry run does every write and rolls back. `--apply` commits.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, naming its row id and public id, the
-keys moved and up to 20 keys of each problem, and one summary line. Exit
-status: 0 when nothing is left over, 1 when a conversation is refused or
-errs, or the database refused, 3 when only `busy` conversations remain, 2 on a
-usage error or with no database configured.
+keys moved, the datasets converted and refused, and up to 20 keys of each
+problem, and one summary line counting the conversations converted, the readings
+refused by code and the conversations left `transient`. Exit status: 0 when
+nothing is left over, 1 when a conversation is refused or errs, or the database
+refused, 3 when only `busy` or `transient` conversations remain, 2 on a usage
+error or with no database configured.
 
 The key `new_key` gives is the harness's own (`NEW_KEY_FUNCTION`), read by name
-in `wired_new_key` alone. The command line installs the process's dfo-apis client
-(`common.materialisation.records.record_lookup`) at `DFO_APIS_URL` for the imports;
-with no client installed, a version 1 dataset gets no imported definition.
+in `wired_new_key` alone, and so is the conversion (`CONVERT_FUNCTION`,
+`wired_convert`). The command line installs the process's dfo-apis client
+(`common.materialisation.records.record_lookup`) at `DFO_APIS_URL` for the
+conversion's imports and describes; with no client installed, a conversation
+holding a version 1 dataset is `transient`.
+
+`StudioStore.load` runs the same transaction on a conversation it finds unstamped
+(`convert_conversation`); the load's call can go once a run reports no conversation
+left to convert.
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import dataclasses
 import hashlib
 import importlib
@@ -73,7 +88,7 @@ import re
 import sys
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final, TextIO, TypeIs
@@ -98,7 +113,6 @@ from harness.pipeline.evidence.units import (
 )
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import source_of_answer
-from harness.plan.search.dataset_definition import import_definition
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY, readable_source
 from harness.plan.terms.workflow import SelectedSource
 from harness.settings import Settings
@@ -106,6 +120,8 @@ from harness.settings import Settings
 TARGETS_NAME: Final = "price_key_rewrite"
 # The module and name of the harness's key of a part from what is on record.
 NEW_KEY_FUNCTION: Final = ("harness.cards.units.price_decisions", "part_key_of_record")
+# The module and name of the harness's conversion of a conversation's stored records.
+CONVERT_FUNCTION: Final = ("harness.turn.conversation.store.convert", "converted")
 _PART_PREFIX: Final = "part_"
 _DETAILS: Final = 20
 
@@ -310,58 +326,56 @@ def collect(values: Iterable[object]) -> dict[str, Recorded]:
     }
 
 
-def _version_1_identity(recorded: Recorded) -> Mapping[str, Any] | None:
-    """The version 1 identity `recorded` holds: its first definition that is none of
-    version 2, else the first identity its blocks state; `None` when it holds a
-    version 2 definition or no identity."""
-    if any(_is_v2_definition(one) for one in recorded.definitions):
-        return None
-    stated = [
-        *recorded.definitions,
-        *((block.get("definition") or {}).get("identity") for block in recorded.blocks),
-    ]
-    return next(
-        (
-            one
-            for one in stated
-            if isinstance(one, Mapping) and isinstance(one.get("shape"), Mapping)
-        ),
-        None,
-    )
+# --- the conversion ------------------------------------------------------------------
 
 
-type Imports = dict[str, Mapping[str, Any] | None]
+@dataclass(frozen=True)
+class StoredValues:
+    """A conversation's stored values the conversion reads and writes: its
+    `conversations.turn_state`, each `conversation_turns.record` by position, and each
+    `conversation_components.entry` by component id. `open_turn` holds, read only,
+    the state of the open turn's cursor and the blocks of its `turn_specs` rows, empty
+    when the turn is recorded or its cursor is closed."""
+
+    turn_state: Mapping[str, Any]
+    turns: tuple[Mapping[str, Any], ...] = ()
+    components: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    open_turn: tuple[object, ...] = ()
 
 
-async def with_imports(
-    on_record: Mapping[str, Recorded], imported: Imports | None = None
-) -> dict[str, Recorded]:
-    """`on_record` with, for each spec_id holding a version 1 identity and no
-    identity version 2 definition (`_version_1_identity`), the definition dfo-apis
-    imports the identity to (route 5's `{"import": ...}` through the process's dfo-apis
-    client, `harness.plan.search.dataset_definition.import_definition`) appended to its
-    `definitions`. An import refused or failed appends nothing, so the spec_id has no
-    new key. `imported` holds each spec_id's import across calls, so a run asks dfo-apis
-    once for each; the imports not held are asked all at once."""
-    held = imported if imported is not None else {}
-    asked = {
-        spec_id: identity
-        for spec_id, recorded in on_record.items()
-        if spec_id not in held and (identity := _version_1_identity(recorded)) is not None
-    }
-    links = await asyncio.gather(
-        *(import_definition(spec_id, identity) for spec_id, identity in asked.items())
-    )
-    for spec_id, link in zip(asked, links, strict=True):
-        definition = (link or {}).get("definition")
-        held[spec_id] = definition if _is_v2_definition(definition) else None
-    out = dict(on_record)
-    for spec_id, recorded in on_record.items():
-        if (definition := held.get(spec_id)) is not None:
-            out[spec_id] = dataclasses.replace(
-                recorded, definitions=(*recorded.definitions, definition)
-            )
-    return out
+class ConversionOutcome(StrEnum):
+    """What a conversion did: `converted` the records and stamped them, found them
+    `stamped` already, or failed `transient`ly and changed nothing."""
+
+    CONVERTED = "converted"
+    STAMPED = "stamped"
+    TRANSIENT = "transient"
+
+
+@dataclass(frozen=True)
+class Conversion:
+    """A conversion's outcome and the values it leaves (`values`, the values it read
+    unless `converted`): `aliases`, each version 1 dataset converted, to the `/v2`
+    dataset it became; `refused`, each one dfo-apis refused to import, to the code it
+    refused with; `transient`, each one whose import or describe failed for a
+    reason a later run can mend, to its code; and whether the open turn was closed
+    `abandoned`."""
+
+    outcome: ConversionOutcome
+    values: StoredValues
+    aliases: Mapping[str, str] = field(default_factory=dict)
+    refused: Mapping[str, str] = field(default_factory=dict)
+    transient: Mapping[str, str] = field(default_factory=dict)
+    abandoned: bool = False
+
+
+type Convert = Callable[[StoredValues], Awaitable[Conversion]]
+
+
+def wired_convert() -> Convert:
+    """The harness's conversion of a conversation's stored records (`CONVERT_FUNCTION`)."""
+    module, name = CONVERT_FUNCTION
+    return getattr(importlib.import_module(module), name)
 
 
 # --- the key map and the rewrite ------------------------------------------------------
@@ -376,15 +390,50 @@ class KeyMap:
     new_keys: frozenset[str]
 
 
-def key_map(on_record: Mapping[str, Recorded], new_key: NewKey) -> KeyMap:
+def key_map(
+    on_record: Mapping[str, Recorded],
+    new_key: NewKey,
+    *,
+    before: Mapping[str, Recorded] | None = None,
+    conversion: Conversion | None = None,
+) -> KeyMap:
+    """The key map of `on_record`, what a conversation holds after `conversion`.
+
+    Each version 1 dataset `conversion` converted keeps, as old keys, those its
+    records `before` the conversion give (`old_keys`) and the key its block gives
+    with the definition of the dataset it became, the key a decision written while
+    it was imported at read was stored under; each moves to that dataset's new key.
+    Each one refused keeps its old keys, with no new key."""
     outcomes: dict[str, set[str | None]] = defaultdict(set)
     new_keys: set[str] = set()
+    moved = conversion.aliases if conversion is not None else {}
+    refused = conversion.refused if conversion is not None else {}
     for spec_id, recorded in on_record.items():
+        if spec_id in moved or spec_id in refused:
+            continue
         new = new_key(spec_id, recorded)
         if new is not None:
             new_keys.add(new)
         for old in old_keys(recorded):
             outcomes[old].add(new)
+    held = before or {}
+    for old_id, new_id in moved.items():
+        recorded = held.get(old_id)
+        converted = on_record.get(new_id)
+        if recorded is None or converted is None:
+            continue
+        new = new_key(new_id, converted)
+        definitions = [one for one in converted.definitions if _is_v2_definition(one)]
+        imported = dataclasses.replace(
+            recorded, definitions=(*recorded.definitions, *definitions[:1])
+        )
+        for old in (*old_keys(recorded), new_key(old_id, imported)):
+            if old is not None and old != new:
+                outcomes[old].add(new)
+    for old_id in refused:
+        if (recorded := held.get(old_id)) is not None:
+            for old in old_keys(recorded):
+                outcomes[old].add(None)
     return KeyMap({old: frozenset(news) for old, news in outcomes.items()}, frozenset(new_keys))
 
 
@@ -453,6 +502,7 @@ def _source(decision: object) -> object:
 _MAPS: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
     "conversations": (("turn_price_decisions",),),
     "conversation_turns": (("price_decisions",),),
+    "conversation_components": (),
     "turn_cursors": (
         ("orchestrator:price_decisions",),
         ("orchestrator:prior_ledger", "price_decisions"),
@@ -478,8 +528,10 @@ def _rekeyed_value(value: Any, path: tuple[str, ...], keys: KeyMap, plan: KeyRew
 
 @dataclass(frozen=True)
 class StoredRow:
-    """A row holding decision maps: its table, key, JSON column text, whether the
-    column is `jsonb`, and the whole row (the before-image)."""
+    """A row the rewrite reads and may write: its table, key, JSON column text,
+    whether the column is `jsonb`, and the whole row (the before-image). A row the
+    conversion adds (`added`), a turn record `abandoned` closes, has no text or
+    before-image."""
 
     table: str
     key: tuple[Any, ...]
@@ -487,15 +539,58 @@ class StoredRow:
     text: str
     jsonb: bool
     whole: str
+    added: bool = False
+
+
+# The cursor statuses of a closed turn (`harness.turn.store.CLOSED`).
+_CLOSED: Final = frozenset({"done", "failed", "cancelled", "abandoned"})
 
 
 @dataclass
 class Conversation:
-    """A conversation's rows holding decision maps, and every other JSON value it
-    holds on record (`collect`)."""
+    """A conversation's rows, every other JSON value it holds on record (`collect`),
+    and the values of its open turn's cursor (`StoredValues.open_turn`)."""
 
     rows: list[StoredRow]
     on_record: list[object]
+    open_turn: list[object] = field(default_factory=list)
+
+    def values(self) -> StoredValues:
+        """The values the conversion reads, as stored."""
+        loaded = [(row, json.loads(row.text)) for row in self.rows]
+        return StoredValues(
+            turn_state=next(value for row, value in loaded if row.table == "conversations"),
+            turns=tuple(value for row, value in loaded if row.table == "conversation_turns"),
+            components={
+                row.key[1]: value for row, value in loaded if row.table == "conversation_components"
+            },
+            open_turn=tuple(self.open_turn),
+        )
+
+    def converted(self, values: StoredValues) -> dict[int, Any]:
+        """`values` as each row's value, by row index, a turn record past the
+        stored ones added as a row of its own."""
+        out: dict[int, Any] = {}
+        positions = {
+            row.key[1]: index
+            for index, row in enumerate(self.rows)
+            if row.table == "conversation_turns"
+        }
+        pk = self.rows[0].key[0]
+        for index, row in enumerate(self.rows):
+            if row.table == "conversations":
+                out[index] = values.turn_state
+            elif row.table == "conversation_components" and row.key[1] in values.components:
+                out[index] = values.components[row.key[1]]
+        for position, record in enumerate(values.turns):
+            if position in positions:
+                out[positions[position]] = record
+                continue
+            self.rows.append(
+                StoredRow("conversation_turns", (pk, position), "record", "", True, "", added=True)
+            )
+            out[len(self.rows) - 1] = record
+        return out
 
 
 def on_record_of(conversation: Conversation) -> dict[str, Recorded]:
@@ -503,23 +598,51 @@ def on_record_of(conversation: Conversation) -> dict[str, Recorded]:
     return collect([*(json.loads(row.text) for row in conversation.rows), *conversation.on_record])
 
 
+def _on_record_after(conversation: Conversation, values: Mapping[int, Any]) -> dict[str, Recorded]:
+    """What `conversation` holds on record with each row of `values` as converted."""
+    return collect(
+        [
+            *(
+                values[index] if index in values else json.loads(row.text)
+                for index, row in enumerate(conversation.rows)
+            ),
+            *conversation.on_record,
+        ]
+    )
+
+
 def analyse(
-    conversation: Conversation, new_key: NewKey, on_record: Mapping[str, Recorded] | None = None
+    conversation: Conversation,
+    new_key: NewKey,
+    on_record: Mapping[str, Recorded] | None = None,
+    *,
+    conversion: Conversion | None = None,
 ) -> tuple[KeyRewrite, dict[int, str]]:
     """The rewrite of `conversation`, keyed over `on_record`, what it holds on record
-    (`on_record_of` when `None`): what it moves and finds, and each changed row's new
-    column text, by its index in `conversation.rows`."""
-    keys = key_map(on_record if on_record is not None else on_record_of(conversation), new_key)
+    (`on_record_of` when `None`), after `conversion` when given: what it moves and
+    finds, and each changed row's new column text, by its index in
+    `conversation.rows`. A converted conversation's rows hold the converted values,
+    rekeyed."""
+    before = on_record if on_record is not None else on_record_of(conversation)
+    values: dict[int, Any] = {}
+    keys: KeyMap
+    if conversion is not None and conversion.outcome is ConversionOutcome.CONVERTED:
+        values = conversation.converted(conversion.values)
+        after = _on_record_after(conversation, values)
+        keys = key_map(after, new_key, before=before, conversion=conversion)
+    else:
+        keys = key_map(before, new_key)
     plan = KeyRewrite()
     texts: dict[int, str] = {}
     for index, row in enumerate(conversation.rows):
-        value = json.loads(row.text)
+        stored = None if row.added else json.loads(row.text)
+        value = values.get(index, stored)
         changed = value
         for path in _MAPS[row.table]:
             changed = _rekeyed_value(changed, path, keys, plan)
-        if changed is value:
+        if not row.added and (changed is stored or (row.jsonb and changed == stored)):
             continue
-        if not row.jsonb and to_json_param(value) != row.text:
+        if not row.jsonb and to_json_param(stored) != row.text:
             plan.problems[Problem.NOT_ROUND_TRIP].add(f"{row.table}:{row.key}")
             continue
         texts[index] = to_json_param(changed)
@@ -532,7 +655,8 @@ def analyse(
 async def read(conn: Any, pk: int) -> Conversation:
     rows: list[StoredRow] = []
     conversation = await conn.fetchrow(
-        "SELECT turn_state::text AS text, row_to_json(c)::text AS whole "
+        "SELECT turn_state::text AS text, turn_state ->> 'turn_index' AS turn_index, "
+        "turn_state ->> 'turn_recorded' AS recorded, row_to_json(c)::text AS whole "
         "FROM conversations c WHERE id = $1",
         pk,
         timeout=MIGRATION_CALL_TIMEOUT_S,
@@ -559,8 +683,25 @@ async def read(conn: Any, pk: int) -> Conversation:
         )
         for record in turns
     )
+    components = await conn.fetch(
+        "SELECT component_id, entry::text AS text, row_to_json(t)::text AS whole "
+        "FROM conversation_components t WHERE conversation = $1 ORDER BY seq",
+        pk,
+        timeout=MIGRATION_CALL_TIMEOUT_S,
+    )
+    rows.extend(
+        StoredRow(
+            "conversation_components",
+            (pk, record["component_id"]),
+            "entry",
+            record["text"],
+            True,
+            record["whole"],
+        )
+        for record in components
+    )
     cursors = await conn.fetch(
-        "SELECT id, state::text AS text, row_to_json(t)::text AS whole "
+        "SELECT id, turn_index, status, state::text AS text, row_to_json(t)::text AS whole "
         "FROM turn_cursors t WHERE conversation = $1 ORDER BY id",
         pk,
         timeout=MIGRATION_CALL_TIMEOUT_S,
@@ -570,17 +711,27 @@ async def read(conn: Any, pk: int) -> Conversation:
         for record in cursors
     )
     blocks = await conn.fetch(
-        "SELECT s.block::text AS block FROM turn_specs s JOIN turn_cursors c ON c.id = s.turn "
+        "SELECT s.turn, s.block::text AS block FROM turn_specs s "
+        "JOIN turn_cursors c ON c.id = s.turn "
         "WHERE c.conversation = $1 ORDER BY c.turn_index, s.seq",
         pk,
         timeout=MIGRATION_CALL_TIMEOUT_S,
     )
-    return Conversation(rows, [json.loads(record["block"]) for record in blocks])
+    held = [(record["turn"], json.loads(record["block"])) for record in blocks]
+    open_turn: list[object] = []
+    turn_index = conversation["turn_index"]
+    if conversation["recorded"] != "true" and turn_index is not None:
+        for cursor in cursors:
+            if str(cursor["turn_index"]) == turn_index and cursor["status"] not in _CLOSED:
+                open_turn.append(json.loads(cursor["text"]))
+                open_turn.extend(block for turn, block in held if turn == cursor["id"])
+    return Conversation(rows, [block for _, block in held], open_turn)
 
 
 _WHERE: Final = {
     "conversations": "id = $2",
     "conversation_turns": "conversation = $2 AND position = $3",
+    "conversation_components": "conversation = $2 AND component_id = $3",
     "turn_cursors": "id = $2",
 }
 
@@ -600,7 +751,10 @@ async def _write(
         conn, pk=pk, revisions={}, rewrite_id=rewrite_id, targets=TARGETS_NAME
     )
     changed = [conversation.rows[index] for index in sorted(texts)]
-    images = [conversation.rows[0], *(row for row in changed if row.table != "conversations")]
+    images = [
+        conversation.rows[0],
+        *(row for row in changed if row.table != "conversations" and not row.added),
+    ]
     await conn.executemany(
         f"INSERT INTO {plan_rewrite.BACKUP_TABLE} (rewrite_id, conversation, table_name, row) "
         "VALUES ($1, $2, $3, $4::text::json)",
@@ -610,6 +764,15 @@ async def _write(
     for index in sorted(texts):
         row = conversation.rows[index]
         cast = "jsonb" if row.jsonb else "json"
+        if row.added:
+            await conn.execute(
+                f"INSERT INTO {row.table} (conversation, position, {row.column}) "
+                f"VALUES ($2, $3, $1::text::{cast})",
+                texts[index],
+                *row.key,
+                timeout=MIGRATION_CALL_TIMEOUT_S,
+            )
+            continue
         bump = ", version = version + 1, updated_at = now()" if row.table == "turn_cursors" else ""
         await conn.execute(
             f"UPDATE {row.table} SET {row.column} = $1::text::{cast}{bump} "
@@ -631,6 +794,101 @@ async def _write(
     await conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
 
+# --- one conversation -----------------------------------------------------------------
+
+
+class Outcome(StrEnum):
+    """What the rewrite of one conversation did."""
+
+    REWRITTEN = "rewritten"
+    UNCHANGED = "unchanged"
+    REFUSED = "refused"
+    TRANSIENT = "transient"
+    BUSY = "busy"
+    GONE = "gone"
+
+
+@dataclass
+class Rewritten:
+    """The rewrite of one conversation: its `outcome`, what its keys did (`plan`),
+    and its conversion (`conversion`, `None` where none ran)."""
+
+    outcome: Outcome
+    plan: KeyRewrite | None = None
+    conversion: Conversion | None = None
+
+
+async def rewrite_conversation(
+    conn: Any,
+    pk: int,
+    *,
+    new_key: NewKey,
+    convert: Convert,
+    time_sql: str,
+    rewrite_id: str,
+) -> Rewritten:
+    """Convert conversation `pk` and rewrite its decision keys in the open transaction
+    on `conn`, writing nothing for any outcome but `rewritten`. The caller commits or
+    rolls back."""
+    await bound_and_lock(conn)
+    try:
+        row = await plan_rewrite.locked(conn, pk, lock=True, time_sql=time_sql)
+    except (plan_rewrite._BusyError, asyncpg.LockNotAvailableError):
+        return Rewritten(Outcome.BUSY)
+    if row is None:
+        return Rewritten(Outcome.GONE)
+    conversation = await read(conn, pk)
+    conversion = await convert(conversation.values())
+    if conversion.outcome is ConversionOutcome.TRANSIENT:
+        return Rewritten(Outcome.TRANSIENT, conversion=conversion)
+    plan, texts = analyse(conversation, new_key, conversion=conversion)
+    if plan.refused:
+        return Rewritten(Outcome.REFUSED, plan, conversion)
+    if not texts:
+        return Rewritten(Outcome.UNCHANGED, plan, conversion)
+    await _write(
+        conn,
+        pk=pk,
+        lease_lapsed=row["lease_segment_id"] is not None,
+        conversation=conversation,
+        texts=texts,
+        rewrite_id=rewrite_id,
+    )
+    return Rewritten(Outcome.REWRITTEN, plan, conversion)
+
+
+async def convert_conversation(
+    engine: AsyncEngine, pk: int, *, convert: Convert, time_sql: str = DATABASE_NOW
+) -> Rewritten:
+    """Convert conversation `pk` on `engine` and rewrite its decision keys, as a run
+    under `Mode.APPLY` does (`rewrite_conversation`), keyed by the harness's own key
+    (`wired_new_key`), and commit: the conversion `StudioStore.load` runs on a
+    conversation it finds unstamped."""
+    async with engine.connect() as sa_conn:
+        raw = await sa_conn.get_raw_connection()
+        conn = raw.driver_connection
+        assert conn is not None
+        transaction = conn.transaction()
+        await transaction.start()
+        done = False
+        try:
+            rewritten = await rewrite_conversation(
+                conn,
+                pk,
+                new_key=wired_new_key(),
+                convert=convert,
+                time_sql=time_sql,
+                rewrite_id=uuid.uuid4().hex,
+            )
+            if rewritten.outcome is Outcome.REWRITTEN:
+                await transaction.commit()
+                done = True
+            return rewritten
+        finally:
+            if not done:
+                await transaction.rollback()
+
+
 # --- the run ------------------------------------------------------------------------
 
 
@@ -646,6 +904,8 @@ class Summary:
     conversations: int = 0
     rewritten: int = 0
     keys_moved: int = 0
+    converted: int = 0
+    refused: Counter[str] = field(default_factory=Counter)
     reported: Counter[str] = field(default_factory=Counter)
     left: dict[str, list[int]] = field(default_factory=lambda: defaultdict(list))
 
@@ -657,12 +917,15 @@ class Summary:
             "conversations": self.conversations,
             "rewritten": self.rewritten,
             "keys_moved": self.keys_moved,
+            "converted": self.converted,
+            "refused_readings": dict(sorted(self.refused.items())),
+            "transient": len(self.left.get("transient", ())),
             "reported": dict(sorted(self.reported.items())),
             "left": dict(sorted(self.left.items())),
         }
 
     def status(self) -> int:
-        if any(reason != "busy" for reason in self.left):
+        if any(reason not in {"busy", "transient"} for reason in self.left):
             return 1
         return 3 if self.left else 0
 
@@ -671,8 +934,25 @@ def _report(out: TextIO, line: Mapping[str, Any]) -> None:
     print(json.dumps(line, sort_keys=True), file=out, flush=True)
 
 
-def _line(pk: int, public_id: str | None, outcome: str, plan: KeyRewrite | None = None) -> Json:
+def _line(
+    pk: int,
+    public_id: str | None,
+    outcome: str,
+    plan: KeyRewrite | None = None,
+    conversion: Conversion | None = None,
+) -> Json:
     line: Json = {"conversation": pk, "conversation_id": public_id, "outcome": outcome}
+    if conversion is not None and conversion.outcome is not ConversionOutcome.STAMPED:
+        line["conversion"] = conversion.outcome.value
+        for name, held in (
+            ("aliases", conversion.aliases),
+            ("refused_datasets", conversion.refused),
+            ("transient_datasets", conversion.transient),
+        ):
+            if held:
+                line[name] = dict(sorted(held.items())[:_DETAILS])
+        if conversion.abandoned:
+            line["abandoned"] = True
     if plan is not None:
         line["moved"] = dict(sorted(plan.moves.items()))
         if plan.merged:
@@ -688,13 +968,15 @@ async def run(
     *,
     mode: Mode,
     new_key: NewKey,
+    convert: Convert,
     conversations: Sequence[int] = (),
     time_sql: str = DATABASE_NOW,
     out: TextIO = sys.stdout,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
-    keying each part by `new_key`; print the report to `out` and return the exit
-    status. `time_sql` is the store's clock (`harness.db.engine.DATABASE_NOW`)."""
+    converting each by `convert` and keying each part by `new_key`; print the report
+    to `out` and return the exit status. `time_sql` is the store's clock
+    (`harness.db.engine.DATABASE_NOW`)."""
     summary = Summary(mode=mode, rewrite_id=uuid.uuid4().hex)
     _report(
         out,
@@ -720,11 +1002,10 @@ async def run(
                 )
                 public = {record["id"]: record["conversation_id"] for record in records}
                 pks = named or list(public)
-                imported: Imports = {}
                 for index, pk in enumerate(pks):
                     try:
                         await _one(
-                            conn, summary, pk, public.get(pk), new_key, time_sql, out, imported
+                            conn, summary, pk, public.get(pk), new_key, convert, time_sql, out
                         )
                     except plan_rewrite.DATABASE_ERRORS as exc:
                         summary.left["error"].append(pk)
@@ -754,53 +1035,48 @@ async def _one(
     pk: int,
     public_id: str | None,
     new_key: NewKey,
+    convert: Convert,
     time_sql: str,
     out: TextIO,
-    imported: Imports,
 ) -> None:
-    """Rewrite conversation `pk` in one transaction, committed only under `Mode.APPLY`;
-    `imported` holds the run's imports (`with_imports`)."""
+    """Rewrite conversation `pk` in one transaction (`rewrite_conversation`), committed
+    only under `Mode.APPLY`."""
     summary.conversations += 1
     transaction = conn.transaction()
     await transaction.start()
     commit = False
     try:
-        await bound_and_lock(conn)
-        try:
-            row = await plan_rewrite.locked(conn, pk, lock=True, time_sql=time_sql)
-        except (plan_rewrite._BusyError, asyncpg.LockNotAvailableError):
-            summary.left["busy"].append(pk)
-            _report(out, _line(pk, public_id, "busy"))
-            return
-        if row is None:
-            summary.left["gone"].append(pk)
-            _report(out, _line(pk, public_id, "gone"))
-            return
-        conversation = await read(conn, pk)
-        on_record = await with_imports(on_record_of(conversation), imported)
-        plan, texts = analyse(conversation, new_key, on_record)
-        for problem, keys in plan.problems.items():
-            summary.reported[problem.value] += len(keys)
-        if plan.refused:
-            summary.left["refused"].append(pk)
-            _report(out, _line(pk, public_id, "refused", plan))
-            return
-        if not texts:
-            if plan.problems:
-                _report(out, _line(pk, public_id, "unchanged", plan))
-            return
-        await _write(
+        rewritten = await rewrite_conversation(
             conn,
-            pk=pk,
-            lease_lapsed=row["lease_segment_id"] is not None,
-            conversation=conversation,
-            texts=texts,
+            pk,
+            new_key=new_key,
+            convert=convert,
+            time_sql=time_sql,
             rewrite_id=summary.rewrite_id,
         )
+        plan, conversion = rewritten.plan, rewritten.conversion
+        if plan is not None:
+            for problem, keys in plan.problems.items():
+                summary.reported[problem.value] += len(keys)
+        outcome = rewritten.outcome
+        if outcome in {Outcome.BUSY, Outcome.GONE, Outcome.TRANSIENT, Outcome.REFUSED}:
+            summary.left[outcome.value].append(pk)
+            _report(out, _line(pk, public_id, outcome.value, plan, conversion))
+            return
+        if conversion is not None and conversion.outcome is ConversionOutcome.CONVERTED:
+            summary.converted += 1
+            summary.refused.update(conversion.refused.values())
+        if outcome is Outcome.UNCHANGED:
+            if plan is not None and plan.problems:
+                _report(out, _line(pk, public_id, "unchanged", plan, conversion))
+            return
         commit = summary.mode is Mode.APPLY
-        summary.keys_moved += len(plan.moves)
+        summary.keys_moved += len(plan.moves) if plan is not None else 0
         summary.rewritten += 1
-        _report(out, _line(pk, public_id, "rewritten" if commit else "would_rewrite", plan))
+        _report(
+            out,
+            _line(pk, public_id, "rewritten" if commit else "would_rewrite", plan, conversion),
+        )
     finally:
         if commit:
             await transaction.commit()
@@ -834,12 +1110,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = _arguments(argv)
     mode = Mode.APPLY if arguments.apply else Mode.DRY_RUN
     new_key = wired_new_key()
+    convert = wired_convert()
 
     async def work(engine: AsyncEngine) -> int:
         install_record_lookup(base_url=Settings().dfo_apis_url)
         try:
             return await run(
-                engine, mode=mode, new_key=new_key, conversations=arguments.conversation
+                engine,
+                mode=mode,
+                new_key=new_key,
+                convert=convert,
+                conversations=arguments.conversation,
             )
         finally:
             await aclose_record_lookup()

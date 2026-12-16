@@ -84,6 +84,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import dataclasses
+import json
 import logging
 import math
 import time
@@ -111,12 +112,16 @@ from harness.db.commit import (
     xact_status,
 )
 from harness.db.engine import DATABASE_NOW
+from harness.db.plan_rewrite import DATABASE_ERRORS
+from harness.db.price_key_rewrite import Outcome, convert_conversation
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import transient
 from harness.turn.conversation.draft import PROCESS_LOCAL, TurnDraft
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.convert import converted
 from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
+    KEY_CONVERTED,
     KEY_SEGMENT,
     KEY_TURN_INDEX,
     KEY_TURN_RECORDED,
@@ -459,11 +464,16 @@ class StudioStore:
             row = (
                 await conn.execute(
                     text(
-                        "INSERT INTO conversations (principal, conversation_id) "
-                        "VALUES (:principal, :conversation_id) ON CONFLICT DO NOTHING "
+                        "INSERT INTO conversations (principal, conversation_id, turn_state) "
+                        "VALUES (:principal, :conversation_id, CAST(:turn_state AS jsonb)) "
+                        "ON CONFLICT DO NOTHING "
                         f"RETURNING id, version, seq_reserved, {self._time_sql} AS db_now"
                     ),
-                    {"principal": principal, "conversation_id": conversation_id},
+                    {
+                        "principal": principal,
+                        "conversation_id": conversation_id,
+                        "turn_state": json.dumps({KEY_CONVERTED: True}),
+                    },
                 )
             ).first()
         if row is None:
@@ -579,6 +589,10 @@ class StudioStore:
         stored = await self._read(principal, conversation_id)
         if stored is None:
             return None
+        if stored[1].get(KEY_CONVERTED) is not True and await self._convert(stored[0].id):
+            stored = await self._read(principal, conversation_id)
+            if stored is None:
+                return None
         row, flat, disagreeing, _ = stored
         durable = ConversationState(conversation_id=conversation_id)
         apply_delta(durable, flat)
@@ -623,6 +637,33 @@ class StudioStore:
         if entry.state.turn_index and not entry.state.turn.recorded:
             entry.state.turn.specs = {}
         return entry.state
+
+    async def _convert(self, pk: int) -> bool:
+        """Convert conversation `pk`'s records to `/v2` datasets, stamp them and move its
+        price decisions' keys, in one transaction (`convert_conversation`). Whether it
+        wrote. A conversation whose lease is live, whose conversion failed for a reason
+        a later load can mend, or whose keys collide is left as stored and logged, and
+        the next load converts it."""
+        try:
+            rewritten = await convert_conversation(
+                self._engine, pk, convert=converted, time_sql=self._time_sql
+            )
+        except DATABASE_ERRORS:
+            logger.warning("studio store: converting conversation %s failed", pk, exc_info=True)
+            return False
+        if rewritten.outcome is not Outcome.REWRITTEN:
+            conversion = rewritten.conversion
+            logger.warning(
+                "studio store: conversation %s is left unconverted (%s)",
+                pk,
+                rewritten.outcome.value,
+                extra={
+                    "outcome": rewritten.outcome.value,
+                    "transient": dict(conversion.transient) if conversion is not None else {},
+                },
+            )
+            return False
+        return True
 
     async def _record_closed_turn(
         self, pk: int, version: int, durable: ConversationState, cursor: Cursor
