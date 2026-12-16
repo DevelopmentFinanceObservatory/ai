@@ -144,7 +144,6 @@ from ....support.agents.planner_translation import (
     SPEC_THIRD,
 )
 from ....support.agents.route5_wholes import compiled_answer, through_route5
-from ....support.pipeline.described_nodes import stat_var_node
 from ....support.pipeline.unreachable_surface import unreachable_surface
 from ....support.plan.split_plan import SPEC_DEBT_HISTORY, split_draft
 
@@ -200,11 +199,7 @@ def _described(block: dict[str, Any], definitions: dict[str, dict[str, Any]]) ->
 
 
 class _CountingSurface(FixtureSurface):
-    """A `FixtureSurface` that counts each tool it was asked to call, and each list.
-
-    Proves `propose_operations`'s `describe` fetch is memoized on a
-    same-revision retry, rather than only checking the result.
-    """
+    """A `FixtureSurface` that counts each tool it was asked to call, and each list."""
 
     def __init__(
         self, *, definitions: dict[str, dict[str, Any]] | None = None, **kwargs: Any
@@ -228,23 +223,6 @@ class _CountingSurface(FixtureSurface):
     ) -> ToolCallResult:
         self.calls[op] = self.calls.get(op, 0) + 1
         return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
-
-
-# A source whose identity pins `DebtServicePaid`, the one StatVar `describe` names.
-_PINNED = {"identity": {"shape": {"kind": "stat_var", "id": "DebtServicePaid"}}}
-_DESCRIBE_RESPONSE = ToolCallResult(
-    is_error=False,
-    structured_content={
-        "nodes": [
-            stat_var_node(
-                "DebtServicePaid",
-                label="DebtServicePaid",
-                description="External debt service a country pays to a foreign creditor.",
-                roles=("measure",),
-            )
-        ]
-    },
-)
 
 
 def _core(real_schemas: list[ToolSchema]) -> TranslatorCore:
@@ -350,88 +328,6 @@ async def test_propose_operations_compiles_and_moves_the_plan_to_pending_approva
     assert stored.workflow is not None
     assert stored.workflow.sources[0].searched_as == "external debt service paid"
     assert stored.workflow.steps[1].bindings["frame_ref"].from_step == "debt"
-
-
-async def test_a_definite_sources_describe_definition_reaches_the_workflow(
-    real_schemas: list[ToolSchema],
-    draft: DraftFactory,
-    source: SourceFactory,
-    context_holding: ContextHolding,
-) -> None:
-    context = context_holding(draft())
-    _discovered(context, source(**_PINNED), status=DiscoveryStatus.DEFINITE)
-    surface = FixtureSurface(schemas=real_schemas, responses={"describe": _DESCRIBE_RESPONSE})
-    core = build_translator_core(surface=surface)
-
-    result = await core.propose_operations(
-        translation=Translation.model_validate(GOOD_TRANSLATION), state=context.state
-    )
-
-    assert result["outcome"] == "ok", result
-    stored = _stored(context)
-    assert stored.workflow is not None
-    (only_source,) = stored.workflow.sources
-    assert only_source.definition == "External debt service a country pays to a foreign creditor."
-
-
-async def test_a_missing_describe_answer_leaves_the_definition_unset_and_still_compiles(
-    real_schemas: list[ToolSchema],
-    draft: DraftFactory,
-    source: SourceFactory,
-    context_holding: ContextHolding,
-) -> None:
-    # `_core` builds a `FixtureSurface` with no canned "describe" answer, so
-    # the fetch behind `propose_operations` sees `ToolSurfaceUnavailableError`
-    # -- a missing or failed describe must not fail the compile it enriches.
-    context = context_holding(draft())
-    _discovered(context, source(), status=DiscoveryStatus.DEFINITE)
-
-    result = await _core(real_schemas).propose_operations(
-        translation=Translation.model_validate(GOOD_TRANSLATION), state=context.state
-    )
-
-    assert result["outcome"] == "ok", result
-    stored = _stored(context)
-    assert stored.workflow is not None
-    (only_source,) = stored.workflow.sources
-    assert only_source.definition is None
-
-
-async def test_a_same_revision_retry_reads_the_describe_memo(
-    real_schemas: list[ToolSchema],
-    draft: DraftFactory,
-    source: SourceFactory,
-    context_holding: ContextHolding,
-) -> None:
-    # `reduction="mean"` mismatches the plan's own `sum` aggregate, so compile
-    # fails and the plan stays a `DRAFT` -- exactly the `COMPILE_FAILED`
-    # shape a model retries within one revision. The describe fetch runs
-    # before `compile_plan` either way, so it runs on both calls; only the
-    # second call's network hit should be skipped.
-    context = context_holding(draft())
-    _discovered(context, source(**_PINNED), status=DiscoveryStatus.DEFINITE)
-    surface = _CountingSurface(schemas=real_schemas, responses={"describe": _DESCRIBE_RESPONSE})
-    core = build_translator_core(surface=surface)
-    bad_translation = {
-        **GOOD_TRANSLATION,
-        "operations": [
-            GOOD_TRANSLATION["operations"][0],
-            {**GOOD_TRANSLATION["operations"][1], "reduction": "mean"},
-        ],
-    }
-
-    first = await core.propose_operations(
-        translation=Translation.model_validate(bad_translation), state=context.state
-    )
-    assert first["outcome"] != "ok", first
-    assert _stored(context).status == PlanStatus.DRAFT
-
-    second = await core.propose_operations(
-        translation=Translation.model_validate(bad_translation), state=context.state
-    )
-    assert second["outcome"] != "ok", second
-
-    assert surface.calls.get("describe") == 1
 
 
 async def test_propose_operations_refuses_while_a_referral_is_pending(
@@ -2624,9 +2520,9 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
             pin,
         )
     keys = {"oda": requirement_revision(stored.requirement("oda"))}
-    assert load_log(context.state).definite_source_ids(
-        requirement_keys=keys, pinned={"oda": SPEC_AFRICA}
-    ) == {"oda"}
+    assert list(
+        load_log(context.state).selectable(requirement_keys=keys, pinned={"oda": SPEC_AFRICA})
+    ) == ["oda"]
 
 
 async def test_translate_refers_a_search_never_issued_back_marked_not_issued(

@@ -40,8 +40,7 @@ def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[s
     `open_entity_axes`, present only when
     the source leaves an entity axis open, names each one and how many members
     it holds, the population a requirement's `across` covers. `definition` carries
-    whatever `fetch_definitions` has already fetched for this source --
-    `None` until it has, never fetched here.
+    the source's recorded StatVar description (`SelectedSource.definition`).
     """
     open_entity_axes = [
         {"column": axis.column, "members": axis.member_count}

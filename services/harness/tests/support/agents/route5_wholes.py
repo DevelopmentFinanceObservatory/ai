@@ -43,11 +43,12 @@ from common.materialisation.records.record_lookup import (
     set_record_lookup,
 )
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.log import load_log
 from harness.plan.search.alternatives import DatasetWhole
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_block
-from harness.plan.search.families import open_entity_axes_of
+from harness.plan.search.families import count
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
     readable_groups,
@@ -56,6 +57,7 @@ from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.plan_slots import dataset_window, recorded_identity, requested_window
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
+from harness.plan.terms.workflow import OpenEntityAxis
 from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, problem
 
 # What a `/v2` part states as settling a scope choice of each v1 provenance.
@@ -555,17 +557,41 @@ def window_copy_id(block: Mapping[str, Any], window: Mapping[str, Any]) -> str:
     return minted_id({**definition_of(block), "window": dict(window)})
 
 
+def block_open_axes(resolved: Mapping[str, Any]) -> tuple[OpenEntityAxis, ...]:
+    """The entity axes the `resolved` member of a version 1 spec block leaves open, one
+    per column, sorted by column: each `role_axis_facts` entry's member count, and the
+    members `scope` lists on its axis, the fact's count winning on a flow side; a
+    column an entity binds is not open."""
+    bound = {entity.get("role") for entity in resolved.get("entities") or ()}
+    counts: dict[str, int | None] = {}
+    for fact in resolved.get("role_axis_facts") or ():
+        if isinstance(role := fact.get("role"), str):
+            counts[role] = count(fact.get("member_count"))
+    scope = resolved.get("scope") or {}
+    if isinstance(axis := scope.get("axis"), str) and (
+        axis not in FLOW_ROLE_COLUMNS or counts.get(axis) is None
+    ):
+        members = scope.get("members")
+        counts[axis] = len(members) if isinstance(members, list) else None
+    return tuple(
+        OpenEntityAxis(column=column, member_count=member_count)
+        for column, member_count in sorted(counts.items())
+        if column not in bound
+    )
+
+
 def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
     """The definition route 6 stores for the dataset of `block`, a spec block, as
     identity version 2: its shape, the parties its identity binds on each role, the
-    roles it leaves open, and its window."""
+    roles it leaves open, and its window. A version 1 identity keys its roles by role
+    column; the definition states each by its public role (`_PUBLIC_ROLE`)."""
     identity = (block.get("definition") or {}).get("identity") or {}
     shape = identity.get("shape") or {}
     window = identity.get("requested_window") or {}
-    open_roles = sorted(
-        {*(identity.get("open_roles") or ())}
-        | {axis.column for axis in open_entity_axes_of(block.get("resolved") or {})}
-    )
+    open_columns = {*(identity.get("open_roles") or ())} | {
+        axis.column for axis in block_open_axes(block.get("resolved") or {})
+    }
+    open_roles = sorted(_PUBLIC_ROLE.get(column, column) for column in open_columns)
     definition: dict[str, Any] = {
         "identity_version": 2,
         "shape": {
@@ -578,7 +604,10 @@ def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
             )
             if isinstance(value, str)
         },
-        "roles": {role: list(refs) for role, refs in (identity.get("entities") or {}).items()},
+        "roles": {
+            _PUBLIC_ROLE.get(column, column): list(refs)
+            for column, refs in (identity.get("entities") or {}).items()
+        },
         "window": dataset_window(window),
     }
     if open_roles:

@@ -200,7 +200,7 @@ class DiscoveryRecord(StrictModel):
 def _select_definite(
     records: Sequence[DiscoveryRecord], *, pinned_spec_id: str | None
 ) -> DiscoveryRecord | None:
-    """The latest of `records` that names the source `selectable` and `definite_source_ids` use.
+    """The latest of `records` that names the source `selectable` uses.
 
     Scans backward -- `records` in call order, latest last -- stopping at the
     first (latest) record that qualifies, so an unqualifying record in
@@ -274,10 +274,10 @@ class DiscoveryLog(StrictModel):
     def calls(self, revision: str) -> int:
         """How many `search` calls `revision` has made in total.
 
-        Counts only `tool == "search"`: a `describe` record is
-        `fetch_definitions` enriching a source the compile loop already
-        chose, not a model spending the budget, and a `pin` record spent no
-        call at all, so neither is counted here.
+        Counts only `tool == "search"`: a `describe`, `resolve` or `code_paths`
+        record adds a fact to a source the compile loop already chose, not a
+        model spending the budget, and a `pin` record spent no call at all, so
+        none is counted here.
         """
         return sum(
             1 for record in self.records if record.revision == revision and record.tool == "search"
@@ -379,36 +379,6 @@ class DiscoveryLog(StrictModel):
                 continue
             result[requirement_id] = source
         return result
-
-    def definite_source_ids(
-        self, *, requirement_keys: Mapping[str, str], pinned: Mapping[str, str]
-    ) -> frozenset[str]:
-        """The subset of `selectable`'s own requirement ids whose source is genuinely `definite`-origin.
-
-        `selectable` returns one `SelectedSource` per requirement id whether
-        it came from an outright `definite` answer or from a pin honoured out
-        of a `candidates` answer, with nothing in its own return value saying
-        which. `fetch_definitions` reads only the former here: a pinned
-        candidate got no definition-based confirmation either, only a
-        referral the user answered without seeing the source's own
-        definition. Takes the same `requirement_keys`/`pinned` arguments as
-        `selectable`, and mirrors its own two branches, narrowed to
-        `DiscoveryStatus.DEFINITE`.
-        """
-        result: set[str] = set()
-        for requirement_id, key in requirement_keys.items():
-            matching = [
-                record
-                for record in self.records
-                if record.requirement_id == requirement_id and record.requirement_key == key
-            ]
-            record = _select_definite(matching, pinned_spec_id=pinned.get(requirement_id))
-            # `_select_definite` also returns a pin honoured out of a
-            # `CANDIDATES` record; narrowed to `DEFINITE` here, per this
-            # method's own docstring.
-            if record is not None and record.status is DiscoveryStatus.DEFINITE:
-                result.add(requirement_id)
-        return frozenset(result)
 
     def candidates_for(
         self, requirement_key: str, requirement_id: str

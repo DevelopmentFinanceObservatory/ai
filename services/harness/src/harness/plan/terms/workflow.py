@@ -396,15 +396,9 @@ class SelectedSource(StrictModel):
     when the block marks none, as on a source recorded without the field. A
     code the family lists without that mark confirms nothing.
 
-    `definition` is the source's own definition, read from data-mcp's
-    `describe` rather than `search`; for a StatVar it is the graph's
-    constraint encoding ("mp=count,pt=Person"), not prose.
-    `harness.pipeline.translation.discovery.definitions.fetch_definitions`
-    populates it, at compile time, for a genuinely `definite`-origin source
-    only. `None` before that fetch runs, and left `None` after a fetch that
-    timed out, was refused, or never named this source's own stat var: a
-    missing or unusable description does not fail the compile it would have
-    enriched.
+    `definition` is the description of the one StatVar a version 1 identity
+    pinned, as data-mcp's `describe` read it; a source recorded over a `/v2`
+    definition, which pins no StatVar, holds `None`.
     """
 
     spec_id: SpecId

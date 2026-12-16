@@ -66,17 +66,6 @@ planner's entry on an internal failure. A translation that fails with the
 same issues it failed with before in the session is referred again marked
 `repeated`, and the adapter stops the planner's run on it.
 
-`describe` is not a tool of its own: translation calls it from code
-(`harness.pipeline.translation.discovery.definitions.fetch_definitions`), immediately before compiling, to
-fetch a genuinely `definite` source's own definition and carry it into the
-approval readback (`harness.plan.terms.workflow.SelectedSource.definition`, rendered by
-`harness.cards.plan_card.steps._sentence_dataset`). Memoized per
-requirement, keyed the way `selectable` itself is scoped
-(`requirement_revision`), so a `COMPILE_FAILED` retry within one plan
-revision reads what an earlier call already fetched rather than
-re-describing the same source. A missing or failed fetch never fails the
-compile: the readback renders what it renders without a definition.
-
 A requirement stating a breakdown reads its source's named codes up the code
 hierarchy, through the graph's node door
 (`harness.pipeline.translation.discovery.definitions.fetch_code_paths`), immediately before compiling. The

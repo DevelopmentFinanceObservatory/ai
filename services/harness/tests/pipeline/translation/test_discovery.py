@@ -40,7 +40,6 @@ from harness.pipeline.translation.discovery.deadline import (
 )
 from harness.pipeline.translation.discovery.definitions import (
     fetch_code_paths,
-    fetch_definitions,
     resolve_entity_refs,
 )
 from harness.pipeline.translation.discovery.describe import (
@@ -98,7 +97,6 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.search.answer import ANSWER_ENTRY_KEY, block_source, outcome_from_answer
 from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
-from harness.plan.search.families import pinned_stat_var
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.plan.state.held_plan import keep_found_sources, load_plan
 from harness.plan.state.plan_slots import (
@@ -199,38 +197,6 @@ async def _discover(
     return await build_discover_source(surface=surface)(
         requirement_id=requirement_id, state=context.state, **args
     )
-
-
-def _apply(log: DiscoveryLog, pairs: Any) -> DiscoveryLog:
-    """Apply each `fetch_definitions` pair onto `log`, the shape a caller applies under the lock."""
-    for record, sources in pairs:
-        log = log.with_record(record, sources)
-    return log
-
-
-class _CountingSurface:
-    """Wraps a `ToolSurface`, counting each tool it was asked to call.
-
-    Proves a memoized `fetch_definitions` skips the network on a
-    same-`requirement_key` retry, rather than only checking the result.
-    """
-
-    def __init__(self, surface: ToolSurface) -> None:
-        self._surface = surface
-        self.calls: dict[str, int] = {}
-
-    async def list_tools(self) -> list[Any]:
-        return await self._surface.list_tools()
-
-    async def call_tool(
-        self,
-        *,
-        op: Any,
-        arguments: dict[str, object],
-        on_progress: ProgressCallback | None = None,
-    ) -> Any:
-        self.calls[op] = self.calls.get(op, 0) + 1
-        return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def test_a_definite_answer_names_one_source_the_compiler_may_use(
@@ -2178,7 +2144,7 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
             years=_MATCHING_YEARS,
             entity_axes=[{"role": "provider", "members": 55}] if axis_open else [],
         )
-        shown_definition = {"identity_version": 2, "open_roles": ["origin"] if axis_open else []}
+        shown_definition = {"identity_version": 2, "open_roles": ["provider"] if axis_open else []}
         surface_used: ToolSurface = surface
     else:
         answered = copy.deepcopy(_KENYA_OVER["2010-2023"])
@@ -2840,47 +2806,6 @@ async def test_a_single_requirement_stops_at_its_own_share_of_the_budget(
     log = load_log(context.state)
     assert log.calls(revision) == DISCOVERY_CALL_BUDGET_PER_REQUIREMENT
     assert log.calls(revision) < DISCOVERY_CALL_BUDGET
-
-
-async def test_a_describe_record_does_not_spend_the_search_budget(
-    surface: ParentSurface,
-    draft: DraftFactory,
-    context_holding: ContextHolding,
-) -> None:
-    # `fetch_definitions` writes its `describe` record from the compile
-    # loop, not from a model's own choice, so it must not shave a real
-    # search off `DISCOVERY_CALL_BUDGET_PER_REQUIREMENT`. One `describe`
-    # interleaved among `DISCOVERY_CALL_BUDGET_PER_REQUIREMENT` real
-    # searches must still let the last of those searches through.
-    context = context_holding(draft())
-    revision = _revision(context)
-    key = _requirement_key(context)
-
-    first = await _discover(surface, context)
-    assert first["outcome"] == "ok"
-    log = load_log(context.state)
-    # A source pinning the StatVar `describe` names; a `/v2` definition pins none.
-    source = _pinning(SPEC_KENYA, "DebtServicePaid")
-    pairs = await fetch_definitions(
-        surface,
-        log,
-        revision=revision,
-        requirement_keys={"annual_debt_service": key},
-        sources={"annual_debt_service": source},
-    )
-    log = _apply(log, pairs)
-    assert log.records[-1].tool == "describe"
-    save_log(context.state, log)
-
-    for _ in range(DISCOVERY_CALL_BUDGET_PER_REQUIREMENT - 1):
-        result = await _discover(surface, context)
-        assert result["outcome"] == "ok"
-
-    log = load_log(context.state)
-    assert (
-        log.requirement_calls(revision, "annual_debt_service")
-        == DISCOVERY_CALL_BUDGET_PER_REQUIREMENT
-    )
 
 
 async def test_an_amended_plan_has_a_fresh_budget_and_keeps_what_was_found(
@@ -3548,327 +3473,6 @@ def test_load_log_reads_the_string_form_an_earlier_release_wrote(
     assert reloaded.sources["annual_debt_service"][SPEC_KENYA].spec_id == SPEC_KENYA
 
 
-def _pinning(spec_id: str, stat_var: str) -> SelectedSource:
-    """A source whose identity pins `stat_var`, the one StatVar `describe` can name for it."""
-    return SelectedSource(
-        spec_id=spec_id,
-        sentence="s",
-        has_data=True,
-        served_count=1,
-        identity={"shape": {"kind": "stat_var", "id": stat_var}},
-    )
-
-
-def _log_with_known_source(revision: str, requirement_id: str, ref: str) -> DiscoveryLog:
-    """A log recording one `definite` source for `requirement_id` naming `ref`.
-
-    Lets a `fetch_definitions` test drive an id `data_server`'s canned
-    `describe` recognises, without depending on what its `search` happens
-    to resolve.
-    """
-    record = DiscoveryRecord(
-        revision=revision,
-        tool="search",
-        requirement_id=requirement_id,
-        status=DiscoveryStatus.DEFINITE,
-        spec_ids=(SPEC_KENYA,),
-    )
-    source = _pinning(SPEC_KENYA, ref)
-    return DiscoveryLog().with_record(record, (source,))
-
-
-async def test_fetch_definitions_enriches_a_definite_sources_own_definition(
-    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
-) -> None:
-    context = context_holding(draft())
-    revision = _revision(context)
-    key = _requirement_key(context)
-    log = _log_with_known_source(revision, "annual_debt_service", "DebtServicePaid")
-    source = log.sources["annual_debt_service"][SPEC_KENYA]
-
-    pairs = await fetch_definitions(
-        surface,
-        log,
-        revision=revision,
-        requirement_keys={"annual_debt_service": key},
-        sources={"annual_debt_service": source},
-    )
-    enriched = _apply(log, pairs)
-
-    assert enriched.sources["annual_debt_service"][SPEC_KENYA].definition == "d"
-    describe_record = enriched.records[-1]
-    assert describe_record.tool == "describe"
-    assert describe_record.requirement_id == "annual_debt_service"
-    assert describe_record.spec_ids == (SPEC_KENYA,)
-
-
-@pytest.mark.parametrize(
-    "family",
-    [
-        {"served_count": 2, "identity": {"shape": {"kind": "statvar_schema"}}},
-        # A described identity serving one StatVar names no dcid to describe.
-        {"identity": {"shape": {"kind": "statvar_schema"}}},
-    ],
-    ids=["a-described-family", "one-served-by-a-described-identity"],
-)
-async def test_fetch_definitions_describes_only_a_pinned_identity(
-    surface: ParentSurface,
-    draft: DraftFactory,
-    context_holding: ContextHolding,
-    family: dict[str, Any],
-) -> None:
-    """A family's definition would be one member's, which a model would read
-    as the whole family's, and a described identity names no dcid, so only a
-    source whose identity pins its StatVar is described."""
-    context = context_holding(draft())
-    log = _log_with_known_source(_revision(context), "annual_debt_service", "DebtServicePaid")
-    source = log.sources["annual_debt_service"][SPEC_KENYA]
-    assert pinned_stat_var(source.identity) == "DebtServicePaid"
-    family = source.model_copy(update=family)
-
-    pairs = await fetch_definitions(
-        surface,
-        log,
-        revision=_revision(context),
-        requirement_keys={"annual_debt_service": _requirement_key(context)},
-        sources={"annual_debt_service": family},
-    )
-
-    assert pairs == ()
-
-
-async def test_fetch_definitions_reads_the_memo_on_a_second_call_for_the_same_key(
-    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
-) -> None:
-    # Stands in for a `COMPILE_FAILED` retry within one plan revision: the
-    # requirement's own `requirement_key` has not changed, so the second call
-    # must read `enriched`'s memo rather than describing "DebtServicePaid"
-    # again.
-    context = context_holding(draft())
-    revision = _revision(context)
-    key = _requirement_key(context)
-    log = _log_with_known_source(revision, "annual_debt_service", "DebtServicePaid")
-    counting = _CountingSurface(surface)
-
-    once = _apply(
-        log,
-        await fetch_definitions(
-            counting,
-            log,
-            revision=revision,
-            requirement_keys={"annual_debt_service": key},
-            sources={"annual_debt_service": log.sources["annual_debt_service"][SPEC_KENYA]},
-        ),
-    )
-    twice = _apply(
-        once,
-        await fetch_definitions(
-            counting,
-            once,
-            revision=revision,
-            requirement_keys={"annual_debt_service": key},
-            sources={"annual_debt_service": once.sources["annual_debt_service"][SPEC_KENYA]},
-        ),
-    )
-
-    assert counting.calls.get("describe") == 1
-    assert twice.sources["annual_debt_service"][SPEC_KENYA].definition == "d"
-
-
-async def test_fetch_definitions_leaves_the_definition_unset_on_a_refused_describe(
-    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
-) -> None:
-    context = context_holding(draft())
-    revision = _revision(context)
-    key = _requirement_key(context)
-    log = _log_with_known_source(revision, "annual_debt_service", "refuse")
-    source = log.sources["annual_debt_service"][SPEC_KENYA]
-
-    pairs = await fetch_definitions(
-        surface,
-        log,
-        revision=revision,
-        requirement_keys={"annual_debt_service": key},
-        sources={"annual_debt_service": source},
-    )
-    enriched = _apply(log, pairs)
-
-    assert enriched.sources["annual_debt_service"][SPEC_KENYA].definition is None
-    describe_record = enriched.records[-1]
-    assert describe_record.tool == "describe"
-    assert describe_record.detail == "describe refused"
-    assert describe_record.spec_ids == (SPEC_KENYA,)
-
-
-async def test_fetch_definitions_records_an_unreachable_describe_without_raising(
-    draft: DraftFactory, context_holding: ContextHolding
-) -> None:
-    context = context_holding(draft())
-    revision = _revision(context)
-    key = _requirement_key(context)
-    log = _log_with_known_source(revision, "annual_debt_service", "DebtServicePaid")
-    source = log.sources["annual_debt_service"][SPEC_KENYA]
-    unreachable = unreachable_surface()
-
-    pairs = await fetch_definitions(
-        unreachable,
-        log,
-        revision=revision,
-        requirement_keys={"annual_debt_service": key},
-        sources={"annual_debt_service": source},
-    )
-    enriched = _apply(log, pairs)
-
-    assert enriched.sources["annual_debt_service"][SPEC_KENYA].definition is None
-    describe_record = enriched.records[-1]
-    assert describe_record.tool == "describe"
-    assert describe_record.transport_failed is True
-
-
-def _valid_spec_id(n: int) -> str:
-    return f"spec_{n:032x}"
-
-
-async def test_fetch_definitions_retries_a_batch_that_refuses_over_one_unheld_dcid(
-    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
-) -> None:
-    """`describe`'s own batch cap is `DESCRIBE_ID_BATCH_MAX` (8), and a batch
-    mixes dcids across several requirements' own sources
-    (`fetch_definitions`'s own docstring). A single unheld dcid among the
-    other seven must not zero every one of their definitions: `describe`
-    refuses the whole call `is_error=True` but names the offending dcid in
-    `structured_content["fix"]["dcids"]`, which `fetch_definitions` has to
-    read and retry without, rather than treating the whole chunk as
-    undescribable.
-    """
-    context = context_holding(draft())
-    revision = _revision(context)
-    requirement_ids = [f"req_{i}" for i in range(8)]
-    keys = {requirement_id: f"key_{requirement_id}" for requirement_id in requirement_ids}
-    sources = {
-        requirement_id: _pinning(_valid_spec_id(i), "refuse" if i == 3 else f"ok_{i}")
-        for i, requirement_id in enumerate(requirement_ids)
-    }
-    counting = _CountingSurface(surface)
-
-    pairs = await fetch_definitions(
-        counting, DiscoveryLog(), revision=revision, requirement_keys=keys, sources=sources
-    )
-    enriched = _apply(DiscoveryLog(), pairs)
-
-    assert counting.calls.get("describe") == 2
-    for i, requirement_id in enumerate(requirement_ids):
-        if i == 3:
-            # `with_record` records no source at all when `fetch_definitions`
-            # found no definition for it -- unlike every other requirement
-            # here, "req_3" never gets an entry in `sources`.
-            assert requirement_id not in enriched.sources
-        else:
-            spec_id = sources[requirement_id].spec_id
-            assert enriched.sources[requirement_id][spec_id].definition == "d"
-    refused_record = next(r for r in enriched.records if r.requirement_id == "req_3")
-    assert refused_record.detail is None  # an overall-successful retry, not "describe refused"
-
-
-async def test_definite_source_ids_includes_an_unpinned_definite_answer(
-    surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
-) -> None:
-    context = context_holding(draft())
-    await _discover(surface, context)
-    keys = _requirement_keys(context, "annual_debt_service")
-
-    definite_ids = load_log(context.state).definite_source_ids(requirement_keys=keys, pinned={})
-
-    assert definite_ids == {"annual_debt_service"}
-
-
-async def test_definite_source_ids_includes_a_pin_honoured_from_a_definite_answer(
-    surface: ParentSurface,
-    draft: DraftFactory,
-    pinning_decision: DecisionFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-    context_holding: ContextHolding,
-) -> None:
-    pinned = requirement(source_spec_id=SPEC_KENYA)
-    context = context_holding(
-        draft(
-            decisions=[pinning_decision(SPEC_KENYA)],
-            evidence_requirements=[pinned, derived_requirement()],
-        )
-    )
-    await _discover(surface, context)
-    keys = _requirement_keys(context, "annual_debt_service")
-
-    definite_ids = load_log(context.state).definite_source_ids(
-        requirement_keys=keys, pinned={"annual_debt_service": SPEC_KENYA}
-    )
-
-    assert definite_ids == {"annual_debt_service"}
-
-
-async def test_definite_source_ids_excludes_a_pin_honoured_from_candidates(
-    surface: ParentSurface,
-    draft: DraftFactory,
-    pinning_decision: DecisionFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-    context_holding: ContextHolding,
-) -> None:
-    # `selectable` honours this pin from a `candidates` answer -- see
-    # `test_a_pinned_source_found_among_candidates_is_selectable` -- so it is
-    # not `definite`-origin: it got no definition-based confirmation, only a
-    # referral the user answered without seeing the source's own definition.
-    pinned = requirement(measure="aid disbursements", source_spec_id=SPEC_THIRD)
-    context = context_holding(
-        draft(
-            decisions=[pinning_decision(SPEC_THIRD)],
-            evidence_requirements=[pinned, derived_requirement()],
-        )
-    )
-    await _discover(surface, context)
-    keys = _requirement_keys(context, "annual_debt_service")
-
-    definite_ids = load_log(context.state).definite_source_ids(
-        requirement_keys=keys, pinned={"annual_debt_service": SPEC_THIRD}
-    )
-
-    assert definite_ids == frozenset()
-
-
-async def test_definite_source_ids_scans_back_past_a_later_transport_failure(
-    surface: ParentSurface,
-    draft: DraftFactory,
-    context_holding: ContextHolding,
-) -> None:
-    """A `DEFINITE` search, then a later re-search for the *same* requirement
-    -- nothing stops a redundant re-search of an already-definite requirement
-    -- that never reaches the server. `selectable` finds the earlier `DEFINITE`
-    record by scanning back past the failed one; `definite_source_ids` has
-    to do the same, or `fetch_definitions` is skipped for the requirement
-    and the compiled source ships with `definition=None` despite a definite
-    source having been found.
-    """
-    context = context_holding(draft())
-    first = await _discover(surface, context)
-    assert first["outcome"] == "ok"
-
-    unreachable = unreachable_surface()
-    second = await _discover(unreachable, context)
-    assert second["code"] == "surface_unavailable"
-
-    keys = _requirement_keys(context, "annual_debt_service")
-    log = load_log(context.state)
-    (record_a, record_b) = log.records
-    assert record_a.status is DiscoveryStatus.DEFINITE
-    assert record_b.status is None and record_b.transport_failed is True
-    assert list(log.selectable(requirement_keys=keys, pinned={})) == ["annual_debt_service"]
-
-    definite_ids = log.definite_source_ids(requirement_keys=keys, pinned={})
-
-    assert definite_ids == {"annual_debt_service"}
-
-
 # --- Entity refs ---------------------------------------------------------------
 
 
@@ -4360,26 +3964,19 @@ async def test_a_pinned_requirement_is_told_its_pin_is_missing_unless_search_ref
     assert result["action"]["arguments"]["kind"] == kind
 
 
-_UNREAD_AMBIGUITY = pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "harness.plan.search.answer.outcome_from_answer reads no ambiguity groups from a "
-        "route 4 refusal's `edit` alternatives, so discovery refers no source_name_ambiguous "
-        "or entity_name_ambiguous"
-    ),
-)
-
-
 def _ambiguous_answer(code: str, text: str, choices: list[tuple[str, str]]) -> dict[str, Any]:
     """Route 4's `no_data` answer refusing with `code` an ask whose `text` names each of
     `choices` (a label and its node), offering one `edit` alternative per choice that
-    restates the ask with that node."""
+    restates the ask with that node: on the source mention of that wording, or, for a
+    publisher code, as the one source beside the part's `code`."""
+
+    def restated(node: str) -> dict[str, Any]:
+        if code == "source_code_ambiguous":
+            return {"text": "debt service", "code": text, "sources": [{"node": node}]}
+        return {"text": "debt service", "sources": [{"text": text, "node": node}]}
+
     alternatives = [
-        {
-            "relation": "edit",
-            "label": label,
-            "ask": {"parts": [{"text": "debt service", "source": {"node": node, "text": text}}]},
-        }
+        {"relation": "edit", "label": label, "ask": {"parts": [restated(node)]}}
         for label, node in choices
     ]
     part = {
@@ -4404,7 +4001,6 @@ def _answering_with(answered: dict[str, Any]) -> FixtureSurface:
     )
 
 
-@_UNREAD_AMBIGUITY
 async def test_a_pinned_requirement_is_told_its_code_is_ambiguous(
     draft, pinning_decision, requirement, derived_requirement, context_holding
 ):
@@ -4430,7 +4026,6 @@ async def test_a_pinned_requirement_is_told_its_code_is_ambiguous(
     ("reason", "text"),
     [("source_ambiguous", "shared"), ("source_code_ambiguous", "DT.TDS.DEGG.CD")],
 )
-@_UNREAD_AMBIGUITY
 async def test_discovery_preserves_source_name_candidates_for_the_referral(
     draft, context_holding, reason, text
 ):
@@ -4459,7 +4054,6 @@ _CONGO_TO_CONGO: dict[str, Any] = json.loads(
 
 
 @pytest.mark.parametrize("pinned", [False, True], ids=["unpinned", "pinned"])
-@_UNREAD_AMBIGUITY
 async def test_discovery_refers_an_ambiguous_entity_with_the_entities_it_pins(
     draft, pinning_decision, requirement, derived_requirement, context_holding, pinned
 ):

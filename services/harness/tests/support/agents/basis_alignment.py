@@ -12,14 +12,13 @@ from typing import Any
 
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import open_side_column
 from harness.plan.search.scope_choices import option_axis
 
 from ..cards.turn_records import (
     switchable_scope,
 )
-from .route5_wholes import RELEASE, WHOLE_ANSWER_META_KEY, compiled_answer
+from .route5_wholes import RELEASE, WHOLE_ANSWER_META_KEY, block_open_axes, compiled_answer
 
 _FRANCE_KENYA = json.loads(
     (
@@ -483,7 +482,7 @@ def derived_answer(
     option on the provider axis, and on a donor or recipient axis a sum over its
     members where `whole` leaves that side open, else a published total."""
     if kind is None:
-        opened = open_side_column(open_entity_axes_of(whole["resolved"]), axis)
+        opened = open_side_column(block_open_axes(whole["resolved"]), axis)
         kind = (
             "option"
             if axis == "provider"

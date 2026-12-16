@@ -5,7 +5,9 @@ its own `status`, a `definite` part naming its `dataset`, a `candidates` part it
 `candidates`, and a `no_data` or `unsupported` part its `refusal`. `source_of_answer`
 reads a part, or one entry it offers, as a `SelectedSource` from the answer's own
 members and the dataset's stored definition, and `outcome_from_answer` reads the one
-part discovery asks into a `DiscoveryOutcome`. `words_unread`
+part discovery asks into a `DiscoveryOutcome`, with the readings of an ambiguous
+entity or source its refusal offers (`ambiguous_entity_readings`,
+`ambiguous_source_readings`). `words_unread`
 and `served_years` read a part's refusal and coverage.
 
 `spec_block_view` puts a `/v2` part or candidate in the resolve envelope's block shape
@@ -41,7 +43,15 @@ from harness.plan.search.groups import (
     strings,
     text,
 )
-from harness.plan.terms.records import Period, ResolvedSourceMention
+from harness.plan.terms.records import (
+    AmbiguousEntityReading,
+    AmbiguousSourceReading,
+    EntityCandidate,
+    EntityKey,
+    Period,
+    ResolvedSourceMention,
+    SourceNameCandidate,
+)
 from harness.plan.terms.workflow import (
     ElectedMeasure,
     MeasureAlternative,
@@ -291,12 +301,14 @@ def definition_open_axes(
     definition: Mapping[str, Any], *, bound: Collection[str] = ()
 ) -> tuple[OpenEntityAxis, ...]:
     """The entity axes a `/v2` dataset whose stored definition is `definition` leaves
-    open: each role its `open_roles` asks for member by member, by column, sorted, with
-    no member count, which the definition does not state. A role a part's names bind
+    open: each public role its `open_roles` asks for member by member, as the role
+    column it fills (`_ROLE_COLUMNS`), sorted, with no member count, which the
+    definition does not state. A role outside that table, one dfo-apis declares for a
+    dataset of its own, is a column of its own name. A column a part's names bind
     (`bound`) is not open. A role in neither `roles` nor `open_roles` reads as the total
     over that role, so it is bound to that total and not open."""
-    roles = set(strings(definition.get("open_roles")))
-    return tuple(OpenEntityAxis(column=role) for role in sorted(roles - set(bound)))
+    columns = {_ROLE_COLUMNS.get(role, role) for role in strings(definition.get("open_roles"))}
+    return tuple(OpenEntityAxis(column=column) for column in sorted(columns - set(bound)))
 
 
 def block_source(
@@ -432,7 +444,9 @@ def part_warnings(
     return [*sequence(answer.get("warnings")), *sequence(part.get("warnings"))]
 
 
-def outcome_from_answer(answer: Mapping[str, object]) -> DiscoveryOutcome:
+def outcome_from_answer(
+    answer: Mapping[str, object], *, entities: Sequence[EntityKey] = ()
+) -> DiscoveryOutcome:
     """Read a single-part `/v2` answer into a `DiscoveryOutcome`.
 
     A `definite` part is one source, a `candidates` part one per candidate and a
@@ -440,7 +454,11 @@ def outcome_from_answer(answer: Mapping[str, object]) -> DiscoveryOutcome:
     (`source_of_answer`), beside its block (`spec_block_view`) for the readers that
     read blocks. A
     `no_data` or `unsupported` part's refusal code is the outcome's `reason` (`no_data`
-    only) and its detail the outcome's `detail`.
+    only) and its detail the outcome's `detail`. A `no_data` part refused
+    `entity_ambiguous` states its readings as `ambiguous_entities`
+    (`ambiguous_entity_readings`, each about the one of `entities`, the entity rows the
+    part was asked with in row order, at its row), and one refused `source_ambiguous`
+    or `source_code_ambiguous` as `ambiguous_sources` (`ambiguous_source_readings`).
 
     Raises:
         ValueError: If the answer does not carry exactly one part, the part's status is
@@ -472,13 +490,108 @@ def outcome_from_answer(answer: Mapping[str, object]) -> DiscoveryOutcome:
     blocks = tuple(spec_block_view(entry, part=part) for entry in entries)
     sources = tuple(source_of_answer(entry, part=part) for entry in entries)
     refusal = mapping(part.get("refusal"))
+    code = text(refusal.get("code"))
+    no_data = status is DiscoveryStatus.NO_DATA
     return DiscoveryOutcome(
         status=status,
         sources=sources,
         blocks=blocks,
-        detail=text(refusal.get("detail")) or text(refusal.get("code")),
-        reason=text(refusal.get("code")) if status is DiscoveryStatus.NO_DATA else None,
+        detail=text(refusal.get("detail")) or code,
+        reason=code if no_data else None,
         warnings=warnings,
+        ambiguous_sources=(
+            ambiguous_source_readings(refusal) if no_data and code in _SOURCE_AMBIGUITY else ()
+        ),
+        ambiguous_entities=(
+            ambiguous_entity_readings(refusal, entities=entities)
+            if no_data and code == _ENTITY_AMBIGUITY
+            else ()
+        ),
+    )
+
+
+# The refusal codes of a part whose source wording, or publisher code, several sources
+# answer, and of one whose entity wording several graph nodes answer.
+_SOURCE_AMBIGUITY = frozenset({"source_ambiguous", "source_code_ambiguous"})
+_ENTITY_AMBIGUITY = "entity_ambiguous"
+
+
+def _edit_asks(refusal: Mapping[str, object]) -> list[tuple[str, Mapping[str, Any]]]:
+    """Each `edit` alternative of `refusal` that re-asks one part, as its label and
+    that part, in the refusal's order. An edit stating no label or no one part offers
+    no reading and is left out."""
+    asks = []
+    for alternative in sequence(refusal.get("alternatives")):
+        parts = sequence(mapping(alternative.get("ask")).get("parts"))
+        label = text(alternative.get("label"))
+        if alternative.get("relation") == "edit" and label and len(parts) == 1:
+            asks.append((label, parts[0]))
+    return asks
+
+
+def ambiguous_entity_readings(
+    refusal: Mapping[str, object], *, entities: Sequence[EntityKey]
+) -> tuple[AmbiguousEntityReading, ...]:
+    """The readings of each entity an `entity_ambiguous` refusal could not tie to one
+    graph node, from its `edit` alternatives.
+
+    Each alternative re-asks the part with one entity row set to one `node`, labelled
+    by that reading. A row is known by its position, so two rows written alike stay two
+    ("aid from Congo to Congo"), and the row at position `i` is `entities[i]`, the
+    requirement entity sent there. A row's candidates are the distinct nodes the
+    alternatives set on it, in their order, each labelled by the first alternative
+    setting it. A row holding one node in every alternative is an entity the ask pinned,
+    which the alternatives echo, and a row past `entities` is no requirement entity;
+    neither gives a reading.
+    """
+    rows: dict[int, dict[str, str]] = {}
+    for label, ask in _edit_asks(refusal):
+        for position, row in enumerate(sequence(ask.get("entities"))):
+            if position < len(entities) and (node := text(row.get("node"))):
+                rows.setdefault(position, {}).setdefault(node, label)
+    return tuple(
+        AmbiguousEntityReading(
+            text=entities[position].name,
+            entity=entities[position],
+            candidates=tuple(
+                EntityCandidate(ref=node, label=label) for node, label in nodes.items()
+            ),
+        )
+        for position, nodes in sorted(rows.items())
+        if len(nodes) > 1
+    )
+
+
+def ambiguous_source_readings(refusal: Mapping[str, object]) -> tuple[AmbiguousSourceReading, ...]:
+    """The readings of each source wording, or publisher code, a `source_ambiguous` or
+    `source_code_ambiguous` refusal could not tie to one source, from its `edit`
+    alternatives.
+
+    Each alternative re-asks the part with one source `node` on the mention of a
+    wording, labelled by that source. A mention stating no `text` is the part's
+    publisher `code` read as one source, and is known by that code. A mention is known
+    by its wording and whether it is excluded, so an excluded source the alternatives
+    echo stays apart from the included one they vary. A wording's candidates are the
+    distinct nodes the alternatives set on it, in their order; one holding one node in
+    every alternative is a source the ask pinned and gives no reading. The answer states
+    no kind of reference, so each candidate's `kind` is unset.
+    """
+    wordings: dict[tuple[str, bool], dict[str, str]] = {}
+    for label, ask in _edit_asks(refusal):
+        for mention in sequence(ask.get("sources")):
+            wording = text(mention.get("text")) or text(ask.get("code"))
+            if wording and (node := text(mention.get("node"))):
+                key = (wording, mention.get("exclude") is True)
+                wordings.setdefault(key, {}).setdefault(node, label)
+    return tuple(
+        AmbiguousSourceReading(
+            text=wording,
+            candidates=tuple(
+                SourceNameCandidate(ref=node, label=label) for node, label in nodes.items()
+            ),
+        )
+        for (wording, _), nodes in wordings.items()
+        if len(nodes) > 1
     )
 
 
