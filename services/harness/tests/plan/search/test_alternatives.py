@@ -70,7 +70,7 @@ def test_an_option_folded_readings_list_twice_is_read_once() -> None:
 def test_a_block_of_a_v2_part_keeps_the_part_and_a_resolve_block_none() -> None:
     part = _part("choose-part-by-mention.exchanges_1")
 
-    assert answered_part(spec_block_view(part, part=part)) == part
+    assert answered_part(spec_block_view(part)) == part
     assert answered_part({"spec_id": part["dataset"]["id"], "resolved": {}}) is None
 
 

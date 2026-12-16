@@ -4924,7 +4924,7 @@ def _ids_block() -> dict[str, Any]:
             "role": "provider_reported",
         }
     ]
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 @pytest.mark.parametrize(

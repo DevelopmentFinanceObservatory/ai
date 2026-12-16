@@ -63,7 +63,7 @@ _FRANCE_KENYA_DEFINITION = {
 _CURRENT = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
 _PART = us_total_part(_US_TOTAL_ID)
 # US total ODA's `/v2` part as the readers that read blocks hold it.
-_US_TOTAL = spec_block_view(_PART, part=_PART)
+_US_TOTAL = spec_block_view(_PART)
 _KEY = part_key(
     _US_TOTAL_ID, block=_US_TOTAL, definition_of={_US_TOTAL_ID: US_TOTAL_DEFINITION}.get
 )

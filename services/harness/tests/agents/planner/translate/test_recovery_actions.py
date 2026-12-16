@@ -428,7 +428,7 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
         )
         part = _AFRICA.part
         log = load_log(context.state).with_record(
-            found, (source_of_answer(part, part=part, definition=_AFRICA.definition),)
+            found, (source_of_answer(part, definition=_AFRICA.definition),)
         )
         save_log(context.state, log)
         stored_definitions.hold(_AFRICA.stored())

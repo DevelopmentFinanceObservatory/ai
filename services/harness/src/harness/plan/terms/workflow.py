@@ -343,15 +343,15 @@ class SelectedSource(StrictModel):
     `stat_var_reading_set_by` who set it; the compiler states both
     (`harness.plan.search.families.stat_var_reading`).
 
-    `slot_codes` holds, for each constraint property the binding bounds,
-    every code it admits: a value with the descendants the code index widened
-    it to (the slot's `expansion` in `resolved.slots`; Search states one
-    only when the walk added a code), or each value of a set with the codes
-    its expansion added. A member StatVar carries one of those codes on that
-    property. A set with no expansion maps to `None`: nothing states whether
-    its values widen, so the codes it admits are unknown. An unbound
-    property is absent. The whole field is `None` when the block states no
-    slots or a binding this reader does not know
+    `slot_codes` holds, for each slot the dataset's `/v2` definition binds, every
+    code it admits (`harness.plan.search.families.definition_slot_codes`): a node with
+    the codes the part's `expanded_to_children` assumption on that slot widened it to,
+    a node no such assumption widens alone, an `{"exact": node}` binding that code
+    alone, and each node of a set with the codes they widened to. A member StatVar
+    carries one of those codes on that property. A set no assumption widens maps to
+    `None`: nothing states whether its nodes have descendants, so the codes it admits
+    are unknown. An unbound slot is absent. The whole field is `None` when no
+    definition was read or it pins one StatVar
     (`harness.plan.search.families.family_overlap` then cannot decide what two families
     share).
 
@@ -382,12 +382,12 @@ class SelectedSource(StrictModel):
     for a source whose names all match by label.
 
     `bound_refs` holds one `BoundEntity` for each entity row of the search
-    part that Search bound refs for, in row order (the part's
-    `entity_refs`, `harness.plan.search.envelope.bound_refs`), so "G7" names the set
+    part that Search bound refs for, in row order
+    (`harness.plan.search.answer.bound_rows`), so "G7" names the set
     Search labels "Group of Seven" by its ref `GroupOfSeven`, and two rows
     written "Congo" each name the Congo they pin
-    (`harness.pipeline.evidence.entities.named_members`). Empty for a part stating no
-    `entity_refs`. A source Search answered for an identity, which
+    (`harness.pipeline.evidence.entities.named_members`). Empty for a part that bound
+    no row. A source Search answered for an identity, which
     restates no entity, holds the rows of the search that found the
     dataset: a pin resolved again over its period
     (`harness.pipeline.translation.discovery.discover_source._recorded_source`) or over its licensed

@@ -197,7 +197,7 @@ from harness.plan.state.standing import (
     include_block,
 )
 from harness.plan.terms.licence import Licence, closed_range, include_for
-from harness.plan.terms.records import EntityKey
+from harness.plan.terms.records import EntityKey, ResolvedSourceMention
 from harness.plan.terms.workflow import SelectedSource
 
 logger = logging.getLogger(__name__)
@@ -534,7 +534,7 @@ async def _recorded_source(
         resolved_spec(part)
         answered = dataset_id(part)
         definition = await read_dataset_definition(answered) if answered is not None else None
-        source = source_of_answer(part, part=part, definition=definition)
+        source = source_of_answer(part, definition=definition)
         named = next(
             (
                 rows
@@ -560,13 +560,10 @@ async def _recorded_source(
         # Keep the original aliases/exclusions that produced this identity, and those
         # of the dataset a compile admission holds was made from, since an edit has
         # no words.
-        held = held_blocks(records.shown, records.compiled, records.found)
         compiled_from = tuple(
             mention
             for origin in _compiled_from(records, spec_id)
-            for mention in getattr(
-                definition_on_record(origin, held=held, log=records.log), "resolved_sources", ()
-            )
+            for mention in _confirmed_sources(records, origin)
         )
         return source.model_copy(
             update={
@@ -592,6 +589,25 @@ def _compiled_from(records: _PinRecords, spec_id: str) -> list[str]:
     """The pins a compile admission holds as `spec_id` was made from
     (`harness.plan.state.plan_slots.AlignedPin.origin`)."""
     return list(dict.fromkeys(pin.origin for pin in records.compiled if pin.spec_id == spec_id))
+
+
+def _confirmed_sources(records: _PinRecords, spec_id: str) -> tuple[ResolvedSourceMention, ...]:
+    """The source mentions the search that found the pin `spec_id` confirmed: those of
+    the definition on record for it where it keeps them (a windowed copy or a log
+    entry), else those its held block states (`_resolved_sources`, else the sources its
+    `/v2` part was asked for, `source_from_spec_block`). None when neither holds any or
+    the block does not read as a source."""
+    held = held_blocks(records.shown, records.compiled, records.found)
+    recorded = definition_on_record(spec_id, held=held, log=records.log)
+    if mentions := tuple(getattr(recorded, "resolved_sources", ())):
+        return mentions
+    block = _shown_block(records, spec_id)
+    if block is None:
+        return ()
+    try:
+        return source_from_spec_block(block).resolved_sources
+    except ValueError:
+        return ()
 
 
 def _recorded_sets(

@@ -164,7 +164,7 @@ def _v2_view(dataset: str) -> dict[str, Any]:
             "role": "asked",
         }
     ]
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 def _v1_dac2a_block() -> dict[str, Any]:

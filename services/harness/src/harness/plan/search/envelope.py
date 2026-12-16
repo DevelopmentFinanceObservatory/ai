@@ -26,8 +26,6 @@ from harness.plan.search.groups import (
     ANSWER_ENTRY_KEY,
     mapping,
     sequence,
-    strings,
-    text,
 )
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
@@ -160,49 +158,14 @@ def source_constraint_matches(
     )
 
 
-def bound_refs(part: Mapping[str, object]) -> tuple[BoundEntity, ...]:
-    """The refs Search bound for each entity row of `part`, one `BoundEntity` per row, in row order.
-
-    Search states one `entity_refs` entry per `restatement.entities` row,
-    at the row's position: the row's text and the refs it finally bound.
-    "G7" binds `GroupOfSeven`, whatever label Search gives the set. Each
-    entry is kept with its row's identity (`dcid`, else `name`, else
-    `text`) and `role_text`, so two rows written "Congo" pinned to
-    `country/COD` and to `country/COG` stay two entities. A row bound to
-    nothing, being ambiguous, not held or not found, states no refs and is
-    left out, and so is every row of a part whose `entity_refs` does not
-    hold one entry per row, as a Search that predates the field or states
-    one entry per text answers. Such a name is matched by label or through
-    the graph's resolve door.
-    """
-    rows = sequence(mapping(part.get("restatement")).get("entities"))
-    entries = sequence(part.get("entity_refs"))
-    if len(entries) != len(rows):
-        return ()
-    bound: list[BoundEntity] = []
-    for row, entry in zip(rows, entries, strict=True):
-        entity_text, refs = text(row.get("text")), strings(entry.get("refs"))
-        if entity_text is None or not refs:
-            continue
-        identity = text(row.get("dcid")) or text(row.get("name")) or entity_text
-        bound.append(
-            BoundEntity(
-                identity=identity,
-                text=entity_text,
-                role=text(row.get("role_text")),
-                refs=tuple(dict.fromkeys(refs)),
-            )
-        )
-    return tuple(bound)
-
-
 def source_from_spec_block(
     block: Mapping[str, object], *, definition: Mapping[str, Any] | None = None
 ) -> SelectedSource:
     """The source `block`, a held spec block, states: the `/v2` entry it keeps under
     `ANSWER_ENTRY_KEY` (`harness.plan.search.answer.spec_block_view`), read as
-    `harness.plan.search.answer.source_of_answer` reads it, a part with what it states
-    of its own dataset and a candidate or alternative with its dataset and sentence.
+    `harness.plan.search.answer.source_of_answer` reads a part, with what it states of
+    its own dataset, and `harness.plan.search.answer.source_of_offered_entry` a
+    candidate or alternative, with its dataset and sentence.
 
     `definition`, the route 6 definition dfo-apis stores for the dataset, is the
     source's `identity` when given; a block keeps none. The block's `_bound_refs`,
@@ -217,13 +180,16 @@ def source_from_spec_block(
     """
     from harness.plan.search.answer import (  # noqa: PLC0415 - answer imports this module
         source_of_answer,
+        source_of_offered_entry,
     )
 
     entry = block.get(ANSWER_ENTRY_KEY)
     if not isinstance(entry, Mapping):
         raise ValueError("the spec block keeps no /v2 part")
-    part = entry if entry.get("status") is not None else {}
-    source = source_of_answer(entry, part=part, definition=definition)
+    if entry.get("status") is not None:
+        source = source_of_answer(entry, definition=definition)
+    else:
+        source = source_of_offered_entry(entry, definition=definition)
     update: dict[str, Any] = {}
     try:
         update["bound_refs"] = _BOUND_ENTITIES.validate_python(block.get("_bound_refs", ()))

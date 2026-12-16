@@ -156,7 +156,7 @@ async def described_count_block(count: str) -> Mapping[str, Any] | None:
         logger.info("count %s not described: code=%s: %s", count, exc.code, exc)
         return None
     part = answer["parts"][0]
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 class WholeAnswer(NamedTuple):

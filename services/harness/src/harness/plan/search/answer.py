@@ -3,14 +3,15 @@
 data-mcp's `search` answers with dfo-apis' route 4 answer under `SEARCH_ANSWER_META_KEY`: one entry in `parts` per part asked, each with
 its own `status`, a `definite` part naming its `dataset`, a `candidates` part its
 `candidates`, and a `no_data` or `unsupported` part its `refusal`. `source_of_answer`
-reads a part, or one entry it offers, as a `SelectedSource` from the answer's own
+reads a part, and `source_of_offered_entry` one entry it offers, as a `SelectedSource` from the answer's own
 members and the dataset's stored definition, and `outcome_from_answer` reads the one
 part discovery asks into a `DiscoveryOutcome`, with the readings of an ambiguous
 entity or source its refusal offers (`ambiguous_entity_readings`,
 `ambiguous_source_readings`). `words_unread`
 and `served_years` read a part's refusal and coverage.
 
-`spec_block_view` puts a `/v2` part or candidate in the resolve envelope's block shape
+`spec_block_view` puts a `/v2` part, and `offered_block_view` a candidate or
+alternative it offers, in the resolve envelope's block shape
 for the readers of stored blocks (the orchestrator's searches, fetch, pins and cards)
 until they read the part itself. It copies only what the answer states and keeps the
 `/v2` entry whole under `ANSWER_ENTRY_KEY`; every member of the block the answer has
@@ -36,6 +37,7 @@ from harness.plan.search.envelope import (
     source_from_spec_block,
     warning_code,
 )
+from harness.plan.search.families import definition_slot_codes
 from harness.plan.search.groups import (
     answer_groups,
     mapping,
@@ -322,18 +324,16 @@ def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
 
 
 def source_of_answer(
-    entry: Mapping[str, object],
-    *,
     part: Mapping[str, object],
+    *,
     definition: Mapping[str, Any] | None = None,
     sent: Sequence[Mapping[str, object]] = (),
     sent_sources: Sequence[Mapping[str, object]] = (),
 ) -> SelectedSource:
-    """`entry`, a `/v2` part or one entry it offers, as the source a plan selects, read
-    from the answer's own members.
+    """`part`, an answered `/v2` part, as the source a plan selects, read from the
+    answer's own members.
 
-    The source is the dataset `entry` names, with its sentence. For `part` itself it
-    also holds its coverage (`kind`, and the served years as `coverage_window` on an
+    The source is the dataset `part` names, with its sentence, its coverage (`kind`, and the served years as `coverage_window` on an
     `exact` coverage), whether it has rows, its members' count, its parties and places,
     the named sets it reads as their members (`answer_groups`), unit and source from
     its names, with the source's account where it is the provider's own report
@@ -343,33 +343,61 @@ def source_of_answer(
     label of the provider option its scope alternatives hold active (`provider_counted`).
     Its `measure_label` is the label of its measure name (`measure_label`), and its
     `concept_label` the concept an active scope option states it was settled for, the
-    one place a part states a concept (health), `None` elsewhere. A
-    candidate or alternative states only its dataset and sentence. Its warnings say
+    one place a part states a concept (health), `None` elsewhere. Its warnings say
     where the mint sums or splices the series' components (`sums_components`,
     `splices_components`). The answer states no definition: `definition`, the one
     dfo-apis stores for the dataset
     (`harness.plan.search.dataset_definition.read_dataset_definition`), is the source's
-    `identity` when given, and the roles it asks for member by member are the part's
-    open entity axes, each with the members the part counts on it (`entity_axes`).
+    `identity` when given, the roles it asks for member by member are the part's
+    open entity axes, each with the members the part counts on it (`entity_axes`), and
+    the codes each slot it binds admits are its `slot_codes`
+    (`harness.plan.search.families.definition_slot_codes`).
     `sent` are the entity rows the part was asked with, in row order; the part's
     `bound_refs` are the rows it bound for them (`bound_rows`). A part asked with no
     words, as an answer to an identity is, binds none. `sent_sources` are the source
     rows it was asked with, whose words its source mentions keep (`source_mentions`).
 
     Raises:
-        ValueError: If `entry` names no dataset id a source takes.
+        ValueError: If `part` names no dataset id a source takes.
     """
-    spec_id = dataset_id(entry)
-    fields: dict[str, Any] = {"spec_id": spec_id, "sentence": entry_sentence(entry) or ""}
-    if entry is part:
-        fields.update(_own_source_fields(part, sent_sources=sent_sources))
-        fields["bound_refs"] = bound_rows(part, sent=sent)
+    fields: dict[str, Any] = {
+        "spec_id": dataset_id(part),
+        "sentence": entry_sentence(part) or "",
+        **_own_source_fields(part, sent_sources=sent_sources),
+        "bound_refs": bound_rows(part, sent=sent),
+    }
     if definition is not None:
         fields["identity"] = dict(definition)
-    if entry is part and definition is not None:
         fields["open_entity_axes"] = _open_entity_axes(
             part, definition, bound={entity.role for entity in fields["entities"]}
         )
+        fields["slot_codes"] = definition_slot_codes(definition, part)
+    return _selected_source(fields)
+
+
+def source_of_offered_entry(
+    entry: Mapping[str, object], *, definition: Mapping[str, Any] | None = None
+) -> SelectedSource:
+    """`entry`, a candidate or alternative a `/v2` part offers, as the source a plan
+    selects: the dataset it names with its sentence, the only things an offered entry
+    states. `definition`, the one dfo-apis stores for the dataset, is the source's
+    `identity` when given.
+
+    Raises:
+        ValueError: If `entry` names no dataset id a source takes.
+    """
+    fields: dict[str, Any] = {"spec_id": dataset_id(entry), "sentence": entry_sentence(entry) or ""}
+    if definition is not None:
+        fields["identity"] = dict(definition)
+    return _selected_source(fields)
+
+
+def _selected_source(fields: dict[str, Any]) -> SelectedSource:
+    """`fields` as a `SelectedSource`, its `has_data` read where stated.
+
+    Raises:
+        ValueError: If the fields do not validate as a source.
+    """
     try:
         return SelectedSource(has_data=fields.pop("has_data", None), **fields)
     except ValidationError as exc:
@@ -580,27 +608,32 @@ def elected_measure_of(part: Mapping[str, object]) -> ElectedMeasure | None:
     return ElectedMeasure(label=label, alternatives=measure_alternatives(part))
 
 
-def spec_block_view(entry: Mapping[str, object], *, part: Mapping[str, object]) -> dict[str, Any]:
-    """`entry`, a `/v2` part or one entry it offers, in the resolve envelope's spec block
-    shape, for the readers that read blocks.
+def spec_block_view(part: Mapping[str, object]) -> dict[str, Any]:
+    """`part`, an answered `/v2` part, in the resolve envelope's spec block shape, for
+    the readers that read blocks.
 
     The block holds the dataset id as `spec_id`, the sentence as
-    `resolved.rendered_sentence`, and, for `part` itself, its coverage (`kind`, the
-    served years as `window`, and `has_data` from its row count), its members' count,
-    its parties and places, unit and source from its names, and the sources it was asked
-    for or to leave out under `_resolved_sources`. A candidate or alternative states only
-    its dataset and sentence. `entry` is kept whole under `ANSWER_ENTRY_KEY`.
+    `resolved.rendered_sentence`, the part's coverage (`kind`, the served years as
+    `window`, and `has_data` from its row count), its members' count, its parties and
+    places, unit and source from its names, and the sources it was asked for or to leave
+    out under `_resolved_sources`. `part` is kept whole under `ANSWER_ENTRY_KEY`.
     """
+    block = offered_block_view(part)
+    block["resolved"].update(_part_facts(part))
+    if mentions := source_mentions(part):
+        block["_resolved_sources"] = mentions
+    return block
+
+
+def offered_block_view(entry: Mapping[str, object]) -> dict[str, Any]:
+    """`entry`, a candidate or alternative a `/v2` part offers, in the resolve envelope's
+    spec block shape: the dataset id as `spec_id` and the sentence as
+    `resolved.rendered_sentence`, the only things an offered entry states, with `entry`
+    kept whole under `ANSWER_ENTRY_KEY`."""
     resolved: dict[str, Any] = {}
     if sentence := entry_sentence(entry):
         resolved["rendered_sentence"] = sentence
-    block: dict[str, Any] = {"spec_id": dataset_id(entry), "resolved": resolved}
-    if entry is part:
-        resolved.update(_part_facts(part))
-        if mentions := source_mentions(part):
-            block["_resolved_sources"] = mentions
-    block[ANSWER_ENTRY_KEY] = dict(entry)
-    return block
+    return {"spec_id": dataset_id(entry), "resolved": resolved, ANSWER_ENTRY_KEY: dict(entry)}
 
 
 def _part_facts(part: Mapping[str, object]) -> dict[str, Any]:
@@ -657,8 +690,8 @@ def outcome_from_answer(
 
     A `definite` part is one source, a `candidates` part one per candidate and a
     `no_data` part one per nearest alternative, each read from the answer
-    (`source_of_answer`), beside its block (`spec_block_view`) for the readers that
-    read blocks. A
+    (`source_of_answer`, `source_of_offered_entry`), beside its block
+    (`spec_block_view`, `offered_block_view`) for the readers that read blocks. A
     `no_data` or `unsupported` part's refusal code is the outcome's `reason` (`no_data`
     only) and its detail the outcome's `detail`. A `no_data` part refused
     `entity_ambiguous` states its readings as `ambiguous_entities`
@@ -695,23 +728,18 @@ def outcome_from_answer(
     if status is DiscoveryStatus.DEFINITE:
         if dataset_id(part) is None:
             raise ValueError("a definite search part names no dataset")
-        entries: Sequence[Mapping[str, Any]] = [part]
-    else:
-        entries = offered_entries(part)
-    asked = request or {}
-    read = tuple(
-        source_of_answer(
-            entry,
-            part=part,
+        asked = request or {}
+        source = source_of_answer(
+            part,
             sent=sequence(asked.get("entities")),
             sent_sources=sequence(asked.get("sources")),
         )
-        for entry in entries
-    )
-    blocks = tuple(
-        _with_asked(spec_block_view(entry, part=part), source)
-        for entry, source in zip(entries, read, strict=True)
-    )
+        read: tuple[SelectedSource, ...] = (source,)
+        blocks: tuple[dict[str, Any], ...] = (_with_asked(spec_block_view(part), source),)
+    else:
+        offered = offered_entries(part)
+        read = tuple(source_of_offered_entry(entry) for entry in offered)
+        blocks = tuple(offered_block_view(entry) for entry in offered)
     refusal = mapping(part.get("refusal"))
     code = text(refusal.get("code"))
     no_data = status is DiscoveryStatus.NO_DATA
@@ -727,7 +755,7 @@ def outcome_from_answer(
         ),
         ambiguous_entities=(
             ambiguous_entity_readings(refusal, entities=entities)
-            if no_data and code == _ENTITY_AMBIGUITY
+            if no_data and code == ENTITY_AMBIGUITY
             else ()
         ),
     )
@@ -751,7 +779,7 @@ def _with_asked(block: dict[str, Any], source: SelectedSource) -> dict[str, Any]
 # The refusal codes of a part whose source wording, or publisher code, several sources
 # answer, and of one whose entity wording several graph nodes answer.
 SOURCE_AMBIGUITY_CODES = frozenset({"source_ambiguous", "source_code_ambiguous"})
-_ENTITY_AMBIGUITY = "entity_ambiguous"
+ENTITY_AMBIGUITY = "entity_ambiguous"
 
 
 def _edit_asks(refusal: Mapping[str, object]) -> list[tuple[str, Mapping[str, Any]]]:

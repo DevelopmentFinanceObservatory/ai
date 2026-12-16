@@ -1522,7 +1522,7 @@ def _v2_block(block: Mapping[str, Any]) -> dict[str, Any]:
     """The spec block of the `/v2` part route 4 describes the dataset of `block`, a
     recorded version 1 spec block, with (`described`)."""
     part = described(block)
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 def _plan_json_retrieving(source: SelectedSource) -> dict[str, Any]:
@@ -4977,7 +4977,7 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
             name["member_of"] = "africa"
     part["names"].append({"kind": "place", "node": "africa", "label": "Africa", "role": "asked"})
     source = source_from_spec_block(
-        spec_block_view(part, part=part), definition=block["definition"]["identity"]
+        spec_block_view(part), definition=block["definition"]["identity"]
     )
     plan_json = _plan_json_retrieving(source)
     (source,) = plan_json["sources"]
