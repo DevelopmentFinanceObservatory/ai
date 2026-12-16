@@ -1282,15 +1282,32 @@ def held_part(block: Mapping[str, Any], *, settled: bool = True) -> PinSource:
     """`block`, a version 1 spec block, held as the `/v2` part describing its dataset
     under its spec_id (`block_part`), with the definition route 6 stores for it
     (`held_definition`), its view keeping the rows the question's words bound
-    (`asked_rows`) under `_bound_refs`, as `harness.pipeline.answer_digest` writes
-    them. The axes `block` marks as the planner's stay marked."""
+    (`asked_rows`) for the entity rows the search sent (`sent_rows`) under
+    `_bound_refs`, as `harness.pipeline.answer_digest` writes them. The axes `block`
+    marks as the planner's stay marked."""
     part = block_part(block)
     view = spec_block_view(part, part=part)
-    if rows := asked_rows(view):
+    if rows := asked_rows(view, sent=sent_rows(block)):
         view["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
     if PLANNER_AXES_BLOCK_KEY in block:
         view[PLANNER_AXES_BLOCK_KEY] = block[PLANNER_AXES_BLOCK_KEY]
     return PinSource(block=view, answer=part, definition=held_definition(block), settled=settled)
+
+
+def sent_rows(block: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The entity rows the search that answered `block`, a version 1 spec block, was
+    asked with: one per row it bound (`_bound_refs`), stating the row's words and role,
+    pinning its first ref, and naming its identity where that is no ref. A block
+    binding no rows was asked with none."""
+    return [
+        {
+            "text": row["text"],
+            "role": row.get("role"),
+            "dcid": row["refs"][0],
+            **({"name": row["identity"]} if row.get("identity") not in row["refs"] else {}),
+        }
+        for row in block.get("_bound_refs") or ()
+    ]
 
 
 def held_definition(block: Mapping[str, Any]) -> dict[str, Any]:

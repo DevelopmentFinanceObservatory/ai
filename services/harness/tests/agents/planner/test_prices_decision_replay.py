@@ -875,9 +875,16 @@ def test_a_citation_of_the_users_prices_on_a_requirement_not_reading_the_part_is
     assert _PRICES_SLOT not in {decision.slot for decision in plan.decisions}
 
 
+# The entity row translation's search for `uk_total_oda` asked with: the United
+# Kingdom as donor.
+_UK_DONOR = {"text": "UK", "role": "provider", "dcid": "country/GBR"}
+
+
 def _stored_search(state: SessionState, answer: Mapping[str, Any]) -> None:
-    """Store `answer`, a route 4 answer, as the orchestrator's search stores it."""
-    store_search(state, answer_digest(answer, skill_descriptions={}))
+    """Store `answer`, a route 4 answer, as the orchestrator's search stores it,
+    each of its parts asked with the United Kingdom as donor (`_UK_DONOR`)."""
+    requests = [{"entities": [_UK_DONOR]} for _ in answer.get("parts") or ()]
+    store_search(state, answer_digest(answer, skill_descriptions={}, request_parts=requests))
 
 
 def _shown_as_candidate(ctx: _FakeToolContext) -> None:
