@@ -38,7 +38,6 @@ from harness.cards.units.price_decisions import (
 from harness.cards.units.series import Served, resolve_series
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
@@ -98,6 +97,7 @@ from ...support.agents.planner_tools import (
     planner_tools,
 )
 from ...support.agents.route5_wholes import minted_id
+from ...support.pipeline.converted_blocks import converted_block
 from ...support.tools.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
@@ -1290,21 +1290,18 @@ _NAMED_SETS = json.loads(
 
 def _dac_origin() -> dict[str, Any]:
     """The block of "the DAC countries that gave the most humanitarian aid in
-    2023", as its search's digest holds it: Search bound "DAC countries" to the
-    published total and each member, and labels the set "OECD Development
-    Assistance Committee"."""
-    return resolver_digest({"parts": [_NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]]})[
-        "spec_block"
-    ]
+    2023" once converted (`converted_block`): the `/v2` part describing the dataset
+    Search's version 1 block imports to, which lists no unit alternative."""
+    return converted_block(_NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]["spec"])
 
 
 _CONSTANT_USD = UnitChoice.model_validate(_CONSTANT_2024)
 
 
-async def test_a_series_of_a_resolve_route_part_sets_the_unit_on_its_dataset() -> None:
-    """The series serving the DAC part, a block of the resolve route, in constant 2024
-    US dollars (`harness.cards.units.series.resolve_series`) is the dataset route 5
-    stores for `{base, set: {unit}}` on the part's dataset, under the id dfo-apis
+async def test_a_series_of_a_part_listing_no_unit_edit_sets_the_unit_on_its_dataset() -> None:
+    """The series serving the DAC part, whose block lists no unit alternative, in
+    constant 2024 US dollars (`harness.cards.units.series.resolve_series`) is the dataset
+    route 5 stores for `{base, set: {unit}}` on the part's dataset, under the id dfo-apis
     names."""
     origin = _dac_origin()
     stored = "spec_" + "e" * 32
