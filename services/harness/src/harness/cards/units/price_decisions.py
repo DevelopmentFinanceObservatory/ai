@@ -29,11 +29,9 @@ from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
     answer_measure_key,
     identity_measure_key,
-    measure_key,
     source_measure_key,
 )
 from harness.plan.search.alternatives import answered_part
-from harness.plan.search.envelope import readable_source
 from harness.plan.terms.workflow import SelectedSource
 from harness.wire.units import UnitChoice
 
@@ -72,23 +70,19 @@ def part_key(
     up by spec_id: the definition dfo-apis stores for a `/v2` dataset, the one a stored
     version 1 dataset was converted to among them
     (`harness.turn.conversation.store.convert`), so a version 1 dataset and its `/v2`
-    copies share a key. With none on record it is the version 2
-    definition `block`, else `source`, states. The currency is read from `block`
-    when held (its `/v2` part read with the definition,
-    `harness.pipeline.prices.answer_measure_key`), else from `source`. Two reads of
-    one dataset over other windows, or in another price basis, share the key;
-    datasets, measure-changing facets and currencies set it apart. `spec_id` itself
-    for a part with no version 2 definition from any of them, such as a version 1
-    dataset dfo-apis refuses to import, which is never open to a price choice."""
+    copies share a key. With none on record it is the version 2 definition `source`
+    states. The currency is read from the `/v2` part `block` keeps when held, read with
+    the definition (`harness.pipeline.prices.answer_measure_key`), else from `source`.
+    Two reads of one dataset over other windows, or in another price basis, share the
+    key; datasets, measure-changing facets and currencies set it apart. `spec_id`
+    itself for a part with no version 2 definition from any of them, such as a version
+    1 dataset dfo-apis refuses to import, which is never open to a price choice."""
     definition = definition_of(spec_id) if definition_of is not None else None
     answer = answered_part(block)
     if answer is not None:
         key = answer_measure_key(answer, definition)
     elif definition is not None:
-        read = readable_source(block) if block else source
-        key = identity_measure_key(definition, read)
-    elif block:
-        key = measure_key(block)
+        key = identity_measure_key(definition, source)
     elif source is not None:
         key = source_measure_key(source)
     else:
@@ -98,8 +92,8 @@ def part_key(
 
 class RecordOfPart(Protocol):
     """What a stored record holds of one part: its `spec_id`, the spec blocks on record
-    for it (`blocks`, version 1 blocks stating `definition.identity` or `/v2` views
-    keeping their part), and the definitions on record for it (`definitions`, the one
+    for it (`blocks`, `/v2` views keeping their part, and the version 1 blocks a
+    conversion reads), and the definitions on record for it (`definitions`, the one
     route 6 stores or the one dfo-apis imports a version 1 dataset to)."""
 
     @property

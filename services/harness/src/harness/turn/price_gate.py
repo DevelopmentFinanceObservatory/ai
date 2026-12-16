@@ -76,6 +76,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState, Slot, view_of
 from harness.plan.state.source_saves import save_read_sources
 from harness.plan.state.standing import with_blocks
+from harness.plan.terms.licence import closed_range
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.budget import current_turn_budget
@@ -341,20 +342,20 @@ def price_wanted(
 ) -> PriceDefault | NoPriceDefault | None:
     """The default a read of the part whose block is `block`, over `scope`,
     its `get_data` scope less any unit it names, would take on its own
-    (`harness.cards.units.prices.price_default`, the window settled with the
-    scope's in place, `settled_window`); `None` with no `surface` to read
-    Search on, or no block."""
+    (`harness.cards.units.prices.price_default`): over the years the scope's window
+    names where it is a range with both ends (`closed_range`), `"source": "requested"`,
+    else the years the part is served across (`settled_window`); `None` with no
+    `surface` to read Search on, or no block."""
     if surface is None or not block:
         return None
-    definition = dict(block.get("definition") or {})
-    if scope is not None and scope.get("window") is not None:
-        identity = {**(definition.get("identity") or {}), "requested_window": scope["window"]}
-        definition["identity"] = identity
-    return price_default(
-        [block],
-        window=settled_window({**block, "definition": definition}),
-        currencies=currencies,
+    asked = (scope or {}).get("window")
+    years = closed_range(asked) if isinstance(asked, Mapping) else None
+    window = (
+        {"start": years[0], "end": years[1], "source": "requested"}
+        if years is not None
+        else settled_window(block)
     )
+    return price_default([block], window=window, currencies=currencies)
 
 
 def _open(wanted: PriceDefault | NoPriceDefault | None) -> bool:

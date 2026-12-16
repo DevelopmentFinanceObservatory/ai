@@ -49,7 +49,7 @@ from harness.agents.planner.submit.chain import (
     stated_compile_unanswered,
 )
 from harness.pipeline.answer_digest import answer_digest
-from harness.pipeline.contracts import ResolverError, resolver_digest
+from harness.pipeline.contracts import ResolverError
 from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.stated_scope import (
     CombinedRefusal,
@@ -131,7 +131,7 @@ from harness.plan.state.standing import compile_warnings, held_sources, standing
 from harness.plan.terms.records import (
     OpenPeriodFault,
 )
-from harness.turn.slots.units import hold_currencies
+from harness.turn.slots.units import definitions_on_record, hold_currencies
 
 logger = logging.getLogger(__name__)
 
@@ -231,12 +231,12 @@ def _refusing(refused: dict[str, object]) -> SourceRead:
 
 class _Compiled(NamedTuple):
     """Search's compile of a pin (`compile_on_basis`): its part, spec_id and when it
-    was resolved, and the `/v2` answer describing it when an edit stored it."""
+    was resolved, and the `/v2` answer describing it."""
 
     part: Mapping[str, Any]
     spec_id: str
     resolved_at: datetime | None
-    answer: Mapping[str, Any] | None = None
+    answer: Mapping[str, Any]
 
 
 # The codes under which Search refuses a scope request, a whole included
@@ -536,18 +536,14 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
 
         return holding_refused
     part, spec_id, resolved_at = compiled.part, compiled.spec_id, compiled.resolved_at
-    definition = None
-    if compiled.answer is not None:
-        definition = await read_dataset_definition(spec_id)
-        digest = answer_digest(
-            compiled.answer,
-            skill_descriptions={},
-            definitions={spec_id: definition} if definition is not None else None,
-        )
-        before = alternatives if alternatives is not None else part_alternatives(part)
-        mark_settled_axes(digest, settled_after_edit(before, moved=axes))
-    else:
-        digest = resolver_digest({"parts": [dict(part)]})
+    definition = await read_dataset_definition(spec_id)
+    digest = answer_digest(
+        compiled.answer,
+        skill_descriptions={},
+        definitions={spec_id: definition} if definition is not None else None,
+    )
+    before = alternatives if alternatives is not None else part_alternatives(part)
+    mark_settled_axes(digest, settled_after_edit(before, moved=axes))
     mark_planner_axes(digest, planner_axes(block) | set(axes))
 
     def hold(into: SessionState) -> None:
@@ -764,7 +760,7 @@ async def compile_whole(
     }
     mark_planner_axes(digest, planner_axes(block) & kept)
     release = text(minted.answer.get("release"))
-    tied = _window_kind(source, block) in (None, "latest")
+    tied = _window_kind(definitions_on_record(state)(part_pin)) in (None, "latest")
     definition = await read_dataset_definition(whole_id)
 
     def hold(into: SessionState) -> None:
@@ -799,15 +795,12 @@ def _active_ids(
     return {axis.axis: axis.active.id for axis in held.alternatives.axes if axis.active is not None}
 
 
-def _window_kind(source: PinSource | None, block: Mapping[str, Any] | None) -> str | None:
-    """The kind of window (`all`, `latest`, `range`) the part held as `source`, its
-    block `block`, requests: its stored `/v2` definition's, else its block's identity's;
-    `None` where neither is on record."""
-    window = mapping((source.definition if source is not None else None) or {}).get("window")
-    if isinstance(window, Mapping):
-        return text(window.get("kind"))
-    identity = mapping(mapping((block or {}).get("definition")).get("identity"))
-    return text(mapping(identity.get("requested_window")).get("kind"))
+def _window_kind(definition: Mapping[str, Any] | None) -> str | None:
+    """The kind of window (`all`, `latest`, `range`) a part's dataset requests, as
+    `definition`, the definition dfo-apis stores for it
+    (`harness.turn.slots.units.definitions_on_record`), states it; `None` where no
+    definition is on record."""
+    return text(mapping(mapping(definition).get("window")).get("kind"))
 
 
 def _whole_refusal(exc: EditNotAppliedError, *, part_pin: str, axis: str) -> dict[str, Any]:
@@ -935,7 +928,7 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     (`harness.plan.search.scope_choices.mark_planner_axes`). A `definite` answer is
     shown to the planner as a source of its own, with the codes of its
     part's warnings and the request's
-    (`harness.pipeline.contracts.graph_envelope`; `harness.plan.state.plan_slots.PIN_SOURCES_SLOT`),
+    (`harness.pipeline.answer_digest.answer_digest`; `harness.plan.state.plan_slots.PIN_SOURCES_SLOT`),
     and held as a
     `harness.agents.planner.submit.alignment.pins.SearchedPin` with its digest, and the time the
     search was made as one settling on its spec_id

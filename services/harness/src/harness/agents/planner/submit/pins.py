@@ -59,8 +59,8 @@ from harness.plan.model.requirements import (
     inputs_of,
     unaligned_requirement,
 )
+from harness.plan.search.answer import block_source, pin_block_held_back
 from harness.plan.search.envelope import PROVIDER_ACCOUNT
-from harness.plan.search.families import open_entity_axes_of
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
@@ -75,7 +75,6 @@ from harness.plan.state.plan_slots import (
 from harness.plan.terms.licence import (
     Licence,
     endpoint_licensed,
-    pin_block_held_back,
     unlicensed_year,
 )
 from harness.plan.terms.parties import FlowSide, across_party, flow_side, party_among, party_role
@@ -368,9 +367,7 @@ def _answer_pin_holding(
         named = tuple(role for role in by if party_among(role, named_roles))
         named_sides = {side for role in named_roles if (side := flow_side(role)) is not None}
         axes = [
-            axis
-            for axis in open_entity_axes_of(source.block.get("resolved") or {})
-            if flow_side(axis.column) not in named_sides
+            axis for axis in _open_entity_axes(source) if flow_side(axis.column) not in named_sides
         ]
         open_sides = {flow_side(axis.column) for axis in axes if axis.member_count != 1}
         covers = _sides_covered(root.across, axes)
@@ -407,6 +404,17 @@ def _answer_pin_holding(
             ),
         )
     return best
+
+
+def _open_entity_axes(source: PinSource) -> tuple[OpenEntityAxis, ...]:
+    """The entity axes the `/v2` part `source`'s block keeps leaves open, read with the
+    definition on record for its dataset (`harness.plan.search.answer.block_source`);
+    none where the block does not read as a source."""
+    try:
+        read = block_source(source.block or {}, definition=source.definition)
+    except ValueError:
+        return ()
+    return read.open_entity_axes or ()
 
 
 def _sides_covered(

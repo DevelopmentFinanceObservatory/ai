@@ -34,7 +34,6 @@ from harness.pipeline.prices import (
     PricesAnswers,
     PricesChoice,
     answer_measure_key,
-    measure_key,
     prices_slot,
     save_absorbed_rows,
 )
@@ -43,6 +42,7 @@ from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.referral import clear_referral
 from harness.plan.model.plan import DecisionPick
 from harness.plan.model.requirements import Unit, UnsupportedOperation
+from harness.plan.search.alternatives import answered_part
 from harness.plan.state.held_plan import decision_pick, keep_found_sources, load_plan, save_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
@@ -173,7 +173,7 @@ def prices_chosen(call: PlannerCall) -> dict[str, PricesChoice]:
     nearest preceding call sharing its `id`, as `elected_spec_ids` pairs
     them. A choice stands until the user answers the same question again,
     a question pricing the same part or another window of its measure
-    (`harness.pipeline.prices.measure_key`): a pick of other prices
+    (`harness.pipeline.prices.answer_measure_key`): a pick of other prices
     replaces it, and any other answer, a skip aside, releases it, so one
     measure holds one choice however many asks priced it.
 
@@ -219,10 +219,9 @@ def prices_answers(call: PlannerCall) -> PricesAnswers:
     earlier = earlier_blocks()
     measures: dict[str, str | None] = {}
     for spec_id, source in PIN_SOURCES_SLOT.read(call.state).items():
-        if source.answer is not None:
-            measures[spec_id] = answer_measure_key(source.answer, source.definition)
-        elif (block := source.spec_block(spec_id, earlier)) is not None:
-            measures[spec_id] = measure_key(block)
+        part = source.answer or answered_part(source.spec_block(spec_id, earlier))
+        if part is not None:
+            measures[spec_id] = answer_measure_key(part, source.definition)
     reads = unit_reads(call.state)
     served = units_served(call.state)
     since = plan_read(call.state)

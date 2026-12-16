@@ -60,7 +60,7 @@ def _model_reading(reading: dict[str, Any]) -> dict[str, Any]:
 
 class Resolver(Protocol):
     """Stands in for data-mcp `search`: the search parts -> the search digest
-    (`harness.pipeline.contracts.resolver_digest`).
+    (`harness.pipeline.answer_digest.answer_digest`).
 
     `context` is the conversation the search is made in (`_search_context`). `held` is
     what the conversation already holds of the datasets' records
@@ -236,7 +236,7 @@ def build_search(ctx: ToolContext) -> FunctionType:
         )
         add_next_steps(readings)
         found: dict[str, Any] = {"parts": [_model_reading(reading) for reading in readings]}
-        # `graph_envelope`'s `skills`: every skill the result names, as
+        # The digest's `skills`: every skill the result names, as
         # `{"id", "description"}`, most specific first.
         skills = digest.get("skills") or []
         if skills:

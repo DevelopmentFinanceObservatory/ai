@@ -175,7 +175,7 @@ from harness.plan.model.text import (
     patched,
     serialised_chars,
 )
-from harness.plan.search.answer import block_source
+from harness.plan.search.answer import block_source, pin_block_held_back
 from harness.plan.search.groups import named_by_part
 from harness.plan.shapes.roles import (
     anchor_misses,
@@ -188,7 +188,7 @@ from harness.plan.shapes.roles import (
 )
 from harness.plan.shapes.rules import FrameShape, RoleDimension, ShapeVerb, role_named, roles_named
 from harness.plan.shapes.rules import rejects as shape_rejects
-from harness.plan.terms.licence import Licence, include_for, pin_block_held_back
+from harness.plan.terms.licence import Licence, include_for
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.parties import PartyRole, across_party, party_among
 from harness.plan.terms.records import (

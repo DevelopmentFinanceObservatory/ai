@@ -7,15 +7,10 @@ Discovery reads a `search` answer into a `DiscoveryOutcome`
 record a `RetrieveOperation` is compiled against and a workflow keeps.
 
 A spec block the harness holds keeps a `/v2` part, or an entry it offers, under
-`ANSWER_ENTRY_KEY`, and `source_from_spec_block` reads its source from that entry. A
-block keeping none is a version 1 envelope's.
+`ANSWER_ENTRY_KEY`, and `source_from_spec_block` reads its source from that entry.
 
 A block is untrusted input from another service. A block that does not
-carry what a source needs raises `ValueError`, for the caller to report. What
-it merely leaves out -- `has_data`, a `definition.identity`, a series window
--- is read as unknown (`None`), never as fine: data-mcp's own digest reads
-those fields with no default, and an optimistic default here would disagree
-with the producer.
+carry what a source needs raises `ValueError`, for the caller to report.
 """
 
 from __future__ import annotations
@@ -27,30 +22,21 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from harness.plan.search.families import count, elected_measure, open_entity_axes_of, slot_codes
 from harness.plan.search.groups import (
     ANSWER_ENTRY_KEY,
-    block_concept_label,
-    flag,
-    groups,
-    identity,
     mapping,
     sequence,
-    sequence_of_any,
     strings,
     text,
 )
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
     AmbiguousSourceReading,
-    Period,
     ResolvedSourceMention,
     StrictModel,
 )
 from harness.plan.terms.workflow import (
     BoundEntity,
-    OpenAxis,
-    ResolvedEntity,
     ResolvedGroup,
     SelectedSource,
 )
@@ -217,20 +203,17 @@ def source_from_spec_block(
     `ANSWER_ENTRY_KEY` (`harness.plan.search.answer.spec_block_view`), read as
     `harness.plan.search.answer.source_of_answer` reads it, a part with what it states
     of its own dataset and a candidate or alternative with its dataset and sentence.
-    A block keeping no entry is a version 1 envelope's, which the envelope's reader
-    reads (`_envelope_source`): a stored version 1 reading the conversion of stored
-    records reads (`harness.db.price_key_rewrite`).
 
     `definition`, the route 6 definition dfo-apis stores for the dataset, is the
     source's `identity` when given; a block keeps none. The block's `_bound_refs`,
     the rows of the search that carried it (`bound_refs`, written by
-    `harness.pipeline.contracts.resolver_digest`), are the source's `bound_refs`,
+    `harness.pipeline.answer_digest.answer_digest`), are the source's `bound_refs`,
     and its `_resolved_sources`, where it states them, the sources the search
     confirmed, in place of the ones the part's names state.
 
     Raises:
-        ValueError: If the entry names no dataset, its `_bound_refs` are not a list of
-            `BoundEntity` rows, or a version 1 block is not usable as a source.
+        ValueError: If the block keeps no `/v2` entry, the entry names no dataset, or
+            its `_bound_refs` are not a list of `BoundEntity` rows.
     """
     from harness.plan.search.answer import (  # noqa: PLC0415 - answer imports this module
         source_of_answer,
@@ -238,7 +221,7 @@ def source_from_spec_block(
 
     entry = block.get(ANSWER_ENTRY_KEY)
     if not isinstance(entry, Mapping):
-        return _envelope_source(block)
+        raise ValueError("the spec block keeps no /v2 part")
     part = entry if entry.get("status") is not None else {}
     source = source_of_answer(entry, part=part, definition=definition)
     update: dict[str, Any] = {}
@@ -263,73 +246,6 @@ def readable_source(block: Mapping[str, object]) -> SelectedSource | None:
     except ValueError as exc:
         logger.warning("spec block %s is not readable as a source: %s", block.get("spec_id"), exc)
         return None
-
-
-def _exact_codes(stat_vars: Mapping[str, object]) -> tuple[str, ...]:
-    """The publisher codes `resolved.stat_vars.source_codes` states with `exact` true, stripped and upper-cased, in wire order.
-
-    Only a JSON `true` counts: an entry without `exact`, or with any other
-    value, proves nothing about the dataset.
-    """
-    codes = (
-        text(entry.get("code"))
-        for entry in sequence(stat_vars.get("source_codes"))
-        if entry.get("exact") is True
-    )
-    return tuple(dict.fromkeys(code.strip().upper() for code in codes if code and code.strip()))
-
-
-def _open_axes(resolved: Mapping[str, object]) -> tuple[OpenAxis, ...]:
-    """The slots `resolved.slots` leaves open, each with whether the family sums over it.
-
-    A slot with no constraint property (the place, time window or source)
-    names no StatVar member, and one listed in `inapplicable_slots` is
-    declared by none of the resolved StatVars, so neither is an axis. A slot
-    is closed only when bound to one value whose code system admitted no
-    descendants (`expansion` absent); an unbound or set binding, an expanded
-    value, and a binding kind this reader does not know are open. An open
-    slot is summable when it says so (`summable`, read as false when
-    absent) and is not listed in `unresolved_slots`, where some member
-    carries a value apis could not decode and so could not sum.
-    """
-    inapplicable = set(strings(resolved.get("inapplicable_slots")))
-    unresolved = set(strings(resolved.get("unresolved_slots")))
-    axes: list[OpenAxis] = []
-    for slot in sequence(resolved.get("slots")):
-        prop = text(mapping(mapping(slot.get("key")).get("property")).get("ref"))
-        if prop is None or prop in inapplicable:
-            continue
-        binding_kind = mapping(slot.get("binding")).get("kind")
-        expanded = bool(sequence_of_any(mapping(slot.get("expansion")).get("added")))
-        if binding_kind == "value" and not expanded:
-            continue
-        axes.append(
-            OpenAxis(
-                property=prop, summable=slot.get("summable") is True and prop not in unresolved
-            )
-        )
-    return tuple(axes)
-
-
-def _entity(entity: Mapping[str, object]) -> ResolvedEntity:
-    role, ref = text(entity.get("role")), text(entity.get("ref"))
-    if role is None or ref is None:
-        raise ValueError(f"a resolved entity lacks its role or ref: {dict(entity)!r}")
-    return ResolvedEntity(role=role, ref=ref, label=text(entity.get("label")) or ref)
-
-
-def _provider_counted(resolved: Mapping[str, object]) -> str | None:
-    """The label of the provider option `resolved`, a spec block's `resolved`, counts:
-    the active option of its provider scope choice (`scope_choices.choices`), `None`
-    where it states none."""
-    for choice in sequence(mapping(resolved.get("scope_choices")).get("choices")):
-        if not isinstance(choice, Mapping) or choice.get("axis") != "provider":
-            continue
-        active = text(choice.get("active"))
-        for option in sequence(choice.get("options")):
-            if isinstance(option, Mapping) and text(option.get("option_id")) == active:
-                return text(option.get("label"))
-    return None
 
 
 def with_origin_showing_keys(
@@ -424,97 +340,6 @@ def _same_members(group: ResolvedGroup, origin: SelectedSource, block: SelectedS
     return bool(members) and members == {
         entity.ref for entity in block.entities if entity.role == group.role
     }
-
-
-def _envelope_source(block: Mapping[str, object]) -> SelectedSource:
-    """Read one spec block of a version 1 `search` envelope into a `SelectedSource`.
-
-    Takes the block's `spec_id`, what it `resolved` -- sentence, confidence,
-    coverage, the counts of its members and how many it serves, whether the
-    mint adds them by a declared composite (`sums_components`) or splices them
-    by years (`splices_components`), the label,
-    size and digest of the binding its `shape` states, the concept it counts
-    and the tables it is published in, entities and the named
-    sets it binds, the measure it elected and the others it offers, the entity
-    axes it leaves open, unit (or that it varies per series), provenance and
-    its account, the publisher codes it is exactly (`exact_codes`), the
-    axes its family varies along -- and the identity document of its
-    `definition` sidecar when the envelope carries one. A `shape` without
-    `member_count` or `member_digest` leaves them `None`, and a
-    `served_count` Search states as null (membership not settled) leaves it
-    `None`.
-    `coverage.window` is a series window only when `coverage.kind` is
-    `exact`; a `breadth` or `bare` coverage carries none.
-    The block's `_bound_refs`, the rows of the part that carried it
-    (`bound_refs`), are the source's `bound_refs`; a block without them binds none.
-
-    Raises:
-        ValueError: If the block lacks a usable `spec_id`, an entity it
-            resolves lacks its role, value or label, or its `_bound_refs`
-            are not a list of `BoundEntity` rows.
-    """
-    resolved = mapping(block.get("resolved"))
-    coverage = mapping(resolved.get("coverage"))
-    coverage_kind = text(coverage.get("kind"))
-    facets = mapping(resolved.get("facets"))
-    unit = mapping(facets.get("unit"))
-    provenance = mapping(facets.get("provenance"))
-    shape = mapping(resolved.get("shape"))
-    stat_vars = mapping(resolved.get("stat_vars"))
-    try:
-        return SelectedSource(
-            spec_id=str(block.get("spec_id")),
-            sentence=text(resolved.get("rendered_sentence")) or "",
-            confidence=text(resolved.get("confidence")),
-            has_data=flag(coverage.get("has_data")),
-            measure_label=text(shape.get("label")),
-            concept_label=block_concept_label(block),
-            published_tables=text(resolved.get("published_tables")),
-            elected_measure=elected_measure(resolved),
-            stat_var_member_count=count(stat_vars.get("member_count")),
-            stat_var_member_count_exact=flag(stat_vars.get("member_count_exact")),
-            served_count=count(stat_vars.get("served_count")),
-            sums_components=True if stat_vars.get("sums_components") is True else None,
-            splices_components=True if stat_vars.get("splices_components") is True else None,
-            shape_member_count=count(shape.get("member_count")),
-            shape_member_digest=text(shape.get("member_digest")),
-            entities=tuple(_entity(entity) for entity in sequence(resolved.get("entities"))),
-            groups=groups(mapping(resolved.get("entity_groups"))),
-            bound_refs=_BOUND_ENTITIES.validate_python(block.get("_bound_refs", ())),
-            open_entity_axes=open_entity_axes_of(resolved),
-            provider_counted=_provider_counted(resolved),
-            unit_ref=text(unit.get("ref")),
-            unit_label=text(unit.get("label")),
-            unit_per_series=True if unit.get("selection") == "per_series" else None,
-            resolved_sources=tuple(
-                ResolvedSourceMention.model_validate(mention)
-                for mention in sequence(block.get("_resolved_sources"))
-            ),
-            provenance_ref=text(provenance.get("ref")),
-            provenance_label=text(provenance.get("label")),
-            provenance_account=text(provenance.get("account")),
-            exact_codes=_exact_codes(stat_vars),
-            coverage_kind=coverage_kind,
-            coverage_window=(
-                _window(mapping(coverage.get("window")))
-                if coverage_kind == EXACT_COVERAGE
-                else None
-            ),
-            identity=identity(mapping(block.get("definition")).get("identity")),
-            open_axes=_open_axes(resolved),
-            slot_codes=slot_codes(resolved),
-        )
-    except ValueError as exc:
-        # pydantic's ValidationError is a ValueError too, so one clause covers
-        # a malformed field and a missing one alike.
-        raise ValueError(f"the spec block is not usable as a source: {exc}") from exc
-
-
-def _window(window: Mapping[str, object]) -> Period | None:
-    start, end = window.get("start_year"), window.get("end_year")
-    if isinstance(start, int) and isinstance(end, int):
-        return Period(start=start, end=end)
-    return None
 
 
 _BOUND_ENTITIES: TypeAdapter[tuple[BoundEntity, ...]] = TypeAdapter(tuple[BoundEntity, ...])

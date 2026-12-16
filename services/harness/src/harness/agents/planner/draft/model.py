@@ -51,13 +51,14 @@ from harness.agents.planner.submit.held import held_units
 from harness.agents.planner.submit.pins import statement
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.text import SearchReading
-from harness.pipeline.contracts import reading_facts, resolver_digest
+from harness.pipeline.contracts import chosen_part
 from harness.pipeline.prices import USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
 from harness.plan.search.alternatives import held_scope
 from harness.plan.search.envelope import readable_source
+from harness.plan.search.part_reads import served_unit_facts
 from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_SLOT,
@@ -70,6 +71,7 @@ from harness.plan.state.slot import Slot, tuple_of_list
 from harness.plan.terms.parties import PARTY_ROLES
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
+from harness.turn.slots.units import definitions_on_record
 
 __all__ = [
     "PICKED_FIXES",
@@ -469,12 +471,10 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
 def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> SearchReading:
     """The reading of `block`, the candidate `spec_id` the user picked, as a search
     stores a definite part's (`harness.turn.slots.searches.store_search`): its years the
-    window Search's block states, its measure the label it was offered under."""
-    digest = resolver_digest({"parts": [{"status": "definite", "spec": dict(block)}]})
-    (part, *_) = digest["part_digests"]
-    stored = {k: v for k, v in part.items() if k not in ("spec_block", "candidate_blocks")}
+    years the `/v2` entry the block keeps is served across, its measure the label it was
+    offered under (`harness.pipeline.contracts.chosen_part`)."""
     return SearchReading.from_part(
-        {**stored, "spec_id": spec_id, "variable": label, **reading_facts(block)}
+        {**chosen_part(block, variable=label), "status": "definite", "spec_id": spec_id}
     )
 
 
@@ -534,18 +534,25 @@ class Readings:
         # any other this turn's.
         sources = pin_sources(session, held, named)
         earlier = held.blocks
+        definitions = definitions_on_record(session)
         found: dict[str, Reading] = {}
         candidates: set[str] = set()
         for reading in parsed:
             if (spec_id := reading.spec_id) is not None:
-                found[spec_id] = _reading(reading, sources[spec_id].spec_block(spec_id, earlier))
+                found[spec_id] = _reading(
+                    reading,
+                    sources[spec_id].spec_block(spec_id, earlier),
+                    definitions(spec_id),
+                )
             candidates |= {c.spec_id for c in reading.candidates if c.spec_id}
         # A candidate the user picked is a reading of its own block.
         for spec_id, label in picked_candidates(session).items():
             source = sources.get(spec_id)
             block = source.spec_block(spec_id, earlier) if source is not None else None
             if spec_id not in found and block is not None:
-                found[spec_id] = _reading(_picked_reading(spec_id, label, block), block)
+                found[spec_id] = _reading(
+                    _picked_reading(spec_id, label, block), block, definitions(spec_id)
+                )
         record = stated_scope_record(session)
         words = record.readings.get(record.words) if record is not None else None
         return cls(
@@ -565,27 +572,36 @@ _AID_WORDS = {"origin": "donor", "destination": "recipient"}
 _DEBT_WORDS = {"origin": "creditor", "destination": "debtor"}
 
 
-def _reading(reading: SearchReading, block: Mapping[str, Any] | None) -> Reading:
-    """What lowering reads of `reading` and its spec block."""
+def _reading(
+    reading: SearchReading,
+    block: Mapping[str, Any] | None,
+    definition: Mapping[str, Any] | None,
+) -> Reading:
+    """What lowering reads of `reading`, its spec block and `definition`, the
+    definition on record for its dataset
+    (`harness.turn.slots.units.definitions_on_record`): the window the definition asks
+    for, the parties and sets the source the block keeps binds, the unit the part is
+    served in (`harness.plan.search.part_reads.served_unit_facts`), and the party
+    words the definition's slots call for (`_party_words`). A `/v2` part states no
+    open CRS purpose and no sector options, so a reading leaves `sector` and `sectors`
+    unset."""
     window = None if reading.window is None else (reading.window.start, reading.window.end)
     if block is None:
         return Reading(spec_id=str(reading.spec_id), text=reading.text, window=window)
-    identity = (block.get("definition") or {}).get("identity") or {}
-    resolved = block.get("resolved") or {}
-    requested = identity.get("requested_window") or {}
-    words = _party_words(resolved)
+    asked = (definition or {}).get("window")
+    asked = asked if isinstance(asked, Mapping) else {}
+    words = _party_words(definition)
+    source = readable_source(block)
     return Reading(
         spec_id=str(reading.spec_id),
         text=reading.text,
         window=window,
-        open_end=requested.get("kind") == "range" and requested.get("end_year") is None,
-        parties=_block_parties(resolved, words),
+        open_end=asked.get("kind") == "range" and asked.get("to") is None,
+        parties=_source_parties(source, words),
         across=_open_sides(reading, words),
-        unit=_block_unit(resolved),
+        unit=_served_unit(block),
         providers=_provider_choice(str(reading.spec_id), block),
-        sector=_sector_open(resolved),
-        sectors=_sector_labels(resolved),
-        source=readable_source(block),
+        source=source,
         words=words,
     )
 
@@ -612,31 +628,6 @@ def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, 
     )
 
 
-# The property a CRS block's sector codes are read on.
-_SECTOR_PROPERTY = "crsPurpose"
-
-
-def _sector_open(resolved: Mapping[str, Any]) -> bool:
-    """Whether `resolved` holds the CRS purpose as a summable slot it binds to no code."""
-    return any(
-        ((slot.get("key") or {}).get("property") or {}).get("ref") == _SECTOR_PROPERTY
-        and slot.get("summable") is True
-        and (slot.get("binding") or {}).get("kind") == "unbound"
-        for slot in resolved.get("slots") or ()
-    )
-
-
-def _sector_labels(resolved: Mapping[str, Any]) -> tuple[str, ...]:
-    """The label of each CRS purpose `resolved` lists as an option of its sector slot."""
-    return tuple(
-        str(label)
-        for slot in resolved.get("slot_options") or ()
-        if ((slot.get("key") or {}).get("property") or {}).get("ref") == _SECTOR_PROPERTY
-        for option in slot.get("options") or ()
-        if (label := ((option.get("value") or {}).get("ref") or {}).get("label"))
-    )
-
-
 def _provider_choice(spec_id: str, block: Mapping[str, Any]) -> ProviderChoice | None:
     """The provider choice `block` carries, `None` where it carries none: its provider
     options (`harness.plan.search.alternatives.held_scope`)."""
@@ -658,47 +649,46 @@ def _provider_choice(spec_id: str, block: Mapping[str, Any]) -> ProviderChoice |
     )
 
 
-def _party_words(resolved: Mapping[str, Any]) -> dict[str, str]:
-    """The party word for each flow column: creditor and debtor for a block whose
-    slots are a debt table's, else donor and recipient. The block decides, since the
-    words a search was asked by can name aid roles for a debt measure."""
-    slots = ((resolved.get("shape") or {}).get("slot_keys")) or ()
-    debt = any(str((slot.get("property") or {}).get("ref", "")).startswith("ids") for slot in slots)
+def _party_words(definition: Mapping[str, Any] | None) -> dict[str, str]:
+    """The party word for each flow column: creditor and debtor for a dataset whose
+    definition's shape lists a debt table's slots (an `ids` property), else donor and
+    recipient. The dataset decides, since the words a search was asked by can name aid
+    roles for a debt measure."""
+    shape = (definition or {}).get("shape")
+    slots = shape.get("slots") if isinstance(shape, Mapping) else None
+    debt = isinstance(slots, Mapping) and any(str(slot).startswith("ids") for slot in slots)
     return dict(_DEBT_WORDS if debt else _AID_WORDS)
 
 
-def _block_parties(resolved: Mapping[str, Any], words: Mapping[str, str]) -> tuple[Party, ...]:
-    """The parties a spec block names: a named set once by its label, with `members`
-    when the block lists its members rather than its total, else each entity by label.
-    A place a measure is about takes no role."""
-    groups: Mapping[str, Any] = resolved.get("entity_groups") or {}
+def _source_parties(source: SelectedSource | None, words: Mapping[str, str]) -> tuple[Party, ...]:
+    """The parties `source` binds: a named set once by its label, with `members` when
+    it binds the set's members rather than its total, else each entity by label. A
+    place a measure is about takes no role."""
+    if source is None:
+        return ()
+    groups = {group.role: group for group in source.groups}
     parties: list[Party] = []
     grouped: set[str] = set()
-    for entity in resolved.get("entities") or ():
-        column = entity.get("role")
-        role = words.get(column) if column else None
-        if column in groups:
-            if column not in grouped:
-                group = groups[column]
-                grouped.add(column)
-                parties.append(
-                    Party(name=group["label"], role=role, members=group.get("total") is None)
-                )
+    for entity in source.entities:
+        role = words.get(entity.role)
+        if (group := groups.get(entity.role)) is not None:
+            if entity.role not in grouped:
+                grouped.add(entity.role)
+                parties.append(Party(name=group.label, role=role, members=group.total is None))
             continue
-        parties.append(Party(name=entity["label"], role=role))
+        parties.append(Party(name=entity.label, role=role))
     return tuple(parties)
 
 
-def _block_unit(resolved: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The unit a spec block states: its currency, when the block also states the
-    series are in current prices. A block's currency alone says nothing of the price
-    basis (a DAC table in constant prices still reads `USD` and `Nominal`), so a
-    block that states no prices gives no unit."""
-    unit = (resolved.get("facets") or {}).get("unit") or {}
-    currency = unit.get("currency")
+def _served_unit(block: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The unit the `/v2` part `block` keeps is served in, where it states a currency
+    in current prices (`served_unit_facts`). A currency alone says nothing of the price
+    basis, so a part that states no prices gives no unit."""
+    stated = served_unit_facts(block).stated or {}
+    currency = stated.get("currency")
     if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
         return None
-    if list(unit.get("stated_prices") or ()) != ["current"]:
+    if stated.get("prices") != "current":
         return None
     return {"currency": currency, "prices": "current"}
 

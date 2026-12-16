@@ -36,7 +36,7 @@ from data_mcp.search.scope import (
     ScopeEntry,
     ScopeReasonCode,
 )
-from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from harness.plan.search.answer import named_facet
 from harness.plan.search.groups import ANSWER_ENTRY_KEY
@@ -144,19 +144,10 @@ class BlockDataset(NamedTuple):
 def block_dataset(block: Mapping[str, Any] | None) -> BlockDataset:
     """The dataset `block`, a spec block, counts from (`BlockDataset`): the source name
     of the `/v2` part it keeps under `ANSWER_ENTRY_KEY` (`named_facet`), by its node
-    and label, neither where the part names no source; a version 1 envelope's block,
-    keeping no part, names it under `resolved.facets.provenance`."""
+    and label, neither where the block keeps no part or the part names no source."""
     part = (block or {}).get(ANSWER_ENTRY_KEY)
-    if isinstance(part, Mapping):
-        source = named_facet(part, "source")
-        return BlockDataset(*((source["ref"], source["label"]) if source else (None, None)))
-    facets = ((block or {}).get("resolved") or {}).get("facets") or {}
-    provenance = facets.get("provenance") or {}
-    ref, title = provenance.get("ref"), provenance.get("label")
-    return BlockDataset(
-        ref if isinstance(ref, str) and ref else None,
-        title if isinstance(title, str) and title else None,
-    )
+    source = named_facet(part, "source") if isinstance(part, Mapping) else None
+    return BlockDataset(*((source["ref"], source["label"]) if source else (None, None)))
 
 
 def option_axis(option_id: str) -> str:
@@ -550,7 +541,7 @@ def planner_axes(block: Mapping[str, Any] | None) -> frozenset[str]:
 
 
 def mark_planner_axes(digest: dict[str, Any], axes: Iterable[str]) -> None:
-    """Mark each spec block of `digest`, a `harness.pipeline.contracts.resolver_digest`,
+    """Mark each spec block of `digest`, a `harness.pipeline.answer_digest.answer_digest`,
     as settled by the planner on `axes` (`PLANNER_AXES_BLOCK_KEY`); no axes marks nothing."""
     marked = sorted(set(axes))
     if not marked:
@@ -558,22 +549,6 @@ def mark_planner_axes(digest: dict[str, Any], axes: Iterable[str]) -> None:
     for holder in (digest, *(digest.get("part_digests") or ())):
         if isinstance(holder.get("spec_block"), Mapping):
             holder["spec_block"] = {**holder["spec_block"], PLANNER_AXES_BLOCK_KEY: marked}
-
-
-def part_scope(spec_id: str, block: Mapping[str, Any] | None) -> PartScope | None:
-    """The scope choices `block`, the spec block of `spec_id`, carries; `None` when it carries none or none this release reads.
-
-    Every reader of a block's scope choices parses them here, so a record
-    this release cannot read is read as none, and logged, by one rule.
-    """
-    raw = ((block or {}).get("resolved") or {}).get("scope_choices")
-    if raw is None:
-        return None
-    try:
-        return PartScope.from_search(raw)
-    except ValidationError as exc:
-        logger.warning("scope choices unreadable: spec_id=%s: %s", spec_id, exc)
-        return None
 
 
 class ServedRole(StrictModel):

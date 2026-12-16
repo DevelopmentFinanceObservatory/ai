@@ -23,7 +23,8 @@ from harness.pipeline.stated_scope import (
     turn_licence,
 )
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
-from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
+from harness.plan.search.answer import pin_block_held_back
+from harness.plan.terms.licence import Licence, closed_range, include_for
 from harness.tools.call import OrchestratorCall
 from harness.tools.texts import ANSWER_NOW, LEFT_OUT
 from harness.turn.executor import Executor

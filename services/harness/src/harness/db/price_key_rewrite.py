@@ -103,7 +103,7 @@ from common.materialisation.records.record_lookup import (
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from harness.db import plan_rewrite
+from harness.db import plan_rewrite, version_1
 from harness.db.engine import DATABASE_NOW, run_job
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
@@ -116,7 +116,7 @@ from harness.pipeline.evidence.units import (
 )
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import source_of_answer
-from harness.plan.search.envelope import ANSWER_ENTRY_KEY, readable_source
+from harness.plan.search.groups import ANSWER_ENTRY_KEY
 from harness.plan.terms.workflow import SelectedSource
 from harness.settings import Settings
 
@@ -223,8 +223,7 @@ def old_part_key(
             source = None
         key = _old_measure_key(definition, source)
     elif block:
-        identity = (block.get("definition") or {}).get("identity")
-        key = _old_measure_key(identity, readable_source(block))
+        key = _old_measure_key(version_1.block_identity(block), version_1.readable_source(block))
     else:
         key = None
     if key is None:
@@ -295,8 +294,8 @@ def _walk(value: object, found: _OnRecord) -> None:
     spec_id = value.get("spec_id")
     if isinstance(spec_id, str):
         definition = value.get("definition")
-        if isinstance(value.get(ANSWER_ENTRY_KEY), Mapping) or (
-            isinstance(definition, Mapping) and isinstance(definition.get("identity"), Mapping)
+        if isinstance(value.get(ANSWER_ENTRY_KEY), Mapping) or isinstance(
+            version_1.block_identity(value), Mapping
         ):
             found.add_block(spec_id, value)
         if isinstance(identity := value.get("identity"), Mapping):

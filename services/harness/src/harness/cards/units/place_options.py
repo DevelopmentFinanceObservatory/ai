@@ -21,10 +21,8 @@ without, and a repeat, which Search answers from its cache, about 10 ms.
 role's places for `PLACE_OPTIONS_TTL_S`, so a picker's read and the change
 applied from it make one call.
 
-Search lists the peers of a card's `observationAbout` places only when they
-share one place type, a country or a continent, so a card offers a change of
-that role only for such places (`peers_listable`). Search refuses any other
-request it cannot answer for the posted identity with a 400 or a 422, which
+Search refuses a request it cannot answer for the posted identity, as one for
+the peers of places of more than one place type, with a 400 or a 422, which
 `read_role_places` raises as `PlacesRefusedError`. Asking again gets the same
 answer.
 
@@ -45,7 +43,7 @@ import json
 import logging
 import time
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -55,7 +53,6 @@ from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.service.caller import shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
-from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 logger = logging.getLogger(__name__)
 
@@ -72,9 +69,6 @@ _NOT_SERVED_STATUS = 404
 # The statuses of Search's deterministic input refusals, such as
 # `unsupported_peers_anchor_type`, which asking again cannot change.
 _REFUSED_STATUSES = frozenset({400, 422})
-# The place types whose peers Search lists for `observationAbout`, meaning the
-# places of that type under Earth.
-PEER_PLACE_TYPES = frozenset({"Country", "Continent"})
 
 
 class PlaceOptionsReader(Protocol):
@@ -295,26 +289,6 @@ async def read_role_places(
         places=tuple(ordered[:PLACE_OPTIONS_CAP]),
         truncated=truncated or len(listed) > PLACE_OPTIONS_CAP,
     )
-
-
-def peers_listable(role: str, refs: Iterable[str], block: Mapping[str, Any]) -> bool:
-    """Whether Search can list the places role `role` can change to from
-    `refs`, the places the card reads for it, typed by the `entity_type` its
-    Search block `block` states for each. Search lists the peers of
-    `observationAbout` places only when they share one type in
-    `PEER_PLACE_TYPES`. A place the block states no type for, one a scope or
-    an earlier change named, counts as any type, so the offer stays and
-    Search's refusal of a place it cannot list ends the change
-    (`PlacesRefusedError`). Every other role is listed whatever its places."""
-    if role != PLACE_ROLE:
-        return True
-    types = {
-        str(entity["ref"]): str(entity["entity_type"])
-        for entity in (block.get("resolved") or {}).get("entities") or ()
-        if isinstance(entity, Mapping) and entity.get("ref") and entity.get("entity_type")
-    }
-    known = {types[ref] for ref in refs if ref in types}
-    return len(known) <= 1 and known <= PEER_PLACE_TYPES
 
 
 def _label_key(label: str) -> str:

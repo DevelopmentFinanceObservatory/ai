@@ -217,7 +217,6 @@ from harness.plan.search.alternatives import (
 )
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
-    block_concept_label,
 )
 from harness.plan.search.scope_choices import (
     PROVIDER_AXIS,
@@ -1991,10 +1990,9 @@ def _window_pins(
     (`harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT`) once
     `harness.agents.planner.reads.source_reads.mint_window` posted the edit, with the
     route 4 block describing it (`WindowedPin.block`), from which discovery reads its
-    source with no further call. No identity is built here. A pin whose definition on
-    record states `"identity_version": 2` is over the requirement's period when its
-    `window` is that window; a pin a conversation stored before then states its years
-    as `requested_window`.
+    source with no further call. No identity is built here. A pin is over the
+    requirement's period when its definition on record, which states
+    `"identity_version": 2`, has that `window`.
 
     The definition on record is the one a search in the conversation recorded
     (`recorded_identity`), else the one `definition_lookup`
@@ -2086,12 +2084,8 @@ def _window_pins(
         else:
             window = period_window(requirement.period, include=include)
         stated = dataset_window(window)
-        own = (
-            recorded.identity.get("window")
-            if recorded.identity.get("identity_version") == 2
-            else recorded.identity.get("requested_window")
-        )
-        if own == (stated if recorded.identity.get("identity_version") == 2 else window):
+        identity = recorded.identity
+        if identity.get("identity_version") == 2 and identity.get("window") == stated:
             pinning[requirement.id] = pin
             retrieved[requirement.id] = pin
             continue
@@ -3267,8 +3261,7 @@ def _whole_shares(
     alike = [
         name
         for name in _WHOLE_ALIKE[whole.axis]
-        if (moved is None or _ALIKE_COLUMNS.get(name) != moved)
-        and _dataset_holds(part_block, part_held, name)
+        if (moved is None or _ALIKE_COLUMNS.get(name) != moved) and _dataset_holds(part_held, name)
     ]
     part_option, whole_option = _active_provider(part_held), _active_provider(whole_held)
     part = part_option.id if part_option is not None else None
@@ -3310,20 +3303,18 @@ def _providers_counted(whole: ScopeAlternative | None, part: ScopeAlternative | 
     return f"The total counts {whole.label}, and the part counts {part.label}."
 
 
-def _dataset_holds(block: Mapping[str, Any] | None, held: _HeldOrigin | None, name: str) -> bool:
-    """Whether the dataset of `block`, a part's spec block, `held` the part as
-    `held_origin` reads it, has what `name` of `_WHOLE_ALIKE` counts: a party side
-    the part binds parties on (`block_parties`) or states open (its `/v2`
-    definition's `open_roles`, its block's `resolved.role_axis_facts`), or an axis
+def _dataset_holds(held: _HeldOrigin | None, name: str) -> bool:
+    """Whether the dataset of the part `held`, as `held_origin` reads it, has what
+    `name` of `_WHOLE_ALIKE` counts: a party side the part binds parties on
+    (`bound_parties`) or states open (its `/v2` definition's `open_roles`), or an axis
     the part lists options on."""
     column = _ALIKE_COLUMNS.get(name)
     if column is not None:
-        facts = ((block or {}).get("resolved") or {}).get("role_axis_facts") or ()
-        open_roles = (held.definition or {}).get("open_roles") if held is not None else None
-        return (
-            bool(block_parties(block, column, held=held))
-            or any(isinstance(fact, Mapping) and fact.get("role") == column for fact in facts)
-            or (isinstance(open_roles, list) and column in open_roles)
+        if held is None:
+            return False
+        open_roles = (held.definition or {}).get("open_roles")
+        return bool(bound_parties(held, column)) or (
+            isinstance(open_roles, list) and column in open_roles
         )
     return held is not None and _ALIKE_AXES[name] in held.axes
 
@@ -3458,7 +3449,10 @@ def _difference_decisions(
                 (requirement, block, _active_option(origin, axis))
                 for requirement, block, origin in pinned
                 if (origin is not None and axis in origin.axes)
-                or (axis == PROVIDER_AXIS and _states_a_flow(block))
+                or (
+                    axis == PROVIDER_AXIS
+                    and _states_a_flow(origin.definition if origin is not None else None)
+                )
                 or (axis != PROVIDER_AXIS and origin is None)
             ]
             differing: set[str] = set()
@@ -3541,16 +3535,17 @@ def _difference_decisions(
 _PROVIDED_MONEY_POPULATIONS = frozenset({"FinancialFlow", "FinancialPosition"})
 
 
-def _states_a_flow(block: Mapping[str, Any] | None) -> bool:
-    """Whether `block`, a spec block, measures money a provider gives or lends, by the
-    population type of the statistical variable it measures
-    (`resolved.shape.population_type`, `_PROVIDED_MONEY_POPULATIONS`), however its
-    parties are spelled. A block that states no population type might, so it is
-    read as one that does."""
-    shape = ((block or {}).get("resolved") or {}).get("shape")
+def _states_a_flow(definition: Mapping[str, Any] | None) -> bool:
+    """Whether a part's dataset, whose stored definition is `definition`, measures money
+    a provider gives or lends, by the population type its shape states
+    (`_PROVIDED_MONEY_POPULATIONS`), however its parties are spelled. A dataset with no
+    definition on record, or one stating no population type, might, so it is read as
+    one that does."""
+    shape = (definition or {}).get("shape")
     population = shape.get("population_type") if isinstance(shape, Mapping) else None
-    ref = population.get("ref") if isinstance(population, Mapping) else population
-    return not isinstance(ref, str) or ref in _PROVIDED_MONEY_POPULATIONS
+    return not isinstance(population, str) or (
+        population.removeprefix("dcid:") in _PROVIDED_MONEY_POPULATIONS
+    )
 
 
 def _counted_as(option: ScopeAlternative | None, axis: str) -> object:
@@ -3608,12 +3603,8 @@ def _active_option(held: _HeldOrigin | None, axis: str) -> ScopeAlternative | No
 
 
 def _dataset_title(block: Mapping[str, Any] | None) -> str | None:
-    """The tables `block`'s figures are published in (`resolved.published_tables`),
-    else the name of the dataset it counts from (`BlockDataset.name`), `None` when
-    Search names neither or no block is held."""
-    tables = ((block or {}).get("resolved") or {}).get("published_tables")
-    if isinstance(tables, str) and tables:
-        return tables
+    """The name of the dataset `block`'s figures count from (`BlockDataset.name`),
+    `None` when Search names none or no block is held."""
     return block_dataset(block).name
 
 
@@ -3621,29 +3612,14 @@ def _side_name(
     block: Mapping[str, Any] | None, held: _HeldOrigin | None, *, titled: bool = True
 ) -> str | None:
     """A share side's name for the reader, `block` its spec block and `held` the part
-    as `held_origin` reads it: what Search says its series count
-    (`block_concept_label`), else the option it is counted on on the sector axis,
-    else, with `titled`, the dataset it counts from (`_dataset_title`), `None` when
-    none is stated."""
+    as `held_origin` reads it: the option it is counted on on the sector axis, else,
+    with `titled`, the dataset it counts from (`_dataset_title`), `None` when none is
+    stated."""
     sector = held.axes.get(SECTOR_AXIS) if held is not None else None
     active = sector.active if sector is not None else None
-    named = block_concept_label(block) or (active.label if active is not None else None)
-    if named is not None:
-        return named
+    if active is not None:
+        return active.label
     return _dataset_title(block) if titled else None
-
-
-def block_parties(
-    block: Mapping[str, Any] | None, column: str, *, held: _HeldOrigin | None
-) -> tuple[str, ...]:
-    """The parties the spec block `block` binds on the role column `column`, `held` the
-    part as `held_origin` reads it: those it binds (`bound_parties`) where it reads,
-    else those of the block's definition (`definition.identity`), as for a dataset
-    whose scope builds no choices."""
-    if held is not None:
-        return bound_parties(held, column)
-    identity = ((block or {}).get("definition") or {}).get("identity") or {}
-    return tuple((identity.get("entities") or {}).get(column) or ())
 
 
 # The `DatasetWhole.kind` of a whole route 5 leaves open on its widened side, to be

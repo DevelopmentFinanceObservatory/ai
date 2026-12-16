@@ -25,9 +25,9 @@ dfo-apis. presentation-mcp ignores both: a component id grants reads, and the
 (`common.telemetry.mcp_middleware.WRITE_TOKEN_KEY`).
 
 Context discipline: what these return into session state and node payloads
-is digest-sized. The resolver maps the search envelope down to its digest
-(`harness.pipeline.contracts.resolver_digest`); the full envelope, with its
-dozens of unbound definition slots, never leaves this module. The executor
+is digest-sized. The resolver maps the search answer down to its digest
+(`harness.pipeline.answer_digest.answer_digest`); the full answer never leaves
+this module. The executor
 returns frame REFERENCES; rows stay in the materialisation store.
 
 Refusal grammar: every service refusal arrives as an MCP tool error whose

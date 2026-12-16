@@ -53,6 +53,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
+from harness.db import version_1
 from harness.db.price_key_rewrite import (
     Conversion,
     ConversionOutcome,
@@ -172,20 +173,12 @@ def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any
     for spec_id, recorded in collect(values).items():
         stated = [
             *recorded.definitions,
-            *((block.get("definition") or {}).get("identity") for block in recorded.blocks),
+            *(version_1.block_identity(block) for block in recorded.blocks),
         ]
-        identity = next((one for one in stated if _is_version_1(one)), None)
+        identity = next((one for one in stated if version_1.is_identity(one)), None)
         if identity is not None:
             found[spec_id] = identity
     return found
-
-
-def _is_version_1(identity: object) -> bool:
-    return (
-        isinstance(identity, Mapping)
-        and isinstance(identity.get("shape"), Mapping)
-        and identity.get("identity_version") != 2
-    )
 
 
 async def _import(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Refused | _Failed:
@@ -354,7 +347,7 @@ class _Moves:
         spec_id = value.get("spec_id")
         named = spec_id if isinstance(spec_id, str) else owner
         imported = self.imported.get(named) if named is not None else None
-        if named is not None and imported is not None and _is_block(value):
+        if named is not None and imported is not None and version_1.is_block(value):
             return self._block(named, value)
         out: dict[str, Any] = {}
         for key, member in value.items():
@@ -368,7 +361,7 @@ class _Moves:
             moved_key = self.aliases.get(key, key)
             if moved_key != key and moved_key in value:
                 continue
-            if key == "identity" and imported is not None and _is_version_1(member):
+            if key == "identity" and imported is not None and version_1.is_identity(member):
                 out[key] = dict(imported.definition)
                 continue
             out[moved_key] = self.value(
@@ -390,17 +383,6 @@ class _Moves:
         view = spec_block_view(part, part=part)
         kept = {key: self.value(block[key]) for key in SHOWING_KEYS if key in block}
         return {**view, **kept}
-
-
-def _is_block(value: Mapping[str, Any]) -> bool:
-    """Whether `value` is a version 1 spec block: it states its definition's identity
-    beside its resolved reading."""
-    definition = value.get("definition")
-    return (
-        isinstance(definition, Mapping)
-        and _is_version_1(definition.get("identity"))
-        and isinstance(value.get("resolved"), Mapping)
-    )
 
 
 class HistoryOnlyError(Exception):

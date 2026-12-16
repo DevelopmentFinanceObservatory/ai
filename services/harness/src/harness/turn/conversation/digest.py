@@ -25,8 +25,6 @@ from harness.cards.records.plan import PlanRecord, PlanSource, RecordedIdentity
 from harness.cards.records.text import TURN_CARD_PROJECTED, TURN_CARD_RUNS, TURN_CARD_SPECS
 from harness.cards.units.card import CARD_UNIT_KEY
 from harness.plan.model.text import cut_user_text
-from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.search.groups import alternative_definitions
 from harness.turn.conversation.usage import NEW_QUESTION, SET_ASIDE
 
 if TYPE_CHECKING:
@@ -264,48 +262,22 @@ def history_turn(
 
 
 def turn_identities(
-    specs: dict[str, Any],
     plans: Iterable[PlanRecord],
     *,
     held: Mapping[str, RecordedIdentity] | None = None,
 ) -> dict[str, RecordedIdentity]:
-    """The identity of each spec block in `specs`, of each source of `plans`,
-    and each of `held`, identities the turn holds with no block, by spec_id.
+    """The identity of each source of `plans`, and each of `held`, identities the turn
+    holds with no block, by spec_id.
 
-    A block is read as a source (`source_from_spec_block`) for its
-    `definition.identity`, and for the identity of each measure it offers
-    beside its own (`alternative_definitions`), with the block's named sets,
-    so a pin of one is read from Search's answer for it. A block of that
-    measure's own wins. A plan source states its identity (`PlanSource`). An
-    identity data-mcp's `resolve_definition` would refuse
+    A plan source states its identity (`PlanSource`) and the identity of each measure
+    it offers beside its own (`ElectedMeasure.alternatives`), with the source's named
+    sets, so a pin of one is read from Search's answer for it. A source of that
+    measure's own wins. An identity data-mcp's `resolve_definition` would refuse
     (`caller_definition`: one that does not hash to its spec_id, or one past
-    `MAX_IDENTITY_BYTES` as compact JSON) is left out, so each entry is one
-    a later pin can resolve, and none takes more than that cap. The rest of
-    a block is dropped."""
+    `MAX_IDENTITY_BYTES` as compact JSON) is left out, so each entry is one a later
+    pin can resolve, and none takes more than that cap."""
     offered: dict[str, RecordedIdentity] = {}
     found: dict[str, RecordedIdentity] = {}
-    for spec_id, block in specs.items():
-        if not isinstance(block, dict):
-            continue
-        try:
-            source = source_from_spec_block(block)
-        except ValueError:
-            continue
-        if source.identity is not None:
-            found[spec_id] = RecordedIdentity(
-                identity=source.identity,
-                groups=source.groups,
-                resolved_sources=source.resolved_sources,
-            )
-        for alternative, identity in alternative_definitions(block).items():
-            offered.setdefault(
-                alternative,
-                RecordedIdentity(
-                    identity=identity,
-                    groups=source.groups,
-                    resolved_sources=source.resolved_sources,
-                ),
-            )
     for plan in plans:
         for source in plan.sources:
             if source.identity is not None:

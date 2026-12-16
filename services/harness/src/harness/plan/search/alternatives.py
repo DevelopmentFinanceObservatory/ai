@@ -40,7 +40,6 @@ from harness.plan.search.scope_choices import (
     WholeAxis,
     dropped_changed_nothing,
     mark_planner_axes,
-    part_scope,
 )
 from harness.plan.terms.records import OptionStatus, StrictModel
 
@@ -285,18 +284,12 @@ class HeldScope(NamedTuple):
 def held_scope(
     spec_id: str, block: Mapping[str, Any] | None, *, answer: Mapping[str, Any] | None = None
 ) -> HeldScope | None:
-    """How the pin `spec_id` was counted on each rule axis (`HeldScope`); `None` where
-    it states neither a `/v2` part nor a scope record this release reads.
-
-    A pin holding a `/v2` part, `answer` or one `block` keeps (`answered_part`), reads
-    its alternatives (`part_alternatives`) with the harness's record of the edit that
-    stored it (`settled_axes`). A resolve block reads its scope record (`scope_held`).
-    """
+    """How the pin `spec_id` was counted on each rule axis (`HeldScope`): the
+    alternatives (`part_alternatives`) of the `/v2` part it holds, `answer` or one
+    `block` keeps (`answered_part`), with the harness's record of the edit that stored
+    it (`settled_axes`); `None` where it holds no part."""
     part = answer or answered_part(block)
-    if part is not None:
-        return part_held(part, block)
-    scope = part_scope(spec_id, block)
-    return scope_held(scope) if scope is not None else None
+    return part_held(part, block) if part is not None else None
 
 
 def part_held(part: Mapping[str, Any], block: Mapping[str, Any] | None) -> HeldScope:

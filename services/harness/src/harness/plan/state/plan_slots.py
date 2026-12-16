@@ -22,7 +22,7 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.search.alternatives import DatasetWhole, answered_part
 from harness.plan.search.answer import served_years, source_mentions, whole
-from harness.plan.search.envelope import source_from_spec_block, warning_code
+from harness.plan.search.envelope import warning_code
 from harness.plan.state.slot import (
     SessionState,
     Slot,
@@ -437,48 +437,17 @@ def full_history(block: Mapping[str, Any]) -> FullHistory | None:
     """What Search's answer `block` states about every year its dataset holds: the
     `/v2` part it keeps (`answered_part`) read with the version 2 definition a search in
     the conversation recorded for its dataset (`recorded_identity`), as
-    `answer_full_history` reads it. `None` when none is on record or the definition
-    is over a window. A version 1 envelope's block, keeping no part, is read as the
-    envelope states it (`_envelope_full_history`).
+    `answer_full_history` reads it. `None` when the block keeps no part, none is on
+    record, or the definition is over a window.
     """
     part = answered_part(block)
     if part is None:
-        return _envelope_full_history(block)
+        return None
     spec_id = block.get("spec_id")
     recorded = recorded_identity(spec_id) if isinstance(spec_id, str) else None
     if recorded is None or recorded.identity.get("identity_version") != 2:
         return None
     return answer_full_history(part, recorded.identity)
-
-
-def _envelope_full_history(block: Mapping[str, Any]) -> FullHistory | None:
-    """What a version 1 envelope's block states about every year its dataset holds.
-
-    Only an answer for a definition over no window (`requested_window` of kind `all`)
-    states it. The first year is `resolved.download.window`'s, else
-    `resolved.stat_vars.data_date_range`'s; the rows are `resolved.download.rows`.
-    """
-    definition = block.get("definition")
-    identity = definition.get("identity") if isinstance(definition, Mapping) else None
-    requested = identity.get("requested_window") if isinstance(identity, Mapping) else None
-    if not isinstance(requested, Mapping) or requested.get("kind") != "all":
-        return None
-    resolved = block.get("resolved")
-    if not isinstance(resolved, Mapping):
-        return None
-    download = resolved.get("download")
-    download = download if isinstance(download, Mapping) else {}
-    window = download.get("window")
-    first_year = _whole_year(window.get("start_year")) if isinstance(window, Mapping) else None
-    if first_year is None:
-        stat_vars = resolved.get("stat_vars")
-        dates = stat_vars.get("data_date_range") if isinstance(stat_vars, Mapping) else None
-        first_year = _whole_year(dates.get("start")) if isinstance(dates, Mapping) else None
-    if first_year is None:
-        return None
-    rows = download.get("rows")
-    counted = isinstance(rows, int) and not isinstance(rows, bool)
-    return FullHistory(first_year=first_year, rows=rows if counted else None)
 
 
 def answer_full_history(
@@ -605,31 +574,17 @@ def requested_window(window: object) -> dict[str, Any] | None:
     return stated
 
 
-def definition_window(identity: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """The window `identity`, a source's definition, reads, as a `/v2` definition states
-    it: its `window`, or a resolve identity's `requested_window` restated
-    (`dataset_window`). `None` when it states none."""
-    if not identity:
-        return None
-    if identity.get("identity_version") == 2:
-        window = identity.get("window")
-        return dict(window) if isinstance(window, Mapping) else None
-    requested = identity.get("requested_window")
-    return dataset_window(requested) if isinstance(requested, Mapping) else None
+def definition_window(definition: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The `window` `definition`, a source's `/v2` definition, reads; `None` when it
+    states none."""
+    window = (definition or {}).get("window")
+    return dict(window) if isinstance(window, Mapping) else None
 
 
-def definition_unit_request(identity: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
-    """The unit `identity`, a source's definition, binds by request, as it states it: a
-    `/v2` definition's `unit`, or a resolve identity's `facets.unit.request`. `None`
-    when it binds its unit by ref or binds none."""
-    if not identity:
-        return None
-    if identity.get("identity_version") == 2:
-        request = identity.get("unit")
-    else:
-        facets = identity.get("facets")
-        unit = facets.get("unit") if isinstance(facets, Mapping) else None
-        request = unit.get("request") if isinstance(unit, Mapping) else None
+def definition_unit_request(definition: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """The unit `definition`, a source's `/v2` definition, binds by request, its `unit`;
+    `None` when it binds its unit by ref or binds none."""
+    request = (definition or {}).get("unit")
     return request if isinstance(request, Mapping) else None
 
 
@@ -768,9 +723,7 @@ def identity_or_refusal(
     (`harness.pipeline.translation.discovery.log.DiscoveryLog.recorded_definition`), which holds
     each source the translator offered. Otherwise it is, for a pin whose source in
     `shown` holds a `/v2` part (`PinSource.answer`, else the part its block keeps),
-    the one dfo-apis stores for its dataset (`answer_definition`), and for a version 1
-    envelope's block, keeping none, the identity it carries (`_envelope_definition`).
-    A scope choice
+    the one dfo-apis stores for its dataset (`answer_definition`). A scope choice
     switched on the plan card (`harness.graph.nodes.switch`) or an input put on its
     calculation's basis (`harness.agents.planner.reads.source_reads.compile_on_basis`,
     `harness.agents.planner.reads.source_reads.compile_whole`) is held in `held_sources`
@@ -789,27 +742,7 @@ def identity_or_refusal(
     part = source.answer or answered_part(block)
     if part is not None:
         return answer_definition(pin, part, source.definition)
-    return _envelope_definition(pin, block) if block is not None else DefinitionOnRecord()
-
-
-def _envelope_definition(spec_id: str, block: Mapping[str, Any]) -> DefinitionOnRecord:
-    """The definition a version 1 envelope's block for `spec_id`, keeping no `/v2`
-    part, puts on record: its `definition.identity` when data-mcp would take it
-    (`caller_definition`), with the block's named sets and confirmed sources
-    (`source_from_spec_block`). `reason` says why one it carries cannot be."""
-    definition = block.get("definition")
-    identity = definition.get("identity") if isinstance(definition, Mapping) else None
-    if not isinstance(identity, Mapping):
-        return DefinitionOnRecord()
-    try:
-        caller_definition({"schema_version": 1, "spec_id": spec_id, "identity": identity})
-    except (IdentityMismatch, IdentityUnusable) as exc:
-        return DefinitionOnRecord(reason=str(exc))
-    try:
-        read = source_from_spec_block(block)
-    except ValueError:
-        return DefinitionOnRecord(reason="its named sets cannot be read")
-    return DefinitionOnRecord(_ShownDefinition(identity, read.groups, read.resolved_sources))
+    return DefinitionOnRecord()
 
 
 def identity_on_record(
@@ -917,7 +850,7 @@ class AlignedPin(StrictModel):
     `option_ids` holds one option per axis moved, measure basis or provider
     scope, sorted (`harness.agents.planner.submit.alignment.pins.Realignment.option_ids`). `digest`
     is Search's answer as a search's digest
-    (`harness.pipeline.contracts.resolver_digest`), which the planner adapter stores
+    (`harness.pipeline.answer_digest.answer_digest`), which the planner adapter stores
     as a reading of the conversation.
 
     A declared whole (`whole_axis` set, `DatasetRequirement.whole_of`) is
@@ -1018,12 +951,9 @@ def states_scope_choices(block: Mapping[str, Any]) -> bool:
     """Whether `block` says how its series is counted on each scope axis, as a choice,
     or as no choice where it has none: a block keeping a `/v2` part (`answered_part`)
     that is a part, stating its `status`, whose alternatives list every rule axis it
-    offers, and a version 1 envelope's block stating `resolved.scope_choices`. A
-    candidate or alternative a `/v2` part offers states none."""
+    offers. A candidate or alternative a `/v2` part offers states none."""
     part = answered_part(block)
-    if part is not None:
-        return part.get("status") is not None
-    return (block.get("resolved") or {}).get("scope_choices") is not None
+    return part is not None and part.get("status") is not None
 
 
 def scope_unread(block: Mapping[str, Any]) -> dict[str, Any]:

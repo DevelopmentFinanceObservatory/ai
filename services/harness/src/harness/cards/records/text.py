@@ -21,7 +21,7 @@ from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 from pydantic import Field, model_validator
 
 from harness.cards.plan_card import titles
-from harness.pipeline.contracts import reading_facts, series_description
+from harness.pipeline.contracts import SENTENCE_KEY, reading_facts
 from harness.pipeline.evidence.units import read_unit_currency
 from harness.pipeline.translation.discovery.pins import NARROWING_WARNING_CODES
 from harness.plan.model.decisions import ResolvedBy
@@ -31,10 +31,11 @@ from harness.plan.model.text import cut_user_text
 from harness.plan.search.alternatives import (
     AxisAlternatives,
     PartAlternatives,
+    answered_part,
     choice_alternatives,
 )
-from harness.plan.search.envelope import PROVIDER_ACCOUNT, warning_code
-from harness.plan.search.groups import block_concept_label
+from harness.plan.search.answer import named_facet
+from harness.plan.search.envelope import warning_code
 from harness.plan.search.scope_choices import PartScope, ScopeChoice, ServedScope, block_dataset
 from harness.plan.terms.parties import PARTY_ROLES, column_party_roles
 from harness.plan.terms.records import (
@@ -403,9 +404,10 @@ class SearchReading(StrictModel):
         origin: Origin = "search",
         observed_at: datetime | None = None,
     ) -> SearchReading:
-        """Read one `_part_summary` entry.
+        """Read one part summary of a search digest
+        (`harness.pipeline.answer_digest.answer_digest`).
 
-        Besides the keys `_part_summary` writes, reads the keys
+        Besides the keys the summary holds, reads the keys
         `harness.pipeline.contracts.reading_facts` writes and `asked_roles` and
         `open_roles` (`harness.tools.search`) when present, `scope` and `scope_options`
         among them, `planner_axes`, `entity_groups`,
@@ -420,7 +422,7 @@ class SearchReading(StrictModel):
             status=str(part.get("status") or "unsupported"),
             separate=part.get("separate") is True,
             spec_id=str_or_none(part.get("spec_id")),
-            sentence=str_or_none(part.get("resolved")),
+            sentence=str_or_none(part.get(SENTENCE_KEY)),
             warnings=tuple(
                 WarningReading(
                     code=warning_code(warning),
@@ -570,7 +572,6 @@ def measure_choice_text(
 # 4.8% when it did not.
 CLOSEST_MATCH = "closest_match"
 # What a loose match whose scope is the one place `Earth` lacks.
-_WORLDWIDE = "a worldwide total with no breakdown by country"
 
 
 def loose_match_notes(
@@ -586,24 +587,16 @@ def loose_match_notes(
     (`PlanSource.aligned_from`) included: the looseness is the Search's that
     answered the user's words with that pin, and the compile moved only the
     input's basis or provider. The sentence
-    names what was asked and the series' heading and byline
-    (`harness.pipeline.contracts.series_description` of its block in `specs`,
-    the reading's resolved sentence when the block is missing), then what
-    the series lacks, read from its block:
+    names what was asked and the reading's resolved sentence, then what the
+    series lacks, read from its block: "no donor or recipient detail" when the
+    search part asked for a flow party (`SearchReading.asked_roles`), the series
+    measures money, and neither flow side is one of its entity roles or open axes.
+    The clause names the two parties of each kind of flow asked about, so a creditor
+    asked gives "no creditor or debtor detail". A block measures money when the unit
+    the `/v2` part it keeps names (`harness.plan.search.answer.named_facet`) names a
+    currency (`harness.pipeline.evidence.units.read_unit_currency`).
 
-    - "a worldwide total with no breakdown by country" when the block's
-      scope (`resolved.scope.members`) is the one place `Earth`;
-    - "no donor or recipient detail" when the search part asked for a flow
-      party (`SearchReading.asked_roles`), the series measures money, and
-      neither flow side is one of its entity roles or open axes. The clause
-      names the two parties of each kind of flow asked about, so a creditor
-      asked gives "no creditor or debtor detail". A block
-      measures money when its unit (`resolved.facets.unit`) names a
-      currency (`harness.pipeline.evidence.units.read_unit_currency`) or its provenance
-      (`resolved.facets.provenance`) states account `provider`
-      (`harness.plan.search.envelope.PROVIDER_ACCOUNT`).
-
-    A reading with no block gets neither clause.
+    A reading with no block gets no clause.
 
     Args:
         readings: The turn's search readings, as `SearchReading` JSON.
@@ -665,12 +658,7 @@ def _loose(reading: SearchReading) -> bool:
 
 def _loose_match_note(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
     asked = f" to {quoted_value(reading.text, cap=False)}" if reading.text else ""
-    described = series_description(block) if block else None
-    if described is not None:
-        heading, byline = described
-        series = f"{heading} ({', '.join(byline)})" if byline else heading
-    else:
-        series = (reading.sentence or "").strip().removesuffix(".")
+    series = (reading.sentence or "").strip().removesuffix(".")
     lead = f"The closest series{asked} is a loose match"
     lacks = _lacks(reading, block) if block else ""
     return f"{lead}: {series}{lacks}." if series else f"{lead}{lacks}."
@@ -685,39 +673,20 @@ _FLOW_PARTIES: dict[str, tuple[str, str]] = {
 
 def _lacks(reading: SearchReading, block: Mapping[str, Any]) -> str:
     """The clause `loose_match_notes` closes a note with, on what the series lacks."""
-    worldwide = _worldwide(block)
     sides = set(reading.roles) | {axis.column for axis in reading.open_axes}
     parties = list(
         dict.fromkeys(word for role in reading.asked_roles for word in _FLOW_PARTIES.get(role, ()))
     )
     no_parties = bool(parties) and _measures_money(block) and not sides & FLOW_ROLE_COLUMNS.keys()
     detail = f"no {joined(parties, conjunction='or')} detail"
-    if worldwide and no_parties:
-        return f", {_WORLDWIDE} and {detail}"
-    if worldwide:
-        return f", {_WORLDWIDE}"
     return f", with {detail}" if no_parties else ""
 
 
-def _worldwide(block: Mapping[str, Any]) -> bool:
-    """Whether a spec block's scope is the one place `Earth`."""
-    members = ((block.get("resolved") or {}).get("scope") or {}).get("members") or ()
-    return (
-        len(members) == 1 and isinstance(members[0], Mapping) and members[0].get("ref") == "Earth"
-    )
-
-
 def _measures_money(block: Mapping[str, Any]) -> bool:
-    """Whether a spec block's unit names a currency or its dataset is a table of a provider's flows."""
-    facets = (block.get("resolved") or {}).get("facets") or {}
-    unit = facets.get("unit") or {}
-    ref, label = unit.get("ref"), unit.get("label")
-    currency = read_unit_currency(
-        ref if isinstance(ref, str) else None, label if isinstance(label, str) else None
-    )
-    return (
-        currency is not None or (facets.get("provenance") or {}).get("account") == PROVIDER_ACCOUNT
-    )
+    """Whether the unit the `/v2` part a spec block keeps names names a currency."""
+    part = answered_part(block)
+    unit = named_facet(part, "unit") if part is not None else None
+    return unit is not None and read_unit_currency(unit["ref"], unit["label"]) is not None
 
 
 def aligned_basis(
@@ -876,15 +845,8 @@ def _card_runs(card: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def _block_name(block: Mapping[str, Any] | None) -> str | None:
-    """What `block` counts, as Search labels it (`_served_name`), else its
-    measure label, else the name of the dataset it counts from; `None` when
-    it states none of them."""
-    measure = ((block or {}).get("resolved") or {}).get("measure_label")
-    return (
-        _served_name(block)
-        or (measure if isinstance(measure, str) and measure else None)
-        or block_dataset(block).name
-    )
+    """The name of the dataset `block` counts from; `None` when it states none."""
+    return block_dataset(block).name
 
 
 def part_name(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
@@ -898,12 +860,10 @@ def part_name(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
     explicit entry from a choice (`ChoiceOrigin`): the reading keeps the
     words written for the pin it replaced. Nor do they when an option they
     stated is not the one the part's choice on that axis holds. Then the
-    part is named by Search's label for its block (`_served_name`), unquoted,
-    or by Search's sentence for the pin when the block yields no label.
+    part is named by Search's sentence for the pin.
 
     A part with no scope choices keeps its own words. A part with no words
     of its own, or none left to name it by, is named
-    by what its block measures (`_served_name`, else `measure_label`), else
     by the title of the dataset it counts from, else "these figures".
     """
     words = reading.text or reading.sentence
@@ -920,7 +880,7 @@ def part_name(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
         for entry in stated
     )
     if repinned or contradicted:
-        return _served_name(block) or reading.sentence or _unworded_name(block)
+        return reading.sentence or _unworded_name(block)
     return quoted_value(words, cap=False) if words else _unworded_name(block)
 
 
@@ -928,21 +888,6 @@ def _unworded_name(block: Mapping[str, Any] | None) -> str:
     """A part's name with none of its own words: what `block` counts
     (`_block_name`), else "these figures"."""
     return _block_name(block) or "these figures"
-
-
-def _served_name(block: Mapping[str, Any] | None) -> str | None:
-    """Search's name for what `block` counts: `resolved.concept_label`, which
-    states no basis, since the basis line states the measure as a clause, else
-    `resolved.shape.label`, the `measure` the search digest shows the model
-    (`data_mcp.search.digest`), as Search composed it. `None` when the block states
-    neither.
-    """
-    concept = block_concept_label(block)
-    if concept:
-        return concept
-    resolved = (block or {}).get("resolved") or {}
-    label = (resolved.get("shape") or {}).get("label")
-    return label if isinstance(label, str) and label else None
 
 
 def newest_narrowings(

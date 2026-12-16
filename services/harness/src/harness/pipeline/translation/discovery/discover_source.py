@@ -164,6 +164,7 @@ from harness.plan.search.answer import (
     block_source,
     dataset_id,
     outcome_from_answer,
+    pin_block_held_back,
     source_of_answer,
 )
 from harness.plan.search.dataset_definition import read_dataset_definition
@@ -202,7 +203,7 @@ from harness.plan.state.standing import (
     held_blocks,
     include_block,
 )
-from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
+from harness.plan.terms.licence import Licence, closed_range, include_for
 from harness.plan.terms.workflow import SelectedSource
 
 logger = logging.getLogger(__name__)

@@ -62,21 +62,18 @@ from harness.plan.search.alternatives import (
     ScopeAlternative,
     answered_part,
     part_held,
-    scope_held,
 )
 from harness.plan.search.answer import answer_exact_codes, dataset_id, source_of_answer
 from harness.plan.search.envelope import readable_source
-from harness.plan.search.families import countries_apart, slot_codes, stat_var_reading_of
-from harness.plan.search.groups import block_group, is_country, mapping
+from harness.plan.search.families import countries_apart, stat_var_reading_of
+from harness.plan.search.groups import is_country, mapping
 from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
     BILATERAL_REPORTERS,
     MULTILATERAL_REPORTERS,
     PROVIDER_AXIS,
-    PartScope,
     ProviderMoney,
     option_axis,
-    part_scope,
     planner_axes,
 )
 from harness.plan.state.plan_slots import (
@@ -85,7 +82,6 @@ from harness.plan.state.plan_slots import (
     PinSource,
     PinVerdict,
     WindowedPin,
-    dataset_of,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import Breakdown, StatVarReading
@@ -467,34 +463,6 @@ class _Flows:
             else None,
         )
 
-    @classmethod
-    def of(cls, scope: PartScope, block: Mapping[str, Any] | None) -> _Flows:
-        """The flows of the part `scope` records, `block` its spec block."""
-        resolved = (block or {}).get("resolved") or {}
-        summable = {
-            slot["key"]["property"].get("ref")
-            for slot in resolved.get("slots") or ()
-            if isinstance(slot, Mapping)
-            and slot.get("summable") is True
-            and isinstance(slot.get("key"), Mapping)
-            and isinstance(slot["key"].get("property"), Mapping)
-        }
-        codes = slot_codes(resolved) or {}
-        window = scope.base.identity.get("requested_window") or {}
-        start, end = window.get("start_year"), window.get("end_year")
-        return cls(
-            donors=frozenset(_compiled_parties(scope, "origin")),
-            recipients=frozenset(_compiled_parties(scope, "destination")),
-            slots={
-                slot: frozenset(refs) if refs is not None else None
-                for slot, refs in codes.items()
-                if slot in summable
-            },
-            years=(start, end)
-            if window.get("kind") == "range" and isinstance(start, int)
-            else None,
-        )
-
     def meet(self, other: _Flows) -> bool:
         """Whether one flow can lie in both parts: no axis keeps them apart.
 
@@ -519,24 +487,10 @@ class _Flows:
         return (end is None or other_start <= end) and (other_end is None or start <= other_end)
 
 
-def _part_rank(identity: Mapping[str, Any]) -> int:
-    """How narrow a part of `identity` is: 2 when it binds a sector or restriction
-    (`NARROWING_SLOTS`), 1 when it binds a recipient, 0 for a donor-only total."""
-    bound = {
-        slot.get("property")
-        for slot in identity.get("slots") or ()
-        if isinstance(slot, Mapping)
-        and (slot.get("binding") or {}).get("state") in ("value", "set")
-    }
-    if bound & NARROWING_SLOTS:
-        return 2
-    return 1 if (identity.get("entities") or {}).get("destination") else 0
-
-
 def _definition_rank(definition: Mapping[str, Any] | None) -> int:
-    """How narrow a `/v2` dataset whose stored definition is `definition` is, as
-    `_part_rank` reads an identity: 2 when its shape binds a narrowing slot, 1 when it
-    binds a recipient, 0 otherwise or with no definition on record."""
+    """How narrow a `/v2` dataset whose stored definition is `definition` is: 2 when
+    its shape binds a narrowing slot (`NARROWING_SLOTS`), 1 when it binds a recipient,
+    0 otherwise or with no definition on record."""
     slots = mapping(mapping((definition or {}).get("shape")).get("slots"))
     if any(
         isinstance(binding, str) or "set" in mapping(binding)
@@ -562,21 +516,18 @@ class _Origin:
     per proposal: its spec block, `None` where it was not shown, how its part was
     counted on each rule axis (`held`, `harness.plan.search.alternatives.held_scope`),
     and what its dataset is: the `/v2` part it holds (`answer`) with its dataset's
-    stored definition (`definition`), else the scope record the block states (`scope`),
-    whose compiled identity a `/v2` part states no counterpart of.
+    stored definition (`definition`).
 
-    `axes` holds the part's options on each axis. `rank` is how narrow its part is (`_part_rank`), `flows` where
-    the part's flows lie (`_Flows`) and `own_flows` the money its reporters' own
-    flows count (`_own_flows`), read on first use, since only the provider axis reads
-    it. `part` is the spec_id of the part before any choice (`PartScope.base`), the
-    dataset's own id for a `/v2` part, and `actives` the option each of its axes
-    holds. The two together are what the origin compiles to, and `series` the series
-    that is (`Series`).
+    `axes` holds the part's options on each axis. `rank` is how narrow its part is
+    (`_definition_rank`), `flows` where the part's flows lie (`_Flows`) and
+    `own_flows` the money its reporters' own flows count, read on first use, since
+    only the provider axis reads it. `part` is the dataset's own id, and `actives` the
+    option each of its axes holds. The two together are what the origin compiles to,
+    and `series` the series that is (`Series`).
     """
 
     block: Mapping[str, Any] | None
     held: HeldScope
-    scope: PartScope | None = None
     answer: Mapping[str, Any] | None = None
     definition: Mapping[str, Any] | None = None
 
@@ -586,30 +537,22 @@ class _Origin:
 
     @functools.cached_property
     def rank(self) -> int:
-        if self.scope is None:
-            return _definition_rank(self.definition)
-        return _part_rank(self.scope.base.identity)
+        return _definition_rank(self.definition)
 
     @functools.cached_property
     def flows(self) -> _Flows:
-        if self.scope is None:
-            return _Flows.of_definition(self.definition)
-        return _Flows.of(self.scope, self.block)
+        return _Flows.of_definition(self.definition)
 
     @functools.cached_property
     def own_flows(self) -> frozenset[ProviderMoney]:
-        if self.scope is None:
-            donors = _definition_roles(self.definition).get("origin", ())
-            if not donors:
-                return ANY_REPORTERS
-            return frozenset().union(*(_donor_money(donor, None) for donor in donors))
-        return _own_flows(self.scope, self.block)
+        donors = _definition_roles(self.definition).get("origin", ())
+        if not donors:
+            return ANY_REPORTERS
+        return frozenset().union(*(_donor_money(donor, None) for donor in donors))
 
     @property
     def part(self) -> str:
-        if self.scope is None:
-            return str(dataset_id(self.answer or {}))
-        return self.scope.base.spec_id
+        return str(dataset_id(self.answer or {}))
 
     @functools.cached_property
     def actives(self) -> tuple[tuple[str, str], ...]:
@@ -619,9 +562,7 @@ class _Origin:
 
     @functools.cached_property
     def series(self) -> Series:
-        if self.scope is None:
-            return Series.of_dataset(self.part)
-        return Series.of(self.scope, self.block)
+        return Series.of_dataset(self.part)
 
     def settled(self, axis: str) -> str | None:
         """What settled `axis` (`HeldScope.settled_by`): `SWITCHED` for a switch or a
@@ -674,32 +615,6 @@ class Series:
         definition, facets and years included."""
         return cls(core=rfc8785.dumps({"dataset": dataset}), facets=frozenset())
 
-    @classmethod
-    def of(cls, scope: PartScope, block: Mapping[str, Any] | None) -> Series:
-        """The series of the part `scope` records, `block` its spec block."""
-        identity = scope.compiled.identity
-        slots = [
-            {**slot, "binding": {**binding, "refs": sorted(binding["refs"])}}
-            if isinstance(binding := slot.get("binding"), Mapping)
-            and isinstance(binding.get("refs"), list)
-            else slot
-            for slot in identity.get("slots") or ()
-        ]
-        core = {
-            **{key: value for key, value in dataset_of(identity).items() if key != "facets"},
-            "slots": sorted(slots, key=rfc8785.dumps),
-            "entities": {
-                role: sorted(refs) for role, refs in (identity.get("entities") or {}).items()
-            },
-        }
-        read = ((block or {}).get("resolved") or {}).get("facets") or {}
-        facets = {
-            axis: facet.get("ref")
-            for axis, facet in {**(identity.get("facets") or {}), **read}.items()
-            if isinstance(facet, Mapping)
-        }
-        return cls(core=rfc8785.dumps(core), facets=frozenset(facets.items()))
-
 
 class _Input(NamedTuple):
     """One dataset requirement's pin as alignment reads it on every axis (`read_inputs`):
@@ -745,8 +660,6 @@ def held_origin(pin: str, sources: SourceReadings) -> _Origin | None:
             answer=answer,
             definition=shown.definition if shown is not None else None,
         )
-    if (scope := part_scope(pin, block)) is not None:
-        return _Origin(block=block, held=scope_held(scope), scope=scope)
     return None
 
 
@@ -782,66 +695,6 @@ def input_bases(inputs: Mapping[str, _Input], *, axis: str) -> dict[str, InputBa
             switched=held.switched(axis),
         )
     return bases
-
-
-def _own_flows(scope: PartScope, block: Mapping[str, Any] | None) -> frozenset[ProviderMoney]:
-    """The money the reporters' own flows count in the part `scope` records, `block`
-    its spec block: bilateral money where every donor is a country, multilateral
-    money where every donor is a multilateral organisation, whose outflows spend
-    the core contributions its funders paid it, and either where some are or may
-    be.
-
-    Search states it on the donor side. Each donor bound there counts what the set
-    naming it states (`ResolvedGroup.holds_multilaterals`), where it is that
-    set's total or one of its members, or where the set names neither and Search
-    does not mark the donor a multilateral; any other donor counts `multilateral`
-    where Search marks it one (`_donor_money`), as IDA bound beside a set of DAC
-    members does. The part counts every money any of its donors counts, so DAC
-    countries' total beside IDA counts both. For a donor role left open, the donors there state it
-    (`role_axis_facts`). Search marks only parties the graph types `Organization`,
-    so an unmarked country (`is_country`) is none. Anything else states nothing: an unmarked
-    organisation or total, or an open role stating nothing, may hold one, as an
-    unreadable axis counts as overlapping. Where Search's donor set is not readable
-    (`block_group`), its marker is not read, so each donor
-    counts what Search marks of it alone (`_donor_money`).
-    """
-    resolved = (block or {}).get("resolved") or {}
-    donors = _compiled_parties(scope, "origin")
-    if not donors:
-        fact = next(
-            (
-                fact
-                for fact in resolved.get("role_axis_facts") or ()
-                if isinstance(fact, Mapping) and fact.get("role") == "origin"
-            ),
-            {},
-        )
-        stated = fact.get("holds_multilaterals")
-        if isinstance(stated, bool):
-            return ANY_REPORTERS if stated else BILATERAL_REPORTERS
-        return ANY_REPORTERS
-    try:
-        group = block_group(block or {}, "origin")
-    except ValueError:
-        group = None
-    marker = group.holds_multilaterals if group is not None else None
-    named = {group.total, *group.members} - {None} if group is not None else set()
-    entities = {
-        entity.get("ref"): entity
-        for entity in resolved.get("entities") or ()
-        if isinstance(entity, Mapping) and entity.get("role") == "origin"
-    }
-    money: set[ProviderMoney] = set()
-    for donor in donors:
-        entity = entities.get(donor)
-        # A set naming no one speaks for every donor but one Search marks a
-        # multilateral of its own, bound beside the set.
-        covered = donor in named or (not named and (entity or {}).get("multilateral") is not True)
-        if marker is not None and covered:
-            money |= ANY_REPORTERS if marker else BILATERAL_REPORTERS
-        else:
-            money |= _donor_money(donor, entity)
-    return frozenset(money)
 
 
 def _donor_money(donor: str, entity: Mapping[str, Any] | None) -> frozenset[ProviderMoney]:
@@ -1542,20 +1395,8 @@ def pin_exact_codes(pin: str, shown: Mapping[str, PinSource]) -> frozenset[str]:
 
 def bound_parties(origin: _Origin, column: str) -> tuple[str, ...]:
     """The parties the part `origin` holds binds on the role column `column`: those its
-    `/v2` stored definition's roles bind, else those of the identity its scope
-    record's active options compile to (`_compiled_parties`); none where it holds a
-    `/v2` part with no definition on record."""
-    if origin.scope is None:
-        return _definition_roles(origin.definition).get(column, ())
-    return _compiled_parties(origin.scope, column)
-
-
-def _compiled_parties(scope: PartScope, column: str) -> tuple[str, ...]:
-    """The parties the part `scope` records binds on the role column `column`: those
-    of the identity its active options compile to (`PartScope.compiled`), so a party
-    a choice's option adds there (`EntitiesBinding`), as a region option adds its
-    donors, counts as the base identity's own do."""
-    return tuple((scope.compiled.identity.get("entities") or {}).get(column) or ())
+    `/v2` stored definition's roles bind; none with no definition on record."""
+    return _definition_roles(origin.definition).get(column, ())
 
 
 # The causes of a `SHARE_WHOLE_UNDERIVABLE` the harness states: before dfo-apis is

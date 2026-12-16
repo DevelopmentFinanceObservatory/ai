@@ -83,7 +83,6 @@ from harness.plan.search.scope_choices import (
     block_dataset,
     holds_streams,
     option_axis,
-    part_scope,
     scope_money,
 )
 from harness.plan.state.plan_slots import AlignedPin, PinSource
@@ -506,8 +505,8 @@ def _compiled_series(
     compiled: Mapping[tuple[str, tuple[str, ...]], AlignedPin],
 ) -> dict[tuple[str, tuple[str, ...]], Series]:
     """The series each pin of `compiled` compiles to, under the pin it was compiled
-    from and its options (`_series_of`), leaving out a pin whose block states neither
-    a `/v2` part nor a scope record."""
+    from and its options (`_series_of`), leaving out a pin whose block keeps no `/v2`
+    part."""
     return {
         key: series
         for key, pin in compiled.items()
@@ -517,12 +516,8 @@ def _compiled_series(
 
 def _series_of(spec_id: str, block: Mapping[str, Any] | None) -> Series | str:
     """The series `spec_id`, its spec block `block`, reads: a `/v2` dataset's own
-    (`Series.of_dataset`), else the one its scope record compiles to (`Series.of`),
-    else `spec_id` itself where the block states neither."""
-    if answered_part(block) is not None:
-        return Series.of_dataset(spec_id)
-    scope = part_scope(spec_id, block)
-    return Series.of(scope, block) if scope is not None else spec_id
+    (`Series.of_dataset`), else `spec_id` itself where the block keeps no part."""
+    return Series.of_dataset(spec_id) if answered_part(block) is not None else spec_id
 
 
 # The fields through which a derived requirement names a requirement it reads

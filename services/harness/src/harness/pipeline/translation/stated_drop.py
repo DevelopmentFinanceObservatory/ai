@@ -51,8 +51,6 @@ from harness.plan.search.alternatives import answered_part, held_scope, stated_d
 from harness.plan.search.scope_choices import (
     PROVIDER_OPTION_LABELS,
     StatedDrop,
-    measure_changing_drops,
-    part_scope,
 )
 from harness.plan.state.slot import (
     SessionState,
@@ -275,24 +273,19 @@ def stated_drop_answer(
 
     The part is `answer`, a `/v2` part, or the one `block`, its spec block, keeps
     (`answered_part`), whose `stated_choice_not_applied` departures state the drops
-    (`harness.plan.search.alternatives.stated_drops`); else the block's scope record
-    states them (`harness.plan.search.scope_choices.measure_changing_drops`). `labels`
+    (`harness.plan.search.alternatives.stated_drops`); a block keeping no part states
+    none. `labels`
     holds each rule-axis option's label on the part
     (`harness.plan.search.alternatives.held_scope`).
 
     The words are the requirement's own: neither discovery nor
     `harness.agents.planner.reads.source_reads.pin_by_search` sends the conversation's context, so each
-    stated entry is stated by the search's own words. A block whose scope choices this
-    release cannot read states none.
+    stated entry is stated by the search's own words.
     """
     part = answer or answered_part(block)
-    if part is not None:
-        stated = stated_drops(part)
-    elif (scope := part_scope(spec_id, block)) is not None:
-        stated = measure_changing_drops(scope)
-    else:
+    if part is None:
         return None
-    drops = tuple(drop for drop in stated if drop_key(drop) not in accepted)
+    drops = tuple(drop for drop in stated_drops(part) if drop_key(drop) not in accepted)
     if not drops:
         return None
     held = held_scope(spec_id, block, answer=part)

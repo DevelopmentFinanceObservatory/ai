@@ -1,9 +1,8 @@
-"""The `search` tool's digest of a `/v2` answer, as `resolver_digest` digests an envelope.
+"""The `search` tool's digest of a `/v2` answer.
 
 `harness.studio.clients.resolver.McpResolver` reads dfo-apis' route 4 answer, which
-data-mcp's `search` puts in `_meta` under `SEARCH_ANSWER_META_KEY`, with `answer_digest`. The digest has the keys
-`harness.pipeline.contracts.graph_envelope` writes, read from the answer's own members:
-each part's dataset id as its `spec_id`, its sentence as what it `resolved` to, its
+data-mcp's `search` puts in `_meta` under `SEARCH_ANSWER_META_KEY`, with `answer_digest`. The digest
+is read from the answer's own members: each part's dataset id as its `spec_id`, its sentence as what it `resolved` to, its
 candidates, or a `no_data` part's nearest alternatives, as `candidates`, its refusal's
 code and detail as `reason` and `message`, its departures, its served years as `window`,
 and the sources its names say it was asked for as `resolved_sources`. The guides it
@@ -13,8 +12,7 @@ A part's `spec_block` and `candidate_blocks` are its dataset's and its offered
 datasets' blocks as `harness.plan.search.answer.spec_block_view` puts them, the one
 adapter from the answer to the readers that read blocks. Each holds the parties and
 places the question's words named that the part bound
-(`harness.plan.search.part_reads.asked_rows`) under `_bound_refs`, as
-`harness.pipeline.contracts.resolver_digest` writes an envelope's rows, so a block
+(`harness.plan.search.part_reads.asked_rows`) under `_bound_refs`, so a block
 compiled from it later keeps the rows that still name its places
 (`harness.plan.search.envelope.with_origin_showing_keys`).
 """
@@ -28,6 +26,7 @@ from common.mcp.refusal import RetryMode
 
 from harness.pipeline.contracts import (
     NO_DATA_WARNING,
+    SENTENCE_KEY,
     SEVERITY_TO_WIRE,
     UNSUPPORTED_WARNING,
     ResolverError,
@@ -67,8 +66,7 @@ def answer_digest(
 ) -> dict[str, Any]:
     """The digest a `harness.tools.search.Resolver` returns for a `/v2` answer.
 
-    The top-level fields read the first part, as `graph_envelope`'s do, beside its
-    `spec_block`; `part_digests` holds every part's summary. `skills` holds each guide
+    The top-level fields read the first part, beside its `spec_block`; `part_digests` holds every part's summary. `skills` holds each guide
     the answer names with its description from `skill_descriptions`, empty where it
     has none, in the answer's order.
 
@@ -85,8 +83,7 @@ def answer_digest(
 
     `request_parts` are the parts the search asked, in order, where the caller sent
     them. The answer states no `separate`: a part's summary is marked `separate` where
-    the request part at its index asked for it, as `graph_envelope` marks an envelope
-    part.
+    the request part at its index asked for it.
 
     Raises:
         ResolverError: The answer is `declined`, with its refusal's code, detail and
@@ -166,8 +163,8 @@ async def recorded_answer_digest(
 def answer_window(
     part: Mapping[str, Any], definition: Mapping[str, Any] | None
 ) -> dict[str, int | str] | None:
-    """The years `part`, a definite `/v2` part, settles on, as `graph_envelope`'s
-    `window`, and which side settled them, read from `definition`, the definition
+    """The years `part`, a definite `/v2` part, settles on, as a digest's `window`,
+    and which side settled them, read from `definition`, the definition
     dfo-apis stores for its dataset.
 
     A `range` window stating both ends is `requested`. A `latest` window names the year
@@ -215,7 +212,7 @@ def _refused_summary(
     return {
         "status": "unsupported",
         "spec_id": None,
-        "resolved": None,
+        SENTENCE_KEY: None,
         "warnings": [*warnings, *added],
         "candidates": [],
         "spec_block": None,
@@ -227,7 +224,7 @@ def _part_summary(
     part: Mapping[str, Any],
     definitions: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """One `/v2` part, as `graph_envelope`'s `part_digests` names an envelope's part.
+    """One `/v2` part, as the digest's `part_digests` names it.
 
     A `no_data` part keeps its status when it refused an ask it could not read
     (`harness.plan.search.answer.words_unread`, its `category` `unresolved`) or offers
@@ -252,7 +249,7 @@ def _part_summary(
         summary = {
             "status": "definite",
             "spec_id": dataset_id(part),
-            "resolved": text(part.get("sentence")),
+            SENTENCE_KEY: text(part.get("sentence")),
             "warnings": warnings,
             "candidates": [],
             "wide": False,
@@ -266,7 +263,7 @@ def _part_summary(
         summary = {
             "status": "candidates",
             "spec_id": None,
-            "resolved": None,
+            SENTENCE_KEY: None,
             "warnings": warnings,
             "candidates": candidates,
             "spec_block": None,
@@ -275,7 +272,7 @@ def _part_summary(
         summary = {
             "status": "no_data",
             "spec_id": None,
-            "resolved": None,
+            SENTENCE_KEY: None,
             "warnings": warnings,
             "candidates": candidates,
             "spec_block": None,

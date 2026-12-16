@@ -1,19 +1,19 @@
-"""The modules that read a spec block's version 1 members are the ones listed.
+"""The modules that read a spec block's version 1 members are the conversion's.
 
 A version 1 resolve envelope's block states what Search resolved under `resolved`, and
-the identity its spec is hashed from under `definition.identity`; a `/v2` part states the
-first on the part itself, which `harness.plan.search.answer.spec_block_view` keeps whole
-and restates under `resolved` for the readers that read blocks, and no block states the
-second: the dataset's definition is the one dfo-apis stores for it, held per dataset
-(`harness.turn.conversation.state.ConversationState.held_definition`). Studio reads `/v2`
-parts, so a new reader of either member reads the version 1 shape. These tests find every
-read of each member in the harness source and hold the modules reading it to a list, so a
-module added to a list is a choice made in review.
+the identity its spec is hashed from under `definition.identity`. Studio reads `/v2`
+parts only, so the one reader of either member is the module that converts a stored
+conversation's version 1 records (`harness.db.version_1`), with the frozen part key of
+`harness.db.price_key_rewrite`, which reads a recorded identity beside a `/v2`
+definition. These tests find every read of each member in the harness source and hold
+the modules reading it to a list, so a module added to a list is a choice made in review.
 
 A read is `x["member"]` or `x.get("member")`. A module reads a block's identity when it
 reads a `definition` member off anything but a retrieval's manifest (a name or attribute
 `manifest`, whose `definition.identity` is the definition the retrieval was served under)
-and reads an `identity` member, so a read through a variable is found too.
+and reads an `identity` member, so a read through a variable is found too. A search
+digest's part summary holds its sentence under the same name as a block's member, and is
+read through `harness.pipeline.contracts.SENTENCE_KEY`.
 """
 
 from __future__ import annotations
@@ -25,45 +25,12 @@ from pathlib import Path
 _SRC = Path(__file__).parents[1] / "src"
 
 # Each module reading a block's `resolved` member, by its path under `src`.
-_RESOLVED_READERS = frozenset(
-    {
-        "harness/agents/planner/draft/model.py",
-        "harness/agents/planner/submit/alignment/bases.py",
-        "harness/agents/planner/submit/chain.py",
-        "harness/agents/planner/submit/pins.py",
-        "harness/cards/records/text.py",
-        "harness/cards/units/place_options.py",
-        "harness/pipeline/contracts.py",
-        "harness/plan/search/envelope.py",
-        "harness/plan/search/groups.py",
-        "harness/plan/search/scope_choices.py",
-        "harness/plan/state/plan_slots.py",
-        "harness/plan/terms/licence.py",
-        "harness/studio/translate/details.py",
-        "harness/turn/conversation/store/convert.py",
-    }
-)
+_RESOLVED_READERS = frozenset({"harness/db/version_1.py"})
 
 # Each module reading a block's `definition.identity`, by its path under `src`.
-# `convert.py` converts stored version 1 blocks at load and `price_key_rewrite.py`
-# rewrites stored price keys, so both read the version 1 shape by design.
-_IDENTITY_READERS = frozenset(
-    {
-        "harness/agents/planner/draft/model.py",
-        "harness/agents/planner/reads/source_reads.py",
-        "harness/agents/planner/submit/chain.py",
-        "harness/db/price_key_rewrite.py",
-        "harness/pipeline/contracts.py",
-        "harness/pipeline/prices.py",
-        "harness/plan/search/envelope.py",
-        "harness/plan/search/families.py",
-        "harness/plan/search/groups.py",
-        "harness/plan/state/plan_slots.py",
-        "harness/tools/fetch.py",
-        "harness/turn/conversation/store/convert.py",
-        "harness/turn/price_gate.py",
-    }
-)
+# `price_key_rewrite.py` reads a recorded identity and a `/v2` definition beside it
+# for the frozen part key the stored price decisions were written under.
+_IDENTITY_READERS = frozenset({"harness/db/price_key_rewrite.py", "harness/db/version_1.py"})
 
 
 def _read_from(node: ast.AST, member: str) -> ast.expr | None:

@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, TypeIs
 
+from common.apis.held_back import HeldBack, valid_entries
 from pydantic import ValidationError
 
 from harness.plan.search.envelope import (
@@ -303,8 +304,8 @@ def block_source(
 ) -> SelectedSource:
     """The source `block`, a held spec block, states: for a block keeping a `/v2` part
     (`ANSWER_ENTRY_KEY`, an entry stating its `status`), the part read with the
-    definition dfo-apis stores for its dataset (`source_of_answer`); for any other
-    block, the resolve envelope's reading of it (`source_from_spec_block`).
+    definition dfo-apis stores for its dataset (`source_of_answer`); for a block keeping
+    an entry the part offers, its dataset and sentence (`source_from_spec_block`).
 
     Raises:
         ValueError: If the block does not read as a source.
@@ -478,4 +479,29 @@ def outcome_from_answer(answer: Mapping[str, object]) -> DiscoveryOutcome:
         detail=text(refusal.get("detail")) or text(refusal.get("code")),
         reason=text(refusal.get("code")) if status is DiscoveryStatus.NO_DATA else None,
         warnings=warnings,
+    )
+
+
+def pin_block_held_back(block: Mapping[str, Any] | None) -> tuple[HeldBack, ...]:
+    """The runs of years the `/v2` part the spec `block` keeps states its sources hold
+    back or served (`coverage.held_back_runs`), each a partly reported run where it says
+    `partial` and a projected one otherwise; empty for no block, a block keeping no part,
+    or no runs. A run that does not read as one is dropped with a warning."""
+    part = (block or {}).get(ANSWER_ENTRY_KEY)
+    coverage = part.get("coverage") if isinstance(part, Mapping) else None
+    runs = coverage.get("held_back_runs") if isinstance(coverage, Mapping) else None
+    if not isinstance(runs, list):
+        return ()
+    spec_id = (block or {}).get("spec_id")
+    return tuple(
+        valid_entries(
+            HeldBack,
+            (
+                {**run, "kind": "partial" if run.get("partial") else "projected"}
+                for run in runs
+                if isinstance(run, Mapping)
+            ),
+            field="held_back_runs",
+            label=spec_id if isinstance(spec_id, str) else None,
+        )
     )

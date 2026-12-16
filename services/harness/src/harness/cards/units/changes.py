@@ -11,7 +11,6 @@ from harness.cards.units.card import (
     UnitCard,
     block_places,
     bound_facets,
-    chosen_places,
     definition_role,
     drawn_places,
     role_column,
@@ -20,7 +19,6 @@ from harness.cards.units.card import (
     year,
 )
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
-from harness.cards.units.place_options import peers_listable
 from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
 from harness.plan.search.part_reads import served_places, served_span
 from harness.plan.state.plan_slots import dataset_window
@@ -417,7 +415,6 @@ def _places_offers(card: UnitCard, block: Mapping[str, Any]) -> list[PlacesOffer
         if shown.get(role)
         and all(labels.get(ref) for ref in shown[role])
         and (most.get(role) is None or len(shown[role]) <= most[role])
-        and peers_listable(role, chosen_places(card, block).get(role) or (), block)
     ]
 
 

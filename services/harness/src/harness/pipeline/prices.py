@@ -60,7 +60,6 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import dataset_id, source_of_answer
-from harness.plan.search.envelope import readable_source
 from harness.plan.state.plan_slots import PinSource
 from harness.plan.state.slot import SessionState, Slot
 from harness.plan.terms.workflow import SelectedSource
@@ -449,7 +448,7 @@ class Parts:
     user chose is fetched for, by that series, and `held` the currency a
     whole unit the user chose holds each part to (`priced_by`). `definitions`
     looks up the version 2 definition on record for a dataset, which a part's
-    measure is read from (`measure`); `None` reads the definitions the blocks state.
+    measure is read from (`measure`); `None` reads none, so no part has a measure.
     `compiled` looks up the datasets the planner compiled from a part on other scope
     options (`harness.turn.slots.units.compiled_counts`), which the part offers as
     other counts (`offers`); `None` reads none.
@@ -685,13 +684,10 @@ class Parts:
 
     def measure(self, spec_id: str) -> dict[str, Any] | None:
         """What `spec_id` measures, its window and prices left out (`measure_of`): the
-        version 2 definition on record for its dataset (`definitions`), such as the one
-        dfo-apis imports a version 1 dataset to, else the version 2 definition its
-        block states. `None` when neither states one."""
-        held = self.definitions(spec_id) if self.definitions is not None else None
-        if held is None:
-            held = ((self.block_of(spec_id) or {}).get("definition") or {}).get("identity")
-        return measure_of(held)
+        version 2 definition on record for its dataset (`definitions`), the one route 6
+        stores for a `/v2` dataset or the one dfo-apis imports a version 1 dataset to.
+        `None` when none is on record."""
+        return measure_of(self.definitions(spec_id) if self.definitions is not None else None)
 
     def same_measure(self, series: str, currency: str | None) -> list[str]:
         """Each shown series but `series` measuring what `series` measures, in
@@ -730,21 +726,12 @@ class Parts:
         return None
 
 
-def measure_key(block: Mapping[str, Any]) -> str | None:
-    """What `block` measures, its window and prices left out, with its currency,
-    as one comparable key: two parts with equal keys measure the same thing,
-    as `Parts.same_measure` reads it, and take one prices choice. `None` when
-    the block states no identity version 2 definition (`identity_measure_key`);
-    a version 1 block keys through the definition dfo-apis imports it to
-    (`harness.cards.units.price_decisions.part_key`)."""
-    identity = (block.get("definition") or {}).get("identity")
-    return identity_measure_key(identity, readable_source(block))
-
-
 def answer_measure_key(part: Mapping[str, Any], definition: Mapping[str, Any] | None) -> str | None:
-    """`measure_key` of the `/v2` part `part`, whose dataset's stored definition is
-    `definition`: the definition's measure key with the source the part and definition
-    state (`source_of_answer`). `None` when no definition was read."""
+    """What the `/v2` part `part`, whose dataset's stored definition is `definition`,
+    measures, its window and prices left out, with its currency, as one comparable key:
+    two parts with equal keys measure the same thing, as `Parts.same_measure` reads it,
+    and take one prices choice. The definition's measure key with the source the part
+    and definition state (`source_of_answer`); `None` when no definition was read."""
     if definition is None:
         return None
     try:
@@ -755,8 +742,8 @@ def answer_measure_key(part: Mapping[str, Any], definition: Mapping[str, Any] | 
 
 
 def source_measure_key(source: SelectedSource) -> str | None:
-    """`measure_key` of the block `source` was read from, from `source`
-    alone (`identity_measure_key`)."""
+    """The measure key of the dataset `source` was read from, from `source` alone
+    (`identity_measure_key`)."""
     return identity_measure_key(source.identity, source)
 
 

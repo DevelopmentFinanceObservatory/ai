@@ -9,18 +9,12 @@ from common.canonical import canonical_digest
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 
 from harness.plan.search.groups import (
-    identity,
     is_country,
     mapping,
-    sequence,
     sequence_of_any,
-    text,
 )
 from harness.plan.terms.records import StatVarReading
 from harness.plan.terms.workflow import (
-    ElectedMeasure,
-    MeasureAlternative,
-    OpenEntityAxis,
     ReadingSetBy,
     SelectedSource,
 )
@@ -38,47 +32,6 @@ def count(value: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return None
     return value
-
-
-def slot_codes(resolved: Mapping[str, object]) -> dict[str, tuple[str, ...] | None] | None:
-    """The codes each slot of `resolved.slots` admits, by constraint property.
-
-    A `value` binding admits its ref and every code its `expansion` added;
-    Search states an expansion only when the walk added a code, so a value
-    without one admits its ref alone. A `set` binding admits each of its
-    values' refs and the codes its expansion added, and maps to `None` when
-    it states no expansion, since nothing says its values admit no
-    descendants and its codes are unknown. An unbound slot, and one with no
-    constraint property (the place, time window or source), is left out.
-    `None` when `resolved` lists no slots, or a slot carries a binding kind
-    this reader does not know or a value without a ref.
-    """
-    slots = sequence(resolved.get("slots"))
-    if not slots:
-        return None
-    codes: dict[str, tuple[str, ...] | None] = {}
-    for slot in slots:
-        prop = text(mapping(mapping(slot.get("key")).get("property")).get("ref"))
-        binding = mapping(slot.get("binding"))
-        if prop is None or binding.get("kind") == "unbound":
-            continue
-        match binding.get("kind"):
-            case "value":
-                values = [binding.get("value")]
-            case "set":
-                values = sequence_of_any(binding.get("values"))
-            case _:
-                return None
-        added = sequence_of_any(mapping(slot.get("expansion")).get("added"))
-        refs = [text(mapping(mapping(value).get("ref")).get("ref")) for value in values]
-        refs += [text(mapping(code).get("ref")) for code in added]
-        if not values or None in refs:
-            return None
-        if binding.get("kind") == "set" and not added:
-            codes[prop] = None
-            continue
-        codes[prop] = tuple(sorted({ref for ref in refs if ref is not None}))
-    return codes
 
 
 def entity_scopes_disjoint(left: SelectedSource, right: SelectedSource) -> bool:
@@ -130,7 +83,7 @@ def family_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOverlap
     A StatVar has one population type, measured property, stat type,
     measurement qualifier and denominator, which a described identity's
     `shape` pins, and one code on each constraint property, which a member
-    carries from the codes its family's slot admits (`slot_codes`). So two
+    carries from the codes its family's slot admits (`SelectedSource.slot_codes`). So two
     families are `DISJOINT` when a shape field differs as both state it, or
     when a property both bind to stated codes admits no code in common.
     Health and education aid bind `crsPurpose` to two subtrees of the code
@@ -156,7 +109,7 @@ def family_overlap(left: SelectedSource, right: SelectedSource) -> FamilyOverlap
     when they pin the same one and `DISJOINT` otherwise.
 
     Everything else is `UNDECIDED`. That covers a side with no described shape
-    or no `slot_codes`, a property bound to codes not stated (a `None` entry)
+    or no `SelectedSource.slot_codes`, a property bound to codes not stated (a `None` entry)
     where the verdict would rest on it, two families that each bind a property
     the other leaves open or whose identity lists no slots, and two that would
     nest but whose shapes differ in a field one side leaves out, leaves
@@ -220,7 +173,7 @@ def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
     A `value` binding names one code and a `set` binding each of its refs, once;
     an unbound property, one the identity does not list, and a source with
     no identity name none. These are the codes the question named, before
-    the code index widened them to their descendants (`slot_codes`).
+    the code index widened them to their descendants (`SelectedSource.slot_codes`).
     """
     slots = (source.identity or {}).get("slots")
     for slot in slots if isinstance(slots, list) else ():
@@ -395,64 +348,3 @@ def stat_var_reading(source: SelectedSource, requested: StatVarReading | None) -
     return source.model_copy(
         update={"stat_var_reading": reading, "stat_var_reading_set_by": set_by}
     )
-
-
-def open_entity_axes_of(resolved: Mapping[str, object]) -> tuple[OpenEntityAxis, ...]:
-    """The entity axes a spec block's `resolved` leaves open, one per column, sorted by column.
-
-    Two fields state one: `scope` lists every member of the axis `search`
-    defaulted for a part that named no entity on it (the one member `Earth`
-    for a worldwide total), and each `role_axis_facts` entry counts the members of
-    a flow side the part left open. A count either field cannot state, such
-    as a `members` that is not a list, is `None`, never 0. When both state
-    one column, the fact's count wins on a flow side (`FLOW_ROLE_COLUMNS`),
-    since `search` counts its parties there and leaves out the group totals
-    the scope lists, which a flow retrieval does not return; on the place
-    axis the scope's count wins, since it lists the members it counts. A
-    column a `resolved.entities` entry binds is not open. Never
-    raises: `harness.pipeline.contracts` reads the search envelope with it
-    too, where a malformed field must not fail the digest.
-    """
-    bound = {text(entity.get("role")) for entity in sequence(resolved.get("entities"))}
-    counts: dict[str, int | None] = {}
-    for fact in sequence(resolved.get("role_axis_facts")):
-        if (role := text(fact.get("role"))) is not None:
-            counts[role] = count(fact.get("member_count"))
-    scope = mapping(resolved.get("scope"))
-    if (axis := text(scope.get("axis"))) is not None and (
-        axis not in FLOW_ROLE_COLUMNS or counts.get(axis) is None
-    ):
-        members = scope.get("members")
-        counts[axis] = len(members) if isinstance(members, list) else None
-    return tuple(
-        OpenEntityAxis(column=column, member_count=count)
-        for column, count in sorted(counts.items())
-        if column not in bound
-    )
-
-
-def elected_measure(resolved: Mapping[str, object]) -> ElectedMeasure | None:
-    """The measure `resolved.measure_label` names, with each of `resolved.alternative_measures`.
-
-    `None` when the block states no measure label. An alternative whose
-    `definition` names no spec id, or that states no label or axis, offers
-    nothing to switch to and is left out of the source's alternatives.
-    """
-    label = text(resolved.get("measure_label"))
-    if label is None:
-        return None
-    alternatives = []
-    for raw in sequence(resolved.get("alternative_measures")):
-        spec_id = text(mapping(raw.get("definition")).get("spec_id"))
-        alternative_label = text(raw.get("label"))
-        axis = text(raw.get("axis"))
-        if spec_id is not None and alternative_label is not None and axis is not None:
-            alternatives.append(
-                MeasureAlternative(
-                    spec_id=spec_id,
-                    label=alternative_label,
-                    axis=axis,
-                    identity=identity(mapping(raw.get("definition")).get("identity")),
-                )
-            )
-    return ElectedMeasure(label=label, alternatives=tuple(alternatives))

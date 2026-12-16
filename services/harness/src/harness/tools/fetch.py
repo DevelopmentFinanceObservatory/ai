@@ -71,8 +71,7 @@ _FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of_
 
 # The identity member each `get_data` scope member replaces, in a resolve
 # envelope's definition and in a `/v2` dataset's stored definition.
-_SCOPE_REPLACES = {"entities": "entities", "window": "requested_window", "facets": "facets"}
-_SCOPE_REPLACES_V2 = {"entities": "roles", "window": "window", "facets": "facets"}
+_SCOPE_REPLACES = {"entities": "roles", "window": "window", "facets": "facets"}
 
 
 class FetchScope(GetDataScope):
@@ -369,12 +368,7 @@ def asked_roles(part: SearchPart) -> list[str]:
     return list(dict.fromkeys(role for word in words if (role := party_role(word))))
 
 
-def _fetch_key(
-    args: Mapping[str, Any],
-    block: Mapping[str, Any] | None,
-    *,
-    definition: Mapping[str, Any] | None = None,
-) -> str:
+def _fetch_key(args: Mapping[str, Any], *, definition: Mapping[str, Any] | None) -> str:
     """What a `get_data` call with `args` retrieves, as a canonical JSON key.
 
     Two calls with one key retrieve the same data. A spec_id stands for its
@@ -382,25 +376,18 @@ def _fetch_key(
     what the call's own arguments settle: each scope member replaces its
     identity member. Two spec_ids whose remaining identity members agree
     share a key. The identity is `definition`, the definition dfo-apis stores
-    for a `/v2` dataset, where given, else the one `block`, a resolve envelope's
-    spec block, holds. A spec with no identity on record keys on its spec_id.
+    for the `/v2` dataset. A spec with no definition on record keys on its spec_id.
 
     The identity's `open_roles` stay in the key whatever the scope binds, so
     an open-origin spec and a plain one scoped to the same debtor key apart.
     A scope that binds an open axis yields a key of its own, so the fetch
     misses the cache and retrieves the matching data.
     """
-    identity = (
-        definition
-        if definition is not None
-        else ((block or {}).get("definition") or {}).get("identity")
-    )
-    if not isinstance(identity, Mapping):
+    if definition is None:
         return json.dumps(args, sort_keys=True)
-    standing = dict(identity)
+    standing = dict(definition)
     scope = args.get("scope") or {}
-    replaces = _SCOPE_REPLACES_V2 if definition is not None else _SCOPE_REPLACES
-    for member, field in replaces.items():
+    for member, field in _SCOPE_REPLACES.items():
         if member in scope:
             standing.pop(field, None)
     retrieved = {key: value for key, value in args.items() if key != "spec_id"}
@@ -499,9 +486,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             if scope is not None and scope.window is not None
             else requested_window(definition.get("window"))
             if definition is not None
-            else (((block or {}).get("definition") or {}).get("identity") or {}).get(
-                "requested_window"
-            )
+            else None
         )
         window_note: dict[str, str] = {}
         if isinstance(window, Mapping):
@@ -554,7 +539,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         def key_of(sent: Mapping[str, Any], key_block: Mapping[str, Any] | None) -> str:
             # The price gate keys on the part's block or on none.
             held = definition if key_block is not None and key_block is block else None
-            return _fetch_key(sent, key_block, definition=held)
+            return _fetch_key(sent, definition=held)
 
         def read_earlier(sent: dict[str, Any], key_block: Mapping[str, Any] | None) -> Any:
             return answered_earlier(key_of(sent, key_block))

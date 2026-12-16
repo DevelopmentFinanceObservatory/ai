@@ -5,7 +5,7 @@ to answer for the plan afterwards: the question, the period and whether the
 planner assumed it, each source by name and spec_id with its coverage and
 where it came from, each decision with who settled it and why, the
 revision, the outputs, and one line per step. `SearchReading` is one part of
-a `search` result as `harness.pipeline.contracts._part_summary` builds it, plus
+a `search` result as `harness.pipeline.answer_digest.answer_digest` builds it, plus
 the facts a later `fetch` of its spec_id adds.
 
 A family of StatVars appears as a count, and no rendering of either record

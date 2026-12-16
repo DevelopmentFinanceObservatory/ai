@@ -1009,7 +1009,7 @@ class ConversationState:
         # conversation, so no other is kept but the block of each retrieval a
         # card change drew (`turn.identities`), and of the part each card's
         # default series stood for.
-        identities = turn_identities(self.turn.specs, plans, held=self._held_identities())
+        identities = turn_identities(plans, held=self._held_identities())
         copied = copied_sources(
             [source for plan in plans for source in plan.sources],
             {**self._earlier_identities(), **identities},
@@ -1103,9 +1103,7 @@ class ConversationState:
         change it.
         """
         plans = validated(PlanRecord, self.turn.plans, reader="identity", what="plan record")
-        recorded = turn_identities(self.turn.specs, plans, held=self._held_identities()).get(
-            spec_id
-        )
+        recorded = turn_identities(plans, held=self._held_identities()).get(spec_id)
         if recorded is not None:
             return recorded
         for turn in reversed(self.turns):

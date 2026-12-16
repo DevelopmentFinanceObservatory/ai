@@ -40,7 +40,7 @@ def store_search(
     held_open: Sequence[Sequence[str]] = (),
     origin: Origin = "search",
 ) -> list[dict[str, Any]]:
-    """Store what a `resolver_digest` read in the orchestrator's session state,
+    """Store what an `answer_digest` read in the orchestrator's session state,
     and return its parts as the model reads them, without their blocks.
 
     Each part's spec blocks, its own and its candidates', go under

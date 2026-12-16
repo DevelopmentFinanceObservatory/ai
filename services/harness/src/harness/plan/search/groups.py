@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import NamedTuple, cast
 
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES, PartyClass
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 
 from harness.plan.terms.parties import Party, flow_side, role_party
 from harness.plan.terms.workflow import OpenEntityAxis, ResolvedGroup, SelectedSource
@@ -41,49 +41,6 @@ def party_class(ref: str) -> PartyClass | None:
     country, and every other party it does not total or count as a residual as
     official. `None` for any other party, whose class only Search's index states."""
     return "official" if is_country(ref) else None
-
-
-def groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
-    """The named sets `resolved.entity_groups` states, each keyed by the role column it fills.
-
-    A group stating no name names nothing a requirement can ask for, so it is
-    left out rather than failing the block. `group_id` is the membership
-    registry's id for a set the graph holds no node for. `total` is the published total
-    party the role binds for the set, absent or `null` when it binds members.
-    `whole_of` is the classes of party a whole-population total holds, or a
-    union of such totals, absent for any other set. `side_classes` is the
-    classes of party, totals aside, the dataset publishes on such a set's side,
-    absent for any other set and from a Search that predates it. `members` are
-    the parties a bound total holds where Search lists them. `left_out` and
-    `sum_differs` are, for a set read as its members, the residuals its
-    published total counts that the members leave out, which Search sends only
-    where there are some, and whether the source publishes its own figure for
-    it, which Search sends only where it does.
-    `holds_multilaterals` is whether a donor set read as a total or a whole
-    population holds a multilateral organisation, absent where Search states
-    nothing. A class outside
-    `dfo_analysis_engine.vocabulary.place_type.PartyClass` fails the block.
-    """
-    found = []
-    for role, raw in groups.items():
-        group = mapping(raw)
-        if (label := text(group.get("label"))) is not None:
-            found.append(
-                ResolvedGroup(
-                    role=role,
-                    label=label,
-                    ref=text(group.get("ref")),
-                    group_id=text(group.get("group_id")),
-                    total=text(group.get("total")),
-                    whole_of=_party_classes(group.get("whole_of")),
-                    side_classes=_party_classes(group.get("side_classes")),
-                    members=tuple(strings(group.get("members"))),
-                    left_out=tuple(strings(group.get("left_out"))),
-                    sum_differs=flag(group.get("sum_differs")) is True,
-                    holds_multilaterals=flag(group.get("holds_multilaterals")),
-                )
-            )
-    return tuple(found)
 
 
 # The role column a `/v2` provider or recipient name fills.
@@ -143,90 +100,32 @@ def answer_groups(part: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     return tuple(found.values())
 
 
-def block_concept_label(block: Mapping[str, object] | None) -> str | None:
-    """What Search says a spec block's series count (`resolved.concept_label`), `None`
-    when it states none (`SelectedSource.concept_label`)."""
-    return text(mapping(mapping(block).get("resolved")).get("concept_label"))
-
-
 def block_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     """The named sets a spec block states (`SelectedSource.groups`): those the `/v2`
     part it keeps under `ANSWER_ENTRY_KEY` reads as their members (`answer_groups`),
-    and for a version 1 envelope's block, keeping none, its `resolved.entity_groups`.
-
-    Raises:
-        ValueError: When a version 1 set it reads is not readable, as one naming a
-            class of party outside `PartyClass`.
-    """
-    if isinstance(part := block.get(ANSWER_ENTRY_KEY), Mapping):
-        return answer_groups(cast(Mapping[str, object], part))
-    return groups(mapping(mapping(block.get("resolved")).get("entity_groups")))
+    none for a block keeping no part."""
+    part = block.get(ANSWER_ENTRY_KEY)
+    return answer_groups(cast(Mapping[str, object], part)) if isinstance(part, Mapping) else ()
 
 
 def block_group(block: Mapping[str, object], role: str) -> ResolvedGroup | None:
     """The named set a spec block states on the role column `role` (`block_groups`),
-    `None` where it states none there or the set names nothing.
-    A set on another role is not read, so one there that is not readable does not
-    hide this one.
-
-    Raises:
-        ValueError: When the set on `role` is not readable, as one naming a class
-            of party outside `PartyClass`.
-    """
-    if isinstance(block.get(ANSWER_ENTRY_KEY), Mapping):
-        return next((group for group in block_groups(block) if group.role == role), None)
-    entity_groups = mapping(mapping(block.get("resolved")).get("entity_groups"))
-    if role not in entity_groups:
-        return None
-    return next(iter(groups({role: entity_groups[role]})), None)
+    `None` where it states none there."""
+    return next((group for group in block_groups(block) if group.role == role), None)
 
 
 def block_wire_groups(
     block: Mapping[str, object], *, leaving_out: str | None = None
 ) -> tuple[ResolvedGroup, ...]:
     """The named sets a spec block states (`block_groups`), each holding only what a
-    resubmit posts of it (`wire_groups`): its role, `label`, `ref` and, for a version 1
-    envelope's set, `group_id`, skipping the set on the role column `leaving_out`. Every other field
-    keeps its default and is not read, so a set naming a class of party outside
-    `PartyClass` still reads here. A set stating no label is skipped, as
-    `block_groups` skips it: it names nothing a resubmit can post. What this
-    returns is for `wire_groups` alone.
-
-    Raises:
-        ValueError: When a labelled set's posted identity is not readable:
-            `entity_groups` is not an object, or a set is not one, or states a `ref`
-            or `group_id` that is not text. A resubmit posted without that set can
-            bind another population.
-    """
-    if isinstance(block.get(ANSWER_ENTRY_KEY), Mapping):
-        return tuple(
-            ResolvedGroup(role=group.role, label=group.label, ref=group.ref)
-            for group in block_groups(block)
-            if group.role != leaving_out
-        )
-    raw = mapping(block.get("resolved")).get("entity_groups")
-    if raw is None:
-        return ()
-    if not isinstance(raw, Mapping):
-        raise ValueError(f"entity_groups is not an object: {raw!r}")
-    found = []
-    for role, held in cast(Mapping[str, object], raw).items():
-        if role == leaving_out:
-            continue
-        if not isinstance(held, Mapping):
-            raise ValueError(f"the set on {role!r} is not an object: {held!r}")
-        group = cast(Mapping[str, object], held)
-        if (label := text(group.get("label"))) is None:
-            continue
-        found.append(
-            ResolvedGroup(
-                role=role,
-                label=label,
-                ref=_optional_text(group, "ref", role=role),
-                group_id=_optional_text(group, "group_id", role=role),
-            )
-        )
-    return tuple(found)
+    resubmit posts of it (`wire_groups`): its role, `label` and `ref`, skipping the set
+    on the role column `leaving_out`. Every other field keeps its default and is not
+    read. What this returns is for `wire_groups` alone."""
+    return tuple(
+        ResolvedGroup(role=group.role, label=group.label, ref=group.ref)
+        for group in block_groups(block)
+        if group.role != leaving_out
+    )
 
 
 def readable_wire_groups(
@@ -241,19 +140,6 @@ def readable_wire_groups(
     except ValueError as exc:
         logger.warning("posted named sets of %s are not readable: %s", block.get("spec_id"), exc)
         return None
-
-
-def _optional_text(group: Mapping[str, object], key: str, *, role: str) -> str | None:
-    """`group[key]`, `None` where it is absent, null or empty, as `groups` reads it,
-    `group` the set on `role`.
-
-    Raises:
-        ValueError: When it is anything but text.
-    """
-    value = group.get(key)
-    if value is not None and not isinstance(value, str):
-        raise ValueError(f"the set on {role!r} states a {key} that is not text: {value!r}")
-    return text(value)
 
 
 def readable_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...] | None:
@@ -310,7 +196,7 @@ def identity_side(key: str) -> str:
 
 def open_side_column(axes: Iterable[OpenEntityAxis] | None, role: str) -> str | None:
     """The role column of `axes`, the entity axes a spec block leaves open
-    (`open_entity_axes_of`, `SelectedSource.open_entity_axes`), on the side of the
+    (`SelectedSource.open_entity_axes`), on the side of the
     flow `role` names, one row per party there; `None` where none is open there,
     the block binding that side to a total, or where `role` names no side.
 
@@ -550,23 +436,6 @@ def parties_outside(
     return Containment(outside=tuple(outside), unshown=tuple(unshown))
 
 
-def alternative_definitions(block: Mapping[str, object]) -> dict[str, dict[str, JsonValue]]:
-    """The identity of each measure a spec block's `resolved.alternative_measures` offers, by spec_id.
-
-    Each is the block's own identity with its measure axes swapped, over the
-    same places and years. An entry whose `definition` states no spec_id or
-    identity is left out.
-    """
-    definitions: dict[str, dict[str, JsonValue]] = {}
-    for alternative in sequence(mapping(block.get("resolved")).get("alternative_measures")):
-        definition = mapping(alternative.get("definition"))
-        spec_id = text(definition.get("spec_id"))
-        identity_key = identity(definition.get("identity"))
-        if spec_id is not None and identity_key is not None:
-            definitions[spec_id] = identity_key
-    return definitions
-
-
 # What a whole-population total holds, by flow side and class of party.
 _WHOLE_OF_HOLDS: dict[tuple[str, PartyClass], str] = {
     ("origin", "official"): "all official donors",
@@ -744,18 +613,6 @@ def sequence_of_any(value: object) -> list[object]:
 
 def strings(value: object) -> list[str]:
     return [item for item in sequence_of_any(value) if isinstance(item, str)]
-
-
-_PARTY_CLASSES: TypeAdapter[tuple[PartyClass, ...]] = TypeAdapter(tuple[PartyClass, ...])
-
-
-def _party_classes(value: object) -> tuple[PartyClass, ...]:
-    """The classes of party `value` lists, none when it lists none.
-
-    Raises:
-        pydantic.ValidationError: When it lists a class outside `PartyClass`.
-    """
-    return _PARTY_CLASSES.validate_python(strings(value))
 
 
 def text(value: object) -> str | None:
