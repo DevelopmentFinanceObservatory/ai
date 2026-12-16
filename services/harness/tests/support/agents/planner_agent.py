@@ -45,7 +45,7 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     WholeOf,
 )
-from harness.plan.search.answer import spec_block_view
+from harness.plan.search.answer import block_source, spec_block_view
 from harness.plan.search.dataset_definition import import_definition
 from harness.plan.search.envelope import (
     PROVIDER_ACCOUNT,
@@ -1146,3 +1146,108 @@ def show_dataset(ctx: _FakeToolContext, edits: Route5Edits, dataset: str) -> Non
             ),
         },
     )
+
+
+def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The `/v2` part route 4 describes the dataset of `block`, a version 1 spec block,
+    with, under its spec_id (`described`), naming each set total it binds as that set's
+    published total (`total_of`) labelled by the set, as route 4 names a group total, and
+    a source table of the provider's own flows `provider_reported`. Its measure is named
+    by its label, and each other measure it offers is a `measure` alternative naming
+    that measure's dataset."""
+    part = described(block)
+    resolved = block.get("resolved") or {}
+    totals = {
+        (role, group["total"]): group.get("label")
+        for role, group in (resolved.get("entity_groups") or {}).items()
+        if isinstance(group, Mapping) and isinstance(group.get("total"), str)
+    }
+    provenance = (resolved.get("facets") or {}).get("provenance") or {}
+    for name in part["names"]:
+        role, _, node = str(name.get("about") or "").partition(":")
+        label = totals.get((role, node))
+        if label is not None:
+            name.update(total_of=node, label=label)
+        if name["kind"] == "source" and provenance.get("account") == PROVIDER_ACCOUNT:
+            name["role"] = "provider_reported"
+    others = [
+        {
+            "relation": "measure",
+            "label": other["label"],
+            "axis": other["axis"],
+            "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        }
+        for other in resolved.get("alternative_measures") or ()
+        if isinstance(spec_id := (other.get("definition") or {}).get("spec_id"), str)
+    ]
+    if isinstance(label := resolved.get("measure_label"), str):
+        measure = {"kind": "measure", "label": label, "role": "assumed" if others else "asked"}
+        part["names"] = [measure, *part["names"]]
+    part["alternatives"] = [*part["alternatives"], *others]
+    return part
+
+
+def held_part(block: Mapping[str, Any], *, settled: bool = True) -> PinSource:
+    """`block`, a version 1 spec block, held as the `/v2` part describing its dataset
+    under its spec_id (`block_part`), with the definition route 6 stores for it
+    (`held_definition`). The axes `block` marks as the planner's stay marked."""
+    part = block_part(block)
+    view = spec_block_view(part, part=part)
+    if PLANNER_AXES_BLOCK_KEY in block:
+        view[PLANNER_AXES_BLOCK_KEY] = block[PLANNER_AXES_BLOCK_KEY]
+    return PinSource(block=view, answer=part, definition=held_definition(block), settled=settled)
+
+
+def held_definition(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The definition route 6 stores for the dataset of `block`, a version 1 spec block
+    (`definition_of`): of the identity its scope record compiles to where it states one,
+    else of its own. A block stating no identity is a dataset of its own, its definition
+    naming its spec_id."""
+    compiled = (
+        ((block.get("resolved") or {}).get("scope_choices") or {}).get("compiled") or {}
+    ).get("identity")
+    if isinstance(compiled, Mapping):
+        return definition_of({**block, "definition": {"identity": compiled}})
+    definition = definition_of(block)
+    if not (block.get("definition") or {}).get("identity"):
+        definition["identity"] = block["spec_id"]
+    return definition
+
+
+def held_copy_id(block: Mapping[str, Any], period: Period) -> str:
+    """The pin a requirement over `period` holds in place of `block`, a version 1 spec
+    block shown as a `/v2` part (`held_part`): route 5's copy of its dataset over that
+    period, or its own spec_id where its definition is over that period already."""
+    definition = held_definition(block)
+    window = dataset_window(period_window(period))
+    if definition.get("window") == window:
+        return str(block["spec_id"])
+    return minted_id({**definition, "window": window})
+
+
+def show_parts(ctx: _FakeToolContext, *blocks: Mapping[str, Any]) -> None:
+    """Record each of `blocks`, a version 1 spec block, as a settled `/v2` part the
+    planner was shown this entry (`held_part`), in place of any shown before."""
+    PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held_part(block) for block in blocks})
+
+
+def shown_as_parts(ctx: _FakeToolContext) -> None:
+    """Hold each version 1 spec block `ctx` shows the planner as the `/v2` part describing
+    its dataset (`held_part`), as settled as it was shown."""
+    PIN_SOURCES_SLOT.write(
+        ctx.state,
+        {
+            spec_id: held_part(source.block, settled=source.settled)
+            if source.block is not None and source.answer is None
+            else source
+            for spec_id, source in PIN_SOURCES_SLOT.read(ctx.state).items()
+        },
+    )
+
+
+def held_source(block: Mapping[str, Any]) -> SelectedSource:
+    """The source a plan selects in `block`, a version 1 spec block, read as the `/v2`
+    part describing its dataset with its definition (`held_part`)."""
+    held = held_part(block)
+    assert held.block is not None
+    return block_source(held.block, definition=held.definition)
