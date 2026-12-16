@@ -26,10 +26,8 @@ from ..support.db.adk_tables import (
     session,
     table_names,
     table_rows,
+    through_the_last_migration,
 )
-
-# The file after it, which a start applying it applies too.
-_NEXT = "0006_lineage_warnings.sql"
 
 
 def _kept(cid: str, *, updated: str = UPDATED) -> str:
@@ -65,7 +63,7 @@ async def test_an_adk_database_renames_all_six_tables_with_rows_and_foreign_key_
     before = {table: await table_rows(pg_empty_engine, table) for table in ARCHIVED}
     conversations = await table_rows(pg_empty_engine, "conversations")
 
-    assert await apply_pending(pg_empty_engine) == [MIGRATION, _NEXT]
+    assert await apply_pending(pg_empty_engine) == through_the_last_migration()
 
     await _stays_and_renames(pg_empty_engine, stays={"conversation_card_lineage"})
     for table in ARCHIVED:
@@ -80,7 +78,7 @@ async def test_a_fresh_database_renames_only_the_empty_import_ledger(
 ) -> None:
     ran = await apply_pending(pg_empty_engine)
 
-    assert ran[-2:] == [MIGRATION, _NEXT]
+    assert ran[ran.index(MIGRATION) :] == through_the_last_migration()
     tables = await table_names(pg_empty_engine)
     assert "adk_archive_adk_ledger_imports" in tables
     assert not ARCHIVED & tables
@@ -100,7 +98,7 @@ async def test_adks_v0_layout_without_internal_metadata_is_renamed(
         "PRIMARY KEY (id, app_name, user_id, session_id))",
     )
 
-    assert await apply_pending(pg_empty_engine) == [MIGRATION, _NEXT]
+    assert await apply_pending(pg_empty_engine) == through_the_last_migration()
 
     tables = await table_names(pg_empty_engine)
     assert {"adk_archive_sessions", "adk_archive_events"} <= tables
@@ -113,7 +111,7 @@ async def test_a_foreign_events_table_beside_no_adk_tables_stays_and_the_ledger_
     await migrate_through_0004(pg_empty_engine, tmp_path)
     await execute(pg_empty_engine, "CREATE TABLE events (id text PRIMARY KEY, payload text)")
 
-    assert await apply_pending(pg_empty_engine) == [MIGRATION, _NEXT]
+    assert await apply_pending(pg_empty_engine) == through_the_last_migration()
 
     tables = await table_names(pg_empty_engine)
     assert "events" in tables
@@ -164,7 +162,7 @@ async def test_a_role_holding_only_usage_and_create_on_its_schema_runs_the_migra
     async with _runtime_user(pg_empty_engine, owns=owns) as runtime:
         # DFA02 reads `conversations`, which the deployed runtime user owns.
         await execute(pg_empty_engine, "GRANT SELECT ON conversations TO PUBLIC")
-        assert await apply_pending(runtime) == [MIGRATION, _NEXT]
+        assert await apply_pending(runtime) == through_the_last_migration()
 
 
 async def test_a_table_the_current_user_does_not_own_refuses_at_once(
@@ -278,7 +276,7 @@ async def test_the_archive_waits_for_every_ledger_session_to_be_imported_or_kept
     await execute(pg_empty_engine, *tables, *rows)
 
     if not uncleared:
-        assert await apply_pending(pg_empty_engine) == [MIGRATION, _NEXT]
+        assert await apply_pending(pg_empty_engine) == through_the_last_migration()
         return
     message = await _refused(pg_empty_engine, "DFA02")
     assert message.startswith(f"{len(uncleared)} ledger session")

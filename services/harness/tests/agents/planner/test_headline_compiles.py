@@ -15,7 +15,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.answer import block_source
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import PIN_SOURCES_SLOT
 from harness.plan.terms.workflow import Workflow
@@ -32,6 +32,7 @@ from ...support.agents.planner_agent import (
     _pins,
     _SearchRefused,
     _share,
+    compiles_among,
     show_parts,
 )
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
@@ -51,7 +52,9 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
     assert refused.calls == []
     shown = PIN_SOURCES_SLOT.read(ctx.state)
     discovered = {
-        rid: source_from_spec_block(cast(Any, shown[spec_id].spec_block(spec_id)))
+        rid: block_source(
+            cast(Any, shown[spec_id].spec_block(spec_id)), definition=shown[spec_id].definition
+        )
         for rid, spec_id in pins.items()
         if spec_id is not None
     }
@@ -97,8 +100,9 @@ async def test_the_share_of_us_oda_going_to_multilaterals_compiles_on_each_rows_
     ctx = _FakeToolContext()
     show_parts(ctx, *blocks.values())
 
+    # Route 5 compiles a total moved onto another DAC1 row (`compiles_among`).
     result = await call_planner_tool(
-        planner_tools(surface=cast(ToolSurface, _SearchRefused()))["propose_plan"],
+        planner_tools(surface=compiles_among())["propose_plan"],
         question="What share of US ODA goes to multilaterals?",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),

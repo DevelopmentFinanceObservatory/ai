@@ -96,7 +96,9 @@ def test_the_old_key_gives_the_keys_the_stored_decisions_hold() -> None:
         for name, block in blocks.items()
         if name in pinned and _digest(block) == pinned[name]["block_sha256"]
     }
-    assert len(matched) > 250
+    # The planner entry recordings now hold `/v2` parts, so the version 1 blocks
+    # left to compare are those the harness fixtures keep (87 of the 291 pinned).
+    assert len(matched) > 80
 
     assert {
         name: key

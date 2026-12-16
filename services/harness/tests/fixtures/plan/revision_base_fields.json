@@ -425,5 +425,10 @@
     "input_schema_hash",
     "output_schema_hash",
     "expected_role_keys"
+  ],
+  "UnitInForce": [
+    "currency",
+    "prices",
+    "base_year"
   ]
 }

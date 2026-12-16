@@ -1,7 +1,7 @@
 """A plan reads a year a source holds back only where the user's words license it.
 
-Search states on a pin's coverage every run of years its sources hold back,
-whatever the pin's window (`resolved.coverage.held_back`). They are a source's
+A pin's `/v2` part states on its coverage every run of years its sources hold back,
+whatever the pin's window (`coverage.held_back_runs`). They are a source's
 partly reported years, such as CRS 2025, and the projected years continuing a
 reported series, such as IDS 2026 to 2030. `propose_plan` refuses a step reading a partly reported year the user's
 words do not name with `period_partial_unnamed`, and one reading a projected
@@ -12,6 +12,7 @@ year they neither name nor ask about the future for with
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
+from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -39,6 +40,8 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     GrowthRequirement,
 )
+from harness.plan.search.answer import spec_block_view
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
@@ -58,7 +61,7 @@ from harness.turn.conversation.store.writes import keep_turn_records
 from harness.wire.requests import TurnRequest
 
 from ...support.agents.decision_drafts import drafts
-from ...support.agents.planner_agent import held_window
+from ...support.agents.planner_agent import held_part, held_window
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
 from ...support.agents.route5_wholes import window_copy_id
 
@@ -105,19 +108,39 @@ _IDENTITIES = (
 )
 
 
-def _pins(*held_back: dict[str, Any]) -> dict[str, PinSource]:
-    """Search's answer for both datasets, its coverage holding `held_back`."""
+def _holding_back(pin: PinSource, held_back: Sequence[dict[str, Any]]) -> PinSource:
+    """`pin`, a `/v2` part held as a pin, its coverage stating the runs `held_back`
+    names (`coverage.held_back_runs`, partly reported where `partial`)."""
+    assert pin.answer is not None
+    part = deepcopy(dict(pin.answer))
+    runs = [
+        {key: value for key, value in run.items() if key != "kind"}
+        | {"partial": run["kind"] == "partial"}
+        for run in held_back
+    ]
+    part["coverage"] = {**(part.get("coverage") or {}), "held_back_runs": runs}
+    block = spec_block_view(part)
+    for key in (PLANNER_AXES_BLOCK_KEY, "_bound_refs"):
+        if key in (pin.block or {}):
+            block[key] = (pin.block or {})[key]
+    return pin.model_copy(update={"block": block, "answer": part})
+
+
+def _block(spec: str, identity: dict[str, Any]) -> dict[str, Any]:
+    """Search's version 1 answer for the dataset `identity` over 1990 to 2030."""
     return {
-        spec: PinSource(
-            block={
-                "spec_id": spec,
-                "definition": {"identity": identity},
-                "resolved": {
-                    "download": {"rows": 35, "window": {"start_year": 1990, "end_year": 2030}},
-                    "coverage": {"held_back": list(held_back)},
-                },
-            }
-        )
+        "spec_id": spec,
+        "definition": {"identity": identity},
+        "resolved": {
+            "download": {"rows": 35, "window": {"start_year": 1990, "end_year": 2030}},
+        },
+    }
+
+
+def _pins(*held_back: dict[str, Any]) -> dict[str, PinSource]:
+    """The `/v2` part describing each dataset, its coverage holding `held_back`."""
+    return {
+        spec: _holding_back(held_part(_block(spec, identity)), held_back)
         for spec, identity in _IDENTITIES
     }
 
@@ -602,9 +625,9 @@ def test_a_retrieval_over_a_licensed_held_back_year_opts_in(
     )
 
     assert window == _range(period.start, period.end, *include)
-    block = _pins()[_FIXED_SPEC].block
-    assert block is not None
-    unmarked = window_copy_id(block, dataset_window(_range(period.start, period.end)))
+    unmarked = window_copy_id(
+        _block(_FIXED_SPEC, _FIXED), dataset_window(_range(period.start, period.end))
+    )
     assert (spec_id == unmarked) is (not include)
 
 
@@ -765,21 +788,15 @@ async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
     partly reported and named: admission opts the copy into the partial year,
     and discovery accepts route 5's copy over that window as the requirement's
     source, read from the block route 5 described it with."""
-    block = {
-        "spec_id": _COMPILED_SPEC,
-        "definition": {"identity": _COMPILED},
-        "resolved": {
-            "download": {"rows": 35, "window": {"start_year": 1990, "end_year": 2030}},
-            "coverage": {"held_back": [_CRS_PARTIAL]},
-        },
-    }
+    compiled = _holding_back(held_part(_block(_COMPILED_SPEC, _COMPILED)), [_CRS_PARTIAL])
     state: dict[str, Any] = {
         ALIGNED_PINS_STATE_KEY: [
             AlignedPin(
                 origin=_FIXED_SPEC,
                 option_ids=("bilateral",),
                 spec_id=_COMPILED_SPEC,
-                digest={"spec_block": block},
+                digest={"spec_block": compiled.block},
+                definition=compiled.definition,
             ).model_dump(mode="json")
         ]
     }
