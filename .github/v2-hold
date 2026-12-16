@@ -2,5 +2,4 @@ This branch holds Studio's /v2 reads, which convert stored conversations to /v2
 datasets on load. The `v2-hold` job in .github/workflows/ci.yml fails any pull
 request into dev or main, and any dev or main run, while this file exists, so
 the branch reaches dev only with the turn-on release. That release deletes this
-file, in the pull request that runs the conversion sweep
-(`python -m harness.db.convert_sweep`) before Studio serves /v2.
+file.
