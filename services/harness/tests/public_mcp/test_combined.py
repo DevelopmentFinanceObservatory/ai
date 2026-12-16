@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import csv
 import dataclasses
 import hashlib
 import importlib.metadata
+import io
 import json
 import logging
 import re
@@ -45,6 +47,10 @@ from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
 from common.apis.client import LiveApisClient
+from common.materialisation.frame_codec import (
+    frame_from_verified_parquet_bytes,
+    frame_to_parquet_bytes,
+)
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import record_lookup_swapped, set_record_lookup
@@ -79,7 +85,7 @@ from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefi
 from data_mcp.export import artifact_resource
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
-from data_mcp.get_data import mint
+from data_mcp.get_data import mint, version_path
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.ledger import MintLedger
 from data_mcp.get_data.statistics_digest import GetDataDigest
@@ -97,6 +103,7 @@ from data_mcp.upstream.deadline import (
     EXTERNAL_CALL_BUDGET,
     CallBudget,
 )
+from dfo_frame_grammar import Frame, frame_sha256
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE
@@ -595,6 +602,68 @@ _NO_MATCH = json.loads(
 )
 # A frame the platform describes and draws, and a component it holds.
 _DRAWN_FRAME = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
+
+# A dataset whose latest version dfo-apis holds, which `get_data` reads through the
+# `/v2` version routes: the version request answers its facts, and its rows route
+# redirects to each of its files at a signed storage URL, the canonical Parquet and the
+# CSV apis writes beside it, the same rows then each place's label, code and type.
+_STORED_DATASET = "spec_" + "7" * 32
+_STORED_CV = "cv_" + "7" * 32
+_STORED_VERSIONS = f"/v2/datasets/{_STORED_DATASET}/versions"
+_STORED_ROWS = f"{_STORED_VERSIONS}/{_STORED_CV}/data"
+_STORED_PLACES = (("country/KEN", "Kenya", "KEN", 1.5), ("country/UGA", "Uganda", "UGA", 2.5))
+_STORED_FRAME = Frame.build(
+    role_keys=["observationAbout"],
+    rows=[
+        {"stat_var": "dcid:Test", "observationAbout": place, "time_period": "2023", "value": value}
+        for place, _, _, value in _STORED_PLACES
+    ],
+)
+
+
+def _stored_csv() -> bytes:
+    """The CSV apis writes beside `_STORED_FRAME`'s Parquet file."""
+    text = io.StringIO()
+    writer = csv.writer(text)
+    columns = list(_STORED_FRAME.columns)
+    places = ("label", "code", "type")
+    writer.writerow([*columns, *(f"observationAbout_{field}" for field in places)])
+    for row, (_, label, code, _) in zip(
+        _STORED_FRAME.table.to_pylist(), _STORED_PLACES, strict=True
+    ):
+        cells = ["" if row[column] is None else row[column] for column in columns]
+        writer.writerow([*cells, label, code, "Country"])
+    return text.getvalue().encode()
+
+
+_STORED_FILES = {
+    "parquet": frame_to_parquet_bytes(_STORED_FRAME),
+    "csv": _stored_csv(),
+}
+_STORED_SIGNED_URLS = {
+    file_format: f"https://storage.test/working/stored.{file_format}?ttl=300"
+    for file_format in _STORED_FILES
+}
+_STORED_FORMATS = {url: file_format for file_format, url in _STORED_SIGNED_URLS.items()}
+_STORED_FACTS = {
+    "id": _STORED_CV,
+    "dataset": _STORED_DATASET,
+    "built_at": "2026-12-14T10:00:00Z",
+    "sentence": "Aid to Kenya and Uganda in 2023.",
+    "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(_STORED_FILES["parquet"])),
+    "coverage": {"places": 2, "from": 2023, "to": 2023, "series": 1, "rows": 2},
+    "series": [],
+    "series_total": 1,
+    "citation": [{"source": "OECD DAC2a"}],
+    "files": {
+        file_format: {
+            "href": f"{_STORED_ROWS}?format={file_format}",
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "state": "stored",
+        }
+        for file_format, data in _STORED_FILES.items()
+    },
+}
 _HELD_COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
 _EXPORT_ID = "exp_" + "a" * 32
 
@@ -635,8 +704,9 @@ async def _serving_every_tool(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> AsyncIterator[tuple[Any, dict[str, tuple[str, dict[str, Any]]]]]:
     """The harness app, under a running lifespan, on which each call it yields succeeds:
-    dfo-apis answers search, one mint, its snapshot and an export, the analysis fixture
-    frames are held, and the platform draws charts and holds components."""
+    dfo-apis answers search, one stored version, one mint, its snapshot and an export,
+    the analysis fixture frames are held, and the platform draws charts and holds
+    components."""
     manifest, frame = minted_with_a_scalar_rank_by()
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
@@ -648,38 +718,52 @@ async def _serving_every_tool(
         outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
         return dataclasses.replace(outcome, frame_ref=ref)
 
+    export = {
+        "export_id": _EXPORT_ID,
+        "url_path": f"/api/datasets/exports/{_EXPORT_ID}",
+        "file_name": "oda.csv",
+        "media_type": "text/csv",
+        "format": "csv",
+        "bundle": False,
+        "bytes": 100,
+        "rows": 2,
+        "columns": 3,
+        "sha256": "f" * 64,
+        "frame": pair,
+        "citation": "OECD (2026).",
+        "licences": [],
+        "pinned": True,
+    }
+    snapshot_entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
+    # Each path's status and response arguments, built into a fresh response per request.
+    answers: dict[str, tuple[int, dict[str, Any]]] = {
+        "/v2/search/resolve": (200, {"json": _NO_MATCH}),
+        "/api/datasets": (200, {"json": manifest}),
+        _STORED_VERSIONS: (200, {"json": _STORED_FACTS}),
+        snapshot: (200, {"json": {"artifacts": [snapshot_entry]}}),
+        "/api/datasets/exports": (200, {"json": export}),
+    }
+
     def handler(request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
         if path.startswith("/api/skills"):
             return skills_api(request)
-        if path == "/v2/search/resolve":
-            return httpx2.Response(200, json=_NO_MATCH)
-        if path == "/api/datasets":
-            return httpx2.Response(200, json=manifest)
-        if path == snapshot:
-            entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
-            return httpx2.Response(200, json={"artifacts": [entry]})
-        if path == "/api/datasets/exports":
-            facts = {
-                "export_id": _EXPORT_ID,
-                "url_path": f"/api/datasets/exports/{_EXPORT_ID}",
-                "file_name": "oda.csv",
-                "media_type": "text/csv",
-                "format": "csv",
-                "bundle": False,
-                "bytes": 100,
-                "rows": 2,
-                "columns": 3,
-                "sha256": "f" * 64,
-                "frame": pair,
-                "citation": "OECD (2026).",
-                "licences": [],
-                "pinned": True,
-            }
-            return httpx2.Response(200, json=facts)
-        return httpx2.Response(404, json={})
+        if path == _STORED_ROWS:
+            location = _STORED_SIGNED_URLS[request.url.params["format"]]
+            return httpx2.Response(302, headers={"Location": location})
+        status, response = answers.get(path, (404, {"json": {}}))
+        return httpx2.Response(status, **response)
 
     monkeypatch.setattr(mint, "materialise_and_register", materialise)
+    monkeypatch.setattr(
+        version_path,
+        "storage_transport",
+        httpx2.MockTransport(
+            lambda request: httpx2.Response(
+                200, content=_STORED_FILES[_STORED_FORMATS[str(request.url)]]
+            )
+        ),
+    )
     monkeypatch.setattr(server, "PlatformAssembler", _drawing_platform())
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
@@ -709,7 +793,8 @@ async def _serving_every_tool(
         chart = {"frame_ref": _DRAWN_FRAME, "recipe": "trend"}
         calls = {
             "search": ("search", {"parts": [{"variable": "number of lighthouses"}]}),
-            "get_data": ("get_data", {"spec_id": spec_id}),
+            "get_data": ("get_data", {"spec_id": _STORED_DATASET}),
+            "get_data minted": ("get_data", {"spec_id": spec_id, "scope": _WINDOWED}),
             "get_skill": ("get_skill", {"skill_id": "oda-concepts"}),
             "export_data": ("export_data", {"frame_ref": pair}),
             "run_steps": ("run_steps", _one_step("aggregate", aggregate)),
@@ -751,6 +836,7 @@ _SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo"
     [
         "search",
         "get_data",
+        "get_data minted",
         "get_skill",
         "export_data",
         "run_steps",
@@ -2304,6 +2390,10 @@ _UNSTORED_IDENTITY = {
     "slots": [],
 }
 _UNSTORED_SPEC = spec_id_for(canonicalize(_UNSTORED_IDENTITY))
+# A window override. A `get_data` call that narrows its dataset mints through
+# `/api/datasets`; a call for the dataset as it stands reads its stored version through
+# the `/v2` version routes (`data_mcp.get_data.version_path`).
+_WINDOWED = {"window": {"kind": "range", "start_year": 2020, "end_year": 2024}}
 
 
 class _StalledUpstream:
@@ -2429,7 +2519,7 @@ async def test_a_stalled_search_is_stopped_at_the_limit_on_the_combined_server_a
     )
     assert envelope_of(stopped) == _stopped_envelope("search")
     assert LIMIT_S <= stopped_after < LIMIT_S + 1.0
-    assert cancelled == ["/api/search/resolve"]
+    assert cancelled == ["/v2/search/resolve"]
     assert still_running is True
     assert answered.structured_content is not None
     assert answered.structured_content["code"] == "upstream_error"
@@ -2475,10 +2565,10 @@ async def test_a_get_data_mint_stopped_at_the_limit_keeps_its_mint_ledger_slot(
         Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
     ):
         stopped = await client.call_tool(
-            "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
+            "get_data", {"spec_id": _UNSTORED_SPEC, "scope": _WINDOWED}, raise_on_error=False
         )
         repeated = await client.call_tool(
-            "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
+            "get_data", {"spec_id": _UNSTORED_SPEC, "scope": _WINDOWED}, raise_on_error=False
         )
 
     assert envelope_of(stopped) == _stopped_envelope("get_data")
@@ -2534,7 +2624,9 @@ async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_se
             def get_data(index: int) -> asyncio.Task[Any]:
                 return asyncio.create_task(
                     client.call_tool(
-                        "get_data", {"spec_id": _unstored_spec(index)}, raise_on_error=False
+                        "get_data",
+                        {"spec_id": _unstored_spec(index), "scope": _WINDOWED},
+                        raise_on_error=False,
                     )
                 )
 
@@ -2557,7 +2649,7 @@ async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_se
         client_holder.set_client(None)
 
     assert envelope_of(searched)["code"] == "upstream_error"
-    assert "/api/search/resolve" in paths
+    assert "/v2/search/resolve" in paths
     assert waiting == 4
     assert len(refused) == 11
     assert {envelope_of(result)["code"] for result in refused} == {"service_unavailable"}
@@ -2629,7 +2721,7 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
         ):
             started = time.monotonic()
             result = await client.call_tool(
-                "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
+                "get_data", {"spec_id": _UNSTORED_SPEC, "scope": _WINDOWED}, raise_on_error=False
             )
             answered_after = time.monotonic() - started
     finally:
@@ -2658,7 +2750,7 @@ async def test_get_data_at_a_short_limit_refuses_on_its_own_deadline(
         Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
     ):
         refused = await client.call_tool(
-            "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
+            "get_data", {"spec_id": _UNSTORED_SPEC, "scope": _WINDOWED}, raise_on_error=False
         )
 
     envelope = envelope_of(refused)
@@ -4698,7 +4790,8 @@ async def _get_data_served(
     *,
     goal: str | None = None,
 ) -> Any:
-    """`get_data` of `minted_with_a_scalar_rank_by`'s mint, called on `/mcp/`."""
+    """`get_data` of `minted_with_a_scalar_rank_by`'s mint, called on `/mcp/` with a
+    window override, so it mints."""
     manifest, frame = minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
     spec_id = manifest["definition"]["spec_id"]
@@ -4715,7 +4808,7 @@ async def _get_data_served(
 
     monkeypatch.setattr(mint, "materialise_and_register", materialise)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    arguments: dict[str, Any] = {"spec_id": spec_id}
+    arguments: dict[str, Any] = {"spec_id": spec_id, "scope": _WINDOWED}
     if goal is not None:
         arguments["goal"] = goal
 

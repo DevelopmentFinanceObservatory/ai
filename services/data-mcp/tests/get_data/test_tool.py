@@ -96,6 +96,7 @@ from ..support.get_data_tool import (
     _SECTOR_BREAKDOWN,
     _SECTOR_BREAKDOWN_GROUPBY,
     _SUM_GROUPBY,
+    _WINDOWED,
     NODES_PATH,
     Handler,
     _as_the_harness,
@@ -306,7 +307,9 @@ async def test_successful_mint_returns_a_frame_reference_and_stripped_manifest()
             return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert _frame_ref(result) == {"spec_id": stored.spec_id, "content_version": "cv_1"}
@@ -323,7 +326,9 @@ async def test_mint_request_body_matches_exactly() -> None:
             return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     identity = json.loads(stored.canonical_bytes)
     assert requests == [
@@ -337,7 +342,7 @@ async def test_mint_request_body_matches_exactly() -> None:
                     "spec_id": stored.spec_id,
                     "identity": identity,
                 },
-                "scope": {},
+                "scope": _WINDOWED,
             },
             "options": {"format": "parquet", "bundle": False, "layout": "frame"},
         }
@@ -347,10 +352,10 @@ async def test_mint_request_body_matches_exactly() -> None:
 async def test_mint_request_body_matches_exactly_with_a_scope_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`test_mint_request_body_matches_exactly` only proves the whole-body shape on the
-    no-scope path, where `options` is a hardcoded constant the test setup never touches.
-    This proves the same on a scope-bearing request, where nothing about the body is fixed
-    by test setup alone -- in particular that `options` still requests Parquet.
+    """`test_mint_request_body_matches_exactly` proves the whole-body shape on a window
+    override, which the call passes through as given. This proves the same on an entities
+    override, whose names resolve to dcids before the body is written -- and that
+    `options` still requests Parquet.
     """
     stored = _stored_definition(entities={"recipient": ["country/KEN"]})
     requests: list[dict[str, Any]] = []
@@ -427,7 +432,9 @@ async def test_mint_call_uses_retry_false_and_a_125s_timeout(
             return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     # The deadline's clock stands still, so the read timeout is the POST's 125 s bound
     # less only the microseconds the client's own retry budget, on the real clock,
@@ -438,11 +445,10 @@ async def test_mint_call_uses_retry_false_and_a_125s_timeout(
 @pytest.mark.parametrize(
     "arguments_extra",
     [
-        {},
         {"scope": {"entities": {"recipient": ["Uganda"]}}},
         {"scope": {"window": {"kind": "range", "start_year": 2020, "end_year": 2024}}},
     ],
-    ids=["no_scope", "entities_override", "window_override"],
+    ids=["entities_override", "window_override"],
 )
 async def test_the_definition_sidecar_is_always_sent(arguments_extra: dict[str, Any]) -> None:
     """On a store hit, the mint request always carries the `definition` sidecar.
@@ -531,7 +537,9 @@ async def test_202_operation_polled_to_done_returns_the_same_result_as_a_sync_mi
     calls: list[httpx2.Request] = []
     handler = _queued_handler(_operation_done(_manifest_response(spec_id=stored.spec_id)), calls)
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert _frame_ref(result) == {"spec_id": stored.spec_id, "content_version": "cv_1"}
@@ -569,7 +577,7 @@ async def test_a_background_call_marks_its_mint_post_and_ends_once_it_is_answere
 
     with _as_the_harness(harness=harness):
         result = await _call_get_data(
-            handler, _StubStore(stored), {"spec_id": stored.spec_id}, meta=meta
+            handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}, meta=meta
         )
 
     assert result.is_error is False
@@ -735,7 +743,7 @@ async def test_a_foreground_mint_of_an_open_background_post_takes_its_answer() -
         with supplied_caller(_HARNESS_CALLER), _as_the_harness():
             async with Client(mcp) as client:
                 set_store(_StubStore(stored))
-                arguments = {"spec_id": stored.spec_id}
+                arguments = {"spec_id": stored.spec_id, "scope": _WINDOWED}
                 await client.call_tool(
                     "get_data", arguments, raise_on_error=False, meta=_BACKGROUND_META
                 )
@@ -766,7 +774,7 @@ async def test_a_background_call_for_a_request_already_being_posted_answers_join
         with _as_the_harness():
             async with Client(mcp) as client:
                 set_store(_StubStore(stored))
-                arguments = {"spec_id": stored.spec_id}
+                arguments = {"spec_id": stored.spec_id, "scope": _WINDOWED}
                 foreground = asyncio.ensure_future(
                     client.call_tool("get_data", arguments, raise_on_error=False)
                 )
@@ -1653,11 +1661,13 @@ async def test_get_data_reports_progress_during_a_polled_mint(supplied: bool) ->
             set_store(_StubStore(stored))
             if supplied:
                 with supplying_call(meta=None, on_progress=progress_handler):
-                    result = await mcp.call_tool("get_data", {"spec_id": stored.spec_id})
+                    result = await mcp.call_tool(
+                        "get_data", {"spec_id": stored.spec_id, "scope": _WINDOWED}
+                    )
             else:
                 result = await client.call_tool(
                     "get_data",
-                    {"spec_id": stored.spec_id},
+                    {"spec_id": stored.spec_id, "scope": _WINDOWED},
                     raise_on_error=False,
                     progress_handler=progress_handler,
                 )
@@ -1691,7 +1701,7 @@ async def test_202_operation_that_fails_refuses_with_the_upstream_code(
     )
 
     result = await _call_get_data(
-        _queued_handler(poll), _StubStore(stored), {"spec_id": stored.spec_id}
+        _queued_handler(poll), _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
     )
 
     assert result.is_error is True
@@ -1727,7 +1737,9 @@ async def test_202_operation_still_running_at_the_poll_reserve_refuses_retryably
             )
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -1790,7 +1802,9 @@ async def test_store_miss_refuses_definition_not_held() -> None:
 
     handler = _mint_only_handler(404, content=_problem_body(code="spec_not_found", retryable=False))
 
-    result = await _call_get_data(handler, _StubStore(None), {"spec_id": spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(None), {"spec_id": spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -1801,7 +1815,9 @@ async def test_unreachable_store_refuses_service_unavailable_distinct_from_not_h
     def handler(_request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("no upstream call expected when the store is unreachable")
 
-    result = await _call_get_data(handler, _FailingGetStore(), {"spec_id": "spec_" + "a" * 32})
+    result = await _call_get_data(
+        handler, _FailingGetStore(), {"spec_id": "spec_" + "a" * 32, "scope": _WINDOWED}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -1814,7 +1830,9 @@ async def test_identity_mismatch_refuses_capability_unavailable() -> None:
     def handler(_request: httpx2.Request) -> httpx2.Response:
         raise AssertionError("no upstream call expected on an identity mismatch")
 
-    result = await _call_get_data(handler, _MismatchStore(), {"spec_id": "spec_" + "a" * 32})
+    result = await _call_get_data(
+        handler, _MismatchStore(), {"spec_id": "spec_" + "a" * 32, "scope": _WINDOWED}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -1840,7 +1858,9 @@ async def test_registry_fallback_serves_a_definition_store_never_held() -> None:
             return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    result = await _call_get_data(handler, _StubStore(None), {"spec_id": spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(None), {"spec_id": spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert len(requests) == 1
@@ -1940,7 +1960,9 @@ async def test_upstream_invalid_role_ref_pointer_matches_the_local_entities_conv
         ),
     )
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -1989,7 +2011,9 @@ async def test_a_refused_mint_names_the_spec_and_places_it_was_minting(path: str
         )
         handler = _queued_handler(poll)
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -2691,7 +2715,9 @@ async def test_remint_returns_the_manifests_own_spec_id_never_the_argument() -> 
         200, _manifest_response(spec_id=new_spec_id, entities={"recipient": ["country/UGA"]})
     )
 
-    result = await _call_get_data(handler, _RecordingStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _RecordingStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert _frame_ref(result)["spec_id"] == new_spec_id
@@ -2750,7 +2776,9 @@ async def test_remint_persists_the_new_definition_and_a_second_call_reads_it() -
             )
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    second_result = await _call_get_data(second_handler, store, {"spec_id": new_spec_id})
+    second_result = await _call_get_data(
+        second_handler, store, {"spec_id": new_spec_id, "scope": _WINDOWED}
+    )
 
     # A store miss on `new_spec_id` would refuse `definition_not_held` instead of reaching
     # the mint call at all -- `is_error is False` here is only possible because the store
@@ -2768,7 +2796,7 @@ async def test_remint_with_no_scope_change_never_writes_to_the_store() -> None:
     result = await _call_get_data(
         _mint_only_handler(200, _manifest_response(spec_id=stored.spec_id)),
         _StubStore(stored),
-        {"spec_id": stored.spec_id},
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
     )
 
     assert result.is_error is False
@@ -2788,7 +2816,9 @@ async def test_remint_persist_failure_still_returns_the_result_with_a_warning() 
         200, _manifest_response(spec_id=new_spec_id, entities={"recipient": ["country/UGA"]})
     )
 
-    result = await _call_get_data(handler, _PutFailsStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _PutFailsStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert _frame_ref(result)["spec_id"] == new_spec_id
@@ -2831,7 +2861,9 @@ async def test_remint_persist_past_its_deadline_reserve_degrades_the_same_way(
 
     monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
-    result = await _call_get_data(handler, _SlowPutStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _SlowPutStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert _frame_ref(result)["spec_id"] == new_spec_id
@@ -2858,7 +2890,9 @@ async def test_an_unconfirmed_frame_store_write_returns_the_digest_without_a_not
 
     monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert result.structured_content is not None
@@ -2896,7 +2930,9 @@ async def test_the_result_reports_the_frames_role_keys_and_stat_var_count_beside
 
     monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert result.structured_content is not None
@@ -2924,7 +2960,9 @@ async def test_the_result_states_no_frame_shape_when_the_frame_was_not_read(
 
     monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert result.structured_content is not None
@@ -2969,7 +3007,9 @@ async def test_a_long_stat_var_list_is_left_out_of_the_result_and_read_back_whol
             return httpx2.Response(200, json=response)
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     structured = result.structured_content
@@ -3005,7 +3045,9 @@ async def test_a_composite_s_long_member_lists_are_left_out_of_the_result_and_re
             return httpx2.Response(200, json=response)
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     structured = result.structured_content
     assert structured is not None
@@ -3050,7 +3092,9 @@ async def test_remint_identity_mismatch_refuses_rather_than_serving_an_unverifie
         200, _manifest_response(spec_id=tampered_spec_id, entities={"recipient": ["country/UGA"]})
     )
 
-    result = await _call_get_data(handler, _RecordingStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _RecordingStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -3068,7 +3112,7 @@ async def test_a_successful_mint_returns_one_text_block_and_names_the_frame_in_m
     result = await _call_get_data(
         _mint_only_handler(200, _manifest_response(spec_id=stored.spec_id)),
         _StubStore(stored),
-        {"spec_id": stored.spec_id},
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
     )
 
     assert result.is_error is False
@@ -3082,7 +3126,7 @@ async def test_a_sibling_rendering_is_left_out_of_the_manifest() -> None:
     result = await _call_get_data(
         _mint_only_handler(200, _manifest_response_with_two_artifacts(spec_id=stored.spec_id)),
         _StubStore(stored),
-        {"spec_id": stored.spec_id},
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
     )
 
     assert result.is_error is False
@@ -3097,7 +3141,7 @@ async def test_no_content_block_carries_a_signed_url() -> None:
     result = await _call_get_data(
         _mint_only_handler(200, _manifest_response_with_two_artifacts(spec_id=stored.spec_id)),
         _StubStore(stored),
-        {"spec_id": stored.spec_id},
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
     )
 
     assert result.is_error is False
@@ -3115,7 +3159,7 @@ async def test_no_artifact_url_leaks_anywhere_in_the_result() -> None:
     result = await _call_get_data(
         _mint_only_handler(200, _manifest_response(spec_id=stored.spec_id)),
         _StubStore(stored),
-        {"spec_id": stored.spec_id},
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
     )
 
     assert result.is_error is False
@@ -3143,7 +3187,9 @@ async def test_an_unreadable_mint_response_refuses_rather_than_raising(content: 
     stored = _stored_definition()
 
     result = await _call_get_data(
-        _mint_only_handler(200, content=content), _StubStore(stored), {"spec_id": stored.spec_id}
+        _mint_only_handler(200, content=content),
+        _StubStore(stored),
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
     )
 
     assert result.is_error is True
@@ -3173,7 +3219,7 @@ async def test_malformed_artifact_refuses_without_leaking_its_signed_url() -> No
     result = await _call_get_data(
         _mint_only_handler(200, malformed_response),
         _StubStore(stored),
-        {"spec_id": stored.spec_id},
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
     )
 
     assert result.is_error is True
@@ -3320,14 +3366,14 @@ async def test_the_mint_posts_the_spec_id_and_its_definition_alone() -> None:
     result = await _call_get_data(
         handler,
         _StubStore(stored),
-        {"spec_id": stored.spec_id},
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
     )
 
     assert result.is_error is False
     assert requests[0]["input"] == {
         "kind": "spec_id",
         "spec_id": stored.spec_id,
-        "scope": {},
+        "scope": _WINDOWED,
         "definition": {
             "schema_version": 1,
             "spec_id": stored.spec_id,
@@ -3349,11 +3395,11 @@ async def test_the_registry_fallback_mint_posts_the_spec_id_alone() -> None:
     result = await _call_get_data(
         handler,
         _StubStore(None),
-        {"spec_id": spec_id},
+        {"spec_id": spec_id, "scope": _WINDOWED},
     )
 
     assert result.is_error is False
-    assert requests[0]["input"] == {"kind": "spec_id", "spec_id": spec_id, "scope": {}}
+    assert requests[0]["input"] == {"kind": "spec_id", "spec_id": spec_id, "scope": _WINDOWED}
 
 
 async def test_a_member_list_is_refused_before_any_call() -> None:
@@ -3474,7 +3520,9 @@ async def test_successful_get_data_call_registers_a_frame_end_to_end(
 
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     # Checked on `frame_store` directly, not via `get_frame_store()`: `Client(mcp)`'s own
@@ -3532,7 +3580,9 @@ async def test_a_frame_request_reads_the_frame_artifact_past_a_long_layout_one_l
 
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert [body["options"] for body in posted] == [
@@ -3584,7 +3634,10 @@ async def test_statistics_are_fetched_and_rendered_in_the_digest(
         raise AssertionError(f"unexpected call to {request.url.path}")
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id}, routes_nodes=True
+        handler,
+        _StubStore(stored),
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
+        routes_nodes=True,
     )
 
     assert result.is_error is False
@@ -3646,7 +3699,10 @@ async def test_a_breakdown_code_cell_is_named_by_its_label_and_a_label_cell_stay
         raise AssertionError(f"unexpected call to {request.url.path}")
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id}, routes_nodes=True
+        handler,
+        _StubStore(stored),
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
+        routes_nodes=True,
     )
 
     assert result.is_error is False
@@ -3722,7 +3778,9 @@ async def test_a_statistics_fetch_failure_says_the_figures_could_not_be_fetched(
     monkeypatch.setattr(get_data_mint, "fetch_series_statistics", failing_fetch)
 
     handler = _mint_only_handler(200, _manifest_response_with_statistics(spec_id=stored.spec_id))
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert STATISTICS_UNFETCHED in text_of(result).split("\n\n")
@@ -3746,7 +3804,9 @@ async def test_statistics_past_the_cap_never_fetches(monkeypatch: pytest.MonkeyP
         ]
     }
     handler = _mint_only_handler(200, response)
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert calls == []
@@ -3789,7 +3849,9 @@ async def test_a_direct_call_takes_its_deadline_from_settings(
 
     monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert expires_at == [168.0]
@@ -3865,7 +3927,9 @@ async def test_a_mint_post_cut_by_the_deadline_refuses_as_unanswered(
         await _body_written(request)
         raise httpx2.ReadTimeout("no answer", request=request)
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -3893,7 +3957,9 @@ async def test_a_mint_post_cut_by_its_own_cap_with_deadline_left_refuses_as_unan
         await _body_written(request)
         raise httpx2.ReadTimeout("no answer", request=request)
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is True
     assert result.structured_content is not None
@@ -3953,7 +4019,9 @@ async def test_a_near_deadline_async_mint_finishes_inside_the_deadline(
     monkeypatch.setattr(get_data_mint, "materialise_and_register", materialise)
     monkeypatch.setattr(get_data_mint, "fetch_series_statistics", fetch_statistics)
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert seen_remaining == {"frame": 45.0, "statistics": 42.0}
@@ -4012,12 +4080,16 @@ async def test_an_external_call_refuses_a_202_inside_42s_and_a_repeat_returns_th
     handler = _operation_done_at(clock, done_at=50.0, spec_id=stored.spec_id)
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        first = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+        first = await _call_get_data(
+            handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        )
         first_ended_at = clock.now
         assert first.structured_content is not None
         clock.now += first.structured_content["retry_after_s"]
         second_started_at = clock.now
-        second = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+        second = await _call_get_data(
+            handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        )
 
     assert first.is_error is True
     assert first.structured_content["code"] == "operation_still_processing"
@@ -4045,7 +4117,9 @@ async def test_an_external_call_sees_a_125s_operation_finish_within_four_calls(
     with use_call_budget(EXTERNAL_CALL_BUDGET):
         for _ in range(4):
             started_at = clock.now
-            result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+            result = await _call_get_data(
+                handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+            )
             durations.append(clock.now - started_at)
             if not result.is_error:
                 outcomes.append("frame")
@@ -4076,7 +4150,9 @@ async def test_an_external_mint_post_gets_the_32s_before_the_reserve_and_promise
         raise httpx2.ReadTimeout("no answer", request=request)
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+        result = await _call_get_data(
+            handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        )
 
     assert mint_read_timeouts == [pytest.approx(32.0, abs=0.01)]
     assert result.is_error is True
@@ -4154,11 +4230,17 @@ async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     handler = _mint_never_answers(clock, posted)
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        abandoned = await _call_get_data(handler, _StubStore(first), {"spec_id": first.spec_id})
+        abandoned = await _call_get_data(
+            handler, _StubStore(first), {"spec_id": first.spec_id, "scope": _WINDOWED}
+        )
         clock.now = 124.5
-        refused = await _call_get_data(handler, _StubStore(second), {"spec_id": second.spec_id})
+        refused = await _call_get_data(
+            handler, _StubStore(second), {"spec_id": second.spec_id, "scope": _WINDOWED}
+        )
         clock.now = 125.0
-        admitted = await _call_get_data(handler, _StubStore(second), {"spec_id": second.spec_id})
+        admitted = await _call_get_data(
+            handler, _StubStore(second), {"spec_id": second.spec_id, "scope": _WINDOWED}
+        )
 
     assert abandoned.structured_content is not None
     assert abandoned.structured_content["retry_after_s"] == pytest.approx(90.0)
@@ -4187,12 +4269,18 @@ async def test_a_repeat_of_an_abandoned_external_mint_refuses_until_its_window_e
     handler = _mint_never_answers(clock, posted)
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+        await _call_get_data(
+            handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        )
         clock.now = 40.0
-        refused = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+        refused = await _call_get_data(
+            handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        )
         assert refused.structured_content is not None
         clock.now += refused.structured_content["retry_after_s"]
-        await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+        await _call_get_data(
+            handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        )
 
     assert refused.structured_content["code"] == "service_unavailable"
     assert refused.structured_content["retry_after_s"] == pytest.approx(85.0)
@@ -4228,12 +4316,20 @@ async def test_a_direct_call_is_neither_limited_nor_counted_by_the_mint_ledger(
         return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        await _call_get_data(handler, _StubStore(held), {"spec_id": held.spec_id})
-    served = await _call_get_data(handler, _StubStore(other), {"spec_id": other.spec_id})
-    unanswered = await _call_get_data(handler, _StubStore(other), {"spec_id": other.spec_id})
+        await _call_get_data(
+            handler, _StubStore(held), {"spec_id": held.spec_id, "scope": _WINDOWED}
+        )
+    served = await _call_get_data(
+        handler, _StubStore(other), {"spec_id": other.spec_id, "scope": _WINDOWED}
+    )
+    unanswered = await _call_get_data(
+        handler, _StubStore(other), {"spec_id": other.spec_id, "scope": _WINDOWED}
+    )
     clock.now = 125.0
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        external = await _call_get_data(handler, _StubStore(other), {"spec_id": other.spec_id})
+        external = await _call_get_data(
+            handler, _StubStore(other), {"spec_id": other.spec_id, "scope": _WINDOWED}
+        )
 
     assert served.is_error is False
     assert unanswered.structured_content is not None
@@ -4279,11 +4375,19 @@ async def test_an_external_mint_waits_for_a_slot_a_running_post_frees(
             async with Client(mcp) as client:
                 set_store(_StoreById(first, second))
                 first_call = asyncio.create_task(
-                    client.call_tool("get_data", {"spec_id": first.spec_id}, raise_on_error=False)
+                    client.call_tool(
+                        "get_data",
+                        {"spec_id": first.spec_id, "scope": _WINDOWED},
+                        raise_on_error=False,
+                    )
                 )
                 await first_posted.wait()
                 second_call = asyncio.create_task(
-                    client.call_tool("get_data", {"spec_id": second.spec_id}, raise_on_error=False)
+                    client.call_tool(
+                        "get_data",
+                        {"spec_id": second.spec_id, "scope": _WINDOWED},
+                        raise_on_error=False,
+                    )
                 )
                 await asyncio.sleep(0.2)
                 waited = not second_call.done()
@@ -4296,7 +4400,9 @@ async def test_an_external_mint_waits_for_a_slot_a_running_post_frees(
 
 
 async def _call_on(client: Client, spec_id: str) -> CallToolResult:
-    return await client.call_tool("get_data", {"spec_id": spec_id}, raise_on_error=False)
+    return await client.call_tool(
+        "get_data", {"spec_id": spec_id, "scope": _WINDOWED}, raise_on_error=False
+    )
 
 
 async def test_a_call_waiting_for_a_slot_opens_no_post_for_others_to_join(
@@ -4402,8 +4508,12 @@ async def test_a_post_refused_before_it_was_sent_frees_its_slot_and_retries_soon
         return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
-        refused = await _call_get_data(handler, _StubStore(failed), {"spec_id": failed.spec_id})
-        admitted = await _call_get_data(handler, _StubStore(other), {"spec_id": other.spec_id})
+        refused = await _call_get_data(
+            handler, _StubStore(failed), {"spec_id": failed.spec_id, "scope": _WINDOWED}
+        )
+        admitted = await _call_get_data(
+            handler, _StubStore(other), {"spec_id": other.spec_id, "scope": _WINDOWED}
+        )
 
     assert refused.structured_content is not None
     assert refused.structured_content["code"] == "service_unavailable"
@@ -4665,9 +4775,14 @@ async def test_a_mint_with_no_id_token_refuses_unavailable_and_frees_its_slot(
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
         refused = await _call_get_data(
-            handler, _StubStore(failed), {"spec_id": failed.spec_id}, auth=id_token_auth(mints=0)
+            handler,
+            _StubStore(failed),
+            {"spec_id": failed.spec_id, "scope": _WINDOWED},
+            auth=id_token_auth(mints=0),
         )
-        admitted = await _call_get_data(handler, _StubStore(other), {"spec_id": other.spec_id})
+        admitted = await _call_get_data(
+            handler, _StubStore(other), {"spec_id": other.spec_id, "scope": _WINDOWED}
+        )
 
     assert refused.structured_content is not None
     assert refused.structured_content["code"] == "service_unavailable"
@@ -4836,7 +4951,9 @@ async def test_a_separate_call_sends_no_groupby() -> None:
         return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id, "stat_vars": "separate"}
+        handler,
+        _StubStore(stored),
+        {"spec_id": stored.spec_id, "stat_vars": "separate", "scope": _WINDOWED},
     )
 
     assert result.is_error is False
@@ -4883,7 +5000,9 @@ async def test_an_unsummed_result_reports_no_summed_count() -> None:
     stored = _stored_definition()
     handler = _mint_only_handler(200, _manifest_response(spec_id=stored.spec_id))
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert result.structured_content is not None
@@ -5172,7 +5291,10 @@ async def test_raw_and_summed_calls_for_one_spec_register_two_distinct_frames(
     results = await _call_get_data_in_one_process(
         upstream.handler,
         _StubStore(stored),
-        [{"spec_id": stored.spec_id, "stat_vars": reading} for reading in order],
+        [
+            {"spec_id": stored.spec_id, "stat_vars": reading, "scope": _WINDOWED}
+            for reading in order
+        ],
     )
 
     assert [r.is_error for r in results] == [False, False]
@@ -5269,7 +5391,7 @@ async def test_a_breakdown_frame_registers_under_its_own_pair_with_the_code_colu
         handler,
         _StubStore(stored),
         [
-            {"spec_id": stored.spec_id},
+            {"spec_id": stored.spec_id, "scope": _WINDOWED},
             {"spec_id": stored.spec_id, "breakdown": _SECTOR_BREAKDOWN},
         ],
     )
@@ -5441,7 +5563,10 @@ async def test_a_sole_contributor_summed_call_returns_the_raw_frame_without_erro
     raw, summed = await _call_get_data_in_one_process(
         upstream.handler,
         _StubStore(stored),
-        [{"spec_id": stored.spec_id}, {"spec_id": stored.spec_id, "stat_vars": "sum"}],
+        [
+            {"spec_id": stored.spec_id, "scope": _WINDOWED},
+            {"spec_id": stored.spec_id, "stat_vars": "sum", "scope": _WINDOWED},
+        ],
     )
 
     assert raw.is_error is False
@@ -5496,7 +5621,12 @@ async def test_place_types_asks_for_the_default_enrichment(
     result = await _call_get_data(
         handler,
         _StubStore(stored),
-        {"spec_id": stored.spec_id, "stat_vars": stat_vars, "place_types": True},
+        {
+            "spec_id": stored.spec_id,
+            "stat_vars": stat_vars,
+            "place_types": True,
+            "scope": _WINDOWED,
+        },
     )
 
     assert result.is_error is False
@@ -5528,7 +5658,9 @@ async def test_a_call_without_place_types_sends_no_columns() -> None:
         options.append(json.loads(request.content)["options"])
         return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     assert "columns" not in options[0]
@@ -5636,7 +5768,9 @@ async def test_an_ineligible_nonflow_place_type_refusal_is_relayed_without_a_ret
         return refusal()
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id, "place_types": True}
+        handler,
+        _StubStore(stored),
+        {"spec_id": stored.spec_id, "place_types": True, "scope": _WINDOWED},
     )
 
     assert result.is_error is True
@@ -5677,7 +5811,9 @@ async def test_an_ineligible_polled_column_refusal_is_relayed_without_a_retry(
         )
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id, "place_types": True}
+        handler,
+        _StubStore(stored),
+        {"spec_id": stored.spec_id, "place_types": True, "scope": _WINDOWED},
     )
 
     assert result.is_error is True
@@ -5718,7 +5854,9 @@ async def test_a_polled_column_refusal_with_malformed_alternatives_is_relayed() 
         )
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id, "place_types": True}
+        handler,
+        _StubStore(stored),
+        {"spec_id": stored.spec_id, "place_types": True, "scope": _WINDOWED},
     )
 
     assert result.is_error is True
@@ -6316,7 +6454,10 @@ async def test_a_typed_and_a_plain_read_of_one_mint_are_two_frames(
     results = await _call_get_data_in_one_process(
         upstream.handler,
         _StubStore(stored),
-        [{"spec_id": stored.spec_id, "place_types": is_typed} for is_typed in order],
+        [
+            {"spec_id": stored.spec_id, "place_types": is_typed, "scope": _WINDOWED}
+            for is_typed in order
+        ],
     )
 
     assert [r.is_error for r in results] == [False, False]
@@ -6350,12 +6491,13 @@ async def test_a_typed_and_a_plain_read_of_one_mint_are_two_frames(
     dataset = FrameRef(spec_id=stored.spec_id, content_version=upstream.content_version)
     plain_options = {"format": "parquet", "bundle": False, "layout": "frame"}
     assert await frame_store.get_mint_record(plain_ref) == MintRecord(
-        frame=plain_ref, dataset=dataset, options=plain_options, stat_var_count=1
+        frame=plain_ref, dataset=dataset, options=plain_options, scope=_WINDOWED, stat_var_count=1
     )
     assert await frame_store.get_mint_record(typed_ref) == MintRecord(
         frame=typed_ref,
         dataset=dataset,
         options=plain_options | {"columns": ["observationAbout_type"]},
+        scope=_WINDOWED,
         stat_var_count=1,
         artifact_digest=upstream.digest_by_rendering[True],
     )
@@ -6375,7 +6517,7 @@ _PLACE_SPEC = {"entities": {"recipient": ["country/KEN"]}}
     ("identity", "arguments", "columns", "enriched", "cut"),
     [
         (_FLOW_OPEN_PROVIDER, {"without_party_totals": True}, list(KIND_COLUMNS), False, True),
-        (_FLOW_OPEN_PROVIDER, {"place_types": True}, None, True, False),
+        (_FLOW_OPEN_PROVIDER, {"place_types": True, "scope": _WINDOWED}, None, True, False),
         (
             _FLOW_OPEN_PROVIDER,
             {"without_party_totals": True, "place_types": True},
@@ -6383,7 +6525,7 @@ _PLACE_SPEC = {"entities": {"recipient": ["country/KEN"]}}
             True,
             True,
         ),
-        (_FLOW_OPEN_PROVIDER, {}, None, False, False),
+        (_FLOW_OPEN_PROVIDER, {"scope": _WINDOWED}, None, False, False),
         (_PLACE_SPEC, {"without_party_totals": True}, list(KIND_COLUMNS), False, True),
         (_PLACE_SPEC, {"without_party_totals": True, "place_types": True}, None, True, True),
     ],
@@ -6582,7 +6724,7 @@ async def test_a_frame_without_party_totals_is_dfo_apis_cut_version_held_and_ser
         upstream.handler,
         _StubStore(stored),
         [
-            {"spec_id": stored.spec_id, "place_types": True},
+            {"spec_id": stored.spec_id, "place_types": True, "scope": _WINDOWED},
             {"spec_id": stored.spec_id, "without_party_totals": True},
             {"spec_id": stored.spec_id, "without_party_totals": True},
         ],
@@ -6661,7 +6803,9 @@ async def test_a_typed_flow_frame_is_named_by_the_enrichment_of_its_own_roles(
     set_frame_store(frame_store)
 
     result = await _call_get_data(
-        upstream.handler, _StubStore(stored), {"spec_id": stored.spec_id, "place_types": True}
+        upstream.handler,
+        _StubStore(stored),
+        {"spec_id": stored.spec_id, "place_types": True, "scope": _WINDOWED},
     )
 
     assert result.is_error is False, result.structured_content
@@ -6810,7 +6954,9 @@ async def test_a_flow_spec_the_definition_store_lacks_is_minted_with_kinds(
     definitions = _RecordingStore()
 
     result = await _call_get_data(
-        upstream.handler, definitions, {"spec_id": _REGISTRY_SPEC_ID, argument: True}
+        upstream.handler,
+        definitions,
+        {"spec_id": _REGISTRY_SPEC_ID, argument: True, "scope": _WINDOWED},
     )
 
     assert result.is_error is False, result.structured_content
@@ -6857,7 +7003,7 @@ async def test_a_served_flow_frame_without_a_sides_kinds_is_refused(
     monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     frame_store = _RecordsKept()
     set_frame_store(frame_store)
-    arguments = {"spec_id": _REGISTRY_SPEC_ID, argument: True}
+    arguments = {"spec_id": _REGISTRY_SPEC_ID, argument: True, "scope": _WINDOWED}
 
     refused = await _call_get_data(upstream.handler, _RecordingStore(), arguments)
 
@@ -6890,7 +7036,7 @@ async def test_a_held_flow_frame_without_a_sides_kinds_is_refused(
     monkeypatch.undo()  # the real `materialise_and_register`
     upstream = _RegistryFlowMint()
     monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
-    arguments = {"spec_id": _REGISTRY_SPEC_ID, argument: True}
+    arguments = {"spec_id": _REGISTRY_SPEC_ID, argument: True, "scope": _WINDOWED}
     probe = InMemoryMaterialisationStore()
     set_frame_store(probe)
     minted = await _call_get_data(upstream.handler, _RecordingStore(), arguments)
@@ -7272,7 +7418,7 @@ async def test_every_warnings_refs_are_labelled_by_one_node_lookup() -> None:
     result = await _call_get_data(
         _ref_warnings_handler(stored.spec_id, _labelled_nodes, node_requests),
         _StubStore(stored),
-        {"spec_id": stored.spec_id},
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
         routes_nodes=True,
     )
 
@@ -7310,7 +7456,9 @@ async def test_a_mint_with_hundreds_of_long_warnings_succeeds_with_them_counted(
             return httpx2.Response(200, json=payload)
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+    )
 
     assert result.is_error is False
     sections = text_of(result).split("\n\n")
@@ -7349,7 +7497,10 @@ async def test_the_group_totals_left_out_of_the_frame_are_named_by_label() -> No
         raise AssertionError(f"unexpected call to {request.url.path}")
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id}, routes_nodes=True
+        handler,
+        _StubStore(stored),
+        {"spec_id": stored.spec_id, "scope": _WINDOWED},
+        routes_nodes=True,
     )
 
     assert result.is_error is False
@@ -7395,7 +7546,7 @@ async def test_a_failed_label_lookup_names_the_warnings_refs_bare(
         result = await _call_get_data(
             _ref_warnings_handler(stored.spec_id, nodes, node_requests, on_mint=on_mint),
             _StubStore(stored),
-            {"spec_id": stored.spec_id},
+            {"spec_id": stored.spec_id, "scope": _WINDOWED},
             routes_nodes=True,
         )
 

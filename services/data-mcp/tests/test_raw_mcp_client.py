@@ -32,6 +32,7 @@ from mcp.types import TextContent
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from .support.get_data_tool import (
+    _WINDOWED,
     NODES_PATH,
     _manifest_response,
     _stored_definition,
@@ -119,7 +120,10 @@ async def test_raw_client_session_walks_the_whole_artifact_surface() -> None:
             SKILL_FILE_TEMPLATE,
         ]
 
-        tool_result = await session.call_tool("get_data", {"spec_id": stored.spec_id})
+        # A windowed call mints, and the mint's manifest lists its artifacts.
+        tool_result = await session.call_tool(
+            "get_data", {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        )
         assert [type(block) for block in tool_result.content] == [TextContent]
         assert tool_result.structured_content is not None
         (artifact,) = tool_result.structured_content["artifacts"]

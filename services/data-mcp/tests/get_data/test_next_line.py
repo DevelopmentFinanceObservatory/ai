@@ -49,6 +49,7 @@ from ..support.get_data_tool import (
     _BACKGROUND_META,
     _SECTOR_BREAKDOWN,
     _SECTOR_BREAKDOWN_GROUPBY,
+    _WINDOWED,
     _as_the_harness,
     _call_get_data,
     _StubStore,
@@ -137,7 +138,8 @@ def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToolResult:
-    """`get_data` against a mint answering `manifest`, a recorded one."""
+    """`get_data` against a mint answering `manifest`, a recorded one. The call narrows
+    its window, so it mints."""
     identity = manifest["definition"]["identity"]
     canonical_bytes = canonicalize(identity)
     stored = StoredDefinition(
@@ -151,7 +153,7 @@ async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToo
         return httpx2.Response(404, json={})
 
     result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id, **arguments}
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED, **arguments}
     )
     assert result.is_error is False, result.structured_content
     # The call's lifespan closed the process lifecycle as it ended, which cancels any
@@ -635,7 +637,9 @@ async def test_a_digest_that_cannot_render_carries_no_moves_and_logs_no_failure(
 
     monkeypatch.setattr(mint, "compose_get_data_digest", unusable)
     with caplog.at_level(logging.WARNING, logger=mint.logger.name):
-        result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+        result = await _call_get_data(
+            handler, _StubStore(stored), {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        )
 
     assert result.is_error
     assert MOVES_META_KEY not in (result.meta or {})

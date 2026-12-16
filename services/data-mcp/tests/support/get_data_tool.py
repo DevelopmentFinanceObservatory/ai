@@ -188,6 +188,11 @@ async def _call_get_data(
 
 _BACKGROUND_META = {MINT_ADMISSION_META_KEY: "background"}
 
+# A window override. A call that narrows its dataset mints through `/api/datasets`; a
+# call for the dataset as it stands reads the stored version through the `/v2` version
+# routes (`data_mcp.get_data.version_path`). A test of the mint passes this scope.
+_WINDOWED = {"window": {"kind": "range", "start_year": 2020, "end_year": 2024}}
+
 
 @contextmanager
 def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
