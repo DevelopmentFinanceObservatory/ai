@@ -24,7 +24,7 @@ from harness.pipeline.translation.referral import (
     kept_scope_repair,
     scope_repair,
 )
-from harness.plan.model.plan import Plan, authored, frame_shapes
+from harness.plan.model.plan import Plan, authored, frame_shapes, plan_origins
 from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
@@ -974,9 +974,8 @@ def holds_closed(requirement: DatasetRequirement, source: SelectedSource) -> boo
 
 
 def _origin_id(plan: Plan, requirement_id: str) -> str:
-    """The requirement `requirement_id` copies over its whole history (`Plan.rolling_copies`), else `requirement_id`."""
-    origin = {copy.copy_id: copy.origin_id for copy in plan.rolling_copies}
-    return origin.get(requirement_id, requirement_id)
+    """The requirement `requirement_id` copies (`plan_origins`), else `requirement_id`."""
+    return plan_origins(plan).get(requirement_id, requirement_id)
 
 
 def _ranks_its_group_members(

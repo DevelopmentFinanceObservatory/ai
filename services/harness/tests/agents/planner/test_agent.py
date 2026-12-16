@@ -163,6 +163,7 @@ from harness.plan.model.plan import (
     plan_revision,
     split_of,
     stored_plan,
+    with_authored_requirements,
 )
 from harness.plan.model.requirements import (
     MAX_PLAN_DECISIONS,
@@ -3424,6 +3425,22 @@ def _party_divider(reader: str, input_id: str) -> ShareOfRequirement | QuotientR
             numerator=united_states,
             denominator=whole,
         )
+    if reader == "group total's share of the whole":
+        return ShareOfRequirement(
+            id="share",
+            decision_ids=["measure"],
+            numerator=RequirementSide(input_id=input_id, entity="DAC countries"),
+            denominator=whole,
+            over=("donor",),
+        )
+    if reader == "group total's share of the whole":
+        return ShareOfRequirement(
+            id="share",
+            decision_ids=["measure"],
+            numerator=RequirementSide(input_id=input_id, entity="DAC countries"),
+            denominator=whole,
+            over=("donor",),
+        )
     return ShareOfRequirement(
         id="share",
         decision_ids=["measure"],
@@ -3445,6 +3462,7 @@ def _party_divider(reader: str, input_id: str) -> ShareOfRequirement | QuotientR
         ("kept", "share of the whole", True),
         ("kept", "quotient by the whole", True),
         ("kept", "share of one party", False),
+        ("kept", "group total's share of the whole", True),
     ],
     ids=[
         "stated-none",
@@ -3456,6 +3474,7 @@ def _party_divider(reader: str, input_id: str) -> ShareOfRequirement | QuotientR
         "kept-share-of-whole",
         "kept-quotient-by-whole",
         "kept-share-of-one-party",
+        "kept-group-total-share-of-whole",
     ],
 )
 def test_a_version_2_pin_keeping_party_totals_is_copied_without_them_where_a_step_collapses_it(
@@ -3471,7 +3490,9 @@ def test_a_version_2_pin_keeping_party_totals_is_copied_without_them_where_a_ste
     aggregate or a rank, is moved before approval to route 5's copy setting
     `party_totals` to `left_out`, even over the requirement's own window. A definition
     that leaves them out, dfo-apis' default, and one no step collapses, keep their pin
-    with no edit."""
+    with no edit. Where a side naming one entity reads the requirement too, only a copy
+    of the requirement read by the whole side moves, and the named side keeps the pin,
+    which holds the row it names even where that is the group's own total."""
     identity: dict[str, Any] = {
         "identity_version": 2,
         "open_roles": ["donor"],
@@ -3563,7 +3584,31 @@ def test_a_version_2_pin_keeping_party_totals_is_copied_without_them_where_a_ste
         _hold_window(ctx, wanted, copy)
         result = propose()
         assert result["outcome"] == Outcome.OK.value, result
-        assert _source_pin(load_plan(ctx.state)) == _FLOWS_V2_COPY
+        plan = load_plan(ctx.state)
+        assert plan is not None
+        divider = next(
+            (
+                r
+                for r in plan.evidence_requirements
+                if isinstance(r, ShareOfRequirement | QuotientRequirement)
+            ),
+            None,
+        )
+        if divider is None or divider.numerator.entity is None:
+            assert _source_pin(plan) == _FLOWS_V2_COPY
+            return
+        pins = {
+            r.id: r.source_spec_id
+            for r in plan.evidence_requirements
+            if isinstance(r, DatasetRequirement)
+        }
+        assert pins[divider.numerator.input_id] == _FLOWS_V2_SPEC
+        assert pins[divider.denominator.input_id] == _FLOWS_V2_COPY
+        # Translation rebuilds the plan from the requirements the model wrote, and the
+        # copy comes back with its pin.
+        rebuilt = with_authored_requirements(plan, authored(plan).evidence_requirements)
+        assert rebuilt.party_copies == plan.party_copies
+        assert rebuilt.evidence_requirements == plan.evidence_requirements
     finally:
         current_recorded_identity.reset(token)
 

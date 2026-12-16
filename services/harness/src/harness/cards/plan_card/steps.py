@@ -32,6 +32,7 @@ from harness.plan.model.plan import (
     compiled_source,
     covered,
     frame_shapes,
+    plan_origins,
     unsplit,
 )
 from harness.plan.model.requirements import (
@@ -48,7 +49,6 @@ from harness.plan.model.requirements import (
     RequirementSide,
     ShareOfRequirement,
     SumOfRequirement,
-    copy_origins,
 )
 from harness.plan.model.text import authored_text
 from harness.plan.search.families import stat_var_count
@@ -106,7 +106,7 @@ def shown_plan(plan: Plan) -> Plan:
     The result is a view for reading and is not validated. Shapes, which
     need the first years, are read off `plan` itself (`answer_scopes`).
     """
-    origins = copy_origins(plan.rolling_copies)
+    origins = plan_origins(plan)
     shown = unsplit(plan)
     if not origins:
         return shown
@@ -341,7 +341,7 @@ def card_steps(plan: Plan) -> dict[str, str]:
         for step in plan.workflow.steps
         if step.id in card and step.operation_id in requirement_of
     }
-    origins = copy_origins(plan.rolling_copies)
+    origins = plan_origins(plan)
     steps: dict[str, str] = {}
     for step in plan.workflow.steps:
         origin = origins.get(requirement_of.get(step.operation_id, ""))
