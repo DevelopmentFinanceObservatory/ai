@@ -307,6 +307,29 @@ async def test_an_open_turn_holding_a_version_1_dataset_closes_abandoned(
     assert first["readings"][0]["spec_id"] == conversion.aliases[_V1]
 
 
+async def test_an_abandoned_turn_keeps_its_readings_on_their_imported_datasets() -> None:
+    """An open turn whose reading's block only its cursor holds (`turn_specs`) closes
+    `abandoned` with the reading naming the `/v2` dataset the block's identity imports
+    to, so no version 1 id is left in a record."""
+    values = StoredValues(
+        turn_state={
+            "turn_index": 0,
+            "turn_recorded": False,
+            "turn_user_message": "Aid to Kenya?",
+            "turn_readings": [_reading(_DAC2A)],
+        },
+        open_turn=({"orchestrator:searches": [_reading(_DAC2A)]}, copy.deepcopy(_DAC2A)),
+    )
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    assert conversion.abandoned
+    assert conversion.aliases == {_V1: _IMPORTED.id}
+    (closed,) = conversion.values.turns
+    assert [reading["spec_id"] for reading in closed["readings"]] == [_IMPORTED.id]
+    assert _V1 not in _strings_and_keys(closed)
+
+
 async def test_an_open_turn_holding_v2_parts_only_stays_open() -> None:
     values = StoredValues(
         turn_state={"turn_index": 2, "turn_recorded": False},
