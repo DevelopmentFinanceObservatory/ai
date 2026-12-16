@@ -241,14 +241,25 @@ def test_a_currency_with_an_inverted_base_year_range_is_left_out() -> None:
     assert [currency.code for currency in offer.currencies] == ["USD"]
 
 
-def test_a_constant_request_without_a_base_year_reads_as_no_served_unit() -> None:
-    block = {
-        "definition": {
-            "identity": {"facets": {"unit": {"request": {"currency": "USD", "prices": "constant"}}}}
-        }
-    }
+@pytest.mark.parametrize(
+    ("unit", "served"),
+    [
+        (
+            {"currency": "USD", "prices": "current"},
+            UnitChoice(currency="USD", prices=UnitPrices.CURRENT),
+        ),
+        ({"currency": "USD", "prices": "constant"}, None),
+    ],
+    ids=["current", "constant-without-base-year"],
+)
+def test_a_constant_unit_without_a_base_year_reads_as_no_served_unit(
+    unit: dict[str, Any], served: UnitChoice | None
+) -> None:
+    """A part whose active unit option states constant prices with no base year, and
+    whose unit name names no node, is served in no unit the harness reads."""
+    block = v2_block(served={"label": "US dollars", "params": {"unit": unit}}, node=None)
 
-    assert served_unit(block) is None
+    assert served_unit(block) == served
 
 
 _EUR_CURRENT_ONLY = UnitCurrency(code="EUR", name="euros", prices=[UnitPrices.CURRENT])

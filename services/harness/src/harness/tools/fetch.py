@@ -26,7 +26,9 @@ from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import block_source
 from harness.plan.search.dataset_definition import read_dataset_definition
+from harness.plan.search.dataset_edit import described_count
 from harness.plan.search.families import default_reading, is_family
+from harness.plan.search.part_reads import count_block
 from harness.plan.state.plan_slots import earlier_block, recorded_identity, requested_window
 from harness.plan.state.slot import Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
@@ -85,6 +87,19 @@ def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | Non
     when neither did."""
     block = ORCHESTRATOR_SPECS_SLOT.read(call.state).get(spec_id)
     return block if block is not None else earlier_block(spec_id)
+
+
+async def _offered_count_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:
+    """The block of `spec_id` where the newest reading offering it offers it as another
+    count of its part (`_offering`): the route 4 part describing the count's dataset
+    (`described_count`), the alternative of the offering reading's block naming it
+    (`count_block`) where dfo-apis describes none. `None` when no reading offers
+    `spec_id` as a count, or the offering reading's block names no such count."""
+    found = _offering(_newest_first(call.state), spec_id)
+    if found is None or found[1] is None:
+        return None
+    counted = count_block(_spec_block(call, found[1].spec_id), spec_id)
+    return await described_count(spec_id, counted) if counted is not None else None
 
 
 async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[str, Any] | None:
@@ -235,11 +250,7 @@ def _attach_fetch(
     searches = [
         SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
     ]
-    earlier = [
-        SearchReading.model_validate(stored)
-        for stored in ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("readings") or ()
-    ]
-    newest_first = [*reversed(searches), *reversed(earlier)]
+    newest_first = _newest_first(state)
     block = ORCHESTRATOR_SPECS_SLOT.read(state).get(spec_id)
     found = _offering(newest_first, spec_id)
     if block and found is not None and all(r.spec_id != spec_id for r in searches):
@@ -278,6 +289,19 @@ def _attach_fetch(
             for reading in searches
         ],
     )
+
+
+def _newest_first(state: Any) -> list[SearchReading]:
+    """The readings on record, newest first: this turn's, then the earlier turns'
+    (`ORCHESTRATOR_PRIOR_LEDGER_KEY`)."""
+    searches = [
+        SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
+    ]
+    earlier = [
+        SearchReading.model_validate(stored)
+        for stored in ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("readings") or ()
+    ]
+    return [*reversed(searches), *reversed(earlier)]
 
 
 def open_roles(part: SearchPart) -> list[str]:
@@ -441,11 +465,14 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         )
         block = _spec_block(call, spec_id)
         if block is None:
-            try:
-                block = await _recorded_block(definition_surface, spec_id)
-            except (DefinitionNotResolvedError, PartNotResolvedError) as exc:
-                logger.warning("fetch: no block for %s on record: %s", spec_id, exc)
-                return _Fetched(_unresolved_refusal(spec_id, exc), attach=False)
+            # A count a reading offers is read off route 4, else a dataset on record.
+            block = await _offered_count_block(call, spec_id)
+            if block is None:
+                try:
+                    block = await _recorded_block(definition_surface, spec_id)
+                except (DefinitionNotResolvedError, PartNotResolvedError) as exc:
+                    logger.warning("fetch: no block for %s on record: %s", spec_id, exc)
+                    return _Fetched(_unresolved_refusal(spec_id, exc), attach=False)
             if block is not None:
                 ORCHESTRATOR_SPECS_SLOT.write(
                     call.state,

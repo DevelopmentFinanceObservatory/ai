@@ -6517,11 +6517,9 @@ def test_ask_user_records_the_question_and_refuses_a_second_hand_off():
     assert _stated(second) == ("hand_off_pending", "do_not_retry")
 
 
-@pytest.mark.parametrize("constant", [False, True], ids=["counts", "counts_and_prices"])
-async def test_search_names_the_count_it_chose_and_the_others_by_spec_id(constant: bool):
+async def test_search_names_the_count_it_chose_and_the_others_by_spec_id():
     # Search's answer to "Bilateral plus imputed multilateral aid from France to
-    # Kenya", and the same answer offering the gross count in constant prices
-    # as dfo-apis lists it: axis "unit", labelled by its prices.
+    # Kenya".
     envelope = json.loads(
         (
             Path(__file__).parents[3]
@@ -6532,15 +6530,6 @@ async def test_search_names_the_count_it_chose_and_the_others_by_spec_id(constan
             / "resolve_aid_france_kenya.json"
         ).read_text()
     )
-    if constant:
-        resolved = envelope["parts"][0]["spec"]["resolved"]
-        resolved["alternative_measures"].append(
-            {"label": "constant prices", "axis": "unit", "definition": {"spec_id": SPEC_CONSTANT}}
-        )
-        resolved["price_bases"] = [
-            {"prices": "current", "via": "served"},
-            {"prices": "constant", "via": "alternative"},
-        ]
     tools, ctx = _tools(resolver=_resolver(resolver_digest(envelope)))
 
     found = await tools["search"](ctx, [{"variable": "aid"}])
@@ -6550,26 +6539,13 @@ async def test_search_names_the_count_it_chose_and_the_others_by_spec_id(constan
     assert part["alternatives"] == [
         {"spec_id": "spec_c67524ce5da3bfd4d94994a76c560b28", "label": "net disbursements"}
     ]
-    assert part.get("other_prices") == (
-        [{"spec_id": SPEC_CONSTANT, "label": "constant prices"}] if constant else None
-    )
-    # The answer spans 1978 to 2024 in current US dollars and the question named
-    # no prices. The recording predates `price_bases`, so the gate stays closed
-    # on it; with the constant sibling and a listed route the prices are open.
-    if constant:
-        assert part["open_prices"] == [
-            {"label": "current prices"},
-            {"spec_id": SPEC_CONSTANT, "label": "constant prices"},
-        ]
-    else:
-        assert "open_prices" not in part
+    assert "other_prices" not in part
+    assert "open_prices" not in part
 
 
 SPEC_NET = "spec_" + "c" * 32
-SPEC_CONSTANT = "spec_" + "e" * 32
 # `FAMILY_BLOCK` counted as gross disbursements, offering net disbursements
-# and constant prices, each under its own spec_id, as search's
-# `resolved.alternative_measures` states them.
+# under its own spec_id, as search's `resolved.alternative_measures` states it.
 COUNTED_BLOCK = {
     **FAMILY_BLOCK,
     "resolved": {
@@ -6577,7 +6553,6 @@ COUNTED_BLOCK = {
         "measure_label": "gross disbursements",
         "alternative_measures": [
             {"label": "net disbursements", "axis": "what", "definition": {"spec_id": SPEC_NET}},
-            {"label": "constant prices", "axis": "unit", "definition": {"spec_id": SPEC_CONSTANT}},
         ],
     },
 }
@@ -6604,19 +6579,6 @@ _PRICES_QUESTION = {
     ("questions", "refused"),
     [
         ([_count_question(SPEC_NET), _PRICES_QUESTION], None),
-        (
-            [
-                _count_question(SPEC_NET),
-                {
-                    "question": "In which prices?",
-                    "options": [
-                        {"label": "Current US dollars"},
-                        {"label": "constant prices", "spec_id": SPEC_CONSTANT},
-                    ],
-                },
-            ],
-            None,
-        ),
         ([_count_question("spec_" + "d" * 32)], "which no search result named this turn"),
         (
             [
@@ -6625,7 +6587,7 @@ _PRICES_QUESTION = {
                     "question": "In which prices?",
                     "options": [
                         {"label": "current prices", "spec_id": SPEC_AID},
-                        {"label": "constant prices", "spec_id": SPEC_CONSTANT},
+                        {"label": "constant prices"},
                     ],
                 },
             ],
@@ -6669,7 +6631,6 @@ _PRICES_QUESTION = {
     ],
     ids=[
         "offered",
-        "prices_offered",
         "unnamed",
         "elected_on_both_first_options",
         "repeated",
@@ -6706,62 +6667,6 @@ async def test_ask_user_offers_a_count_only_under_a_spec_id_this_turns_search_na
         assert ctx.state.get(ORCHESTRATOR_CALLS_KEY, {}).get("ask_user") is None
 
 
-# The net count in constant prices, which the constant-prices sibling of the
-# elected gross count offers as its other count.
-FRANCE_KENYA_NET_CONSTANT = "spec_" + "d" * 32
-
-
-def _prices_offered() -> dict[str, Any]:
-    """Search's answer for aid from France to Kenya with its one sibling, under
-    `FRANCE_KENYA_NET`'s spec_id, offered as the gross count in constant
-    prices (axis `unit`)."""
-    envelope = copy.deepcopy(FRANCE_KENYA)
-    (sibling,) = envelope["parts"][0]["spec"]["resolved"]["alternative_measures"]
-    sibling.update(axis="unit", label="constant prices")
-    return envelope
-
-
-def _constant_prices_envelope() -> dict[str, Any]:
-    """Search's answer for the constant-prices sibling's definition: the gross
-    count search elected, offering current prices back and the net count in
-    constant prices."""
-    envelope = _net_family_envelope()
-    resolved = envelope["parts"][0]["spec"]["resolved"]
-    (current,) = resolved["alternative_measures"]
-    net = copy.deepcopy(current)
-    net["definition"]["spec_id"] = FRANCE_KENYA_NET_CONSTANT
-    resolved["alternative_measures"] = [
-        {**net, "label": "net disbursements"},
-        {**current, "axis": "unit", "label": "current prices"},
-    ]
-    resolved["measure_label"] = "gross disbursements"
-    return envelope
-
-
-# How search offers `FRANCE_KENYA_NET` beside the gross count it elected: the
-# search answer, the sibling's own definition, and the lines the offering
-# reading and the sibling's reading render, with `{gross}` and `{net}` for
-# the two spec_ids.
-_SIBLINGS = {
-    "another-count": (
-        FRANCE_KENYA,
-        _net_family_envelope,
-        (
-            "   counted as gross disbursements; other counts: net disbursements [{net}]",
-            "   counted as net disbursements, another count of {gross}",
-        ),
-    ),
-    "other-prices": (
-        _prices_offered(),
-        _constant_prices_envelope,
-        (
-            "   counted as gross disbursements; other prices: constant prices [{net}]",
-            "   counted as gross disbursements in constant prices, other prices of {gross}",
-        ),
-    ),
-}
-
-
 async def _searched_france_kenya(
     definition_surface, envelope: dict[str, Any] = FRANCE_KENYA
 ) -> tuple[dict[str, Any], Any, FakeExecutor]:
@@ -6783,13 +6688,11 @@ async def _searched_france_kenya(
     return by_name, ctx, executor
 
 
-@pytest.mark.parametrize("offered", _SIBLINGS)
-async def test_a_fetch_of_a_sibling_reads_its_own_block_and_gains_a_reading(offered: str):
+async def test_a_fetch_of_a_sibling_reads_its_own_block_and_gains_a_reading():
     """A fetched sibling gains a reading stating the count it reads, linked
     to the reading that offered it, which a later turn renders."""
-    searched, definition, lines = _SIBLINGS[offered]
-    surface = describing(definition())
-    tools, ctx, executor = await _searched_france_kenya(surface, searched)
+    surface = describing(_net_family_envelope())
+    tools, ctx, executor = await _searched_france_kenya(surface)
 
     found = await tools["fetch"](FRANCE_KENYA_NET, ctx)
 
@@ -6813,8 +6716,11 @@ async def test_a_fetch_of_a_sibling_reads_its_own_block_and_gains_a_reading(offe
         elected.spec_id,
     )
     rendered = render_readings([elected, chosen], budget=10_000).text.splitlines()
-    for line in lines:
-        assert line.format(gross=elected.spec_id, net=FRANCE_KENYA_NET) in rendered
+    for line in (
+        f"   counted as gross disbursements; other counts: net disbursements [{FRANCE_KENYA_NET}]",
+        f"   counted as net disbursements, another count of {elected.spec_id}",
+    ):
+        assert line in rendered
 
 
 async def test_a_fetch_of_a_count_an_earlier_turn_offered_reads_as_that_offer() -> None:
@@ -6927,41 +6833,12 @@ async def test_this_turns_offer_of_another_count_outranks_an_earlier_turns_candi
     )
 
 
-@pytest.mark.parametrize(
-    ("offered", "count_of", "options", "chosen", "rationale"),
-    [
-        (
-            "another-count",
-            True,
-            ("gross disbursements", "net disbursements"),
-            "net disbursements",
-            "Chosen in place of gross disbursements, the measure search elected.",
-        ),
-        (
-            "other-prices",
-            False,
-            ("gross disbursements", "net disbursements"),
-            "gross disbursements",
-            "Search elected gross disbursements for this source.",
-        ),
-    ],
-)
 @pytest.mark.parametrize("gross_first", [True, False], ids=["gross-first", "net-first"])
-async def test_a_fetched_sibling_states_the_measure_search_elected(
-    gross_first: bool,
-    offered: str,
-    count_of: bool,
-    options: tuple[str, ...],
-    chosen: str,
-    rationale: str,
-):
+async def test_a_fetched_sibling_states_the_measure_search_elected(gross_first: bool):
     """The net count's own block names net as its measure and offers gross
     back; a plan pinning net after a fetch of it still says search elected
-    gross, whichever source the planner is shown first. The gross count in
-    constant prices settles as its own source: its block elects the gross
-    count search elected, and offers the net count in constant prices."""
-    searched, definition, _ = _SIBLINGS[offered]
-    tools, ctx, _ = await _searched_france_kenya(describing(definition()), searched)
+    gross, whichever source the planner is shown first."""
+    tools, ctx, _ = await _searched_france_kenya(describing(_net_family_envelope()))
     await tools["fetch"](FRANCE_KENYA_NET, ctx)
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     shown = [gross, FRANCE_KENYA_NET] if gross_first else [FRANCE_KENYA_NET, gross]
@@ -6979,11 +6856,11 @@ async def test_a_fetched_sibling_states_the_measure_search_elected(
     )
 
     assert pins[FRANCE_KENYA_NET].settled
-    assert pins[FRANCE_KENYA_NET].other_count_of == (gross if count_of else None)
+    assert pins[FRANCE_KENYA_NET].other_count_of == gross
     assert (decision.options, decision.chosen, decision.rationale) == (
-        options,
-        chosen,
-        rationale,
+        ("gross disbursements", "net disbursements"),
+        "net disbursements",
+        "Chosen in place of gross disbursements, the measure search elected.",
     )
 
 
@@ -8984,6 +8861,67 @@ def _fetched_ids(executor: FakeExecutor) -> list[str]:
     return [args["spec_id"] for tool, args in executor.calls if tool == "get_data"]
 
 
+# US total ODA counted as gross disbursements: a dataset of its own, its definition one
+# netting basis apart.
+_US_TOTAL_GROSS_DEFINITION: dict[str, Any] = {
+    **US_TOTAL_DEFINITION,
+    "shape": {
+        **US_TOTAL_DEFINITION["shape"],
+        "slots": {**US_TOTAL_DEFINITION["shape"]["slots"], "nettingBasis": "Gross"},
+    },
+}
+
+
+async def test_a_fetch_of_a_count_a_v2_part_offers_reads_the_count_s_own_part() -> None:
+    """US total ODA's `/v2` part, counted as net disbursements, offers its gross count
+    as another measure, by its dataset alone. A fetch of the gross count reads its
+    block off route 4's part describing its dataset, fetches it, and gains a reading
+    of its own, another count of the part search elected, counted as the alternative
+    names it."""
+    search = _UnitSearch()
+    gross = search.hold(
+        oda_dataset(
+            minted_id(_US_TOTAL_GROSS_DEFINITION),
+            _US_TOTAL_GROSS_DEFINITION,
+            sentence=US_TOTAL_SENTENCE.replace("net", "gross"),
+        )
+    )
+    held = search.search.datasets[_US_TOTAL_ID]
+    offered = {
+        "relation": "measure",
+        "axis": "what",
+        "label": "gross disbursements",
+        "dataset": {"id": gross, "href": f"/v2/datasets/{gross}"},
+    }
+    measure = {"kind": "measure", "label": "net disbursements", "node": "amount", "role": "assumed"}
+    part = {
+        **held.part,
+        "names": [*held.part["names"], measure],
+        "alternatives": [*held.part["alternatives"], offered],
+    }
+    search.hold(replace(held, part=part))
+    tools, ctx, executor = await _searched_us_total(search)
+    assert gross not in ctx.state["orchestrator:specs"]
+
+    found = await tools["fetch"](gross, ctx)
+
+    assert "refusal" not in found, found
+    assert gross in search.search.described()
+    assert _fetched_ids(executor) == [gross]
+    block = ctx.state["orchestrator:specs"][gross]
+    assert served_unit(block) == UnitChoice(currency="USD", prices=UnitPrices.CURRENT)
+    elected, counted = (
+        SearchReading.model_validate(r) for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]
+    )
+    assert (counted.spec_id, counted.other_count_of, counted.counted_as) == (
+        gross,
+        _US_TOTAL_ID,
+        "gross disbursements",
+    )
+    assert elected.counted_as == "net disbursements"
+    assert counted.fetch is not None and elected.fetch is None
+
+
 async def test_the_recorded_trend_part_leaves_its_prices_open() -> None:
     """The control: the search answered by dev Search's US total ODA block
     leaves the part's prices open, and a fetch with no surface to re-read it
@@ -9161,7 +9099,7 @@ def test_a_turn_that_only_defaulted_a_unit_opens_a_prior_ledger() -> None:
     """An earlier turn whose record holds only the series a fetch defaulted
     still gives a later turn a prior ledger naming it."""
     conversation = ConversationState(conversation_id="c1")
-    link = {"part": _US_TOTAL_ID, "unit": _CONSTANT_2024, "sibling": None, "facets": None}
+    link = {"part": _US_TOTAL_ID, "unit": _CONSTANT_2024, "facets": None}
     conversation.turn.unit_defaults = {"spec_series": [link]}
     conversation.close_turn(final_text="Here it is.")
 
@@ -10062,16 +10000,20 @@ async def test_a_unit_question_left_in_an_old_conversation_writes_no_default() -
 
 async def test_a_unit_answer_on_a_part_whose_served_unit_is_unread_decides_nothing() -> None:
     """Search refuses to read US total ODA in the constant 2024 US dollars
-    the user picked, and the part's own unit cannot be read off its part, whose unit
-    name names no currency the harness reads: the unit it goes on in is not known, so
-    no decision is written."""
+    the user picked, and the part's own unit cannot be read off its part: its active
+    unit option states no unit and its unit name names no currency the harness reads.
+    The unit it goes on in is not known, so no decision is written."""
     search = _UnitSearch(refusal={"code": "requested_option_unavailable"})
     held = search.search.datasets[_US_TOTAL_ID]
     names = [
         {**name, "node": "SomeUnit", "label": "Dollarz"} if name["kind"] == "unit" else name
         for name in held.part["names"]
     ]
-    search.hold(replace(held, part={**held.part, "names": names}))
+    alternatives = [
+        {key: value for key, value in row.items() if key != "params"} if row["active"] else row
+        for row in held.part["alternatives"]
+    ]
+    search.hold(replace(held, part={**held.part, "names": names, "alternatives": alternatives}))
     _, ctx, _ = await _searched_parts(search, _US_TOTAL_ID)
     assert served_unit(ctx.state["orchestrator:specs"][_US_TOTAL_ID]) is None
 

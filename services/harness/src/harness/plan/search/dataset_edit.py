@@ -25,6 +25,7 @@ from common.materialisation.records.record_lookup import record_lookup_client
 from pydantic import ValidationError
 
 from harness.plan.search.alternatives import DatasetWhole
+from harness.plan.search.answer import spec_block_view
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +102,20 @@ async def described_answer(dataset: str) -> dict[str, Any]:
     except LiveApisError as exc:
         raise _not_applied(exc) from exc
     return _one_definite(answer, dataset)
+
+
+async def described_count(count: str, offered: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The block of `count`, another count a part offers: the route 4 part describing its
+    dataset (`described_answer`), as a block states it (`spec_block_view`); `offered`, the
+    block of the alternative naming it (`harness.plan.search.part_reads.count_block`),
+    which states only its dataset and label, where dfo-apis describes none."""
+    try:
+        answer = await described_answer(count)
+    except EditNotAppliedError as exc:
+        logger.info("count %s not described: code=%s: %s", count, exc.code, exc)
+        return offered
+    part = answer["parts"][0]
+    return spec_block_view(part, part=part)
 
 
 class WholeAnswer(NamedTuple):

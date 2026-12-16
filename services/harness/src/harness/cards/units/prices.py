@@ -8,7 +8,6 @@ from typing import Any, Literal, NamedTuple
 from harness.cards.units.offer import constant_unit, converts_both_bases, served_unit
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.search.dataset_definition import NO_HELD_CURRENCIES, HeldCurrencies
-from harness.plan.search.part_reads import states_price_bases
 from harness.wire.units import UnitChoice, UnitPrices
 
 type PricesForm = Literal["unit", "closed"]
@@ -16,14 +15,12 @@ type PricesForm = Literal["unit", "closed"]
 
 # Why a part's prices take no default (`price_default`): its window covers one
 # period or none (`single_period`), the part is not money in current prices
-# (`not_current_money`), the block keeps no `/v2` part stating the price bases
-# (`bases_not_listed`) or no currency the part converts into serves both bases
+# (`not_current_money`), no currency the part converts into serves both bases
 # (`constant_not_served`), or the parts share no constant unit in the currency they
 # are served in (`no_shared_unit`).
 type PriceDefaultOff = Literal[
     "single_period",
     "not_current_money",
-    "bases_not_listed",
     "constant_not_served",
     "no_shared_unit",
 ]
@@ -61,12 +58,11 @@ def prices_form(
     The part is asked its unit when its `window`
     (`harness.pipeline.contracts.settled_window`) spans more than one year, the `/v2`
     part its spec block keeps is served in money at current prices
-    (`harness.cards.units.offer.served_unit`), its block states the price bases
-    (`states_price_bases`), and a currency the part converts into serves both bases
-    (`harness.cards.units.offer.converts_both_bases`): route 7's held currencies of its
-    dataset, else the units its unit axis lists.
+    (`harness.cards.units.offer.served_unit`), and a currency the part converts into
+    serves both bases (`harness.cards.units.offer.converts_both_bases`): route 7's held
+    currencies of its dataset, else the units its unit axis lists.
     """
-    if _prices_closed(block, window) is not None or not states_price_bases(block):
+    if _prices_closed(block, window) is not None:
         return "closed"
     return "unit" if converts_both_bases(block, currencies=currencies) else "closed"
 
@@ -111,8 +107,6 @@ def price_default(
     for block in blocks:
         if (closed := _prices_closed(block, window)) is not None:
             return NoPriceDefault(closed)
-        if not states_price_bases(block):
-            return NoPriceDefault("bases_not_listed")
     forms = [prices_form(block, window=window, currencies=currencies) for block in blocks]
     if not forms or "closed" in forms:
         return NoPriceDefault("constant_not_served")

@@ -199,11 +199,11 @@ def build_search(ctx: ToolContext) -> FunctionType:
         window reaches, its `group_readings` when it reads a named group as the
         group's published total, and the window it covers. A definite part
         whose count search chose among others states it as `counted_as`,
-        with other counts under `alternatives` and the same count in other
-        prices under `other_prices`, each with its spec_id and label. A
-        definite part whose prices the user left open over several years
-        lists `open_prices`, the prices the unit question can ask about, the
-        prices search read first. A definite part lists the `source_codes` of the
+        with the other counts it offers under `alternatives`, each with its
+        spec_id and label. A definite part whose prices the user left open
+        over several years lists `open_prices`, the price bases its unit
+        question can ask about, the one search read first; other price bases
+        are units of the same part. A definite part lists the `source_codes` of the
         indicators it found, each with the publisher that issues it when
         search names one. And
         `skills`: background a result calls for, each by id and

@@ -1891,7 +1891,7 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
         ).model_copy(update=update)
 
     earlier = aid("earlier", 2010, decision_ids=("measure",), period=Period(start=2010, end=2014))
-    ctx.records = _prices_ask_events(gross, constant_spec_id=constant_copy)
+    ctx.records = _prices_ask_events(gross)
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
@@ -2022,9 +2022,7 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
         ).model_copy(update=update)
 
     constant = answered == "constant"
-    ctx.records = _prices_ask_events(
-        gross, constant_spec_id=constant_copy if constant else None, pick=None if constant else "o1"
-    )
+    ctx.records = _prices_ask_events(gross, prices="constant" if constant else "current")
     first = (
         aid(
             "first",
@@ -2112,7 +2110,7 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
             unit=unit,
         ).model_copy(update=update)
 
-    ctx.records = _prices_ask_events(gross, pick="o1")
+    ctx.records = _prices_ask_events(gross, prices="current")
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
@@ -2259,7 +2257,7 @@ def test_a_refused_prices_switch_leaves_the_card_s_prices_for_the_next_pick() ->
 
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA)
-    ctx.records = _prices_ask_events(pick="o1")
+    ctx.records = _prices_ask_events(prices="current")
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",

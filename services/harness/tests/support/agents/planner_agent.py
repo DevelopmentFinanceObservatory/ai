@@ -9,7 +9,7 @@ import copy
 import json
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
 from data_mcp.definitions.identity import canonicalize, spec_id_for
@@ -871,30 +871,6 @@ def _offering_constant() -> dict[str, Any]:
     return block
 
 
-def _prices_candidates(part: str, *, constant_spec_id: str | None = None) -> list[dict[str, str]]:
-    """The candidates of a prices question about `part`, as the `ask` node marks them."""
-    return [
-        {"spec_id": "o1", "label": "current prices", "part": part, "prices": "current"},
-        {
-            "spec_id": constant_spec_id or "o2",
-            "label": "constant prices",
-            "part": part,
-            "prices": "constant",
-        },
-    ]
-
-
-def _prices_ask_events(
-    part: str = _GROSS, *, constant_spec_id: str | None = None, pick: str | None = None
-) -> list[Any]:
-    """The orchestrator's prices question about `part` through the clarify
-    interrupt, and the user's pick of constant prices, or of `pick`."""
-    return [
-        _clarify_ask_event(_prices_candidates(part, constant_spec_id=constant_spec_id)),
-        _clarify_answer_event(_option(pick or constant_spec_id or "o2")),
-    ]
-
-
 _UNIT_OTHER = "spec_" + "f" * 32
 
 
@@ -920,6 +896,25 @@ _UNIT_QUESTION = {
         },
     },
 }
+
+
+def _prices_ask_events(
+    part: str = _GROSS, *, prices: Literal["current", "constant"] = "constant"
+) -> list[Any]:
+    """The `ask` node's unit question about `part` through the clarify interrupt, and
+    the user's answer in `prices`: constant 2023 US dollars, or current US dollars.
+    The turn records no unit served for `part`, so the part takes the answer's prices
+    alone (`harness.agents.planner.call.prices_chosen`)."""
+    question = {**_UNIT_QUESTION, "unit": {**_UNIT_QUESTION["unit"], "parts": [part]}}
+    unit = (
+        {"currency": "USD", "prices": "constant", "base_year": 2023}
+        if prices == "constant"
+        else {"currency": "USD", "prices": "current"}
+    )
+    return [
+        turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
+        user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **unit}}}),
+    ]
 
 
 _EUR_READ = "spec_" + "8" * 32

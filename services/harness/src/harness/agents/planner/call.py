@@ -412,25 +412,6 @@ def _priced_answers(
             elif prices is not None:
                 for priced in (part, *reads.get(part, ())):
                     choose(priced, PricesChoice(prices))
-    for question_id, candidates in _question_candidates(args).items():
-        marked = [c for c in candidates or () if isinstance(c, dict) and c.get("part")]
-        answer = answers.get(question_id)
-        if not marked or not isinstance(answer, dict) or not _said(answer):
-            continue
-        part = str(marked[0]["part"])
-        picked = next(
-            (
-                choice
-                for candidate in marked
-                if answer.get("kind") == "option"
-                and candidate.get("spec_id") == answer.get("spec_id")
-                and (choice := PricesChoice.of_candidate(candidate)) is not None
-            ),
-            None,
-        )
-        _release_measure(chosen, part, measures)
-        if picked is not None:
-            choose(part, picked)
 
 
 def _unit_questions(args: dict[str, Any]) -> dict[str, Mapping[str, Any]]:

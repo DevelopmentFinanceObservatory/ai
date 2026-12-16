@@ -33,7 +33,6 @@ user priced is left as it was.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -70,7 +69,6 @@ from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 _LABELS: dict[PriceBasis, str] = {"current": CURRENT_PRICES, "constant": CONSTANT_PRICES}
 # Each measurement qualifier a series states its prices by.
 BASES: dict[str, PriceBasis] = {"Nominal": "current", "RealValue": "constant"}
-_SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 
 # What the decision for a part's prices is recorded under, the part's spec_id after it.
 PRICES_SLOT_PREFIX = "user_prices_"
@@ -395,8 +393,8 @@ def _members_left(
 
 
 class PricesChoice(NamedTuple):
-    """The prices the user picked for a part, the spec_id of the series they
-    picked, when the option carried one, and whether they answered the
+    """The prices the user picked for a part, the spec_id of the series the agent
+    fetches for it, where the turn recorded one, and whether they answered the
     planner's own prices question on the part (`asked`), which is not asked
     twice.
 
@@ -415,20 +413,6 @@ class PricesChoice(NamedTuple):
     unit: Unit | None = None
     group: str | None = None
     former: str | None = None
-
-    @classmethod
-    def of_candidate(cls, candidate: Mapping[str, Any]) -> PricesChoice | None:
-        """The choice a picked clarify candidate states, `None` when it prices no part.
-
-        A candidate's id is its option's spec_id, or `o{n}` for an option
-        carrying none (`harness.turn.slots.asks.ask_candidates`).
-        """
-        prices = candidate.get("prices")
-        if prices not in _LABELS or not isinstance(candidate.get("part"), str):
-            return None
-        offered = candidate.get("spec_id")
-        spec_id = offered if isinstance(offered, str) and _SPEC_ID.fullmatch(offered) else None
-        return cls(prices, spec_id)
 
     @property
     def label(self) -> str:

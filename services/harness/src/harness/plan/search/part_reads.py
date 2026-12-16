@@ -77,13 +77,6 @@ def unit_options(block: Mapping[str, Any] | None) -> tuple[UnitAlternative, ...]
     return unit_alternatives(part) if part is not None else ()
 
 
-def states_price_bases(block: Mapping[str, Any] | None) -> bool:
-    """Whether `block` states the price bases its series is served in: a block keeping
-    a part does, on the part's unit axis, which lists every other basis a conversion
-    reaches."""
-    return answered_part(block) is not None
-
-
 class ServedUnitFacts(NamedTuple):
     """What the part a block keeps states of the unit it is served in: `stated`, the
     unit its active unit option's `params.unit` states (`currency`, `prices`, and

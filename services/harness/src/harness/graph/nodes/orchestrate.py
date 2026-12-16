@@ -40,8 +40,7 @@ from harness.cards.units.offer import served_unit, unit_phrase
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit
 from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.plan.search.answer import spec_block_view
-from harness.plan.search.dataset_edit import EditNotAppliedError, described_answer
+from harness.plan.search.dataset_edit import described_count
 from harness.plan.search.part_reads import count_block
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.plan.state.slot import SessionState
@@ -530,7 +529,7 @@ async def read_part_in_unit(
     re-read in place of the part's, with the part's reading for its roles
     and named sets; the part's scope base is left out, since it compiles the
     part's own count. The count's block is the route 4 part describing its
-    dataset (`_count_part`), which states the unit it is served in.
+    dataset (`described_count`), which states the unit it is served in.
 
     The part, and the count, are settled on every path, so the question is
     not asked of them again, and the series fetched for the part is recorded
@@ -542,7 +541,7 @@ async def read_part_in_unit(
     label = (reading.text if reading is not None else None) or part
     target, target_block, posted = part, block, reading
     if count is not None and (counted := count_block(block, count)) is not None:
-        target, target_block = count, await _count_part(count, counted)
+        target, target_block = count, await described_count(count, counted)
         if posted is not None:
             posted = posted.model_copy(update={"scope": None})
     settle_unit(state, part, target)
@@ -559,20 +558,6 @@ async def read_part_in_unit(
     record_unit_read(state, part, result.spec_id)
     record_unit_served(state, part, result.spec_id, unit, group=group, chosen=unit)
     return UnitRead(label, target, served, result)
-
-
-async def _count_part(count: str, offered: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The block of `count`, another count a part offers: the route 4 part describing its
-    dataset (`described_answer`), as a block states it; `offered`, the block of the
-    alternative naming it, which states only its dataset and label, where dfo-apis
-    describes none."""
-    try:
-        answer = await described_answer(count)
-    except EditNotAppliedError as exc:
-        logger.info("count %s not described: code=%s: %s", count, exc.code, exc)
-        return offered
-    part = answer["parts"][0]
-    return spec_block_view(part, part=part)
 
 
 async def reread_in_unit(

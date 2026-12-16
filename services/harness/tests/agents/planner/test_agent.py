@@ -379,7 +379,6 @@ from ...support.agents.planner_agent import (
     _over_period,
     _pins,
     _prices_ask_events,
-    _prices_candidates,
     _read_in,
     _reduced,
     _referred_event,
@@ -12265,8 +12264,7 @@ def test_a_later_ask_pricing_another_window_replaces_the_measures_choice(
         _unshow(ctx, counted)
     ctx.records = [
         *_prices_ask_events(gross),
-        _clarify_ask_event(_prices_candidates(other)),
-        _clarify_answer_event(_option("o1")),
+        *_prices_ask_events(other, prices="current"),
     ]
 
     held = {other: PricesChoice("current")}
@@ -12391,8 +12389,7 @@ def test_a_landed_plan_clears_a_prices_refusal_so_later_asks_keep_their_picks(
         _LANDED,
         _ask_event([{"spec_id": SPEC, "label": "a"}], call_id="ask-9"),
         _answer_event(SPEC, call_id="ask-9"),
-        _clarify_ask_event(_prices_candidates(other)),
-        _clarify_answer_event(_option("o2")),
+        *_prices_ask_events(other),
     ]
 
     assert prices_chosen(session_call(ctx)) == {
@@ -12900,7 +12897,7 @@ def test_a_planner_decision_stating_the_unit_the_user_answered_goes_from_the_pla
         _eur_served_over_both_windows(ctx)
         _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
     elif answer == "bare-prices":
-        ctx.records = _prices_ask_events(pick="o1")
+        ctx.records = _prices_ask_events(prices="current")
     dataset, _ = requirements
     currency = decision(
         slot="currency_unit",
@@ -14459,7 +14456,7 @@ def test_a_constant_unit_with_no_base_year_is_told_the_base_year_its_source_stat
     tools = planner_tools()
     ctx = _FakeToolContext()
     _, gross, constant = _constant_part(ctx)
-    ctx.records = _prices_ask_events(gross, constant_spec_id=constant)
+    ctx.records = _prices_ask_events(gross)
     dataset, derived = requirements
     stated = dataset.model_dump(mode="json") | {
         "source_spec_id": constant,
@@ -14511,7 +14508,7 @@ def test_current_prices_on_the_constant_series_get_one_instruction(
     tools = planner_tools()
     ctx = _FakeToolContext()
     _, gross, constant = _constant_part(ctx)
-    ctx.records = _prices_ask_events(gross, constant_spec_id=constant, pick="o1")
+    ctx.records = _prices_ask_events(gross, prices="current")
     dataset, derived = requirements
     stated = dataset.model_dump(mode="json") | {"source_spec_id": constant, "unit": unit}
 
@@ -14528,31 +14525,6 @@ def test_current_prices_on_the_constant_series_get_one_instruction(
     assert refused["action"] == {"call": "propose_plan", "needs": ["evidence_requirements"]}
 
 
-def test_constant_prices_on_the_current_series_name_the_series_the_user_picked(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    """The user picked the constant-price series, and the plan states current
-    prices on the part's current-price series: refused as contradicting their
-    choice, naming the series they picked and its base year."""
-    tools = planner_tools()
-    ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block())
-    ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS)
-    dataset, derived = requirements
-
-    refused = _propose_one(
-        tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
-    )
-
-    assert refused["code"] == ProblemCode.USER_DECISION_CONTRADICTED.value, refused
-    assert refused["detail"] == _user_prices(
-        _GROSS,
-        dataset.id,
-        unit={"currency": "USD", "prices": "constant", "base_year": 2023},
-        pin=_CONSTANT_GROSS,
-    )
-
-
 def test_a_prices_choice_binds_only_the_part_it_was_asked_about(
     decision: DecisionFactory, requirement: Callable[..., DatasetRequirement]
 ) -> None:
@@ -14565,7 +14537,7 @@ def test_a_prices_choice_binds_only_the_part_it_was_asked_about(
     ctx = _FakeToolContext()
     edits, gross, constant = _constant_part(ctx)
     gni = show_described(ctx, edits, _priced_block(_LCU_PART, "CurrencyKES", "KES", measured="gni"))
-    ctx.records = _prices_ask_events(gross, constant_spec_id=constant)
+    ctx.records = _prices_ask_events(gross)
     aid = requirement(
         id="oda",
         source_spec_id=constant,
@@ -14676,10 +14648,7 @@ def test_one_prices_choice_fixes_the_price_basis_alone(
             held["net_eur"]: shown[held["net_eur"]].model_copy(update={"other_count_of": gross}),
         },
     )
-    constant = held["constant_2023"]
-    ctx.records = _prices_ask_events(
-        gross, constant_spec_id=constant, pick="o1" if current else constant
-    )
+    ctx.records = _prices_ask_events(gross, prices="current" if current else "constant")
     first, second = (
         requirement(id=rid, source_spec_id=held[pin], unit=unit)
         for rid, pin, unit in zip(("first", "second"), pins, units, strict=True)
@@ -14706,13 +14675,7 @@ def _aid_and_gdp(ctx: _FakeToolContext) -> tuple[str, str, str]:
     gdp_constant = show_edit(
         ctx, edits, gdp, {"unit": {"currency": "USD", "prices": "constant", "base_year": 2015}}
     )
-    ctx.records = [
-        _clarify_ask_event(
-            _prices_candidates(gross),
-            _prices_candidates(gdp, constant_spec_id=gdp_constant),
-        ),
-        _clarify_answer_event(_option("o1"), _option(gdp_constant)),
-    ]
+    ctx.records = [*_prices_ask_events(gross, prices="current"), *_prices_ask_events(gdp)]
     return gross, gdp, gdp_constant
 
 
@@ -14787,7 +14750,7 @@ async def test_constant_prices_restated_with_their_base_year_land_as_the_user_s_
     tools = planner_tools()
     ctx = _FakeToolContext()
     _, gross, constant = await asyncio.to_thread(_constant_part, ctx)
-    ctx.records = _prices_ask_events(gross, constant_spec_id=constant)
+    ctx.records = _prices_ask_events(gross)
     dataset, derived = requirements
     priced = dataset.model_copy(
         update={

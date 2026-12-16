@@ -38,7 +38,6 @@ from harness.plan.search.groups import mapping
 from harness.plan.search.part_reads import (
     dataset_currencies,
     served_unit_facts,
-    states_price_bases,
     unit_options,
 )
 from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
@@ -207,9 +206,7 @@ def _currencies(block: Mapping[str, Any], currencies: HeldCurrencies) -> dict[st
     """
     if (held := dataset_currencies(block, currencies)) is not None:
         return _held_currencies(held)
-    if states_price_bases(block):
-        return _part_currencies(block)
-    return {}
+    return _part_currencies(block)
 
 
 def converts_both_bases(

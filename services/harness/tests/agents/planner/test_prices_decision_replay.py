@@ -56,10 +56,8 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import store_search
 
 from ...support.agents.planner_agent import (
-    _clarify_answer_event,
-    _clarify_ask_event,
     _FakeToolContext,
-    _option,
+    _prices_ask_events,
 )
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
 from ...support.agents.route5_wholes import compiled_answer, described, route5_wholes
@@ -171,8 +169,8 @@ class RecordedSearch:
 
 def _turn_so_far(ctx: _FakeToolContext) -> None:
     """The planner's entry as it opened: the asks the `plan` call recorded, both
-    searches' parts shown, and the user's answer of constant prices to the
-    question on `PART`."""
+    searches' parts shown, and the user's answer of constant prices to the unit
+    question on `PART`, with no unit served recorded for it."""
     ctx.state[ASKS_STATE_KEY] = RECORDED["asks"]
     PIN_SOURCES_SLOT.write(
         ctx.state,
@@ -186,13 +184,7 @@ def _turn_so_far(ctx: _FakeToolContext) -> None:
             for part in RECORDED["searches"][search]
         },
     )
-    candidates = [
-        {"spec_id": f"o{n}", "label": label, "part": PART, "prices": prices}
-        for n, (label, prices) in enumerate(
-            (("current prices", "current"), ("constant prices", "constant")), start=1
-        )
-    ]
-    ctx.records = [_clarify_ask_event(candidates), _clarify_answer_event(_option("o2"))]
+    ctx.records = _prices_ask_events(PART)
 
 
 def _searched(spec_id: str) -> dict[str, Any]:
