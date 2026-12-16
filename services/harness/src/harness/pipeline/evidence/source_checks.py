@@ -15,35 +15,25 @@ def drift_issues(
     evidence: RetrievalEvidence,
     approved: SelectedSource,
 ) -> list[EvidenceIssue]:
-    """`SOURCE_DRIFT` when the retrieval's dataset or identity differs from what was approved.
+    """`SOURCE_DRIFT` when the retrieval's dataset differs from the one approved.
 
     A `/v2` dataset id is content-addressed: dfo-apis mints it from the canonical form of
     its definition (`mint_spec_id(canonicalize(definition))`), and the definition states
     the StatVar or family it binds. The version's dataset equal to the approved dataset
     id therefore proves the retrieval read the definition, and the membership, the plan
     was approved with, and any other dataset is not the retrieval that was approved.
-    Identities are compared only when both sides hold one. An approved source that held
-    no identity is recorded as `IDENTITY_UNVERIFIED`, a WARNING.
+    An approved source that held no identity is recorded as `IDENTITY_UNVERIFIED`, a
+    WARNING.
     """
-    spec_id_drifted = evidence.spec_id != approved.spec_id
-    identity_drifted = (
-        approved.identity is not None
-        and evidence.identity is not None
-        and evidence.identity != approved.identity
-    )
-    if spec_id_drifted or identity_drifted:
+    if evidence.spec_id != approved.spec_id:
         return [
             EvidenceIssue(
                 code=EvidenceIssueCode.SOURCE_DRIFT,
                 severity=Severity.ERROR,
                 requirement_id=requirement.id,
-                detail=(
-                    f"the retrieval answers as {evidence.spec_id}, not the approved {approved.spec_id}"
-                    if spec_id_drifted
-                    else f"source {evidence.spec_id} no longer has the identity the plan was approved with"
-                ),
-                found={"spec_id": evidence.spec_id, "identity": evidence.identity},
-                required={"spec_id": approved.spec_id, "identity": approved.identity},
+                detail=f"the retrieval answers as {evidence.spec_id}, not the approved {approved.spec_id}",
+                found={"spec_id": evidence.spec_id},
+                required={"spec_id": approved.spec_id},
             )
         ]
     if approved.identity is None:
@@ -56,7 +46,6 @@ def drift_issues(
                     f"source {evidence.spec_id} was approved without an identity document, "
                     "so whether it has drifted since cannot be checked"
                 ),
-                found=evidence.identity,
             )
         ]
     return []

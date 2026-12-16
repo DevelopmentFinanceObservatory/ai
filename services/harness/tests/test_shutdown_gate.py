@@ -19,15 +19,10 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
 
-import httpx2
-import pyarrow as pa
 import pytest
 from analysis_mcp.runner.derived import runner_holder
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
-from data_mcp.frames import series_statistics
-from data_mcp.frames.series_statistics import _TableKey, fetch_series_statistics_table
-from data_mcp.get_data.manifest import ArtifactEntry
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import CardWithheld, RollingCards, WindowUnread
 from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
@@ -247,34 +242,6 @@ async def _live_refresh(scene: _Scene) -> None:
     )
 
 
-async def _statistics_read(scene: _Scene) -> None:
-    digest = "sha256:" + "3" * 64
-    table = pa.table({"stat_var": ["dcid:VarA"]})
-    tables = series_statistics._TABLES
-    scene.monkeypatch.setattr(
-        tables,
-        "_tables",
-        OrderedDict({_TableKey(digest, 1, None): (table, table.get_total_buffer_size())}),
-    )
-    tables._flights.start(cast("Any", "in flight"), _parked)
-    scene.record(tables)
-    scene.shut()
-
-    def no_get(_request: httpx2.Request) -> httpx2.Response:
-        scene.calls.append("statistics GET")
-        raise AssertionError("the statistics GET was sent after the gate shut")
-
-    with pytest.raises(TimeoutError):
-        await fetch_series_statistics_table(
-            subject_id="spec_a",
-            content_version="ocv_a",
-            artifact=ArtifactEntry.model_construct(artifact_digest=digest, bytes=10),
-            expected_series=1,
-            continuing=None,
-            transport=httpx2.MockTransport(no_get),
-        )
-
-
 async def _early_mint_offer(scene: _Scene) -> None:
     early = EarlyMints(send=scene.no_calls("get_data"), max_concurrent=4, settle_s=3.0)
     scene.record(early)
@@ -335,7 +302,6 @@ async def _flight(scene: _Scene) -> None:
         _rolling_check,
         _kept_window,
         _live_refresh,
-        _statistics_read,
         _early_mint_offer,
         _label_read,
         _flight,

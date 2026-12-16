@@ -3533,12 +3533,6 @@ def test_a_whole_sum_side_needs_an_entity_only_where_its_requirement_pools_sever
             id="the-same-definition",
         ),
         pytest.param(
-            {"spec_id": SPEC_OTHER, "served_count": None, "shape_member_digest": "d"},
-            _USD,
-            Code.SUM_SIDES_OVERLAP,
-            id="one-family-under-two-definitions",
-        ),
-        pytest.param(
             {
                 "spec_id": SPEC_OTHER,
                 "served_count": 1,
@@ -3586,14 +3580,7 @@ def test_a_sum_that_could_count_a_flow_twice_or_mix_units_is_refused(
         _draft([decision()], requirements),
         translation,
         discovered={
-            # Two families overlap when their digests are equal.
-            "annual_debt_service": source(
-                **(
-                    {"served_count": None, "shape_member_digest": "d"}
-                    if right_source.get("shape_member_digest") == "d"
-                    else {}
-                )
-            ),
+            "annual_debt_service": source(),
             "multilateral": source(**right_source),
         },
     )
@@ -4462,25 +4449,23 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_definitions_all
 
 _UGANDA = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
 _EAST_AFRICA = ResolvedEntity(role="destination", ref="EastAfrica", label="East Africa")
+# One family, read from its `/v2` definition, that both sides of a sum select.
+_ONE_FAMILY = _family("d", slots=_ODA_SLOTS, slot_codes=_ODA_CODES)
 
 
 @pytest.mark.parametrize(
     ("right_entities", "shared", "code"),
     [
-        pytest.param((_UGANDA,), {"shape_member_digest": "d"}, None, id="other-recipient"),
+        pytest.param((_UGANDA,), _ONE_FAMILY, None, id="other-recipient"),
         pytest.param(
             (_UGANDA,),
             {"served_count": 1, "shape_member_digest": member_digest(["DebtServicePaid"])},
             None,
             id="other-recipient-one-served",
         ),
-        pytest.param(
-            None, {"shape_member_digest": "d"}, Code.SUM_SIDES_OVERLAP, id="same-recipient"
-        ),
-        pytest.param((), {"shape_member_digest": "d"}, Code.SUM_SIDES_OVERLAP, id="unscoped"),
-        pytest.param(
-            (_EAST_AFRICA,), {"shape_member_digest": "d"}, Code.SUM_SIDES_OVERLAP, id="a-region"
-        ),
+        pytest.param(None, _ONE_FAMILY, Code.SUM_SIDES_OVERLAP, id="same-recipient"),
+        pytest.param((), _ONE_FAMILY, Code.SUM_SIDES_OVERLAP, id="unscoped"),
+        pytest.param((_EAST_AFRICA,), _ONE_FAMILY, Code.SUM_SIDES_OVERLAP, id="a-region"),
     ],
 )
 def test_one_family_summed_over_entities_it_binds_apart_counts_nothing_twice(

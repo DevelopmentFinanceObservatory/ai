@@ -7,9 +7,8 @@ typed factory whose `fix` payload is the machine-readable detail a calling
 model needs to correct and retry, wait, refresh, or give up.
 
 `from_upstream_error` routes an apis service call failure onto this grammar.
-`entity_not_found`, `entity_ambiguous`, `definition_not_held`, and
-`node_not_held` come from resolver/lookup code instead, which already has
-the query/role/candidates/definition_id/dcids in hand. `definition_not_held`
+`definition_not_held` and `node_not_held` come from lookup code instead, which
+already has the definition_id/dcids in hand. `definition_not_held`
 in particular is what a caller should raise on catching an `UpstreamError`
 with `code="spec_not_found"` from the definitions door, using the id it
 requested itself: `SpecNotFound`'s wire body carries that id only in
@@ -42,7 +41,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, Self
 
-from common.apis.dcid import ENTITY_DCID_MARKER
 from common.mcp.echoed_text import truncate_value
 from common.mcp.refusal import (
     MINTED_FRAME,
@@ -59,7 +57,6 @@ from fastmcp.tools import ToolResult
 
 from data_mcp.refusals.codes import (
     CEILING_REMEDIES,
-    ENTITY_CANDIDATE_CAP,
     RETRY_MODE_BY_CODE,
     TOOL_ARGUMENTS,
     CeilingKind,
@@ -71,7 +68,6 @@ from data_mcp.refusals.upstream_map import (
     OPERATION_FAILED_CODE,
     SPEC_ID_PREFIX,
     UPSTREAM_CODE_MAP,
-    EntityCandidate,
     FacetIssue,
     argument_pointer,
     facet_issues_from,
@@ -370,103 +366,6 @@ class ToolRefusal:
             fix={"capability_version": capability_version},
             capability_version=capability_version,
             trace_id=trace_id,
-        )
-
-    @classmethod
-    def entity_not_found(
-        cls,
-        *,
-        role: str,
-        query: str,
-        near_matches: Sequence[str],
-        not_held: bool = False,
-        memberless_kind: str | None = None,
-        trace_id: str | None = None,
-        capability_version: str | None = None,
-    ) -> Self:
-        # `not_held` is `data_mcp.upstream.resolution`'s `NotHeld` outcome: `query` names a real
-        # entity, but this deployment's graph holds no node for it, so no data can bind it.
-        # `memberless_kind` is a group or region of that kind that resolved with no member
-        # country, so it scopes nothing. Both set `fix.not_held`, which makes "resolved, but
-        # unusable here" machine-readable the way `had_near_matches` makes the
-        # near-miss/total-whiff distinction readable, and `entity_type` names the kind where
-        # the door gave one; a `not_held` entity has none.
-        near = list(near_matches)
-        if memberless_kind is not None:
-            message = (
-                f"{query!r} as {role} resolved to a {memberless_kind} with no member "
-                "countries, so it names no entity to fetch data for."
-            )
-        elif not_held:
-            message = (
-                f"{query!r} as {role} names a real place or organisation, but this "
-                "deployment's graph holds no node for it, so it has no data here -- "
-                "distinct from matching nothing at all."
-            )
-        elif near:
-            message = f"No match for {query!r} as {role}. Nearest: {near}."
-        else:
-            message = f"No match for {query!r} as {role}, and nothing close."
-        fix: dict[str, Any] = {
-            "role": role,
-            "near_matches": near,
-            "had_near_matches": bool(near),
-            "not_held": not_held or memberless_kind is not None,
-        }
-        if memberless_kind is not None:
-            fix["entity_type"] = memberless_kind
-        return cls(
-            code=ToolErrorCode.ENTITY_NOT_FOUND,
-            message=message,
-            fix=fix,
-            trace_id=trace_id,
-            capability_version=capability_version,
-        )
-
-    @classmethod
-    def entity_ambiguous(
-        cls,
-        *,
-        role: str,
-        query: str,
-        candidates: Sequence[EntityCandidate],
-        trace_id: str | None = None,
-        capability_version: str | None = None,
-    ) -> Self:
-        # `candidates` arrives here uncapped (`resolution.Ambiguous.candidates`), so `total` is the real count this refusal can see --
-        # counted before `ENTITY_CANDIDATE_CAP` narrows what's actually shown. Interpolating
-        # `len(capped)` here instead would state the capped count as if it were the true one:
-        # a name matching nine held countries would tell the model "ambiguous among 5
-        # candidates" with nothing marking the list partial, and the correct entity could be
-        # the uncounted seventh.
-        total = len(candidates)
-        capped = list(candidates)[:ENTITY_CANDIDATE_CAP]
-        # True when `ENTITY_CANDIDATE_CAP` cut the list, so the model is picking from a list
-        # that may not include the entity it meant.
-        list_truncated = total > len(capped)
-        shown = f"{len(capped)} of {total}" if len(capped) < total else str(len(capped))
-        # Each candidate's `entity`, its dcid behind `ENTITY_DCID_MARKER`, rides beside its
-        # label in the message itself, not only in `fix["candidates"]`: a client that shows the
-        # model only `content` (an external caller with no `structuredContent` surface, see the
-        # module docstring) still needs the exact string `get_data` takes in place of the name.
-        named = [f"{c.label} ({ENTITY_DCID_MARKER}{c.dcid})" for c in capped]
-        return cls(
-            code=ToolErrorCode.ENTITY_AMBIGUOUS,
-            message=(
-                f"{query!r} as {role} is ambiguous among {shown} candidates: "
-                f"{named}. Retry with the one meant in place of {query!r}, written as shown "
-                f"with its {ENTITY_DCID_MARKER} prefix."
-            ),
-            fix={
-                "role": role,
-                "candidates": [
-                    {**asdict(c), "entity": f"{ENTITY_DCID_MARKER}{c.dcid}"} for c in capped
-                ],
-                "candidate_count": total,
-                "truncated": list_truncated,
-            },
-            trace_id=trace_id,
-            capability_version=capability_version,
         )
 
     @classmethod

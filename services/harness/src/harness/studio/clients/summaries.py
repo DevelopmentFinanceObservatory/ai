@@ -32,7 +32,7 @@ from harness.pipeline.contracts import (
     float_or_none,
     harness_refusal,
 )
-from harness.pipeline.surface.retrieved import parse_retrieved
+from harness.pipeline.surface.retrieved import held_coverage, parse_retrieved
 from harness.studio.clients.resolver import (
     LICENCE_NOT_STATED,
     UNKNOWN_SOURCE,
@@ -451,20 +451,21 @@ def envelope_partial_period(envelope: Mapping[str, Any]) -> bool:
 
 
 def _held_periods(lineage: Lineage, *, drawn: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The partial and projected runs the manifests of `lineage` state that
+    """The partial and projected runs the versions of `lineage` state that
     the card reaches, as wire `HeldPeriod` dicts.
 
-    Each retrieval's runs are read from its own manifest
-    (`common.reading.held_note.held_runs`), so a projected run ends where that
-    retrieval's frame ends it. A run the card does not reach
+    Each retrieval's runs are read from its own version's coverage
+    (`harness.pipeline.surface.retrieved.held_coverage`,
+    `common.reading.held_note.held_runs`), so a served run ends where that
+    version's years end. A run the card does not reach
     (`common.reading.held_note.reaches`, against `drawn`, the window the card draws
     as `{start, end}` period labels) is dropped, and a drawn (`served`) run
     is cut to the years of `drawn`. A card stating no window end reads the
-    span of its manifests' windows instead (`common.reading.held_note.drawn_window`).
+    span of its versions' years instead (`common.reading.held_note.drawn_window`).
     The reply reads the runs the turn's card entry keeps, each from its own
     first year (`harness.turn.conversation.digest.card_runs`).
     """
-    manifests = [member.manifest for member in lineage]
+    manifests = [{"coverage": held_coverage(member.manifest)} for member in lineage]
     drawn = drawn_window(drawn, manifests)
     first, last = period_year(drawn.get("start")), period_year(drawn.get("end"))
     held: list[dict[str, Any]] = []
@@ -483,22 +484,22 @@ def _held_periods(lineage: Lineage, *, drawn: Mapping[str, Any]) -> list[dict[st
 
 def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
     """The latest reported year of the frame: the year before the earliest
-    projected run a retrieval of `lineage` serves (`coverage.held_back`), at
-    most the window's end, else the window's end. A card drawing projected
+    projected run a retrieval of `lineage` serves (its version's
+    `coverage.held_back_runs`, `harness.pipeline.surface.retrieved.held_coverage`),
+    at most the window's end, else the window's end. A card drawing projected
     years only, such as 2028 to 2030 of a served 2026 to 2030 run, states
     2025, a year its rows do not hold, as its label "Reported to 2025 ·
     projected 2026 to 2030" reads.
 
-    The manifest's `coverage.window.end_year` is the served end: dfo-apis
-    clamps a range's requested end to the last year the frame's rows hold
-    (`materialise.window.compute_applied_window`), and the rows a read holds
-    back are cut before that count, so a partial or projected run left out
-    does not extend it."""
+    The window's end is `manifest`'s `coverage.window.end_year`, the earliest last
+    year the lineage's versions cover (`merged_manifest`). A version's last year is
+    the last year its rows hold, and the rows a read holds back are cut before that
+    count, so a partial or projected run left out does not extend it."""
     window_end = str(((manifest.get("coverage") or {}).get("window") or {}).get("end_year") or "")
     firsts = [
         run.start_year
         for member in lineage
-        for run in held_back_of(member.manifest.get("coverage") or {})
+        for run in held_back_of(held_coverage(member.manifest))
         if run.served and run.kind == "projected"
     ]
     if not firsts:
@@ -595,7 +596,7 @@ def wire_provenance(
     true when the card's own resolved revision states a partial period
     (`envelope_partial_period`) or a partial period the card draws is held
     in `held`. `held` lists the partial and projected runs each retrieval's
-    manifest states (`_held_periods`), the drawn ones cut to `drawn`, the
+    version states (`_held_periods`), the drawn ones cut to `drawn`, the
     window the card draws; `data_through` is the latest reported year of the
     frame (`_data_through`).
 

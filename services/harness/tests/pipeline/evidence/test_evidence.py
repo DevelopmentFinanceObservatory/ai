@@ -1532,18 +1532,6 @@ def test_a_left_out_entity_with_a_role_and_no_dcid_dumps_its_finding_unchanged(
     ]
 
 
-def test_an_identity_other_than_the_approved_one_is_drift(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    issues = check_evidence(
-        requirement(),
-        evidence_from_manifest(_manifest(), series_stats=_default_series_stats()),
-        approved=source(identity={"stat_var": "SomethingElse"}),
-    )
-
-    assert [i.code for i in errors(issues)] == [EvidenceIssueCode.SOURCE_DRIFT]
-
-
 def _open_manifest() -> Manifest:
     """What `get_data` answers for the copy of the definition over a range with no end year."""
     return _manifest(
@@ -3235,19 +3223,6 @@ def test_the_code_of_a_substituted_retrieval_still_loads() -> None:
     }
 
     assert EvidenceIssue.model_validate(saved).code is EvidenceIssueCode.SOURCE_SUBSTITUTED
-
-
-def test_an_identity_that_drifted_stacks_no_membership_finding(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    issues = check_evidence(
-        requirement(),
-        evidence_from_manifest(_manifest(), series_stats=_default_series_stats()),
-        approved=source(identity={"stat_var": "SomethingElse"}),
-    )
-
-    assert [i.code for i in errors(issues)] == [EvidenceIssueCode.SOURCE_DRIFT]
-    assert EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT not in [i.code for i in issues]
 
 
 def test_a_version_result_gives_its_dataset_sources_and_column_axes_as_evidence() -> None:

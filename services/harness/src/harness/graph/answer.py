@@ -13,17 +13,14 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import (
-    Callable,
     Collection,
     Iterable,
     Mapping,
     Sequence,
 )
-from functools import partial
 from typing import Any, NamedTuple
 
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.echoed_text import quoted_value
 from common.reading.lists import joined
 from dfo_analysis_engine.spec.rolling import flat_populations
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -34,9 +31,8 @@ from dfo_analysis_engine.vocabulary.place_type import (
 )
 
 from harness.agents.host.events import StepSettled
-from harness.cards.frames.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
+from harness.cards.frames.provenance import BOTH_SIDES_VERBS
 from harness.pipeline.evidence.series import series_rank
-from harness.pipeline.execution.artifacts import ArtifactError, declared_shape, read_retrieval
 from harness.pipeline.execution.ledger import RunLedger, store_faults
 from harness.pipeline.execution.outcomes import (
     Accepted,
@@ -48,7 +44,6 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.surface.arguments import step_verbs
 from harness.pipeline.surface.frame_columns import FRAME_PARAMETER
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import authored, frame_shapes, stored_plan
@@ -67,7 +62,7 @@ from harness.plan.search.groups import MembersAnswer, members_reading, total_rea
 from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
 from harness.plan.terms.parties import singular
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
-from harness.plan.terms.workflow import ReadingSetBy, ResolvedGroup, SelectedSource, WorkflowStep
+from harness.plan.terms.workflow import ResolvedGroup, WorkflowStep
 from harness.plan.terms.workflow import Workflow as PlanWorkflow
 
 logger = logging.getLogger(__name__)
@@ -496,88 +491,6 @@ async def stored_run_plan(ledger: RunLedger, *, run_id: str, revision: str) -> P
     return stored_plan(raw if isinstance(raw, str) else None, state_key=f"run plan {revision}")
 
 
-# The flow axis a recipient's role column sits on (`get_data`'s coverage
-# dimensions).
-_RECIPIENT_AXIS = "destination"
-
-
-def _stat_var_totals(
-    tool_surface: ToolSurface | None,
-    outcome: RunOutcome,
-    *,
-    plan: PlannerPlan,
-    terminals: Collection[str] | None = None,
-) -> list[str]:
-    """One sentence per summed family an answer frame carries, over every
-    answer frame (`answer_frames`) or only those of `terminals`.
-
-    Walks the retrievals whose StatVars each answer frame carries
-    (`_carried_retrievals`, the walk the card counts its indicators by), so
-    both sides of a `compare` get their sentence. A retrieval is summed when
-    its recorded `get_data` result (`RecordingSurface.retrieval_manifest`,
-    looked up via `getattr` like `link_evidence`) names the StatVars
-    apis added into the family total
-    (`summed_stat_var_count`). The sentence names the family, states that
-    count and who set the reading (`_reading_set_by`), and says when the
-    figures add up, or are computed from, recipients the question did not
-    name (`_totals_across_recipients`). Identical sentences are stated once.
-    """
-    manifest_of = getattr(tool_surface, "retrieval_manifest", None)
-    workflow = plan.workflow
-    if manifest_of is None or workflow is None:
-        return []
-    retrieval_step_ids = frozenset(binding.step_id for binding in workflow.evidence_bindings)
-    steps_by_id = {step.id: step for step in workflow.steps}
-    step_order = {step.id: index for index, step in enumerate(workflow.steps)}
-    requirement_ids = {b.step_id: b.requirement_id for b in workflow.evidence_bindings}
-    requirements = {requirement.id: requirement for requirement in plan.evidence_requirements}
-    decisions = {decision.slot: decision for decision in plan.decisions}
-    evidence_by_step = {record.step_id: record for record in outcome.evidence}
-    role_keys_by_step = {record.step_id: record.role_keys for record in _ran(outcome)}
-    memo: dict[str, frozenset[str]] = {}
-    sentences: list[str] = []
-    for terminal_id in answer_frames(outcome):
-        if terminals is not None and terminal_id not in terminals:
-            continue
-        carried = _carried_retrievals(
-            terminal_id, steps_by_id=steps_by_id, retrieval_step_ids=retrieval_step_ids
-        )
-        for retrieval_id in sorted(carried, key=step_order.__getitem__):
-            record = evidence_by_step.get(retrieval_id)
-            manifest = manifest_of(frame_ref=record.frame_ref.model_dump()) if record else None
-            count = summed_stat_var_count(manifest) if manifest is not None else None
-            if manifest is None or count is None:
-                continue
-            source = workflow.source_of(retrieval_id)
-            family = _family_name(manifest, source)
-            if not family:
-                continue
-            sentence = _total_sentence(
-                family,
-                count,
-                set_by=_reading_set_by(
-                    source, requirements.get(requirement_ids[retrieval_id]), decisions
-                ),
-                across_recipients=_totals_across_recipients(
-                    manifest,
-                    source,
-                    answer_role_keys=role_keys_by_step.get(terminal_id),
-                    reads=partial(
-                        _members_answer,
-                        retrieval_id=retrieval_id,
-                        terminal_id=terminal_id,
-                        steps_by_id=steps_by_id,
-                        retrieval_step_ids=retrieval_step_ids,
-                        role_keys_by_step=role_keys_by_step,
-                        memo=memo,
-                    ),
-                ),
-            )
-            if sentence not in sentences:
-                sentences.append(sentence)
-    return sentences
-
-
 def answer_notes(
     tool_surface: ToolSurface | None,
     outcome: RunOutcome,
@@ -586,15 +499,14 @@ def answer_notes(
     terminals: Collection[str] | None = None,
 ) -> list[str]:
     """The notes on how an answer's figures were computed, over every
-    answer frame (`answer_frames`) or only those of `terminals`: one per
-    summed family (`_stat_var_totals`), one per named set a retrieval reads
-    (`_group_reading_sentences`), one per entity a retrieval left out
-    (`_left_out_entity_sentences`), one per window of the user's that a
-    series misses part of and one per window a series misses years inside
-    (`_short_series_sentences`), one per step that left keys out
-    (`_dropped_key_sentences`)."""
+    answer frame (`answer_frames`) or only those of `terminals`: one per named
+    set a retrieval reads (`_group_reading_sentences`), one per entity a
+    retrieval left out (`_left_out_entity_sentences`), one per window of the
+    user's that a series misses part of and one per window a series misses
+    years inside (`_short_series_sentences`), one per step that left keys out
+    (`_dropped_key_sentences`). `tool_surface` is the run's surface, which no
+    note reads."""
     return [
-        *_stat_var_totals(tool_surface, outcome, plan=plan, terminals=terminals),
         *_group_reading_sentences(outcome, plan=plan, terminals=terminals),
         *_left_out_entity_sentences(outcome, plan=plan, terminals=terminals),
         *_short_series_sentences(outcome, plan=plan, terminals=terminals),
@@ -673,8 +585,7 @@ def _members_answer(
 ) -> MembersAnswer:
     """How the answer frame of `terminal_id` reads the members `column` of
     retrieval `retrieval_id` holds: a named group's members
-    (`_group_reading_sentences`) or every recipient a source reports
-    (`_totals_across_recipients`).
+    (`_group_reading_sentences`).
 
     `EACH` when the answer frame keeps `column`. `SUMMED` when every step
     between the two whose input frame carries `column` and whose own frame
@@ -1319,121 +1230,6 @@ def _unmatched_key_sentence(
     else:
         had = f"had no figure on {other} for any year {covers}"
     return f"{subject} {had} and {verb} left out."
-
-
-def _family_name(manifest: Mapping[str, Any], source: SelectedSource | None) -> str:
-    """The name narration gives a summed family: the name apis gave the
-    family (`summed_stat_var_label`), else the name of its source, else the sources
-    its version cites (`Retrieved.citation_text`); empty for a stored body that is not
-    a version result."""
-    label = manifest.get("summed_stat_var_label")
-    if isinstance(label, str) and label:
-        return label
-    if source is not None and source.provenance_label:
-        return source.provenance_label
-    try:
-        return read_retrieval(manifest).citation_text
-    except ArtifactError:
-        return ""
-
-
-def _totals_across_recipients(
-    manifest: Mapping[str, Any],
-    source: SelectedSource | None,
-    *,
-    answer_role_keys: tuple[str, ...] | None,
-    reads: Callable[[str], MembersAnswer],
-) -> MembersAnswer | None:
-    """How the answer combines recipients of a summed retrieval the question did not name.
-
-    `reads` (`_members_answer` for the retrieval and the answer frame) says
-    how the answer reads a role column of the retrieval's frame. The answer
-    combines recipients when the frame carries a role column on the
-    recipient axis (its declared `role_keys`, each placed on its axis by the
-    version's dimensions) that the answer does not keep, and the
-    source resolves no recipient, so the frame held every recipient the
-    source reports. `None` when it keeps them, when either frame's role keys are
-    unknown, and for a stored body that is not a version result.
-    """
-    _rows, role_keys, _stat_var_count = declared_shape(manifest)
-    if role_keys is None or answer_role_keys is None:
-        return None
-    if source is not None and any(entity.role == _RECIPIENT_AXIS for entity in source.entities):
-        return None
-    try:
-        dimensions = read_retrieval(manifest).version.dimensions
-    except ArtifactError:
-        return None
-    for dimension in dimensions:
-        if dimension.axis != _RECIPIENT_AXIS or dimension.name not in role_keys:
-            continue
-        answer = reads(dimension.name)
-        if answer is not MembersAnswer.EACH:
-            return answer
-    return None
-
-
-def _reading_set_by(
-    source: SelectedSource | None,
-    requirement: EvidenceRequirement | None,
-    decisions: Mapping[str, Decision],
-) -> ResolvedBy | ReadingSetBy | None:
-    """Who set a summed retrieval's reading, when narration names them.
-
-    `ReadingSetBy.RULE` when the compiler applied the source's default
-    (`harness.plan.search.families.default_reading`); `ResolvedBy.USER` when the
-    requirement cites a decision the user settled that fixes the reading.
-    `None` when the planner read it off the question, which needs no
-    mention.
-    """
-    if source is not None and source.stat_var_reading_set_by is ReadingSetBy.RULE:
-        return ReadingSetBy.RULE
-    slots = requirement.decision_ids if requirement is not None else ()
-    cited = (decisions[slot] for slot in slots if slot in decisions)
-    if any(
-        decision.resolved_by is ResolvedBy.USER
-        and decision.fixes is not None
-        and decision.fixes.stat_vars is not None
-        for decision in cited
-    ):
-        return ResolvedBy.USER
-    return None
-
-
-def _total_sentence(
-    name: str,
-    count: int,
-    *,
-    set_by: ResolvedBy | ReadingSetBy | None,
-    across_recipients: MembersAnswer | None,
-) -> str:
-    """The sentence stated for one summed family.
-
-    `count` is the StatVars apis summed, named indicators as the card's
-    attribution names them. It describes the family, so it stays true of
-    figures a later filter or verb drew from the sum. `across_recipients`
-    is how the answer combines recipients the question did not name
-    (`_totals_across_recipients`), `None` when it does not.
-    """
-    sentence = (
-        f"the figures for {quoted_value(name, cap=False)} are the sum of {count:,} indicators."
-    )
-    if set_by is ReadingSetBy.RULE:
-        sentence = f"By default, {sentence}"
-    elif set_by is ResolvedBy.USER:
-        sentence = f"As you asked, {sentence}"
-    else:
-        sentence = sentence[0].upper() + sentence[1:]
-    if across_recipients is MembersAnswer.SUMMED:
-        sentence += (
-            " They include regional and unallocated flows as well as flows to individual countries."
-        )
-    elif across_recipients is MembersAnswer.COMBINED:
-        sentence += (
-            " They are computed from regional and unallocated flows as well as flows to "
-            "individual countries."
-        )
-    return sentence
 
 
 def settled_steps(
