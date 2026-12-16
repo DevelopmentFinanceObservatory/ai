@@ -1,16 +1,16 @@
 {
   "answers": [
-    "2be2794ec74054a8",
-    "568c37c1bdf5d566",
+    "109f8777e471875e",
+    "15375848c191ea59",
+    "1b41b09bf1c33bf0",
     "5cd4084f381a738a",
-    "5f3a48ab0060c649",
     "74076c244a19c214",
-    "a25aed12b2ed890f",
-    "c2ffed250abb8895",
-    "f410050e05c07e22"
+    "78b78a052f4488fa",
+    "f83771d6adb9fe1d",
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T06:49:34+00:00",
+  "recorded_at": "2026-12-16T07:15:36+00:00",
   "schema": 2,
   "searches": [
     {
@@ -381,7 +381,8 @@
         }
       ],
       "skill_descriptions": {
-        "oda-crs": "Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy reported by bilateral providers, multilateral organisations and foundations. Covers its attributes, coverage by year and against DAC1, the flow categories and bilateral/multilateral flags, the April 2026 core contribution records and their treatment in the DFO, and the double-counting traps with multilateral outflows, foundation funding and regional buckets. Load once the CRS has been chosen for an analysis, or when working with CRS records. For choosing between DAC datasets, use oda-dataset-selection."
+        "oda-crs": "Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy reported by bilateral providers, multilateral organisations and foundations. Covers its attributes, coverage by year and against DAC1, the flow categories and bilateral/multilateral flags, the April 2026 core contribution records and their treatment in the DFO, and the double-counting traps with multilateral outflows, foundation funding and regional buckets. Load once the CRS has been chosen for an analysis, or when working with CRS records. For choosing between DAC datasets, use oda-dataset-selection.",
+        "oda-imputed-multilateral-sectors": "Context for working with ONE's imputed multilateral sectors dataset, which estimates how much of each provider's core (unearmarked) contributions to multilateral organisations reached each sector and recipient. Covers how the estimate is built from Multisystem core contributions and multilaterals' CRS spending, its dimensions and price basis, how it relates to the OECD's imputed multilateral ODA and the discontinued OECD sectoral method, how contributions with borrowed or no shares are published, and the double-counting traps when combining it with bilateral CRS data or multilateral outflows. Load once this dataset has been chosen for an analysis, or when working with its figures. For choosing between datasets, use oda-dataset-selection."
       }
     },
     {
@@ -2425,7 +2426,7 @@
   "translation": {
     "answers": [
       "054a5f4d1a8dc033",
-      "9f8f105cb7694b6d"
+      "ce7674148435b504"
     ],
     "resolved": {}
   }

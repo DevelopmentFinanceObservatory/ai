@@ -1,0 +1,41 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "provenance/WorldBankInternationalDebtStatistics@FinancialPosition|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "provider": [
+            "country/CHN"
+          ],
+          "recipient": [
+            "country/ZMB"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "FinancialPosition",
+          "slots": {
+            "financialPositionType": "AmountOutstanding"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "from": 2010,
+          "kind": "range",
+          "to": 2022
+        }
+      },
+      "id": "spec_b7361ee667be12e1131c5ff3e94f2643",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_b7361ee667be12e1131c5ff3e94f2643/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_b7361ee667be12e1131c5ff3e94f2643 {\"body\":null}"
+}

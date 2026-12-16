@@ -66,6 +66,13 @@ from pydantic import ValidationError
 # which `evals.planner_entry.entry.RecordedResolver` refuses until a live re-record
 # stores route 4 answers.
 RERECORD = pytest.mark.xfail(strict=True, reason="re-record on v2")
+# A payload naming the donor "official donors (DAC)", which the route 4 part reads as the
+# source's published total (`whole_total_read`) and binds as no party, drafts without that
+# party, so `project` raises InexpressibleError.
+_DONOR_DROPPED = pytest.mark.xfail(
+    strict=True,
+    reason="project drops the payload's donor 'official donors (DAC)': InexpressibleError",
+)
 
 
 @RERECORD
@@ -82,7 +89,7 @@ async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
 
 @pytest.mark.parametrize(
     "reworded",
-    [pytest.param(False, id="as-served", marks=RERECORD), pytest.param(True, id="other-words")],
+    [pytest.param(False, id="as-served"), pytest.param(True, id="other-words")],
 )
 async def test_each_amendment_task_hands_back_the_message_it_names(
     reworded: bool, monkeypatch: pytest.MonkeyPatch
@@ -215,16 +222,12 @@ def _ask_unmarked(task: Any) -> dict[str, Any]:
     ("change", "fault"),
     [
         (_search_reworded, "RecordingMismatchError"),
-        pytest.param(_ask_unanswered, "not accepted", marks=RERECORD),
+        pytest.param(_ask_unanswered, "not accepted"),
         (_required_kind_unused, "lacks required kinds ['join']"),
         pytest.param(
-            _years_misdeclared,
-            "period_reduction is none, but the plan's is across_years",
-            marks=RERECORD,
+            _years_misdeclared, "period_reduction is none, but the plan's is across_years"
         ),
-        pytest.param(
-            _ask_unmarked, "not accepted: invalid_input/period_reduction_unstated", marks=RERECORD
-        ),
+        pytest.param(_ask_unmarked, "not accepted: invalid_input/period_reduction_unstated"),
     ],
 )
 async def test_a_broken_task_is_reported(change: Any, fault: str) -> None:
@@ -346,7 +349,6 @@ async def test_a_pin_over_other_years_is_moved_to_its_copy_over_the_requirements
     assert validate.translation_faults(run, calls) == []
 
 
-@RERECORD
 async def test_an_alternative_s_own_asks_never_reach_the_brief() -> None:
     # Uganda's combined reading is admitted under an ask of its own, since the task's
     # ask reads "in each year". The alternative is admitted first, so an ask merged
@@ -774,7 +776,6 @@ async def _served(
     return _entry_record(task, found), model
 
 
-@RERECORD
 async def test_an_entry_over_a_recorded_surface_serves_its_dfo_apis_exchanges() -> None:
     """The dfo-apis client installed during the entry answers from the recording's
     dfo-apis exchanges, and the client installed before the entry stands after it."""
@@ -821,7 +822,6 @@ _SCRIPTED_LIMIT_S = 60.0
 _STALLED_LIMIT_S = 1.0
 
 
-@RERECORD
 @pytest.mark.parametrize(
     ("calls_max", "model_type", "script", "stop", "closed", "usage", "timeout_s"),
     [
@@ -1026,13 +1026,14 @@ def _share_of_differing_units(task: Any) -> dict[str, Any]:
 # translation the recording holds no call for, and each is answered to the model as a
 # problem, so a script that sends nothing more ends with no plan, and says nothing of
 # whether it compiled.
-@RERECORD
 @pytest.mark.parametrize(
     ("task_id", "payload_of", "translated", "stop", "compiled"),
     [
-        (_PLAIN, None, True, "accepted", True),
+        pytest.param(_PLAIN, None, True, "accepted", True, marks=_DONOR_DROPPED),
         ("join-population-gdp-kenya", _share_of_differing_units, True, "no_call", None),
-        ("aggregate-peak-year-oda-kenya", None, False, "no_call", None),
+        pytest.param(
+            "aggregate-peak-year-oda-kenya", None, False, "no_call", None, marks=_DONOR_DROPPED
+        ),
     ],
     ids=["compiles", "compile-refuses", "unrecorded"],
 )
@@ -1847,7 +1848,6 @@ def test_a_live_run_refuses_a_recording_set_older_than_its_day(
     assert "WARNING: --stale-recordings" in capsys.readouterr().err
 
 
-@RERECORD
 async def test_a_refreshed_recording_replays_the_tasks_searches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1,13 +1,13 @@
 {
   "answers": [
-    "9099e045960c63ae",
-    "a25aed12b2ed890f",
-    "b076e9ccad77d481",
-    "c2ffed250abb8895",
-    "c34850f164dbf1d3"
+    "1b41b09bf1c33bf0",
+    "2a2b9387d8078e6f",
+    "41f4a42766ed094c",
+    "c34850f164dbf1d3",
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T06:46:22+00:00",
+  "recorded_at": "2026-12-16T07:16:29+00:00",
   "schema": 2,
   "searches": [
     {
@@ -497,7 +497,7 @@
   "task": "rank-top-donors-malawi",
   "translation": {
     "answers": [
-      "60d8d21a6171d807"
+      "801f2aa138cfe37a"
     ],
     "resolved": {}
   }

@@ -1,16 +1,19 @@
 {
   "answers": [
-    "72cb64cc2dd1175b",
-    "7b06b2dabf9ad28d",
-    "8d4770a24b73a2a3",
-    "a25aed12b2ed890f",
-    "bdbdc1988f8c7afc",
-    "c2ffed250abb8895",
-    "caaba48996d56166",
-    "e08b8c0a1f515080"
+    "05d24e6ddcd48a83",
+    "16a1cc6f4a180975",
+    "1b41b09bf1c33bf0",
+    "1c647bd63a8afd77",
+    "20c9c2018223b8cc",
+    "35ac4713001f0723",
+    "43244b826909c4ee",
+    "64754655469454aa",
+    "75abe6b9e928f332",
+    "f780a99f25da9533",
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T06:50:56+00:00",
+  "recorded_at": "2026-12-16T07:16:07+00:00",
   "schema": 2,
   "searches": [
     {
@@ -463,7 +466,9 @@
         }
       ],
       "skill_descriptions": {
-        "oda-dac1": "Context for working with the OECD DAC1 table, the donor-level totals of ODA, OOF, export credits and private flows by aid type. Covers who reports, the flow types (grant equivalent, net and gross disbursements, commitments) and price bases, what the ODA total includes (in-donor costs and core multilateral contributions), private sector instruments, ODA/GNI, and the double-counting traps with donor aggregates, EU Institutions, nested aid-type lines and memo items. Load once DAC1 has been chosen for an analysis, or when working with DAC1 figures. For choosing between DAC datasets, use oda-dataset-selection."
+        "oda-dac1": "Context for working with the OECD DAC1 table, the donor-level totals of ODA, OOF, export credits and private flows by aid type. Covers who reports, the flow types (grant equivalent, net and gross disbursements, commitments) and price bases, what the ODA total includes (in-donor costs and core multilateral contributions), private sector instruments, ODA/GNI, and the double-counting traps with donor aggregates, EU Institutions, nested aid-type lines and memo items. Load once DAC1 has been chosen for an analysis, or when working with DAC1 figures. For choosing between DAC datasets, use oda-dataset-selection.",
+        "oda-dataset-selection": "Context for choosing the dataset that answers an ODA or development finance question. Summarises what each dataset covers, which breakdowns each supports, and how their totals relate.",
+        "oda-measures": "How the OECD DAC measures and reports ODA. Covers the flow types (gross disbursements, net disbursements, grant equivalents, and commitments) and which questions each fits, current and constant prices, DAC deflators and base years, and the 2018 switch to the grant-equivalent headline. Also covers how grants, concessional loans, and private sector instruments (PSI) qualify as ODA and are counted, including grant elements, discount rates, additionality, the institutional and instrument approaches, PSI transition arrangements, and the policy debate on loan and PSI measurement. Relevant to choosing a measure, comparing ODA across donors or years, explaining what an ODA figure represents, and assessing how a financing instrument counts in ODA."
       }
     }
   ],

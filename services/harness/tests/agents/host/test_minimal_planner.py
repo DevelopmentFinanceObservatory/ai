@@ -131,6 +131,7 @@ from ...support.agents.minimal_planner import (
 )
 from ...support.agents.planner_entry import (
     MALAWI,
+    MALAWI_PIN_UNMOVED,
     MALAWI_PROGRAM,
     MALAWI_SPEC,
     RERECORD,
@@ -281,13 +282,12 @@ async def test_a_spec_the_orchestrators_brief_names_keeps_its_reading_past_the_c
 @pytest.mark.parametrize(
     ("entry", "lands"),
     [
-        ("redraft", False),
-        ("picked-earlier", True),
-        ("resume-picked", True),
+        pytest.param("redraft", False, marks=MALAWI_PIN_UNMOVED),
+        pytest.param("picked-earlier", True, marks=MALAWI_PIN_UNMOVED),
+        pytest.param("resume-picked", True, marks=MALAWI_PIN_UNMOVED),
         ("resume-typed", False),
     ],
 )
-@RERECORD
 async def test_a_candidate_live_state_references_keeps_its_reading_past_the_cut(
     entry: str, lands: bool
 ) -> None:
@@ -502,7 +502,6 @@ async def test_a_repair_shows_the_run_time_refusal_as_the_problem_to_fix() -> No
 
 
 @pytest.mark.parametrize("pending", [False, True], ids=["first-draft", "amendment"])
-@RERECORD
 async def test_a_run_that_compiles_nothing_refuses_as_a_plan_not_ready(pending: bool) -> None:
     turn = await _Turn.open(AMENDED if pending else MALAWI)
     node_input: dict[str, Any] = {}
@@ -1779,8 +1778,9 @@ async def test_a_thought_summary_reaches_the_events_and_spans_as_the_served_plan
     ]
 
 
-@pytest.mark.parametrize("raises", [False, True], ids=["ends", "raises"])
-@RERECORD
+@pytest.mark.parametrize(
+    "raises", [pytest.param(False, marks=MALAWI_PIN_UNMOVED), True], ids=["ends", "raises"]
+)
 async def test_an_entry_stores_searched_pins_and_closes_its_cut_calls_however_it_ends(
     monkeypatch: pytest.MonkeyPatch, raises: bool
 ) -> None:
@@ -1881,8 +1881,11 @@ async def test_a_ready_plan_not_awaiting_approval_fails_the_entry(
         await turn.run()
 
 
-@pytest.mark.parametrize("covered", [True, False], ids=["checkpointed", "uncovered"])
-@RERECORD
+@pytest.mark.parametrize(
+    "covered",
+    [pytest.param(True, marks=MALAWI_PIN_UNMOVED), False],
+    ids=["checkpointed", "uncovered"],
+)
 async def test_a_stream_resumed_over_output_no_token_covers_fails_as_a_dropped_stream(
     covered: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1971,8 +1974,9 @@ async def test_an_answered_minimal_ask_elects_the_candidate_the_user_picked() ->
     assert elected == {MALAWI_SPEC}
 
 
-@pytest.mark.parametrize("first", [True, False], ids=["first-draft", "repair"])
-@RERECORD
+@pytest.mark.parametrize(
+    "first", [True, pytest.param(False, marks=MALAWI_PIN_UNMOVED)], ids=["first-draft", "repair"]
+)
 async def test_only_a_first_draft_may_decline_an_ask_no_operation_covers(first: bool) -> None:
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]])
@@ -2094,8 +2098,9 @@ async def test_the_run_span_names_the_conversation(exported_spans: Any) -> None:
     assert run.attributes["gen_ai.conversation.id"] == turn.ctx.key.conversation_id
 
 
-@pytest.mark.parametrize("opening", ["first-draft", "repair"])
-@RERECORD
+@pytest.mark.parametrize(
+    "opening", ["first-draft", pytest.param("repair", marks=MALAWI_PIN_UNMOVED)]
+)
 async def test_an_entry_opens_and_closes_around_its_run(
     monkeypatch: pytest.MonkeyPatch, opening: str
 ) -> None:

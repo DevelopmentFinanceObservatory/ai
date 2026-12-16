@@ -1,24 +1,24 @@
 {
   "answers": [
-    "0805a2cf18268d6a",
-    "0dcee57a75c2a178",
-    "2be2794ec74054a8",
-    "3380b6dde6e16fda",
-    "59ce072085933201",
-    "5f3a48ab0060c649",
-    "7647e72222d88a5b",
-    "87fc15ef8660862d",
-    "96b1576708c248bf",
-    "a25aed12b2ed890f",
-    "b1a733a51b31d92e",
-    "b433823d1c1e4234",
+    "109f8777e471875e",
+    "15375848c191ea59",
+    "1b41b09bf1c33bf0",
+    "542b5cbb56371ab0",
+    "6c66a51d4f704a6a",
+    "88de6a769b895100",
+    "8ef81f5e3a3a4717",
+    "91ee569a80e046d6",
     "b9f8474870481eee",
-    "c0412ae0536c314d",
-    "c2ffed250abb8895",
-    "cf04140cd00c7332"
+    "c781cb2fa01c5bbd",
+    "cbc83e9e6149021e",
+    "cf04140cd00c7332",
+    "e19d69e56b2eae03",
+    "f0f84ee44d180516",
+    "f7e85a692b2e5d81",
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T06:51:46+00:00",
+  "recorded_at": "2026-12-16T07:16:15+00:00",
   "schema": 2,
   "searches": [
     {
@@ -1068,8 +1068,8 @@
   "task": "comparison-debt-service-health-oda-kenya",
   "translation": {
     "answers": [
-      "b130eee92fe1a1ff",
-      "bffc24f150efcd87"
+      "9a2722142e3ff4aa",
+      "b6f9e4c6063f8aed"
     ],
     "resolved": {}
   }

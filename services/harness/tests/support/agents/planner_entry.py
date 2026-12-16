@@ -95,3 +95,16 @@ _LEGACY_VIEWS = {
         ),
     ]
 }
+
+
+# The eval recorder (`evals.planner_entry.record.RecordingResolver`) and its replay
+# (`evals.planner_entry.entry.RecordedSearch`) digest a search with no route 6 definition of
+# its parts, so admission holds no definition of the all-years Malawi pin, leaves it unmoved,
+# and translation searches the program's words, which the recording does not hold.
+MALAWI_PIN_UNMOVED = pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "rank-top-donors-malawi: recorded searches carry no route 6 definition, so admission "
+        "leaves the all-years pin unmoved and translation searches words the recording lacks"
+    ),
+)

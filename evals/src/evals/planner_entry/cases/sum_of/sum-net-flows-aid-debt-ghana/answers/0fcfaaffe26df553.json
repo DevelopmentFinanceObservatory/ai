@@ -1,0 +1,351 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "debt-ids",
+          "debt-profile",
+          "debt-sustainability"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_eadcb6dfdee1882debb169a48c9983c8",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "years": [
+                  [
+                    1980,
+                    2024
+                  ]
+                ]
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_eadcb6dfdee1882debb169a48c9983c8",
+                  "set": {
+                    "unit": {
+                      "currency": "GHS",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Ghanaian cedis",
+                "params": {
+                  "unit": {
+                    "currency": "GHS",
+                    "noun": "Ghanaian cedis",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "years": [
+                  [
+                    1980,
+                    2024
+                  ]
+                ]
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_eadcb6dfdee1882debb169a48c9983c8",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "GHS",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Ghanaian cedis",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "GHS",
+                    "noun": "Ghanaian cedis",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope",
+                "years": [
+                  [
+                    1980,
+                    2024
+                  ]
+                ]
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "origin:",
+                "code": "open_role",
+                "detail": "every creditor"
+              }
+            ],
+            "coverage": {
+              "from": 1970,
+              "gaps_known": true,
+              "kind": "exact",
+              "places": 1,
+              "rows": 55,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2024
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_eadcb6dfdee1882debb169a48c9983c8",
+              "id": "spec_eadcb6dfdee1882debb169a48c9983c8"
+            },
+            "guides": [
+              "debt-ids",
+              "debt-profile",
+              "debt-sustainability"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+            },
+            "members": {
+              "count": 1,
+              "digest": "c6d8b5f430059bd83e32f83ccde0f96a6a9deb3c759521452f4f143bb6b43131",
+              "exact": false,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Ghana",
+                "node": "country/GHA",
+                "role": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "net flows on external debt",
+                "node": "amount",
+                "role": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "all creditors",
+                "role": "assumed"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "1970 to 2024",
+                "role": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "role": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "role": "served"
+              },
+              {
+                "exact": true,
+                "kind": "code",
+                "text": "DT.NFL.DECT.CD"
+              }
+            ],
+            "preview": {
+              "label": "disbursement, principal repayment, and net",
+              "period": "2024",
+              "unit": "US Dollar",
+              "value": 1184124485.6
+            },
+            "question": "net debt flows",
+            "sentence": "Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/GHA",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Ghana"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "net flows on external debt"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "all creditors"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "1970 to 2024"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Bank International Debt Statistics (IDS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: every creditor."
+              }
+            ]
+          }
+        ],
+        "question": "net debt flows",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+        "status": "definite"
+      },
+      "org.one.dfo/search_skill_descriptions": {
+        "debt-ids": "Context for working with the World Bank's International Debt Statistics (IDS), the external debt of low- and middle-income countries as reported by the borrowers. Covers its sources, the debt stocks, flows, debt service, net flows and net transfers it reports and how they relate, the creditor and borrower breakdowns, the DFO's version of the data, the conversion to US dollars, projections, revisions and underreporting, how IDS differs from creditor-side data such as the CRS, and how its series codes are built. Load once IDS has been chosen for an analysis, or when working with IDS figures.",
+        "debt-profile": "Context for describing a country's external debt: how much it owes and how that has changed, who borrowed, which creditors hold the debt, its cost and terms, debt service against exports and revenue, upcoming payments, debt flows, arrears and reserves, and comparisons with peers. Covers which measure answers each part, the traps in each, and what an external-only profile leaves out. Load for questions about a country's debt situation, how much it owes and to whom, how expensive its debt is, or what it pays each year. Questions about whether the debt is sustainable or at risk need the debt-sustainability skill as well.",
+        "debt-sustainability": "Context on how the IMF and World Bank assess whether a country's public debt is sustainable, and how far public data can approximate their assessments. Covers debt sustainability analyses (DSAs), which of the two frameworks applies to a country (the joint framework for low-income countries, LIC-DSF, or the IMF's framework for market-access countries, MAC-SRDSF), risk ratings against sustainability judgements, solvency against liquidity, the indicators and thresholds each framework uses, and why indicators built from debt and macroeconomic data differ from a DSA's. Carries the IMF's list of LIC DSAs with each country's latest risk of external debt distress. Load for questions about whether a country's debt is sustainable, its risk of debt distress or sovereign stress, which countries are at high risk or in debt distress, default risk, DSA ratings, debt thresholds or the debt sustainability frameworks."
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "label": "net debt flows",
+          "specs": [
+            {
+              "label": "Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.",
+              "spec_id": "spec_eadcb6dfdee1882debb169a48c9983c8"
+            }
+          ],
+          "status": "definite"
+        }
+      ],
+      "skills": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
+      "status": "definite"
+    },
+    "text": "\"Ghana's net flows on external debt from all creditors, 1970 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS). Assumed: every creditor.\"  [spec_eadcb6dfdee1882debb169a48c9983c8]\nConfidence high\nMeasure: net flows on external debt \u00b7 Source codes: DT.NFL.DECT.CD.\nAlso published, in place of Current US dollars: Constant 2024 US dollars (1980 to 2024 only); Current Ghanaian cedis (1980 to 2024 only); Constant 2024 Ghanaian cedis (1980 to 2024 only).\nSearch again naming an option above in `variable` to read it.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- debt-ids: Context for working with the World Bank's International Debt Statistics (IDS), the external debt of low- and middle-income countries as reported by the borrowe\u2026\n- debt-profile: Context for describing a country's external debt: how much it owes and how that has changed, who borrowed, which creditors hold the debt, its cost and terms, d\u2026\n- debt-sustainability: Context on how the IMF and World Bank assess whether a country's public debt is sustainable, and how far public data can approximate their assessments. Covers\u2026"
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"debtor\",\"text\":\"Ghana\"}],\"time\":\"1970 to 2024\",\"unit\":\"current USD\",\"variable\":\"net debt flows\"}]}"
+}

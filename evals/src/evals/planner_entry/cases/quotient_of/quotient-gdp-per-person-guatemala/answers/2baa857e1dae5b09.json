@@ -1,0 +1,36 @@
+{
+  "answer": {
+    "body": {
+      "definition": {
+        "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+        "identity_version": 2,
+        "roles": {
+          "place": [
+            "country/GTM"
+          ]
+        },
+        "shape": {
+          "measure": "amount",
+          "measurement_qualifier": "Nominal",
+          "population_type": "EconomicActivity",
+          "slots": {
+            "activitySource": "GrossDomesticProduction"
+          },
+          "stat_type": "measuredValue"
+        },
+        "window": {
+          "kind": "all"
+        }
+      },
+      "id": "spec_d47be386fd4c380776aac3a377f4f332",
+      "kind": "base",
+      "latest_version": null,
+      "links": {
+        "versions": "/v2/datasets/spec_d47be386fd4c380776aac3a377f4f332/versions"
+      }
+    },
+    "location": null,
+    "status": 200
+  },
+  "call": "dfo-apis GET /v2/datasets/spec_d47be386fd4c380776aac3a377f4f332 {\"body\":null}"
+}

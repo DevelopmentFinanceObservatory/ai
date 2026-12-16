@@ -399,7 +399,6 @@ async def test_the_model_sees_the_instruction_three_tools_and_the_brief() -> Non
     assert message.parts[0].text == run.output["brief"]
 
 
-@RERECORD
 async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored() -> None:
     """The same readings, searched this turn or in an earlier one whose blocks the
     conversation holds, lower alike."""
@@ -447,7 +446,6 @@ async def test_the_entry_reads_earlier_turns_blocks_through_the_conversation(
     assert seen[0] is not None
 
 
-@RERECORD
 async def test_a_candidate_the_user_picked_is_a_reading_on_resume() -> None:
     """A part that offered its source only as a candidate: once the user picks it,
     the candidate reads as the reading Search's block for it states, years and all."""
@@ -485,7 +483,6 @@ async def test_a_candidate_the_user_picked_is_a_reading_on_resume() -> None:
     assert lowered["source_spec_id"] == spec_id
 
 
-@RERECORD
 async def test_an_amendment_drafts_the_whole_program_again_from_the_prior_one() -> None:
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     run, model = await run_minimal([[("plan", await base_program(task_id))]], task_id=task_id)
@@ -511,7 +508,6 @@ async def test_a_prior_plan_the_draft_cannot_state_is_rebuilt_from_its_card_step
     assert not any(section.startswith("Program to change:") for section in sections)
 
 
-@RERECORD
 async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -548,7 +544,6 @@ async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered
     [(1, ("ok", None)), (0, ("invalid_input", "decline_unearned"))],
     ids=["carried", "new-same-code"],
 )
-@RERECORD
 async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
     monkeypatch: pytest.MonkeyPatch, prior_declined: int, outcome: tuple[str, str | None]
 ) -> None:
@@ -604,7 +599,6 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
         assert load_plan(states[-1]) == Plan.model_validate(prior)
 
 
-@RERECORD
 async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_asks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -639,7 +633,6 @@ async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_ask
     assert (plan.declined, [a.ask for a in plan.answered]) == ((), [0, 1])
 
 
-@RERECORD
 async def test_a_removed_ask_patches_the_prior_plan_and_shows_as_removed_by_the_user() -> None:
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
@@ -685,13 +678,12 @@ async def test_a_new_question_hands_back_the_words_of_the_message_the_entry_read
     ("oof", "first"),
     [
         # The spec Search answered the part with: a provider's flows, as the ODA is.
-        ("spec_777360501c3644608f2bea108c761b02", None),
+        ("spec_57e8910f35b96b2c786ce7d1291b9d1c", None),
         # An alternative measure of the part, which the brief shows as no reading.
         ("spec_954d8b34e66d21aedec8737e844a6732", ProblemCode.COMBINATION_UNASKED.value),
     ],
     ids=["the-shown-specs", "an-unshown-spec"],
 )
-@RERECORD
 async def test_a_sum_of_the_shown_provider_flows_is_admitted_unasked(
     oof: str, first: str | None
 ) -> None:
@@ -712,7 +704,6 @@ async def test_a_sum_of_the_shown_provider_flows_is_admitted_unasked(
     assert (answer["outcome"] == Outcome.OK.value) is (first is None)
 
 
-@RERECORD
 async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1627,7 +1618,6 @@ async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
     assert summarise._plan_kinds(ending) == {"dataset", "rank"}
 
 
-@RERECORD
 async def test_a_refused_change_removing_an_ask_records_no_plan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

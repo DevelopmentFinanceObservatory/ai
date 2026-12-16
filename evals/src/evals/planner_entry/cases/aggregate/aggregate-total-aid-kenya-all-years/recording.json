@@ -1,14 +1,14 @@
 {
   "answers": [
     "070323341adb9da8",
+    "1b41b09bf1c33bf0",
+    "2a2b9387d8078e6f",
+    "41f4a42766ed094c",
     "88671aec38128c6c",
-    "9099e045960c63ae",
-    "a25aed12b2ed890f",
-    "b076e9ccad77d481",
-    "c2ffed250abb8895"
+    "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T06:50:23+00:00",
+  "recorded_at": "2026-12-16T07:15:47+00:00",
   "schema": 2,
   "searches": [
     {
@@ -469,7 +469,7 @@
   "task": "aggregate-total-aid-kenya-all-years",
   "translation": {
     "answers": [
-      "357d19e39317c5e6"
+      "a085534e6b2b3d51"
     ],
     "resolved": {}
   }

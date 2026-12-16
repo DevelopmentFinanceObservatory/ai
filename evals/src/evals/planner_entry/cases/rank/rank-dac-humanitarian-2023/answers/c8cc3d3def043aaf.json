@@ -1,0 +1,567 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "oda-crs"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "about": "financial flow, amount, nominal, disbursement, net",
+                "axis": "what",
+                "dataset": {
+                  "href": "/v2/datasets/spec_769ccdeba4f94ff0785b8b8dffd1302c",
+                  "id": "spec_769ccdeba4f94ff0785b8b8dffd1302c"
+                },
+                "label": "net disbursements",
+                "relation": "measure",
+                "rows": 3415,
+                "rows_exact": true
+              },
+              {
+                "about": "financial obligation, amount, nominal, commitment",
+                "axis": "what",
+                "dataset": {
+                  "href": "/v2/datasets/spec_f1b82d66aa52d49f3fe4e4a13277446d",
+                  "id": "spec_f1b82d66aa52d49f3fe4e4a13277446d"
+                },
+                "label": "commitments",
+                "relation": "measure",
+                "rows": 3050,
+                "rows_exact": true
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_ac54a36bff64ff2c4d75089ba1dce13a",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "how:crsPurpose",
+                "code": "expanded_to_children",
+                "value": [
+                  {
+                    "id": "CRSPurposeCode72010",
+                    "label": "material relief assistance and service"
+                  },
+                  {
+                    "id": "CRSPurposeCode72040",
+                    "label": "emergency food assistance"
+                  },
+                  {
+                    "id": "CRSPurposeCode72050",
+                    "label": "relief co-ordination and support service"
+                  },
+                  {
+                    "id": "CRSPurposeCode72011",
+                    "label": "basic health care service in emergencies"
+                  },
+                  {
+                    "id": "CRSPurposeCode72012",
+                    "label": "education in emergencies"
+                  },
+                  {
+                    "id": "CRSPurposeCode73010",
+                    "label": "immediate post-emergency reconstruction and rehabilitation"
+                  }
+                ]
+              }
+            ],
+            "dataset": {
+              "href": "/v2/datasets/spec_ac54a36bff64ff2c4d75089ba1dce13a",
+              "id": "spec_ac54a36bff64ff2c4d75089ba1dce13a"
+            },
+            "departures": [
+              {
+                "about": "how:crsPurpose",
+                "asked": "disaster preparedness",
+                "code": "measure_not_applied"
+              }
+            ],
+            "guides": [
+              "oda-crs"
+            ],
+            "index": 0,
+            "members": {
+              "count": 44,
+              "digest": "879ee9dda10e509f7ce25f7a322f4b73aeaa42d8488fc7ad76f6a1ef188bed84",
+              "exact": true,
+              "served": 71
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Gross ODA disbursements",
+                "node": "amount",
+                "role": "assumed"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "123 recipients and 22 unallocated amounts",
+                "role": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "the 32 OECD Development Assistance Committee members",
+                "node": "groups/OECD.DAC",
+                "role": "asked"
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "label": "emergency response and reconstruction and rehabilitation",
+                "role": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "in 2023",
+                "role": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "role": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "role": "provider_reported"
+              },
+              {
+                "kind": "provider",
+                "label": "Australia",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/AUS",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Austria",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/AUT",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Belgium",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/BEL",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Canada",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/CAN",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Switzerland",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/CHE",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Czech Republic",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/CZE",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Germany",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/DEU",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Denmark",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/DNK",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Spain",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/ESP",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Estonia",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/EST",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Finland",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/FIN",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "France",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/FRA",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "United Kingdom",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/GBR",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Greece",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/GRC",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Hungary",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/HUN",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Ireland",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/IRL",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Iceland",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/ISL",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Italy",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/ITA",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Japan",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/JPN",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "South Korea",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/KOR",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Lithuania",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/LTU",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Luxembourg",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/LUX",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Latvia",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/LVA",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Netherlands",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/NLD",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Norway",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/NOR",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "New Zealand",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/NZL",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Poland",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/POL",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Portugal",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/PRT",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Slovakia",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/SVK",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Slovenia",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/SVN",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "Sweden",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/SWE",
+                "role": "asked"
+              },
+              {
+                "kind": "provider",
+                "label": "United States",
+                "member_of": "groups/OECD.DAC",
+                "node": "country/USA",
+                "role": "asked"
+              }
+            ],
+            "question": "gross ODA disbursements for humanitarian aid (emergency response, reconstruction and rehabilitation, and disaster preparedness)",
+            "refusal": {
+              "action": "stop",
+              "code": "qualifier_not_bound",
+              "detail": "DFO elected 44 readings. \"disaster preparedness\" names a category the search could not apply to this query. No other dataset serves this.",
+              "params": {
+                "elected_count": 44
+              }
+            },
+            "sentence": "Gross ODA disbursements to 123 recipients and 22 unallocated amounts from the 32 OECD Development Assistance Committee members for emergency response and reconstruction and rehabilitation in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+            "status": "no_data",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "assumed",
+                "segment": "heading",
+                "text": "Gross ODA disbursements"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "123 recipients and 22 unallocated amounts"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "groups/OECD.DAC",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "the 32 OECD Development Assistance Committee members"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "emergency response and reconstruction and rehabilitation"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "in 2023"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD Creditor Reporting System (CRS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No recipient was named, so the answer covers all 123 recipients and 22 unallocated amounts with data from any of the 32 providers.",
+                "params": {
+                  "axis": "destination"
+                },
+                "severity": "warn"
+              },
+              {
+                "code": "skills_not_matchable",
+                "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "gross ODA disbursements for humanitarian aid (emergency response, reconstruction and rehabilitation, and disaster preparedness)",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "\"disaster preparedness\" names a category the search could not apply to this query.",
+        "status": "no_data"
+      },
+      "org.one.dfo/search_skill_descriptions": {
+        "oda-crs": "Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy reported by bilateral providers, multilateral organisations and foundations. Covers its attributes, coverage by year and against DAC1, the flow categories and bilateral/multilateral flags, the April 2026 core contribution records and their treatment in the DFO, and the double-counting traps with multilateral outflows, foundation funding and regional buckets. Load once the CRS has been chosen for an analysis, or when working with CRS records. For choosing between DAC datasets, use oda-dataset-selection."
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "departures": [
+            {
+              "code": "measure_not_applied",
+              "text": null
+            }
+          ],
+          "label": "gross ODA disbursements for humanitarian aid (emergency response, reconstruction and rehabilitation, and disaster preparedness)",
+          "specs": [],
+          "status": "no_data",
+          "warnings": [
+            {
+              "code": "role_scope_defaulted",
+              "message": "No recipient was named, so the answer covers all 123 recipients and 22 unallocated amounts with data from any of the 32 providers."
+            }
+          ]
+        }
+      ],
+      "skills": [
+        "oda-crs"
+      ],
+      "status": "no_data"
+    },
+    "text": "DFO elected 44 readings. \"disaster preparedness\" names a category the search could not apply to this query. No other dataset serves this.\n\nChecked 44 matching indicators. None has data for this ask.\n\nA same-variable match exists [spec_ac54a36bff64ff2c4d75089ba1dce13a] but does not satisfy every requested qualifier. It shows: \"Gross ODA disbursements to 123 recipients and 22 unallocated amounts from the 32 OECD Development Assistance Committee members for emergency response and reconstruction and rehabilitation in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).\"\n\n\"disaster preparedness\" names a category the search could not apply.\n\nNo recipient was named, so the answer covers all 123 recipients and 22 unallocated amounts with data from any of the 32 providers.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- oda-crs: Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy\u2026"
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"members\":true,\"role\":\"donor\",\"text\":\"DAC countries\"}],\"time\":\"2023 to 2023\",\"variable\":\"gross ODA disbursements for humanitarian aid (emergency response, reconstruction and rehabilitation, and disaster preparedness)\"}]}"
+}
