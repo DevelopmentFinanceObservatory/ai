@@ -42,7 +42,7 @@ from common.materialisation.records.record_lookup import (
     reset_record_lookup,
     set_record_lookup,
 )
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.log import load_log
 from harness.plan.search.alternatives import DatasetWhole
@@ -69,6 +69,11 @@ _PUBLIC_ROLE = {"origin": "provider", "destination": "recipient", "observationAb
 
 # The release the describe of every served whole answers under.
 RELEASE = "a" * 64
+
+# Where a double of Search's `whole` request puts the whole it compiled: `{"parts": [{"status",
+# "spec"}]}`, its spec block stating `resolved.scope_choices.derived`. Only `Route5Wholes`
+# reads it, and serves the whole as route 5 and route 4 state it.
+WHOLE_ANSWER_META_KEY = "org.one.dfo.test/search_whole"
 
 
 class Route5Wholes:
@@ -129,15 +134,10 @@ class Route5Wholes:
         if answer.is_error:
             (option,) = options
             return _refused_edit(base, option, answer.structured_content or {})
-        meta = answer.meta or {}
-        envelope = meta.get(SEARCH_ANSWER_META_KEY) or meta.get(SEARCH_ENVELOPE_META_KEY) or {}
-        parts = envelope.get("parts") or []
+        parts = ((answer.meta or {}).get(SEARCH_ANSWER_META_KEY) or {}).get("parts") or []
         if len(parts) != 1 or parts[0].get("status") != "definite":
             return _problem(502, "upstream_error", "fix")
         (part,) = parts
-        if "dataset" not in part:
-            # A resolve-route part: its spec block, described as route 4 answers.
-            part = described(part["spec"])
         dataset = part["dataset"]["id"]
         self.edited[dataset] = part
         return httpx2.Response(201, json={"id": dataset, "kind": "base"})
@@ -236,8 +236,8 @@ class Route5Wholes:
         """Route 5's answer to the whole of `base` (`{base, whole}`): Search's whole of
         the dataset, asked of `surface` with the definition route 6 stores for `base`
         and the scope options route 4 describes it on as active (`{spec_id, definition,
-        options, whole}`). A base this double cannot describe is refused with route
-        5's 404."""
+        options, whole}`), which answers under `WHOLE_ANSWER_META_KEY`. A base this double
+        cannot describe is refused with route 5's 404."""
         part = self._part_of(base)
         definition = self._definition_of(base)
         if part is None or definition is None:
@@ -252,7 +252,7 @@ class Route5Wholes:
         answer = await self.surface.call_tool(op="resolve_definition", arguments=arguments)
         if answer.is_error:
             return _refused(base, axis, answer.structured_content or {})
-        parts = ((answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY) or {}).get("parts") or []
+        parts = ((answer.meta or {}).get(WHOLE_ANSWER_META_KEY) or {}).get("parts") or []
         if len(parts) != 1:
             # Search answering no one part says nothing of whether the part has a whole.
             return _problem(502, "upstream_error", "fix")

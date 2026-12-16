@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import open_side_column
@@ -19,7 +19,7 @@ from harness.plan.search.scope_choices import option_axis
 from ..cards.turn_records import (
     switchable_scope,
 )
-from .route5_wholes import compiled_answer
+from .route5_wholes import RELEASE, WHOLE_ANSWER_META_KEY, compiled_answer
 
 _FRANCE_KENYA = json.loads(
     (
@@ -31,6 +31,22 @@ _FRANCE_KENYA = json.loads(
         / "resolve_aid_france_kenya.json"
     ).read_text()
 )["parts"][0]["spec"]
+
+
+def searched_answer(
+    part: Mapping[str, Any], definitions: dict[str, dict[str, Any]]
+) -> ToolCallResult:
+    """data-mcp's `search` answer whose one part is `part`, a resolve-route part
+    (`{status, spec}`): for a `definite` one, the route 4 part describing its spec block
+    with its stored definition in `definitions` (`compiled_answer`); for any other, a
+    route 4 part of that status naming no dataset."""
+    if part.get("status") == "definite":
+        return compiled_answer(part["spec"], definitions)
+    answered = {"index": 0, "status": part.get("status"), "names": [], "alternatives": []}
+    return ToolCallResult(
+        is_error=False, meta={SEARCH_ANSWER_META_KEY: {"release": RELEASE, "parts": [answered]}}
+    )
+
 
 HEALTH = f"spec_{'1' * 32}"
 TOTAL = f"spec_{'2' * 32}"
@@ -101,8 +117,9 @@ class BasisCompiles:
     measure basis option posted (route 5's `{base, options}`), gross disbursements as
     `TOTAL_GROSS` and net as `TOTAL_NET`, answering the route 4 part describing it
     with its stored definition in `definitions` (`compiled_answer`), and whose
-    `search` answers `searched`, by default the US donor total as `TOTAL`, counted as
-    grant equivalents by default, or refuses with `search_refusal` when given,
+    `search` answers `searched` (`searched_answer`), by default the US donor total as
+    `TOTAL`, counted as grant equivalents by default, or refuses with `search_refusal`
+    when given,
     recording each call's tool and arguments in `calls`."""
 
     def __init__(
@@ -132,9 +149,7 @@ class BasisCompiles:
         if op == "search" and self.search_refusal is not None:
             return ToolCallResult(is_error=True, structured_content=dict(self.search_refusal))
         if op == "search":
-            return ToolCallResult(
-                is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [dict(self.searched)]}}
-            )
+            return searched_answer(self.searched, self.definitions)
         assert op == "resolve_definition", op
         (basis,) = [o for o in arguments["scope_options"] if option_axis(o) == "measure_basis"]
         block = basis_block(_COMPILED[basis], narrow=False, active=basis)
@@ -376,8 +391,10 @@ class WholeCompiles:
     refused so. A compile on a provider option (route 5's `{base, options}`) answers
     the route 4 part describing the health part on that option, with its stored
     definition in `definitions` (`compiled_answer`).
+    A whole is answered under `WHOLE_ANSWER_META_KEY`, which `Route5Wholes` reads.
     Each call's arguments are recorded in `calls`. With `searched`, its `search`
-    answers that part of `US_2023`, and is recorded in `calls` as well."""
+    answers that part of `US_2023` (`searched_answer`), and is recorded in `calls` as
+    well."""
 
     def __init__(
         self,
@@ -399,10 +416,7 @@ class WholeCompiles:
         del on_progress
         self.calls.append(arguments)
         if self.searched is not None and op == "search":
-            part = US_2023[self.searched]
-            return ToolCallResult(
-                is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}}
-            )
+            return searched_answer(US_2023[self.searched], self.definitions)
         assert op == "resolve_definition", op
         if "whole" not in arguments:
             # A compile of the health part on a provider option, as alignment posts it.
@@ -440,7 +454,7 @@ class WholeCompiles:
             # flows.
             whole["resolved"]["scope_choices"]["derived"]["part"]["spec_id"] = arguments["spec_id"]
         part = {"status": "definite", "spec": whole}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: {"parts": [part]}})
 
 
 # A whole request Search refuses because the part already is its whole, as data-mcp
