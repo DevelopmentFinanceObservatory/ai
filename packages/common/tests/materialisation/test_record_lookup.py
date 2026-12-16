@@ -28,7 +28,9 @@ from common.materialisation.records.record_lookup import (
     aclose_record_lookup,
     install_record_lookup,
     named_record,
+    record_lookup_client,
     record_lookup_held,
+    record_lookup_swapped,
     reset_record_lookup,
     set_record_lookup,
 )
@@ -584,6 +586,25 @@ async def test_a_lookup_its_last_service_closed_is_still_held_until_reset() -> N
     assert record_lookup_held()
     await reset_record_lookup()
     assert not record_lookup_held()
+
+
+async def test_concurrent_swaps_each_answer_their_own_task() -> None:
+    """Two tasks each swap a client in; each reads through its own while both blocks are
+    open, and the installed client stands after them."""
+    install_record_lookup(base_url="http://apis.test")
+    installed = record_lookup_client()
+    both_in = asyncio.Barrier(2)
+
+    async def swapped(name: str) -> tuple[bool, bool]:
+        client = LiveApisClient(base_url=f"http://{name}.test", max_attempts=1)
+        async with record_lookup_swapped(client):
+            await both_in.wait()
+            own = record_lookup_client() is client
+            await both_in.wait()
+            return own, record_lookup_client() is client
+
+    assert await asyncio.gather(swapped("a"), swapped("b")) == [(True, True), (True, True)]
+    assert record_lookup_client() is installed
 
 
 async def test_leaving_the_call_cancels_a_read_no_reader_waits_on() -> None:

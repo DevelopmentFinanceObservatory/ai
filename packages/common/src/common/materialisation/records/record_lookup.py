@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import dataclasses
+import contextvars
 import logging
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
@@ -150,6 +150,10 @@ class _Installed:
 
 
 _installed = _Installed()
+# The client `record_lookup_swapped` answers the lookup with in the current context.
+_swapped: contextvars.ContextVar[LiveApisClient | None] = contextvars.ContextVar(
+    "record_lookup_swapped", default=None
+)
 _logger = logging.getLogger(__name__)
 
 
@@ -189,30 +193,30 @@ def set_record_lookup(client: LiveApisClient | None) -> None:
 
 @contextlib.asynccontextmanager
 async def record_lookup_swapped(client: LiveApisClient) -> AsyncGenerator[LiveApisClient]:
-    """Answer the lookup with `client` inside the block. On exit `client` is closed and
-    the installation the block found is restored as it stood, its client left open, so a
-    service that installed one keeps it."""
-    saved = dataclasses.replace(_installed)
-    set_record_lookup(client)
+    """Answer the lookup with `client` inside the block, in the context the block runs
+    in and the tasks it starts there. Concurrent blocks in other tasks each answer with
+    their own client, and the installed client is untouched. On exit `client` is
+    closed."""
+    token = _swapped.set(client)
     try:
         yield client
     finally:
-        _installed.client, _installed.base_url = saved.client, saved.base_url
-        _installed.owners, _installed.closed = saved.owners, saved.closed
+        _swapped.reset(token)
         await client.aclose()
 
 
 def record_lookup_client() -> LiveApisClient | None:
-    """The dfo-apis client the lookup asks, `None` when no service installed one. Other
-    reads of dfo-apis by the same process share it, such as a stored definition the
-    process's own definition store misses."""
-    return _installed.client
+    """The dfo-apis client the lookup asks: the one `record_lookup_swapped` holds in this
+    context, else the installed one, `None` when no service installed one. Other reads of
+    dfo-apis by the same process share it, such as a stored definition the process's own
+    definition store misses."""
+    return _swapped.get() or _installed.client
 
 
 def record_lookup_held() -> bool:
-    """Whether a lookup client is installed, or the last service holding one closed it:
-    the state `reset_record_lookup` clears."""
-    return _installed.client is not None or _installed.closed
+    """Whether a lookup client is installed or swapped in, or the last service holding
+    one closed it: the state `reset_record_lookup` clears."""
+    return record_lookup_client() is not None or _installed.closed
 
 
 async def reset_record_lookup() -> None:
@@ -240,7 +244,7 @@ async def aclose_record_lookup() -> None:
 async def named_record(ref: FrameRef, *, logger: logging.Logger) -> NamedRecord:
     """The record of the `spec_` frame `ref` as dfo-apis names it now. See the module
     docstring. Failures are logged on `logger`, the caller's own."""
-    client = _installed.client
+    client = record_lookup_client()
     try:
         return await _looked_up(client, ref, logger=logger)
     except Exception as exc:

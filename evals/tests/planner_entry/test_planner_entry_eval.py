@@ -59,7 +59,6 @@ from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.search.answer import spec_block_view
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
-from mcp.types import TextContent
 from pydantic import ValidationError
 
 # Translation's discovery search answers another dataset than the one the plan pins, the
@@ -70,13 +69,6 @@ _PIN_NOT_DISCOVERED = pytest.mark.xfail(
     strict=True,
     reason="translation pinned_source_not_found: discovery's search answers another dataset "
     "than the pinned one",
-)
-# share-g7-africa-of-g7-total-aid's /v2 recording holds no `resolve_definition` call:
-# `propose_plan` admits its whole through dfo-apis route 5 exchanges, which the test does
-# not leave out.
-_NO_RESOLVE_DEFINITION = pytest.mark.xfail(
-    strict=True,
-    reason="the /v2 recording holds no resolve_definition call; propose_plan reads route 5",
 )
 
 
@@ -493,53 +485,46 @@ async def test_a_live_translation_records_each_call_a_replay_reads() -> None:
     assert read == {}
 
 
-@_NO_RESOLVE_DEFINITION
 @pytest.mark.parametrize("refused", [False, True], ids=["answered", "refused-for-now"])
 async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: bool) -> None:
-    # `propose_plan` sends `resolve_definition` to admit the reference plan's `whole_of`.
-    # With that answer left out of the recording, the live client is asked for it.
+    # `propose_plan` admits the reference plan's `whole_of` through the route 5 edit
+    # `compile_whole` posts. With that exchange left out of the recording, dfo-apis is
+    # asked for it.
     entry.quiet_logs()
     task = _task("share-g7-africa-of-g7-total-aid")
     recording = recordings_.load_recording(task.id)
-    proposed = {
+    wholes = {
         key: answer
         for key, answer in recording["tools"].items()
-        if key.startswith("resolve_definition ")
+        if key.startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets ") and '"whole":{' in key
     }
-    assert len(proposed) == 1
-    (recorded,) = proposed.values()
-
-    async def answered() -> Any:
-        return SimpleNamespace(
-            is_error=recorded["is_error"],
-            structured_content=recorded["structured_content"],
-            content=[TextContent(type="text", text=recorded["text"])],
-            meta=recorded["meta"],
-        )
-
-    client = _LiveClient(_refused_for_now if refused else answered)
+    assert len(wholes) == 1
+    ((whole, recorded),) = wholes.items()
     held = {
         **recording,
-        "tools": {key: answer for key, answer in recording["tools"].items() if key not in proposed},
+        "tools": {key: answer for key, answer in recording["tools"].items() if key != whole},
     }
+    asked: list[str] = []
+
+    async def apis(method: str, path: str, body: Any) -> dict[str, Any]:
+        asked.append(key := entry.apis_key(method, path, body))
+        if refused:
+            # Route 5 refusing the whole for now, as an apis that did not answer does.
+            return {"status": 503, "body": {"code": "upstream_unavailable", "action": "retry"}}
+        return recording["tools"][key]
+
+    client = _LiveClient(_refused_for_now)
 
     if refused:
-        # Route 5 refusing the whole for now, as an apis that did not answer does.
-        asked: list[str] = []
-
-        async def busy(method: str, path: str, body: Any) -> dict[str, Any]:
-            asked.append(entry.apis_key(method, path, body))
-            return {"status": 503, "body": {"code": "upstream_unavailable", "action": "retry"}}
-
         with pytest.raises(recorder.ProposalRecordError, match="refused for now"):
-            await recorder._proposal_calls(client, task, held, wall_s=60.0, live_apis=busy)
-        assert asked[0].startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets ")
-        assert '"whole":{"axis":' in asked[0]
+            await recorder._proposal_calls(client, task, held, wall_s=60.0, live_apis=apis)
+        assert set(asked) == {whole}
         return
-    added = await recorder._proposal_calls(client, task, held, wall_s=60.0)
+    added = await recorder._proposal_calls(client, task, held, wall_s=60.0, live_apis=apis)
 
-    assert added == proposed
-    assert client.asked == list(proposed)
+    assert added[whole] == recorded
+    assert asked.count(whole) == 1
+    assert client.asked == []
 
 
 def test_a_task_states_its_period_reduction_in_the_closed_vocabulary() -> None:
@@ -1727,7 +1712,6 @@ def test_the_summary_refuses_an_arm_run_under_two_experiments() -> None:
         summarise.build_report(records, [task], arm="arm", baseline="arm")
 
 
-@pytest.mark.xfail(strict=True, reason="the run writes no records.jsonl before scoring raises")
 async def test_an_exception_in_scoring_aborts_the_run_naming_the_task_and_the_arm(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2182,11 +2166,6 @@ def _realigned_total(option: str = "measure_basis:net", how: str = "switched") -
     return _block(total, _settled_axes={"measure_basis": how})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the /v2 recording states provider:bilateral as an unstated option beside the "
-    "measure basis",
-)
 @pytest.mark.parametrize(
     ("numerator", "total", "codes"),
     [
@@ -2210,7 +2189,12 @@ def test_a_realigned_input_follows_the_source_it_was_aligned_to(
         _counted_on(bilateral, "measure_basis:gross", "asked")
     else:
         _counted_on(bilateral, "measure_basis:net", "assumed")
-    texts = house_policy.Texts(words=("us bilateral aid to kenya",))
+    # Search's reader reads "bilateral" as the provider option the numerator was asked
+    # on, whose /v2 label the words do not hold whole.
+    texts = house_policy.Texts(
+        words=("us bilateral aid to kenya",),
+        stated=frozenset({("provider", "provider:bilateral")}),
+    )
 
     found = house_policy.departures(
         {"spec_bilateral": _block(bilateral), "spec_total": _realigned_total(how=total)}, texts
