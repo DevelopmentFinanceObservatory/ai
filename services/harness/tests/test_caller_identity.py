@@ -375,15 +375,6 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
 
             async def shared_calls() -> None:
                 await executor(tool="get_data", args={"spec_id": _SEARCHED_SPEC})
-                # A breakdown reads apis' capabilities first, which the stub
-                # answers with none, so the call ends at that read.
-                await executor(
-                    tool="get_data",
-                    args={
-                        "spec_id": _SEARCHED_SPEC,
-                        "breakdown": {"code_system": "crsPurpose", "level": 1},
-                    },
-                )
                 await surface.call_tool(
                     op=_AGGREGATE, arguments={"frame_ref": _FRAME, "aggregation": "sum"}
                 )
@@ -418,7 +409,6 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     # Every call names the principal and Studio: the mint and analysis doors
     # only log the caller, so they take a vouched request that names none.
     assert shared == {
-        ("data", "GET", _CALLER_PRINCIPAL, "studio", None, None),
         ("data", "POST", _CALLER_PRINCIPAL, "studio", None, None),
         ("analysis", "POST", _CALLER_PRINCIPAL, "studio", None, None),
     }

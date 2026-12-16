@@ -67,6 +67,7 @@ from harness.plan.model.requirements import (
     whole_history_split,
 )
 from harness.plan.model.text import MAX_PLAN_RECORD_CHARS
+from harness.plan.search.answer import spec_block_view
 from harness.plan.shapes.rules import VALUE_KEPT_SPAN_PAIRS
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
@@ -1368,15 +1369,29 @@ def test_a_total_of_two_sources_summed_year_by_year_answers_an_ask_across_years(
 _NEWEST = RelativePeriod(offset=0)
 
 
-_EVERY_YEAR_HELD = {"stat_var": "NetODA", "requested_window": {"kind": "all"}}
+def _every_year(stat_var: str) -> dict[str, Any]:
+    """The definition dfo-apis stores for `stat_var` over every year it holds."""
+    return {"identity_version": 2, "window": {"kind": "all"}, "shape": {"variable": stat_var}}
+
+
+def _shown_every_year(spec_id: str, definition: dict[str, Any]) -> PinSource:
+    """Search's `/v2` part for the dataset `spec_id` over every year, 1990 to 2024 in
+    35 rows, held with `definition`, the definition dfo-apis stores for it."""
+    part = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        "coverage": {"from": 1990, "to": 2024, "rows": 35},
+    }
+    return PinSource(block=spec_block_view(part), answer=part, definition=definition)
+
+
+_EVERY_YEAR_HELD = _every_year("NetODA")
 _OPEN_SPEC = spec_id_for(canonicalize(_EVERY_YEAR_HELD))
 # Imputed multilateral aid, another series of the dataset `SPEC` and `_OPEN_SPEC`
 # read, under fixed and open years.
 _IMPUTED_SPEC = "spec_" + "b" * 32
-_IMPUTED_EVERY_YEAR_HELD = {
-    "stat_var": "ImputedMultilateralODA",
-    "requested_window": {"kind": "all"},
-}
+_IMPUTED_EVERY_YEAR_HELD = _every_year("ImputedMultilateralODA")
 _IMPUTED_OPEN_SPEC = spec_id_for(canonicalize(_IMPUTED_EVERY_YEAR_HELD))
 
 
@@ -1393,30 +1408,12 @@ def aid_on_record() -> Iterator[None]:
 
 
 # Search's answer for `_OPEN_SPEC` over every year, shown to the planner.
-_SHOWN_OPEN = {
-    _OPEN_SPEC: PinSource(
-        block={
-            "spec_id": _OPEN_SPEC,
-            "definition": {"identity": _EVERY_YEAR_HELD},
-            "resolved": {
-                "download": {"rows": 35, "window": {"start_year": 1990, "end_year": 2024}}
-            },
-        }
-    )
-}
+_SHOWN_OPEN = {_OPEN_SPEC: _shown_every_year(_OPEN_SPEC, _EVERY_YEAR_HELD)}
 
 # The imputed series `_totals_paired` pins, shown beside the others.
 _SHOWN_IMPUTED = {
     _IMPUTED_SPEC: PinSource(provenance_ref="oecd/dac2a"),
-    _IMPUTED_OPEN_SPEC: PinSource(
-        block={
-            "spec_id": _IMPUTED_OPEN_SPEC,
-            "definition": {"identity": _IMPUTED_EVERY_YEAR_HELD},
-            "resolved": {
-                "download": {"rows": 35, "window": {"start_year": 1990, "end_year": 2024}}
-            },
-        }
-    ),
+    _IMPUTED_OPEN_SPEC: _shown_every_year(_IMPUTED_OPEN_SPEC, _IMPUTED_EVERY_YEAR_HELD),
 }
 
 
