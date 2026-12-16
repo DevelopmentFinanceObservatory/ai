@@ -127,7 +127,12 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.source_saves import save_read_sources
-from harness.plan.state.standing import compile_warnings, held_sources, standing_block
+from harness.plan.state.standing import (
+    DEFINITION_BLOCK_KEY,
+    compile_warnings,
+    held_sources,
+    standing_block,
+)
 from harness.plan.terms.records import (
     OpenPeriodFault,
 )
@@ -566,8 +571,9 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
 async def read_scope(
     surface: ToolSurface, read: ScopeRead, *, held: Mapping[str, PinSource], state: SessionState
 ) -> SourceRead:
-    """Read how `read`'s pin, a candidate Search offered with no scope choices,
-    is counted, and hold the block Search answers in its place.
+    """Read how `read`'s pin, a candidate Search offered with no scope choices or a
+    `/v2` dataset with no definition on record, is counted, and hold the block Search
+    answers in its place.
 
     `held` is the blocks on record (`harness.plan.state.standing.held_sources`), taken
     before any read of the refusal waits. Resolves the pin's identity once
@@ -614,10 +620,12 @@ async def _described_scope(read: ScopeRead, block: Mapping[str, Any]) -> SourceR
     """`read_scope` of `read`'s pin, a `/v2` dataset a candidate names (`block`): the
     route 4 answer describing it (`described_answer`), held in the found sources'
     blocks with its scope content standing in `block`
-    (`harness.plan.state.standing.standing_block`). It marks no axis as the
+    (`harness.plan.state.standing.standing_block`), and the definition route 6 stores
+    for the dataset held beside it (`DEFINITION_BLOCK_KEY`), which its measure is read
+    from (`harness.pipeline.prices.Parts.measure`). It marks no axis as the
     planner's: the dataset's own definition settled them."""
     try:
-        answer = await described_answer(read.spec_id)
+        described = await described_answer(read.spec_id)
     except EditNotAppliedError as exc:
         if exc.retryable:
             return _refusing(_scope_not_read(read, str(exc)))
@@ -628,8 +636,10 @@ async def _described_scope(read: ScopeRead, block: Mapping[str, Any]) -> SourceR
                 f"({exc.code})",
             )
         )
-    described = answer_digest(answer, skill_descriptions={})["spec_block"]
-    found = {read.spec_id: standing_block(block, described)}
+    answered = answer_digest(described.answer, skill_descriptions={})["spec_block"]
+    if described.definition is not None:
+        answered = {**answered, DEFINITION_BLOCK_KEY: described.definition}
+    found = {read.spec_id: standing_block(block, answered)}
     return lambda into: save_read_sources(into, found)
 
 

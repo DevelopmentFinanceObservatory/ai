@@ -40,6 +40,7 @@ from harness.pipeline.translation.referral import Referral, ReferralKind, save_r
 from harness.plan.model.decisions import DecisionFixes, ResolvedBy
 from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.search import dataset_edit
 from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import block_source, outcome_from_answer, spec_block_view
 from harness.plan.search.envelope import DiscoveryOutcome, DiscoveryStatus
@@ -444,18 +445,6 @@ def _read_scope(
     return asyncio.run(run())(state if into is None else into)
 
 
-# A candidate route 4 offers states no definition, and neither discovery
-# (`discover_source._with_definitions` reads route 6 for a `definite` answer's sources
-# alone) nor a scope read (`source_reads._described_scope` describes the dataset on route
-# 4 alone) reads route 6's for it. A candidate's part, once described, states the unit in
-# force (`harness.plan.search.answer.unit_in_force`), but what it measures is read off the
-# definition alone (`harness.pipeline.prices.Parts.measure`), so a candidate re-pinned
-# measures nothing the part the user priced measures, and the user's constant prices on
-# that part read as dropped.
-_CANDIDATE_DEFINITION_UNREAD = pytest.mark.xfail(
-    strict=True, reason="candidate_definition_unread: a candidate pin holds no definition"
-)
-
 _PRICES_SLOT = f"user_prices_{PART}"
 _UNIT = {"currency": "USD", "prices": "constant", "base_year": 2024}
 _PRICES = {
@@ -641,7 +630,6 @@ def test_reading_a_candidates_scope_describes_its_dataset_once() -> None:
     assert _FOUND_NET in [a.get("edit") for a in basis]
 
 
-@_CANDIDATE_DEFINITION_UNREAD
 def test_a_re_pin_to_a_candidate_lands_on_net_once_its_scope_is_read() -> None:
     """Search offered `FOUND` as a candidate, whose block states no scope
     choices. Admission has its scope read before it aligns the share, by one
@@ -728,7 +716,6 @@ def test_a_read_that_leaves_a_candidate_unread_is_made_once(
     assert reads == [FOUND]
 
 
-@_CANDIDATE_DEFINITION_UNREAD
 def test_a_share_whose_every_input_is_an_unread_candidate_has_each_read_first() -> None:
     """Both of the share's inputs are pinned to candidates Search offered with
     no scope choices: `FOUND`, the re-pin of `uk_total_oda`, and the net
@@ -766,12 +753,23 @@ def _re_pin(**extra: Any) -> dict[str, Any]:
     return arguments
 
 
-@_CANDIDATE_DEFINITION_UNREAD
-def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate() -> None:
+@pytest.mark.parametrize("served", [True, False], ids=["route-6-served", "route-6-unserved"])
+def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate(
+    served: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The share becomes `FOUND`, a candidate stating no scope choices, minus
     the UK's in-donor refugee costs, here a part offering no choice on a rule axis.
-    Alignment needs two inputs carrying a choice, so whatever `FOUND`'s read
-    answers, nothing moves: the plan is recorded with no call to dfo-apis."""
+    Alignment needs two inputs carrying a choice, so nothing moves. Whether `FOUND`
+    measures what the part the user priced measures is unknown until its definition
+    is read, so it is described once, and the plan is recorded pinning `FOUND` with no
+    edit posted. Where route 6 serves no definition of it, `FOUND` stays unread: the
+    re-pin is refused naming it, and the user's prices do not read as dropped."""
+    if not served:
+
+        async def unserved(dataset_id: str) -> None:
+            del dataset_id
+
+        monkeypatch.setattr(dataset_edit, "read_dataset_definition", unserved)
     apis = recorded_apis()
     tools, ctx = after_hand_back(answer=as_candidates(), apis=apis)
     shown = PIN_SOURCES_SLOT.read(ctx.state)
@@ -796,8 +794,13 @@ def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate() -
 
     answer = _propose(tools, ctx, _re_pin(comparison=comparison))
 
+    assert apis.described() == [FOUND]
+    assert apis.edited() == []
+    if not served:
+        assert (answer["outcome"], answer["code"]) == ("unsupported", "operation_unsupported")
+        assert answer["detail"]["basis"]["spec_id"] == FOUND
+        return
     assert answer["outcome"] == "ok", answer
-    assert apis.posted == []
     plan = load_plan(ctx.state)
     assert plan is not None
     assert plan.requirement("uk_total_oda").source_spec_id == FOUND
@@ -892,8 +895,8 @@ def _shown_as_candidate(ctx: _FakeToolContext) -> None:
     "found",
     [
         "definite",
-        pytest.param("candidate", marks=_CANDIDATE_DEFINITION_UNREAD),
-        pytest.param(None, marks=_CANDIDATE_DEFINITION_UNREAD),
+        "candidate",
+        None,
     ],
 )
 def test_a_candidate_the_planner_was_shown_leaves_the_share_aligned(
@@ -923,7 +926,6 @@ def test_a_candidate_the_planner_was_shown_leaves_the_share_aligned(
     assert plan.requirement("uk_total_oda").source_spec_id == aligned.spec_id
 
 
-@_CANDIDATE_DEFINITION_UNREAD
 def test_a_candidate_read_as_stating_no_choices_is_admitted_on_that_answer() -> None:
     """The planner was shown `FOUND` as a candidate, and route 4's describe of it
     offers no choice on a rule axis. That answer is the block on record from then on, so

@@ -272,4 +272,13 @@ def held_blocks(
                     "definition": source.definition or read.definition,
                 }
             )
+        elif held[spec_id].definition is None:
+            # A definition is dfo-apis' record of the dataset, one for its id, so a
+            # rival block's stands beside the holder's scope content.
+            rival = _found_source(found[spec_id]) if spec_id in found else None
+            definition = (rival.definition if rival is not None else None) or definitions.get(
+                spec_id
+            )
+            if definition is not None:
+                held[spec_id] = source.model_copy(update={"definition": definition})
     return held

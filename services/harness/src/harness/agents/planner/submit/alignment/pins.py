@@ -181,10 +181,13 @@ def unpinned_wanted(result: Mapping[str, object]) -> list[Unpinned]:
 
 class ScopeRead(NamedTuple):
     """One input of an aligning calculation pinned to a candidate whose scope
-    choices Search has not stated (`SCOPE_UNREAD_BLOCK_KEY` in `harness.plan.state.plan_slots`).
+    choices Search has not stated (`SCOPE_UNREAD_BLOCK_KEY` in `harness.plan.state.plan_slots`),
+    or a pin whose dataset has no definition on record while the user's prices are in
+    force (`harness.pipeline.prices.unread_measures`).
 
     `spec_id` is the pin, `requirement_id` the dataset requirement pinning
-    it and `step_id` the calculation that aligns it.
+    it and `step_id` the calculation that aligns it, or the slot of the prices
+    decision it may read.
     """
 
     spec_id: str

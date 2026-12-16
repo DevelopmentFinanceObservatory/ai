@@ -73,6 +73,7 @@ from harness.agents.planner.submit.alignment.bases import (
     origin_of,
     pin_block,
     pin_exact_codes,
+    scope_unread_problem,
     unsupported,
     windows_unminted,
 )
@@ -82,6 +83,7 @@ from harness.agents.planner.submit.alignment.pins import (
     PROVIDER_ALIGNED,
     SECTOR_AXIS,
     Realignment,
+    ScopeRead,
     WindowsUnminted,
     WindowWanted,
     searched_pins,
@@ -123,6 +125,7 @@ from harness.pipeline.prices import (
     base_year_refusal,
     part_readings,
     prices_decisions,
+    unread_measures,
     whole_unit_slots,
 )
 from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem
@@ -630,6 +633,16 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         definitions=definitions_on_record(view.state),
         compiled=compiled_counts(view.state),
     )
+    if unread := unread_measures(chosen, requirements_after, parts=shown_parts):
+        # A pin with no definition on record is read before the user's prices are
+        # weighed against it (`source_reads.read_scope`).
+        return scope_unread_problem(
+            [
+                ScopeRead(spec_id=item.pin, requirement_id=item.requirement_id, step_id=item.slot)
+                for item in unread
+            ],
+            proposer,
+        )
     priced = prices_decisions(
         chosen,
         evidence_requirements,
