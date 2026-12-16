@@ -29,6 +29,7 @@ from pydantic import ValidationError
 from harness.plan.search.envelope import (
     ANSWER_ENTRY_KEY,
     EXACT_COVERAGE,
+    PROVIDER_ACCOUNT,
     DiscoveryOutcome,
     DiscoveryStatus,
     PartWarning,
@@ -173,6 +174,16 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
     return entities
 
 
+def provider_reported(part: Mapping[str, object]) -> bool:
+    """Whether the source `part` serves is a table of the provider's own report of its
+    flows: a `source` name of role `provider_reported`, as the OECD and ONE aid tables
+    are named."""
+    return any(
+        name.get("kind") == "source" and name.get("role") == "provider_reported"
+        for name in sequence(part.get("names"))
+    )
+
+
 def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
     """The `ref` and `label` of the first name of `kind` in `part` that names a node
     the part was not asked to leave out."""
@@ -197,7 +208,8 @@ def source_of_answer(
     also holds its coverage (`kind`, and the served years as `coverage_window` on an
     `exact` coverage), whether it has rows, its members' count, its parties and places,
     the named sets it reads as their members (`answer_groups`), unit and source from
-    its names, the publisher codes it is exactly
+    its names, with the source's account where it is the provider's own report
+    (`provider_reported`), the publisher codes it is exactly
     (`answer_exact_codes`), the sources it was asked for or to leave out, and the
     measure it serves with the other measures it offers (`elected_measure`), and the
     label of the provider option its scope alternatives hold active (`provider_counted`). A
@@ -261,6 +273,7 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
         "unit_label": unit["label"] if unit else None,
         "provenance_ref": provenance["ref"] if provenance else None,
         "provenance_label": provenance["label"] if provenance else None,
+        "provenance_account": PROVIDER_ACCOUNT if provider_reported(part) else None,
         "exact_codes": answer_exact_codes(part),
         "resolved_sources": tuple(
             ResolvedSourceMention.model_validate(mention) for mention in source_mentions(part)

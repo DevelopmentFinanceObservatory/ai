@@ -32,7 +32,7 @@ from typing import Any, cast, override
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
@@ -193,19 +193,15 @@ from harness.plan.model.requirements import (
     whole_side,
 )
 from harness.plan.model.text import MAX_PLAN_RECORD_CHARS, MAX_QUESTION_CHARS
-from harness.plan.search import alternatives as alternatives_
-from harness.plan.search import scope_choices as scope_choices_
 from harness.plan.search.alternatives import (
     DatasetWhole,
     answered_part,
     part_alternatives,
 )
-from harness.plan.search.answer import block_source
+from harness.plan.search.answer import block_source, outcome_from_answer, spec_block_view
 from harness.plan.search.envelope import (
     PROVIDER_ACCOUNT,
     DiscoveryStatus,
-    outcome_from_envelope,
-    source_from_spec_block,
 )
 from harness.plan.search.groups import named_by_part
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, option_axis
@@ -242,8 +238,10 @@ from harness.plan.state.plan_slots import (
     clear_unsupported,
     current_discovery_time_left,
     current_recorded_identity,
+    dataset_window,
     identity_on_record,
     identity_or_refusal,
+    period_window,
     record_optional_decline,
     record_unsupported,
     save_full_history,
@@ -293,7 +291,6 @@ from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
 from harness.tools.search import _search_context
 from harness.turn import transcript
-from harness.turn.conversation.digest import turn_identities
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import Paused
 from harness.turn.segment import wire_id
@@ -385,13 +382,13 @@ from ...support.agents.planner_agent import (
     _searched_in_words,
     _SearchRefused,
     _share,
-    _show_block,
-    _show_blocks,
     _sum_of_two_sources,
     _unit_answered,
     _us_2023,
     _us_block,
+    block_part,
     compile_edit,
+    held_source,
     held_window,
     hold_described,
     import_dataset,
@@ -401,6 +398,8 @@ from ...support.agents.planner_agent import (
     show_described,
     show_edit,
     show_part,
+    show_parts,
+    shown_as_parts,
 )
 from ...support.agents.planner_tools import (
     PlannerTool,
@@ -412,10 +411,14 @@ from ...support.agents.planner_tools import (
     with_window_copies,
 )
 from ...support.agents.route5_wholes import (
+    RELEASE,
     SETTLED_BY,
+    WHOLE_ANSWER_META_KEY,
     Route5Edits,
     definition_of,
+    minted_id,
     route5_whole,
+    route5_wholes,
     window_copy_id,
 )
 from ...support.agents.session_events import (
@@ -1469,6 +1472,7 @@ def test_a_sum_of_two_datasets_needs_the_users_decision(
         pinning_decision=pinning_decision,
         requirement=requirement,
     )
+    shown_as_parts(ctx)
 
     result = _combination_unasked(
         plan, CallSession(session_call(ctx)), previous=None, sources=_shown_readings(ctx)
@@ -1512,6 +1516,7 @@ def test_propose_plan_reads_the_dataset_of_every_pin_it_sums(
         requirement=requirement,
         held_as=held_as,
     )
+    shown_as_parts(ctx)
 
     result = call_planner_tool(
         tools["propose_plan"],
@@ -1530,13 +1535,10 @@ def test_propose_plan_reads_the_dataset_of_every_pin_it_sums(
         assert stored is not None
         aid = stored.requirement("aid")
         assert isinstance(aid, DatasetRequirement) and aid.source_spec_id is not None
-        if held_as == "shown":
-            assert aid.source_spec_id == SPEC_GHANA_AID
-        else:
-            # A found source's identity is on record, so the pin moves to its copy
-            # over the requirement's years.
-            copy = WINDOWED_PINS_SLOT.read(ctx.state).get(aid.source_spec_id)
-            assert copy is not None and copy.windowed_from == SPEC_GHANA_AID
+        # A shown or found source's definition is on record, so the pin moves to its
+        # copy over the requirement's years.
+        copy = WINDOWED_PINS_SLOT.read(ctx.state).get(aid.source_spec_id)
+        assert copy is not None and copy.windowed_from == SPEC_GHANA_AID
 
 
 @pytest.mark.parametrize(
@@ -1602,6 +1604,7 @@ def test_a_users_decision_to_combine_two_datasets_needs_their_pick(
         pinning_decision=pinning_decision,
         requirement=requirement,
     )
+    shown_as_parts(ctx)
 
     result = _combination_unasked(
         plan, CallSession(session_call(ctx)), previous=None, sources=_shown_readings(ctx)
@@ -1633,6 +1636,7 @@ def test_a_pick_to_add_two_datasets_settles_nothing_for_a_sum_over_others(
         pinning_decision=pinning_decision,
         requirement=requirement,
     )
+    shown_as_parts(ctx)
 
     result = _combination_unasked(
         plan, CallSession(session_call(ctx)), previous=None, sources=_shown_readings(ctx)
@@ -1765,6 +1769,7 @@ def test_a_side_no_pin_names_a_dataset_for_is_a_dataset_of_its_own(
         pinning_decision=pinning_decision,
         requirement=requirement,
     )
+    shown_as_parts(ctx)
     first = _with_debt_side(base, requirement_id=asked[0], spec_id=asked[1])
     plan = _with_debt_side(base, requirement_id=stated[0], spec_id=stated[1], measure=measure)
     previous = None
@@ -1871,6 +1876,7 @@ def test_a_sum_carried_from_an_earlier_plan_keeps_its_sum_without_a_new_pick(
         pinning_decision=pinning_decision,
         requirement=requirement,
     )
+    shown_as_parts(ctx)
     plan = recorded.model_copy(
         update={
             "decisions": tuple(
@@ -1909,6 +1915,7 @@ def test_propose_plan_refuses_a_patch_summing_two_datasets_on_a_users_source_pic
         pinning_decision=pinning_decision,
         requirement=requirement,
     )
+    shown_as_parts(ctx)
     ctx.records = [
         _ask_event([{"spec_id": SPEC_GHANA_AID, "label": "aid"}]),
         _answer_event(SPEC_GHANA_AID),
@@ -1935,7 +1942,7 @@ def test_propose_plan_refuses_a_patch_summing_two_datasets_on_a_users_source_pic
         tool_context=ctx,
     )
 
-    assert result["code"] == ProblemCode.COMBINATION_UNASKED.value, result
+    assert result.get("code") == ProblemCode.COMBINATION_UNASKED.value, result
     assert result["detail"] == {"requirement_id": "net_flows", "datasets": _AID_AND_DEBT}
     recorded = load_plan(ctx.state)
     assert recorded is not None
@@ -3251,21 +3258,20 @@ def test_a_pin_the_user_elects_over_a_stated_source_not_found_replaces_it(
 
 # A dataset of education aid as a search in the conversation recorded it, over
 # every year with data, and the same dataset as Search found it for "the last
-# five years": a closed range.
+# five years": a closed range. Each is a version 2 definition under a dataset id of
+# its own.
 _AID_IDENTITY: dict[str, Any] = {
-    "identity_version": "spec1",
-    "dataset": "education aid",
-    "requested_window": {"kind": "all"},
+    "identity_version": 2,
+    "shape": {"measure": "education aid"},
+    "roles": {},
+    "window": {"kind": "all"},
 }
-_AID_SPEC = spec_id_for(canonicalize(_AID_IDENTITY))
-_AID_2020_2024 = {
-    **_AID_IDENTITY,
-    "requested_window": {"kind": "range", "start_year": 2020, "end_year": 2024},
-}
-_AID_2020_2024_SPEC = spec_id_for(canonicalize(_AID_2020_2024))
+_AID_SPEC = "spec_" + "a1" * 16
+_AID_2020_2024_WINDOW = {"kind": "range", "from": 2020, "to": 2024}
+_AID_2020_2024 = {**_AID_IDENTITY, "window": _AID_2020_2024_WINDOW}
+_AID_2020_2024_SPEC = "spec_" + "a2" * 16
 # Route 5's copy of `_AID_SPEC`'s dataset over 2020-2024, as `route5_wholes` stores it,
 # and the version 2 definition it stores for it.
-_AID_2020_2024_WINDOW = {"kind": "range", "from": 2020, "to": 2024}
 _AID_BLOCK = {"spec_id": _AID_SPEC, "definition": {"identity": _AID_IDENTITY}}
 _AID_COPY_SPEC = window_copy_id(_AID_BLOCK, _AID_2020_2024_WINDOW)
 _AID_COPY = {**definition_of(_AID_BLOCK), "window": _AID_2020_2024_WINDOW}
@@ -3275,8 +3281,8 @@ _AID_COPY = {**definition_of(_AID_BLOCK), "window": _AID_2020_2024_WINDOW}
 def aid_on_record() -> Iterator[None]:
     """Both education-aid identities on record, as `harness.studio` sets the lookup for a segment."""
     recorded = {
-        spec_id_for(canonicalize(identity)): RecordedIdentity(identity=identity)
-        for identity in (_AID_IDENTITY, _AID_2020_2024)
+        spec_id: RecordedIdentity(identity=identity)
+        for spec_id, identity in ((_AID_SPEC, _AID_IDENTITY), (_AID_2020_2024_SPEC, _AID_2020_2024))
     }
     token = current_recorded_identity.set(recorded.get)
     yield
@@ -3666,7 +3672,7 @@ def test_a_pin_of_an_aid_measure_states_how_the_flow_is_counted(
     under any other id, the same label included, settles nothing here."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     ctx.records = list(events)
     dataset, derived = requirements
 
@@ -3692,7 +3698,7 @@ def test_a_pick_after_the_plan_pinned_the_measure_makes_its_decision_the_users(
     answering a later ask: the next proposal rewrites that decision as theirs."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     pinned = [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
     first = _propose_one(tools, ctx, decision(), pinned)
@@ -3732,7 +3738,7 @@ def test_a_re_pin_to_another_measure_is_the_planners_even_after_an_amendment(
     search elected gross."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     first = _propose_one(
         tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
@@ -3791,21 +3797,20 @@ async def test_an_amendment_re_pins_an_aid_requirement_to_the_measure_offered_be
     described it with, with no call and no search by measure words."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset = requirement(
         id="aid",
         measure="official development assistance",
         entities=[Entity(name="France", role="donor"), Entity(name="Kenya", role="recipient")],
         period=Period(start=2015, end=2024),
     )
-    identities = turn_identities({_GROSS: _FRANCE_KENYA}, ())
+    identities: dict[str, RecordedIdentity] = {}
     if from_translator:
         dataset = dataset.model_copy(update={"unit": Unit(currency="USD", prices="current")})
         save_log(
             ctx.state,
-            DiscoveryLog(sources={"aid": {_GROSS: source_from_spec_block(_FRANCE_KENYA)}}),
+            DiscoveryLog(sources={"aid": {_GROSS: held_source(_FRANCE_KENYA)}}),
         )
-        identities = {}
     token = current_recorded_identity.set(identities.get)
     try:
         first = _propose_one(
@@ -3885,7 +3890,7 @@ def test_propose_plan_patches_the_citation_on_a_round_that_already_knows_the_mea
     """
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
 
     first = _propose_one(
@@ -3958,7 +3963,7 @@ def test_a_pin_states_each_scope_choice_with_another_option_to_switch_to(
     reach for their own reasons states none."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _scoped_gross(basis_alternative=basis_alternative))
+    show_parts(ctx, _scoped_gross(basis_alternative=basis_alternative))
     dataset, derived = requirements
 
     result = _propose_one(
@@ -4003,7 +4008,7 @@ def test_a_restated_requirement_citing_only_its_scope_decisions_still_cites_the_
     states no measure, so the measure citation is added back."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _scoped_gross())
+    show_parts(ctx, _scoped_gross())
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": _GROSS})
     first = _propose_one(tools, ctx, decision(), [pinned, derived])
@@ -4034,7 +4039,7 @@ def test_scope_decisions_past_the_decision_cap_are_left_out_with_no_refusal(
     are neither written nor cited, and the plan is recorded."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _scoped_gross())
+    show_parts(ctx, _scoped_gross())
     dataset, derived = requirements
     own = [decision(slot=f"d{index}") for index in range(MAX_PLAN_DECISIONS - 2)]
     cited = tuple(d.slot for d in own)
@@ -4073,7 +4078,7 @@ def test_a_repin_at_the_decision_cap_states_the_new_pins_scope_decision(
     go, so the new pin's basis decision is written and cited in their place."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
         basis_block(TOTAL_GROSS, narrow=False, active="measure_basis:gross"),
@@ -4122,7 +4127,7 @@ def test_a_windowed_pin_takes_its_scope_decisions_to_the_copy(
     tools = planner_tools()
     ctx = _FakeToolContext()
     block = _scoped_gross()
-    _show_block(ctx, block)
+    show_parts(ctx, block)
     dataset = requirement(
         id="aid",
         measure="official development assistance",
@@ -4130,11 +4135,7 @@ def test_a_windowed_pin_takes_its_scope_decisions_to_the_copy(
         period=Period(start=2015, end=2024),
         source_spec_id=_GROSS,
     )
-    token = current_recorded_identity.set(turn_identities({_GROSS: block}, ()).get)
-    try:
-        result = _propose_one(tools, ctx, decision(), [dataset], answer_mode=AnswerMode.SERIES)
-    finally:
-        current_recorded_identity.reset(token)
+    result = _propose_one(tools, ctx, decision(), [dataset], answer_mode=AnswerMode.SERIES)
 
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
@@ -4289,7 +4290,7 @@ async def test_a_share_of_a_donor_total_counts_the_total_on_the_narrower_parts_b
     surface = BasisCompiles()
     ctx = _FakeToolContext()
     total_block = basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent")
-    _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"), total_block)
+    show_parts(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"), total_block)
 
     result = await _share_of_health(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -4351,7 +4352,7 @@ def test_a_basis_the_planner_compiled_in_an_earlier_turn_is_not_read_as_the_user
     total = basis_block(TOTAL, narrow=False, active="measure_basis:gross", provenance="explicit")
     if compiled:
         total[PLANNER_AXES_BLOCK_KEY] = ["measure_basis"]
-    _show_blocks(
+    show_parts(
         ctx,
         basis_block(HEALTH, narrow=True, active="measure_basis:net", provenance="explicit"),
         total,
@@ -4379,7 +4380,7 @@ def test_a_basis_the_user_stated_on_one_input_is_the_one_every_input_takes(
     part, though narrower, is the input to compile, on net. With no tool surface
     to compile through, the proposal is refused naming it."""
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         basis_block(HEALTH, narrow=True, active="measure_basis:gross"),
         basis_block(TOTAL, narrow=False, active="measure_basis:net", provenance=provenance),
@@ -4410,7 +4411,7 @@ def test_a_share_whose_inputs_the_user_stated_on_different_bases_keeps_both(
     """ "Gross health aid as a share of net ODA": the user stated both bases, so the
     calculation contrasts them and neither input moves."""
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         basis_block(HEALTH, narrow=True, active="measure_basis:gross", provenance="explicit"),
         basis_block(TOTAL, narrow=False, active="measure_basis:net", provenance="explicit"),
@@ -4456,7 +4457,7 @@ async def test_two_requirements_on_one_pin_and_basis_compile_it_once(
     names the first requirement, as compiling it alone would."""
     surface = BasisCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"))
+    show_parts(ctx, basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"))
     refusal = {
         "code": ProblemCode.BASES_UNALIGNED.value,
         "detail": {
@@ -4499,7 +4500,7 @@ async def test_a_compile_after_a_refused_one_records_nothing() -> None:
     record is not recorded, as when the first stops the reads one after another."""
     surface = _ResolveUnavailable()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"))
+    show_parts(ctx, basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"))
     refusal = {
         "code": ProblemCode.BASES_UNALIGNED.value,
         "detail": {
@@ -4572,7 +4573,7 @@ async def test_a_compile_search_could_not_answer_is_made_again_when_proposed_aga
     and the proposal is answered."""
     surface = _FirstResolveUnavailable()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"))
+    show_parts(ctx, basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"))
     refusal = {
         "code": ProblemCode.BASES_UNALIGNED.value,
         "detail": {"realign": [_realign(TOTAL, "measure_basis:gross", "total")]},
@@ -4596,7 +4597,7 @@ async def test_a_share_whose_total_is_not_published_on_the_shared_basis_is_refus
     and nothing is compiled."""
     surface = BasisCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         basis_block(HEALTH, narrow=True, active="measure_basis:gross"),
         basis_block(
@@ -4626,6 +4627,17 @@ async def test_a_share_whose_total_is_not_published_on_the_shared_basis_is_refus
 
 # --- a calculation's inputs on one provider scope ---
 
+# The years `_sum_of_health` reads.
+_SUM_PERIOD = Period(start=2015, end=2024)
+
+
+def _copy_of(ctx: _FakeToolContext, spec_id: str, period: Period = _SUM_PERIOD) -> str:
+    """Route 5's copy over `period` of the dataset `spec_id`, shown in `ctx` as a `/v2`
+    part with its definition, which a requirement over `period` pins in its place."""
+    definition = PIN_SOURCES_SLOT.read(ctx.state)[spec_id].definition
+    assert definition is not None
+    return minted_id({**definition, "window": dataset_window(period_window(period))})
+
 
 def _sum_of_health(
     propose: Callable[..., Any],
@@ -4645,7 +4657,7 @@ def _sum_of_health(
             decision_ids=["measure"],
             measure=measure,
             entities=[Entity(name="United States", role="donor")],
-            period=Period(start=2015, end=2024),
+            period=_SUM_PERIOD,
             source_spec_id=pin,
             scope_options=(option,) if option is not None else (),
         )
@@ -4737,7 +4749,7 @@ def test_a_calculation_counts_its_inputs_on_one_provider_scope(
     narrower part's. With no tool surface to compile through, the proposal is
     refused naming the input to compile."""
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         _from_donors(
             provider_block(HEALTH, narrow=True, active=health[0], provenance=health[1]),
@@ -4785,7 +4797,7 @@ def test_inputs_the_user_stated_on_different_provider_scopes_are_shared_and_neve
     the share, says the inputs count different providers' spending. The same two
     inputs summed would count the bilateral flows twice, so the sum is refused."""
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
         provider_block(TOTAL, narrow=False, active="provider:inclusive", provenance="explicit"),
@@ -4860,7 +4872,7 @@ def test_a_sum_whose_inputs_declare_their_own_options_is_still_refused_where_it_
     share of the multilaterals' spending in the other. Over disjoint donors, or over
     bilateral flows and core contributions alone, it is served."""
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         _from_donors(
             provider_block(HEALTH, narrow=True, active=f"provider:{scopes[0]}"), donors[0]
@@ -4882,7 +4894,7 @@ def test_a_sum_whose_inputs_declare_their_own_options_is_still_refused_where_it_
         assert result["detail"]["basis"]["step_id"] == "sum"
         assert load_plan(ctx.state) is None
     else:
-        assert _pins(ctx) == [("health", HEALTH), ("total", TOTAL)]
+        assert _pins(ctx) == [("health", _copy_of(ctx, HEALTH)), ("total", _copy_of(ctx, TOTAL))]
 
 
 @pytest.mark.parametrize("accept", [False, True], ids=["aligned", "declared"])
@@ -4969,7 +4981,7 @@ def test_a_sum_on_one_provider_scope_is_refused_where_its_reporters_count_one_mo
             donor.update(entity_type="Organization")
             if marked is not None:
                 donor.update(multilateral=marked)
-    _show_blocks(ctx, health, total)
+    show_parts(ctx, health, total)
 
     result = _sum_of_health(
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
@@ -4980,7 +4992,7 @@ def test_a_sum_on_one_provider_scope_is_refused_where_its_reporters_count_one_mo
 
     assert result.get("outcome") == code or result.get("code") == code, result
     if code == Outcome.OK.value:
-        assert _pins(ctx) == [("health", HEALTH), ("total", TOTAL)]
+        assert _pins(ctx) == [("health", _copy_of(ctx, HEALTH)), ("total", _copy_of(ctx, TOTAL))]
         return
     assert result["detail"]["basis"] == {
         "spec_id": TOTAL,
@@ -5015,8 +5027,8 @@ def test_a_donor_search_states_no_graph_type_for_reads_as_a_country_by_its_ref(
     the donors, as it does where the graph types no node. A `country/` donor reports
     its own flows as a country, so France's and the US's aid beside the US's counts
     each money by the same streams and the provider scope refuses nothing. The US
-    beside IDA, which Search marks a multilateral, is refused for IDA's outflows
-    alone, and the refusal says nothing of the US being a multilateral organisation."""
+    beside IDA, which may be a multilateral, is refused for IDA's outflows alone, and
+    the refusal says nothing of the US being a multilateral organisation."""
     ctx = _FakeToolContext()
     blocks = [
         _from_donors(provider_block(spec_id, narrow=narrow, active="provider:inclusive"), donors)
@@ -5025,9 +5037,7 @@ def test_a_donor_search_states_no_graph_type_for_reads_as_a_country_by_its_ref(
     for block in blocks:
         for donor in block["resolved"]["entities"]:
             donor.pop("entity_type")
-            if not donor["ref"].startswith("country/"):
-                donor.update(multilateral=True)
-    _show_blocks(ctx, *blocks)
+    show_parts(ctx, *blocks)
 
     result = _sum_of_health(
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
@@ -5038,9 +5048,9 @@ def test_a_donor_search_states_no_graph_type_for_reads_as_a_country_by_its_ref(
 
     assert result.get("outcome") == code or result.get("code") == code, result
     if code == Outcome.OK.value:
-        assert _pins(ctx) == [("health", HEALTH), ("total", TOTAL)]
+        assert _pins(ctx) == [("health", _copy_of(ctx, HEALTH)), ("total", _copy_of(ctx, TOTAL))]
         return
-    assert "the donors of 'total' are multilateral organisations" in json.dumps(result)
+    assert "the donors of 'total' may include multilateral organisations" in json.dumps(result)
     assert "the donors of 'health'" not in json.dumps(result)
 
 
@@ -5059,28 +5069,6 @@ def _from_donors(block: dict[str, Any], donors: list[str]) -> dict[str, Any]:
     return block
 
 
-def _by_instrument(block: dict[str, Any], codes: list[str], *, added: list[str]) -> dict[str, Any]:
-    """A copy of `block` with a CRS type-of-finance slot bound to `codes`, one a
-    value and several a set, widened by the code index to `added` as Search
-    states it (`harness.plan.search.families.slot_codes`)."""
-    block = json.loads(json.dumps(block))
-    values = [{"ref": {"ref": code}, "value_kind": "enum_value"} for code in codes]
-    binding = (
-        {"kind": "value", "value": values[0]}
-        if len(values) == 1
-        else {"kind": "set", "values": values}
-    )
-    block["resolved"]["slots"].append(
-        {
-            "key": {"axis": "how", "property": {"ref": "crsTypeOfFinance"}},
-            "binding": binding,
-            **({"expansion": {"added": [{"ref": code} for code in added]}} if added else {}),
-            "summable": True,
-        }
-    )
-    return block
-
-
 @pytest.mark.parametrize("accept", [False, True], ids=["aligned", "declared"])
 @pytest.mark.parametrize(
     "donors",
@@ -5092,32 +5080,17 @@ def _by_instrument(block: dict[str, Any], codes: list[str], *, added: list[str])
         ),
     ],
 )
-@pytest.mark.parametrize(
-    ("loans", "added", "apart"),
-    [
-        pytest.param(["CRSTypeOfFinance400"], ["CRSTypeOfFinance421"], True, id="loans"),
-        pytest.param(
-            ["CRSTypeOfFinance400"], ["CRSTypeOfFinance110"], False, id="a-code-in-common"
-        ),
-        # A set Search states no expansion of may hold any descendant of its values.
-        pytest.param(["CRSTypeOfFinance400", "CRSTypeOfFinance421"], [], False, id="codes-unknown"),
-    ],
-)
-def test_a_sum_on_one_provider_scope_counts_no_flow_twice_over_apart_slots(
+def test_a_sum_on_one_provider_scope_counts_twice_only_where_its_donors_may_differ(
     decision: DecisionFactory,
     accept: bool,
     donors: tuple[str, str] | None,
-    loans: list[str],
-    added: list[str],
-    apart: bool,
 ) -> None:
     """Grants plus loans to Kenya, both counted with imputed multilateral flows. From
     all donors on both, the two count one donor population's money by the same
-    streams, so the provider scope counts nothing twice and the sum is served
-    whatever the slots bind. From two organisations Search marks nothing of, one's
-    outflows may be what the other's imputed share counts, so the sum is served only
-    where no flow is both a grant and a loan, and refused where the two bindings
-    share a code or one's codes are unknown, since a flow can lie in both."""
+    streams, so the provider scope counts nothing twice and the sum is served. From
+    two organisations Search states nothing of, one's outflows may be what the
+    other's imputed share counts, and a `/v2` part states no slot that keeps a grant
+    apart from a loan, so the sum is refused."""
     ctx = _FakeToolContext()
     grants, other = (
         _to_recipients(
@@ -5132,11 +5105,7 @@ def test_a_sum_on_one_provider_scope_counts_no_flow_twice_over_apart_slots(
     for block in (grants, other):
         for entity in block["resolved"]["entities"]:
             entity.update(entity_type="Organization")
-    _show_blocks(
-        ctx,
-        _by_instrument(grants, ["CRSTypeOfFinance100"], added=["CRSTypeOfFinance110"]),
-        _by_instrument(other, loans, added=added),
-    )
+    show_parts(ctx, grants, other)
 
     result = _sum_of_health(
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
@@ -5145,9 +5114,9 @@ def test_a_sum_on_one_provider_scope_counts_no_flow_twice_over_apart_slots(
         declares=("provider:inclusive", "provider:inclusive") if accept else None,
     )
 
-    if donors is None or apart:
+    if donors is None:
         assert result.get("outcome") == Outcome.OK.value, result
-        assert _pins(ctx) == [("health", HEALTH), ("total", TOTAL)]
+        assert _pins(ctx) == [("health", _copy_of(ctx, HEALTH)), ("total", _copy_of(ctx, TOTAL))]
     else:
         assert result.get("code") == ProblemCode.OPERATION_UNSUPPORTED.value, result
         assert result["detail"]["basis"]["step_id"] == "sum"
@@ -5215,7 +5184,7 @@ def test_a_sum_on_one_provider_scope_counts_one_donor_population_by_the_same_str
             **africa["resolved"]["facets"],
             "provenance": {"ref": dataset, "label": dataset},
         }
-    _show_blocks(ctx, kenya, africa)
+    show_parts(ctx, kenya, africa)
 
     result = _sum_of_health(
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
@@ -5226,7 +5195,7 @@ def test_a_sum_on_one_provider_scope_counts_one_donor_population_by_the_same_str
 
     assert result.get("outcome") == code or result.get("code") == code, result
     if code == Outcome.OK.value:
-        assert _pins(ctx) == [("health", HEALTH), ("total", TOTAL)]
+        assert _pins(ctx) == [("health", _copy_of(ctx, HEALTH)), ("total", _copy_of(ctx, TOTAL))]
     else:
         assert result["detail"]["basis"]["step_id"] == "sum"
         assert load_plan(ctx.state) is None
@@ -5272,7 +5241,7 @@ def test_a_sum_over_different_stated_provider_scopes_is_refused_only_where_donor
     all-providers total beside a named donor, would count the bilateral flows twice. A
     scope the user chose in an earlier turn counts as stated."""
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         _from_donors(
             provider_block(HEALTH, narrow=False, active="provider:bilateral", provenance=left[1]),
@@ -5301,7 +5270,7 @@ async def test_an_input_moving_on_basis_and_provider_scope_is_compiled_once_on_b
     options takes the same compiled pin."""
     surface = ProviderCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         provider_block(HEALTH, narrow=True, active="provider:bilateral"),
         provider_block(
@@ -5370,7 +5339,7 @@ async def test_a_total_compiled_on_the_bilateral_scope_is_pinned_with_the_planne
     planner's, saying why."""
     surface = ProviderCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         provider_block(HEALTH, narrow=True, active="provider:bilateral"),
         provider_block(TOTAL, narrow=False, active="provider:inclusive"),
@@ -5410,7 +5379,7 @@ async def test_a_basis_search_read_in_the_planners_words_is_never_the_users(
         }
     )
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+    show_parts(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
 
     result = await _share_of_health(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -5454,7 +5423,7 @@ async def test_no_pin_check_runs_on_a_pin_a_pending_read_will_move(
     monkeypatch.setattr(submission_service, "_measure_fixed_by_pin", spy)
     surface = BasisCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+    show_parts(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
 
     result = await _share_of_health(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -5477,7 +5446,7 @@ async def test_an_unanswered_referral_is_refused_before_a_search_for_an_unpinned
     for the referral before anything is posted to Search."""
     surface = BasisCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+    show_parts(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
     propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
     recorded = await _share_of_health(propose, ctx, decision(), total=None)
     assert recorded["outcome"] == Outcome.OK.value, recorded
@@ -5511,7 +5480,7 @@ async def test_a_share_whose_unpinned_input_search_does_not_settle_is_refused(
     input, and nothing is recorded."""
     surface = BasisCompiles(searched={"status": "ambiguous"})
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+    show_parts(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
 
     refused = await _share_of_health(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -5534,11 +5503,28 @@ async def test_a_share_whose_unpinned_input_search_does_not_settle_is_refused(
     assert load_plan(ctx.state) is None
 
 
+class _WarnedCompiles(BasisCompiles):
+    """`BasisCompiles` whose `search` answer's part carries the warnings its searched
+    part states."""
+
+    @override
+    async def call_tool(
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
+    ) -> ToolCallResult:
+        answer = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        warnings = self.searched.get("warnings")
+        if op == "search" and warnings:
+            (part,) = cast(dict[str, Any], answer.meta)[SEARCH_ANSWER_META_KEY]["parts"]
+            part["warnings"] = list(warnings)
+        return answer
+
+
 # The fields of each record stored under `SEARCHED_PINS_STATE_KEY` and
 # `ALIGNED_PINS_STATE_KEY` as a build reading only these reads them: its
-# models forbid any other, so a record carrying one would fail to load there.
+# models forbid any other, so a record carrying one would fail to load there. A search
+# holds the `/v2` part it settled on.
 _BASE_SEARCHED_PIN_FIELDS = frozenset(
-    {"requirement_key", "status", "spec_id", "digest", "asked_roles", "open_roles"}
+    {"requirement_key", "status", "spec_id", "digest", "answer", "asked_roles", "open_roles"}
 )
 # A compile is a dataset dfo-apis stores, so its pin also holds the definition route 6
 # stores for it.
@@ -5591,7 +5577,7 @@ async def test_a_share_whose_unpinned_input_search_settles_on_a_refused_spec_is_
 
     def compiles() -> BasisCompiles:
         return (
-            BasisCompiles(
+            _WarnedCompiles(
                 searched={
                     "status": "definite",
                     "spec": basis_block(
@@ -5610,29 +5596,27 @@ async def test_a_share_whose_unpinned_input_search_settles_on_a_refused_spec_is_
         )
 
     surface = compiles()
-    refused = TOTAL
-    if compiled:
-        # The executor refuses the dataset the plan retrieves: dfo-apis' copy of the
-        # compile over the total's period, or the compile itself where the part the
-        # search answered dropped the roles asked, which keeps its own window.
-        probe = _FakeToolContext()
-        _show_blocks(probe, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
-        propose_once = planner_tools(surface=compiles())["propose_plan"]
-        probed = await _share_of_health(
-            functools.partial(call_planner_tool, propose_once), probe, decision(), total=None
-        )
-        assert probed["outcome"] == Outcome.OK.value, probed
-        (pin,) = aligned_pins(probe.state)
-        assert pin.spec_id == TOTAL_GROSS
-        total = load_plan(probe.state).requirement("total")  # type: ignore[union-attr]
-        assert isinstance(total, DatasetRequirement) and total.source_spec_id is not None
-        refused = total.source_spec_id
+    # The executor refuses the dataset the plan retrieves: dfo-apis' copy over the
+    # total's period of the total Search settled on, or of its compile, or the compile
+    # itself where the part the search answered dropped the roles asked, which keeps
+    # its own window.
+    probe = _FakeToolContext()
+    show_parts(probe, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+    propose_once = planner_tools(surface=compiles())["propose_plan"]
+    probed = await _share_of_health(
+        functools.partial(call_planner_tool, propose_once), probe, decision(), total=None
+    )
+    assert probed["outcome"] == Outcome.OK.value, probed
+    assert [pin.spec_id for pin in aligned_pins(probe.state)] == ([TOTAL_GROSS] if compiled else [])
+    total = load_plan(probe.state).requirement("total")  # type: ignore[union-attr]
+    assert isinstance(total, DatasetRequirement) and total.source_spec_id is not None
+    refused = total.source_spec_id
     propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+    show_parts(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
     if searched_first:
         earlier = _FakeToolContext()
-        _show_blocks(earlier, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+        show_parts(earlier, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
         first = await _share_of_health(propose, earlier, decision(), total=None)
         assert first["outcome"] == Outcome.OK.value, first
         for key in (
@@ -5688,7 +5672,7 @@ async def test_a_refused_search_for_an_unpinned_input_is_held_only_when_it_settl
         search_refusal={"code": "upstream_unavailable", "retry_mode": retry_mode}
     )
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+    show_parts(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
 
     refused = await _share_of_health(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -5822,7 +5806,7 @@ async def test_a_search_for_an_unpinned_input_takes_only_the_time_the_entry_has_
     for the unpinned US total: the search is cut off when the entry's time runs
     out, the refusal names why, and nothing is held."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
+    show_parts(ctx, basis_block(HEALTH, narrow=True, active="measure_basis:gross"))
     token = current_discovery_time_left.set(lambda: 0.05)
     try:
         async with asyncio.timeout(2.0):
@@ -5866,7 +5850,7 @@ def test_nested_calculations_put_every_input_they_reach_on_one_basis(
         return basis_block(spec_id, narrow=narrow, active=basis)
 
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         block(HEALTH, narrow=True, basis="measure_basis:gross", provider="provider:bilateral"),
         block(
@@ -5941,7 +5925,7 @@ def test_a_decision_over_a_pins_flow_count_is_refused(
     is refused and the detail names the pin's counts to re-pin to."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
 
     refused = _propose_one(
@@ -5985,7 +5969,7 @@ def test_a_decision_on_a_measure_no_pin_decides_is_recorded(
     tools = planner_tools()
     ctx = _FakeToolContext()
     if shown:
-        _show_block(ctx, _FRANCE_KENYA)
+        show_parts(ctx, _FRANCE_KENYA)
     else:
         _show(ctx, _GROSS)
     dataset, derived = requirements
@@ -6024,7 +6008,7 @@ def test_an_amendment_restating_a_measure_beside_no_second_flow_decision_is_reco
     code_slot = route == "code_slot_restated"
     user = route == "pin_settled_after_user_silent"
     if code_slot:
-        _show_block(ctx, _FRANCE_KENYA)
+        show_parts(ctx, _FRANCE_KENYA)
         first_decision = decision()
     else:
         _show(ctx, _GROSS, settled=False)
@@ -6043,7 +6027,7 @@ def test_an_amendment_restating_a_measure_beside_no_second_flow_decision_is_reco
         slot = search_pin_slot(_over_period(_FRANCE_KENYA, dataset.period))
         restated = next(d for d in recorded.decisions if d.slot == slot)
     else:
-        _show_block(ctx, _FRANCE_KENYA)
+        show_parts(ctx, _FRANCE_KENYA)
         restated = first_decision
 
     amended = call_planner_tool(
@@ -6072,7 +6056,7 @@ def test_an_amendment_removing_a_windowed_pins_decision_by_its_recorded_slot_is_
     slot of the pin the planner stated, removes the decision the planner stated."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": _GROSS})
     first = _propose_one(tools, ctx, decision(), [pinned, derived])
@@ -6105,7 +6089,7 @@ def test_a_stored_decision_over_a_pins_flow_count_loads_and_stands_through_an_am
     as it stands is recorded with it."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": _GROSS})
     first = _propose_one(tools, ctx, decision(), [pinned, derived])
@@ -6213,7 +6197,7 @@ def test_a_re_pin_to_a_source_a_referral_offered_states_how_the_flow_is_counted(
             reason="r",
             requirement_id=dataset.id,
             candidates=(
-                source_from_spec_block(_FRANCE_KENYA),
+                held_source(_FRANCE_KENYA),
                 SelectedSource(spec_id=POPULATION_SPEC, sentence="found instead", has_data=True),
             ),
         ),
@@ -6353,7 +6337,7 @@ async def test_a_declared_whole_is_counted_from_its_parts_own_dataset(
     its part."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block(part), *([_us_block(whole)] if whole else []))
+    show_parts(ctx, us_2023_block(part), *([_us_block(whole)] if whole else []))
     part_pin = us_2023_block(part)["spec_id"]
     answered = us_2023_block(compiled)
     compiled_pin = answered["spec_id"]
@@ -6421,7 +6405,7 @@ async def test_a_wholes_caveat_names_the_calculation_that_reads_it_through_a_sum
     `quotient_of` or a `share_of`: the caveat on the whole says which calculation
     divides by it, not always a share."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
+    show_parts(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
 
     result = await _us_2023(
         functools.partial(
@@ -6458,7 +6442,7 @@ async def test_a_declared_whole_offers_no_row_on_the_axis_it_leaves_open(
     whole, and its sector row returns; declared a whole again, it cites that
     row no more."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"))
+    show_parts(ctx, us_2023_block("health"))
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
     )
@@ -6500,7 +6484,7 @@ async def test_a_plain_requirement_on_a_declared_wholes_pin_keeps_its_rows(
     and cites the sector row Search returned on that dataset, while the declared
     whole still cites none."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"))
+    show_parts(ctx, us_2023_block("health"))
     propose = functools.partial(
         call_planner_tool, planner_tools(surface=WholeCompiles())["propose_plan"]
     )
@@ -6587,7 +6571,7 @@ async def test_two_wholes_compiled_to_one_pin_each_state_their_own_part(
     narrow = _malaria_block()
     sector = narrow["resolved"]["scope_choices"]["choices"][0]
     sector["active"] = "sector:120"
-    _show_blocks(ctx, us_2023_block("health"), narrow)
+    show_parts(ctx, us_2023_block("health"), narrow)
     united_states = Entity(name="United States", role="donor")
 
     result = await _us_2023(
@@ -6652,7 +6636,7 @@ async def test_a_plan_its_own_rules_refuse_makes_no_read_it_would_wait_on(
     is posted to Search."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"))
+    show_parts(ctx, us_2023_block("health"))
     uncited = decision(slot="denominator_source", description="Which total?")
     propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
 
@@ -6722,7 +6706,7 @@ async def test_a_declared_whole_read_by_another_calculation_is_refused_for_a_pla
     compiled, naming the other calculation to read a plain total of its own."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), _uk_total(_UK))
+    show_parts(ctx, us_2023_block("health"), _uk_total(_UK))
     reader = _whole_reader(kind)
 
     result = await _us_2023(
@@ -6798,7 +6782,7 @@ async def test_a_declared_whole_follows_its_part_when_another_calculation_realig
             datetime.now(UTC) - timedelta(seconds=1),
         )
     stated = _stated_provider(_french(inclusive))
-    _show_blocks(ctx, us_2023_block("health"), inclusive, stated)
+    show_parts(ctx, us_2023_block("health"), inclusive, stated)
     save_aligned_pin(
         ctx.state,
         AlignedPin(
@@ -6854,7 +6838,7 @@ async def test_a_provider_whole_of_a_part_alignment_moves_to_the_inclusive_scope
     ctx = _FakeToolContext()
     inclusive = us_2023_block("health_inclusive")
     stated = _stated_provider(_french(inclusive))
-    _show_blocks(ctx, us_2023_block("health"), inclusive, stated)
+    show_parts(ctx, us_2023_block("health"), inclusive, stated)
     save_aligned_pin(
         ctx.state,
         AlignedPin(
@@ -6892,7 +6876,7 @@ async def test_a_quotient_over_a_declared_whole_divides_by_the_parts_own_total(
     from the part's own dataset and the quotient divides by it."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
+    show_parts(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
 
     result = await _us_2023(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -6921,7 +6905,7 @@ async def test_wholes_declaring_one_part_and_axis_share_one_compile(
     what it is."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
+    show_parts(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
     reported = DatasetRequirement(
         id="total_reported",
         decision_ids=["measure"],
@@ -6966,7 +6950,7 @@ async def test_a_declared_whole_drops_the_source_the_planner_wrote(
     search it back to the bilateral CRS total and refuse the plan."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"))
+    show_parts(ctx, us_2023_block("health"))
 
     result = await _us_2023(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -7030,7 +7014,7 @@ async def test_a_declared_whole_replaces_the_planners_decision_on_its_source(
     Search labelled it."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(
+    show_parts(
         ctx,
         _search_labelled(part) if labelled else _us_block(part),
         us_2023_block("dac1_total_gross"),
@@ -7103,7 +7087,7 @@ async def test_a_declared_whole_keeps_a_planners_decision_on_what_it_does_not_re
     reads: the compiled whole replaces the total's source, not its years, so the
     decision stays, cited by the whole."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
+    show_parts(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
     latest = decision(
         slot="latest_year",
         description="Which year to read",
@@ -7141,7 +7125,7 @@ async def test_a_restated_decision_a_carried_requirement_cites_stays_beside_a_wh
     citation."""
     tools = planner_tools(surface=WholeCompiles())
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
+    show_parts(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
     source_choice = decision(
         slot="denominator_source",
         description="Source for total aid denominator",
@@ -7200,7 +7184,7 @@ async def test_a_share_declaring_no_whole_is_never_rewritten(
     surface = WholeCompiles()
     ctx = _FakeToolContext()
     blocks = [_us_block(part), _us_block(whole)]
-    _show_blocks(ctx, *([_stated_provider(block) for block in blocks] if stated else blocks))
+    show_parts(ctx, *([_stated_provider(block) for block in blocks] if stated else blocks))
 
     result = await _us_2023(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -7240,7 +7224,7 @@ async def test_a_calculation_over_a_total_counting_other_providers_is_served_onl
     each side counts."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _search_labelled("health"), _search_labelled("no_bilateral"))
+    show_parts(ctx, _search_labelled("health"), _search_labelled("no_bilateral"))
 
     result = await _us_2023(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -7295,7 +7279,7 @@ async def test_a_providers_unaligned_refusal_is_repaired_or_declined(
     decline the share, a decline the refusal earned."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), total_without_bilateral())
+    show_parts(ctx, us_2023_block("health"), total_without_bilateral())
     propose = functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"])
 
     refused = await _us_2023(propose, ctx, decision(), part="health", whole="no_bilateral")
@@ -7303,7 +7287,7 @@ async def test_a_providers_unaligned_refusal_is_repaired_or_declined(
 
     if repinned:
         # The DAC1 total under its own scope record, which states no provider scope.
-        _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
+        show_parts(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
         result = await _us_2023(propose, ctx, decision(), part="health", whole="dac1_total_gross")
     else:
         result = await propose(
@@ -7345,7 +7329,7 @@ async def test_a_plan_at_the_decision_cap_still_carries_its_caveats(
     inputs count different providers, qualifies the answer, so it is written and
     cited past the cap."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), _us_block(whole))
+    show_parts(ctx, us_2023_block("health"), _us_block(whole))
     own = [decision(slot=f"d{index}") for index in range(MAX_PLAN_DECISIONS - 1)]
 
     result = await _us_2023(
@@ -7385,7 +7369,7 @@ async def test_a_caveat_survives_a_revision_restating_its_slot(
     qualification."""
     tools = planner_tools(surface=WholeCompiles())
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), _us_block(whole))
+    show_parts(ctx, us_2023_block("health"), _us_block(whole))
     first = await _us_2023(
         functools.partial(call_planner_tool, tools["propose_plan"]),
         ctx,
@@ -7475,7 +7459,7 @@ async def test_a_share_accepting_a_provider_difference_states_one_unless_its_inp
 
     monkeypatch.setattr(submission_service, "_card_names", counted)
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _search_labelled("health"), _search_labelled(whole))
+    show_parts(ctx, _search_labelled("health"), _search_labelled(whole))
 
     result = await _us_2023(
         functools.partial(
@@ -7510,7 +7494,7 @@ async def test_a_provider_difference_names_inputs_of_one_concept_as_the_card_doe
     card does, so its two sentences read two subjects."""
     ctx = _FakeToolContext()
     blocks = [_search_labelled("whole"), _search_labelled("dac1_contributions")]
-    _show_blocks(ctx, *blocks)
+    show_parts(ctx, *blocks)
 
     result = await _us_2023(
         functools.partial(
@@ -7530,7 +7514,7 @@ async def test_a_provider_difference_names_inputs_of_one_concept_as_the_card_doe
     (stated,) = [d for d in plan.decisions if d.caveat == "providers_differ"]
     # The card's names before compile, read off the blocks the inputs pin.
     uncompiled = plan.model_copy(update={"translation": None, "workflow": None})
-    pinned = {block["spec_id"]: source_from_spec_block(block) for block in blocks}
+    pinned = {block["spec_id"]: held_source(block) for block in blocks}
     names = plan_words(uncompiled, pinned=pinned).names
     subjects = {f"{names[rid][:1].upper()}{names[rid][1:]} counts " for rid in (_PART, _WHOLE)}
     assert len(subjects) == 2, subjects
@@ -7548,7 +7532,7 @@ async def test_a_revisions_provider_difference_names_its_inputs_as_the_revisions
     each as that card does, and the first keeps no name the earlier card gave it."""
     ctx = _FakeToolContext()
     blocks = [_search_labelled(name) for name in ("health", "health_inclusive")]
-    _show_blocks(ctx, *blocks)
+    show_parts(ctx, *blocks)
     tools = planner_tools(surface=WholeCompiles())
     health = DatasetRequirement(
         id=_PART,
@@ -7570,7 +7554,7 @@ async def test_a_revisions_provider_difference_names_its_inputs_as_the_revisions
     # The card the revision amends shows the first plan compiled.
     prior = load_plan(ctx.state)
     assert prior is not None
-    by_spec_id = {block["spec_id"]: source_from_spec_block(block) for block in blocks}
+    by_spec_id = {block["spec_id"]: held_source(block) for block in blocks}
     discovered = {
         r.id: by_spec_id[r.source_spec_id]
         for r in prior.evidence_requirements
@@ -7646,7 +7630,7 @@ async def test_a_provider_difference_names_namesake_inputs_by_the_scope_each_cou
     )
     provider["active"] = "provider:inclusive"
     blocks = {_WHOLE: inclusive, _PART: _search_labelled("whole")}
-    _show_blocks(ctx, *blocks.values())
+    show_parts(ctx, *blocks.values())
     datasets = [
         DatasetRequirement(
             id=requirement_id,
@@ -7683,7 +7667,7 @@ async def test_a_provider_difference_names_namesake_inputs_by_the_scope_each_cou
     tools = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()
-    discovered = {rid: source_from_spec_block(block) for rid, block in blocks.items()}
+    discovered = {rid: held_source(block) for rid, block in blocks.items()}
     translation = build_translation(plan, {rid: s.spec_id for rid, s in discovered.items()})
     compiled = compile_plan(
         plan=plan,
@@ -7693,7 +7677,7 @@ async def test_a_provider_difference_names_namesake_inputs_by_the_scope_each_cou
     )
     assert compiled.workflow is not None, compiled.issues
     plan = plan.with_translation(translation=translation, workflow=compiled.workflow)
-    pinned = {block["spec_id"]: source_from_spec_block(block) for block in blocks.values()}
+    pinned = {block["spec_id"]: held_source(block) for block in blocks.values()}
     names = plan_words(plan, pinned=pinned).names
     for requirement_id, block in blocks.items():
         (choice,) = [
@@ -7736,7 +7720,7 @@ async def test_a_basis_difference_names_namesake_inputs_by_the_basis_each_is_cou
             )
         ),
     }
-    _show_blocks(ctx, *blocks.values())
+    show_parts(ctx, *blocks.values())
     datasets = [
         DatasetRequirement(
             id=requirement_id,
@@ -7771,7 +7755,7 @@ async def test_a_basis_difference_names_namesake_inputs_by_the_basis_each_is_cou
     assert plan is not None
     (stated,) = [d for d in plan.decisions if d.caveat == "bases_differ"]
     assert stated.slot in plan.requirement(_COMPARE).decision_ids
-    pinned = {block["spec_id"]: source_from_spec_block(block) for block in blocks.values()}
+    pinned = {block["spec_id"]: held_source(block) for block in blocks.values()}
     words = plan_words(plan, pinned=pinned)
     for requirement_id, block in blocks.items():
         (choice,) = [
@@ -7829,7 +7813,7 @@ async def test_a_carried_share_restates_its_provider_difference_when_an_input_is
     block = _search_labelled if labelled else _us_block
     tools = planner_tools(surface=WholeCompiles())
     ctx = _FakeToolContext()
-    _show_blocks(ctx, block("health"), block("health_inclusive"), block(whole))
+    show_parts(ctx, block("health"), block("health_inclusive"), block(whole))
     first = await _us_2023(
         functools.partial(call_planner_tool, tools["propose_plan"]),
         ctx,
@@ -8034,7 +8018,7 @@ def test_a_share_over_the_dac1_total_moves_it_to_bilateral_oda(decision: Decisio
     flows, so the share puts the total on it: the total is named for compiling on
     `provider:bilateral`."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), dac1_with_contributions())
+    show_parts(ctx, us_2023_block("health"), dac1_with_contributions())
 
     refused = _us_2023(
         functools.partial(call_planner_tool, planner_tools()["propose_plan"]),
@@ -8058,7 +8042,7 @@ async def test_a_comparison_with_a_total_stating_no_provider_scope_keeps_both_da
     compiled again and each keeps its own dataset."""
     surface = WholeCompiles()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
+    show_parts(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
 
     result = await _us_2023(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -8084,7 +8068,7 @@ async def test_a_comparison_and_a_sum_over_a_total_serving_no_bilateral_option_r
     contributions to multilaterals, serving no bilateral option: both mix providers,
     and the comparison, first in plan order, is refused first."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), total_without_bilateral())
+    show_parts(ctx, us_2023_block("health"), total_without_bilateral())
     summed = SumOfRequirement(
         id=_SUM,
         decision_ids=["measure"],
@@ -8133,7 +8117,7 @@ async def test_a_declared_whole_that_cannot_be_counted_from_its_part_is_refused_
     to decline the share, a decline it earns. Search not answering stays a retry."""
     surface = WholeCompiles(refusal=refusal)
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
+    show_parts(ctx, us_2023_block("health"), us_2023_block("dac1_total_gross"))
 
     refused = await _us_2023(
         functools.partial(call_planner_tool, planner_tools(surface=surface)["propose_plan"]),
@@ -8203,7 +8187,7 @@ def test_a_whole_of_naming_no_part_it_can_be_counted_from_is_an_invalid_plan(
     parties of its own can only disagree with its part's, so the plan is refused
     for repair."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"))
+    show_parts(ctx, us_2023_block("health"))
     whole = DatasetRequirement(
         id=_WHOLE,
         decision_ids=["measure"],
@@ -8428,7 +8412,7 @@ class _OpenedWholeCompiles:
         if not self.scope_choices:
             del resolved["scope_choices"]
         part = {"status": "definite", "spec": block}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: {"parts": [part]}})
 
 
 async def _share_over_every(
@@ -8451,7 +8435,7 @@ async def _share_over_every(
     The part names its donor `donor`, else by Search's label for it, and Africa as
     its recipient where `block` names Africa's set there, else Search's label for
     its recipient."""
-    _show_blocks(ctx, block)
+    show_parts(ctx, block)
     resolved = block["resolved"]
     labels = {e["role"]: e["label"] for e in resolved["entities"]}
     held = resolved["scope_choices"]["base"]["identity"]["entities"]
@@ -8677,7 +8661,7 @@ async def test_a_part_moved_between_datasets_takes_or_drops_the_sum_with_its_who
     surface = _OpenedWholeCompiles(crs)
     ctx = _FakeToolContext()
     await _share_over_every(surface, ctx, crs, "donor", decision, pooled=False)
-    _show_blocks(ctx, crs, dac2a)
+    show_parts(ctx, crs, dac2a)
     surface.part, surface.groups, surface.bound = (
         dac2a,
         _DONORS_BOUND["groups"],
@@ -8830,7 +8814,7 @@ async def test_a_whole_with_a_second_open_side_is_summed_keeping_that_side_apart
     block = _us_health_to_africa()
     surface = _OpenedWholeCompiles(block)
     ctx = _FakeToolContext()
-    _show_blocks(ctx, block)
+    show_parts(ctx, block)
     labels = {e["role"]: e["label"] for e in block["resolved"]["entities"]}
     period = Period(start=2023, end=2023)
 
@@ -9049,7 +9033,7 @@ class _NoInclusiveWithoutDonor(_OpenedWholeCompiles):
             )
             return ToolCallResult(is_error=True, structured_content=refused.structured_content)
         answer = await super().call_tool(op=op, arguments=arguments)
-        (part,) = cast(dict[str, Any], answer.meta)[SEARCH_ENVELOPE_META_KEY]["parts"]
+        (part,) = cast(dict[str, Any], answer.meta)[WHOLE_ANSWER_META_KEY]["parts"]
         scope = part["spec"]["resolved"]["scope_choices"]
         scope["entries"] = [entry for entry in entries if entry is not provider]
         scope["dropped_entries"] = [
@@ -9137,7 +9121,7 @@ class _RecordedWhole:
         assert arguments["identity"] == posted["identity"]
         assert arguments["scope_entries"] == posted["scope_entries"]
         part = {"status": "definite", "spec": json.loads(json.dumps(self.recorded["whole"]))}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: {"parts": [part]}})
 
 
 # The total dfo-apis serves DAC2a over every recipient as, which no name resolves to,
@@ -9232,7 +9216,7 @@ class _SearchWhole:
         assert arguments["spec_id"] == self.recorded["part"]["spec_id"], arguments
         assert arguments["whole"] == self.recorded["posted"]["whole"], arguments
         part = {"status": "definite", "spec": json.loads(json.dumps(self.whole))}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}})
+        return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: {"parts": [part]}})
 
 
 def _without_derived(block: dict[str, Any]) -> dict[str, Any]:
@@ -9316,12 +9300,11 @@ def _part_source(
     (`harness.pipeline.translation.discovery.discover_source._recorded_source`), whose answer
     restates no entity row, its name then resolved by the graph."""
     if route == "entity-refs":
-        source = source_from_spec_block(block)
+        source = held_source(block)
     elif route == "answered-again":
-        spec = json.loads(json.dumps(block))
-        spec["definition"]["identity"]["requested_window"]["start_year"] -= 1
-        part = {"status": "definite", "spec": spec, "entity_refs": []}
-        source = outcome_from_envelope({"parts": [part]}).sources[0]
+        part = block_part(block)
+        part["names"] = [name for name in part["names"] if name["kind"] not in ("provider",)]
+        source = outcome_from_answer({"parts": [part]}).sources[0]
     else:
         return None
     assert source.bound_refs == ()
@@ -9475,7 +9458,7 @@ def _fixture_sources(
         part_edit(part_block)
     if whole_edit is not None:
         whole_edit(whole_block)
-    return source_from_spec_block(part_block), source_from_spec_block(whole_block)
+    return held_source(part_block), held_source(whole_block)
 
 
 def _whole_read(
@@ -9766,58 +9749,6 @@ async def test_a_whole_pin_an_earlier_release_compiled_is_asked_of_search_once(
     assert len(ctx.state[ALIGNED_PINS_STATE_KEY]) == 1
 
 
-def test_a_wholes_caveat_reads_each_blocks_scope_record_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The caveat on US bilateral ODA's whole over every donor, DAC countries' total
-    ODA, reads the part's and the whole's scope records once each, whatever it
-    states from them."""
-    recorded = _DAC_DONOR_WHOLES["dac1_bilateral_uncovered"]
-    part = recorded["part"]
-    whole_block = derived_answer(part, recorded["whole"], axis="donor", kind="published_total")
-    read: list[str] = []
-    parse = scope_choices_.part_scope
-
-    def counted(spec_id: str, block: Mapping[str, Any] | None) -> Any:
-        read.append(spec_id)
-        return parse(spec_id, block)
-
-    for module in (alternatives_, bases_, derivations):
-        monkeypatch.setattr(module, "part_scope", counted)
-    whole = AlignedPin(
-        origin=part["spec_id"],
-        option_ids=(),
-        spec_id=whole_block["spec_id"],
-        digest={"spec_block": whole_block},
-        whole_axis="donor",
-        whole=route5_whole(whole_block),
-    )
-
-    (stated,) = submission_service._whole_decisions(
-        {_WHOLE: whole}, [], shown={part["spec_id"]: PinSource(block=part, settled=True)}
-    )[_WHOLE]
-
-    assert sorted(read) == sorted([part["spec_id"], whole_block["spec_id"]])
-    assert stated.rationale.endswith("and the part counts bilateral flows only."), stated.rationale
-
-
-def _bound_through_a_choice(block: dict[str, Any], column: str) -> dict[str, Any]:
-    """A copy of `block` binding its parties on `column` only through the option a
-    choice holds active: in the identity its scope compiles to, not its base identity."""
-    copied = json.loads(json.dumps(block))
-    del copied["resolved"]["scope_choices"]["base"]["identity"]["entities"][column]
-    return copied
-
-
-def _unreadable_recipient_set(block: dict[str, Any]) -> dict[str, Any]:
-    """A copy of `block` stating a recipient set naming a class of party this release
-    does not know, beside whatever it states on its donor side."""
-    copied = json.loads(json.dumps(block))
-    groups = copied["resolved"].setdefault("entity_groups", {})
-    groups["destination"] = {"label": "Sovereign funds", "whole_of": ["sovereign_fund"]}
-    return copied
-
-
 def _unmarked(block: dict[str, Any]) -> dict[str, Any]:
     """A copy of `block` stating nothing of multilaterals, as a Search answer predating
     the markers, or one for an organisation total with no members, does: no
@@ -9939,7 +9870,7 @@ async def test_a_sum_with_a_multilaterals_outflows_is_refused_where_the_other_co
     if unmarked is not None:
         blocks[unmarked] = _unmarked(blocks[unmarked])
     ctx = _FakeToolContext()
-    _show_blocks(ctx, *blocks.values())
+    show_parts(ctx, *blocks.values())
     period = Period(start=2019, end=2019)
 
     result = await call_planner_tool(
@@ -9984,46 +9915,6 @@ async def test_a_sum_with_a_multilaterals_outflows_is_refused_where_the_other_co
 
 
 @pytest.mark.parametrize(
-    ("whole_of", "money"),
-    [
-        pytest.param(None, {"bilateral"}, id="readable-set"),
-        pytest.param(["sovereign_fund"], {"bilateral", "multilateral"}, id="unreadable-set"),
-        # An unreadable set on the recipient side leaves the donor set readable.
-        pytest.param("destination", {"bilateral"}, id="unreadable-set-on-another-role"),
-    ],
-)
-def test_a_donor_sets_marker_speaks_for_its_donors_only_where_the_set_is_readable(
-    whole_of: list[str] | str | None, money: set[str]
-) -> None:
-    """DAC countries' bilateral ODA, whose donor set Search marks as holding no
-    multilateral: its reporters' own flows count bilateral money. Where the set names
-    a class of party this release does not know, the set is not read, so its marker
-    says nothing and the total reads as an unmarked organisation's, which may hold a
-    multilateral."""
-    block = json.loads(json.dumps(_SUM_BLOCKS["dac_countries_bilateral"]))
-    if whole_of == "destination":
-        block = _unreadable_recipient_set(block)
-    elif whole_of is not None:
-        block["resolved"]["entity_groups"]["origin"]["whole_of"] = whole_of
-    scope = scope_choices_.part_scope(block["spec_id"], block)
-    assert scope is not None
-
-    assert bases_._own_flows(scope, block) == money
-
-
-def test_donors_a_part_binds_through_a_choice_alone_count_their_own_flows() -> None:
-    """IDA's health aid to Kenya, IDA bound only through the option a choice holds
-    active, as a region option binds its donors: the part's flows lie with IDA, and
-    its own flows count multilateral money, as IDA bound in the base identity does."""
-    block = _bound_through_a_choice(_SUM_BLOCKS["ida_health_to_kenya"], "origin")
-    scope = scope_choices_.part_scope(block["spec_id"], block)
-    assert scope is not None
-
-    assert bases_._Flows.of(scope, block).donors == {"InternationalDevelopmentAssociation"}
-    assert bases_._own_flows(scope, block) == {"multilateral"}
-
-
-@pytest.mark.parametrize(
     ("second", "stated", "refused"),
     [
         pytest.param("dac_countries_multilateral", True, None, id="rows-read-in-words"),
@@ -10053,7 +9944,7 @@ def test_a_sum_of_provider_rows_searched_in_words_keeps_each_row(
         _PART: _searched_in_words(_SUM_BLOCKS[second], stated=stated),
     }
     ctx = _FakeToolContext()
-    _show_blocks(ctx, *blocks.values())
+    show_parts(ctx, *blocks.values())
 
     result = call_planner_tool(
         planner_tools()["propose_plan"],
@@ -10087,27 +9978,24 @@ def test_a_sum_of_provider_rows_searched_in_words_keeps_each_row(
 
 
 async def test_a_search_for_an_unpinned_input_is_shown_with_the_requests_warnings() -> None:
-    """A warning on the search request (`diagnostics.warnings`), as `role_text_not_recognised`
-    is, covers its part as much as one on the part itself: the source the planner is shown
-    carries both, request-level first, as the compiler reads them."""
+    """A warning on the search answer, as `role_text_not_recognised` is, covers its part
+    as much as one on the part itself: the source the planner is shown carries both,
+    answer-level first, as the compiler reads them."""
     block = _SUM_BLOCKS["dac_countries_bilateral"]
-    envelope = {
-        "diagnostics": {"warnings": [{"code": "role_text_not_recognised", "message": "m"}]},
-        "parts": [
-            {
-                "status": "definite",
-                "spec": block,
-                "warnings": [{"code": "wide_scope", "message": "m"}],
-            }
-        ],
+    part = {**block_part(block), "warnings": [{"code": "wide_scope", "detail": "m"}]}
+    answer = {
+        "release": RELEASE,
+        "warnings": [{"code": "role_text_not_recognised", "detail": "m"}],
+        "parts": [part],
     }
 
     class _Searches:
         async def call_tool(self, **_: Any) -> ToolCallResult:
-            return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+            return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: answer})
 
-    read = await planner_source_reads.pin_by_search(cast(Any, _Searches()), _unpinned())
     state: dict[str, Any] = {}
+    async with route5_wholes(None, state):
+        read = await planner_source_reads.pin_by_search(cast(Any, _Searches()), _unpinned())
     assert read is not None
     assert read(state) is None
 
@@ -10136,22 +10024,24 @@ async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths
     `unspecified`, as the digest puts it on the wire."""
     block = _SUM_BLOCKS["dac_countries_bilateral"]
     spec_id = block["spec_id"]
-    warnings = [{"message": "m"}, {"code": "wide_scope", "message": "m"}]
+    warnings = [{"detail": "m"}, {"code": "wide_scope", "detail": "m"}]
     expected = ("unspecified", "wide_scope")
+    part = {**block_part(block), "warnings": warnings}
 
     class _Searches:
         async def call_tool(self, **_: Any) -> ToolCallResult:
-            envelope = {"parts": [{"status": "definite", "spec": block, "warnings": warnings}]}
-            return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+            answer = {"release": RELEASE, "parts": [part]}
+            return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: answer})
 
-    read = await planner_source_reads.pin_by_search(cast(Any, _Searches()), _unpinned())
     state: dict[str, Any] = {}
+    async with route5_wholes(None, state):
+        read = await planner_source_reads.pin_by_search(cast(Any, _Searches()), _unpinned())
     assert read is not None
     assert read(state) is None
     stored = _pin_sources(
         [SearchReading.model_validate({"text": "t", "status": "definite", "spec_id": spec_id})],
         [spec_id],
-        blocks={spec_id: block},
+        blocks={spec_id: spec_block_view(part, part=part)},
         earlier=set(),
         warnings={spec_id: warnings},
     )
@@ -10218,7 +10108,7 @@ def test_provider_rows_of_two_parts_read_in_words_keep_their_own(
         ),
     }
     ctx = _FakeToolContext()
-    _show_blocks(ctx, *blocks.values())
+    show_parts(ctx, *blocks.values())
 
     result = call_planner_tool(
         planner_tools()["propose_plan"],
@@ -10402,7 +10292,7 @@ def test_two_sides_never_read_one_series(
     Where they read different parts, the input is aligned on the other's scope
     (`realigned`, each input and the option it moves to)."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, *blocks.values())
+    show_parts(ctx, *blocks.values())
 
     result = call_planner_tool(
         planner_tools()["propose_plan"],
@@ -10488,7 +10378,7 @@ def test_a_total_compiled_onto_another_parts_series_keeps_its_own(
     )
     compile_block = _SUM_BLOCKS["dac_countries_multilateral"]
     ctx = _FakeToolContext()
-    _show_blocks(ctx, numerator, _US_TOTAL)
+    show_parts(ctx, numerator, _US_TOTAL)
     save_aligned_pin(
         ctx.state,
         AlignedPin(
@@ -10630,7 +10520,7 @@ def test_a_share_of_one_series_over_itself_is_refused(
     provider scopes its pin offers, never an option id it cannot compile. A ratio
     over other years, a part over its whole and a ratio of two series are recorded."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, *{block["spec_id"]: block for block in blocks.values()}.values())
+    show_parts(ctx, *{block["spec_id"]: block for block in blocks.values()}.values())
 
     result = call_planner_tool(
         planner_tools()["propose_plan"],
@@ -10820,7 +10710,7 @@ def test_sides_read_one_series_only_through_one_derivation(
         ).replace(f"{_TOTAL_NET_DEFAULT}_base", f"{TOTAL}_base")
     )
     ctx = _FakeToolContext()
-    _show_blocks(ctx, gross, net)
+    show_parts(ctx, gross, net)
     question = "How does US gross ODA over 2015-2023 compare with its yearly average?"
     ctx.state[ASKS_STATE_KEY] = [question]
     ctx.state[ASKS_ACROSS_YEARS_STATE_KEY] = [0]
@@ -11054,7 +10944,7 @@ def test_one_part_over_other_years_or_entities_is_aligned(
         )
     )
     ctx = _FakeToolContext()
-    _show_blocks(ctx, gross, net)
+    show_parts(ctx, gross, net)
     question = "How does US gross ODA to Ghana and Kenya compare with net ODA?"
     ctx.state[ASKS_STATE_KEY] = [question]
     reads: dict[str, Any] = {
@@ -11136,7 +11026,7 @@ def test_leaves_with_no_choice_read_one_series_only_in_one_frame(
         key: value for key, value in plain["resolved"].items() if key != "scope_choices"
     }
     ctx = _FakeToolContext()
-    _show_blocks(ctx, gross, net, plain)
+    show_parts(ctx, gross, net, plain)
     question = "How does US gross ODA plus its loans compare with net ODA plus its loans?"
     ctx.state[ASKS_STATE_KEY] = [question]
 
@@ -11211,7 +11101,7 @@ def test_sides_on_one_series_before_alignment_move_together(decision: DecisionFa
         basis_block(france, narrow=False, active="measure_basis:gross", provenance="explicit")
     )
     ctx = _FakeToolContext()
-    _show_blocks(ctx, *blocks)
+    show_parts(ctx, *blocks)
 
     def dataset(requirement_id: str, pin: str) -> DatasetRequirement:
         return DatasetRequirement(
@@ -11982,7 +11872,7 @@ def test_constant_prices_the_user_chose_hold_a_plan_that_states_no_unit(
     search can find a series in them."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     ctx.records = _prices_ask_events()
     dataset, derived = requirements
     unpriced = dataset.model_copy(update={"source_spec_id": _GROSS, "unit": None})
@@ -12066,7 +11956,7 @@ def _imported_gross(ctx: _FakeToolContext) -> tuple[Route5Edits, str]:
     """Show the France to Kenya block in `ctx`, imported as dfo-apis imports it
     (`import_shown`), its part counting gross disbursements and offering net ones:
     the edits serving dfo-apis, and the gross dataset's id."""
-    _show_blocks(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     edits = Route5Edits()
     gross = import_shown(ctx, edits)[_GROSS]
     net = import_dataset(edits, _counted_net(copy.deepcopy(_FRANCE_KENYA)))
@@ -12575,7 +12465,7 @@ def test_a_plan_in_another_unit_than_the_user_chose_is_refused_and_told_the_seri
     decision on the part."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     edits = Route5Edits()
     gross = import_shown(ctx, edits)[_GROSS]
     fetched = show_edit(ctx, edits, gross, {"unit": chose})
@@ -12618,7 +12508,7 @@ def test_a_plan_on_the_part_in_another_unit_is_refused_with_no_block_for_the_re_
     series the agent fetches."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
     dataset, derived = requirements
 
@@ -12652,7 +12542,7 @@ def test_a_unit_answer_holds_every_window_of_the_measure_its_question_covers(
     tools = planner_tools()
     ctx = _FakeToolContext()
     later = _gross_2020_2024()
-    _show_blocks(ctx, _FRANCE_KENYA, later)
+    show_parts(ctx, _FRANCE_KENYA, later)
     _eur_served_over_both_windows(ctx)
     _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
 
@@ -12741,7 +12631,7 @@ def test_a_planner_window_in_the_currency_a_constant_part_is_held_to_cites_the_u
     series."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     edits = Route5Edits()
     gross = import_shown(ctx, edits)[_GROSS]
     _unshow(ctx, _GROSS)
@@ -12809,7 +12699,7 @@ def test_a_window_the_planner_pins_in_the_unit_the_user_answered_falls_under_tha
     answer: it cites the question's one unit decision beside the two windows."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     edits = Route5Edits()
     gross = import_shown(ctx, edits)[_GROSS]
     later = show_edit(ctx, edits, gross, {"window": {"kind": "range", "from": 2020, "to": 2024}})
@@ -12890,7 +12780,7 @@ def test_a_planner_decision_stating_the_unit_the_user_answered_goes_from_the_pla
     tools = planner_tools()
     ctx = _FakeToolContext()
     later = _gross_2020_2024()
-    _show_blocks(ctx, _FRANCE_KENYA, later)
+    show_parts(ctx, _FRANCE_KENYA, later)
     answered = answer == "unit"
     unit = _EUR if answered else _USD
     if answered:
@@ -12960,7 +12850,7 @@ def test_a_planner_decision_fixing_the_unit_and_the_years_is_restated_without_th
     row to current US dollars lands with that decision as it was."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
+    show_parts(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
     dataset, _ = requirements
     years = Period(start=2015, end=2020)
@@ -13050,7 +12940,7 @@ def test_a_planner_unit_decision_stays_whole_on_a_requirement_the_user_s_unit_do
         "destination": ["country/KEN"],
         "origin": ["country/DEU"],
     }
-    _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD), german)
+    show_parts(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD), german)
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
     dataset, _ = requirements
     currency = decision(
@@ -13247,7 +13137,7 @@ def _two_windows_answered(ctx: _FakeToolContext) -> None:
     later_read["definition"]["identity"]["requested_window"] = later["definition"]["identity"][
         "requested_window"
     ]
-    _show_blocks(ctx, _FRANCE_KENYA, later, _read_in(_EUR_READ, _EUR), later_read)
+    show_parts(ctx, _FRANCE_KENYA, later, _read_in(_EUR_READ, _EUR), later_read)
     _eur_served_over_both_windows(ctx)
     _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
 
@@ -13313,7 +13203,7 @@ def test_a_unit_answer_given_after_the_plan_landed_holds_the_row_over_the_plan(
     pounds: the newer answer holds the row, not the plan's euros."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_GBP_READ, _GBP))
+    show_parts(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_GBP_READ, _GBP))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
     dataset, _ = requirements
     landed = _propose_one(
@@ -13425,7 +13315,7 @@ def test_a_unit_switch_after_a_typed_message_moves_the_row_s_decision(
     with the row stating dollars."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
+    show_parts(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
     dataset, _ = requirements
     landed = _propose_one(
@@ -13607,7 +13497,7 @@ def test_a_fresh_plan_s_base_year_refusal_reads_the_answer_not_the_plan_on_recor
     the 2020 base year."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block(), _read_in(_READ_2020, _USD_2020))
+    show_parts(ctx, _offering_constant(), _constant_block(), _read_in(_READ_2020, _USD_2020))
     _unit_answered(ctx, _USD_2020, _READ_2020, _USD_2020)
     dataset, _ = requirements
     landed = _propose_one(
@@ -13657,7 +13547,7 @@ def test_a_typed_message_after_the_plan_landed_releases_its_unit_row(
     planner's proposal pinning the part's read in dollars lands in them."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
+    show_parts(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_USD_READ, _USD))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
     dataset, _ = requirements
     landed = _propose_one(
@@ -13699,7 +13589,7 @@ def _constant_row_switched(
     """The user chose constant 2020 US dollars for the gross part, the plan
     landed with its unit row in them, and a switch of the row to constant
     2023 dollars landed. The plan the switch revised."""
-    _show_blocks(ctx, _offering_constant(), _constant_block(), _read_in(_READ_2020, _USD_2020))
+    show_parts(ctx, _offering_constant(), _constant_block(), _read_in(_READ_2020, _USD_2020))
     _unit_answered(ctx, _USD_2020, _READ_2020, _USD_2020)
     landed = _propose_one(
         tools,
@@ -13911,7 +13801,7 @@ def test_a_unit_switch_discards_a_unit_answer_whose_entry_was_refused(
     card shows: the euro answer came before the switch's plan."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_GBP_READ, _GBP))
+    show_parts(ctx, _FRANCE_KENYA, _read_in(_EUR_READ, _EUR), _read_in(_GBP_READ, _GBP))
     _unit_answered(ctx, _USD, _GROSS, _USD)
     dataset, _ = requirements
     landed = _propose_one(
@@ -14073,7 +13963,7 @@ def test_a_carried_planner_decision_stating_the_unit_the_user_answered_goes_on_a
     tools = planner_tools()
     ctx = _FakeToolContext()
     later = _gross_2020_2024()
-    _show_blocks(ctx, _FRANCE_KENYA, later)
+    show_parts(ctx, _FRANCE_KENYA, later)
     _eur_served_over_both_windows(ctx)
     _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
     dataset, _ = requirements
@@ -14145,7 +14035,7 @@ def test_a_unit_search_refused_holds_the_plan_to_the_unit_the_series_is_served_i
     it to the unit Search could not serve."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     _unit_answered(ctx, {**_USD_2020, "currency": "EUR"}, _GROSS, _USD)
     dataset, derived = requirements
 
@@ -14172,7 +14062,7 @@ def test_a_window_search_refused_the_unit_keeps_a_prices_decision_of_its_own(
     tools = planner_tools()
     ctx = _FakeToolContext()
     later = _gross_2020_2024()
-    _show_blocks(ctx, _FRANCE_KENYA, later)
+    show_parts(ctx, _FRANCE_KENYA, later)
     eur, usd = UnitChoice.model_validate(_EUR), UnitChoice.model_validate(_USD)
     read, refused = (_GROSS_2020, _GROSS) if lead_refused else (_GROSS, _GROSS_2020)
     read_as = _EUR_READ_2020 if lead_refused else _EUR_READ
@@ -14324,7 +14214,7 @@ async def test_a_part_alignment_moves_is_held_to_the_user_s_prices(
     health = us_2023_block("health")
     inclusive = us_2023_block("health_inclusive")
     stated = _stated_provider(_french(inclusive))
-    _show_blocks(ctx, health, inclusive, stated)
+    show_parts(ctx, health, inclusive, stated)
     save_aligned_pin(
         ctx.state,
         AlignedPin(
@@ -14362,7 +14252,7 @@ def test_a_whole_declared_from_a_priced_part_is_held_to_the_user_s_prices(
     carries, so it reads the part the user priced: stating no unit on it drops
     the user's constant prices."""
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     sources = _shown_readings(ctx)
     parts = Parts(sources.get, sources.block, shown=PIN_SOURCES_SLOT.read(ctx.state).keys())
     part = requirement(id="part", source_spec_id=_GROSS)
@@ -14431,7 +14321,7 @@ def test_an_answer_to_another_question_leaves_the_prices_choice_standing(
     refused."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     ctx.records = [*_prices_ask_events(), *_measure_ask_events(_GROSS)]
     dataset, derived = requirements
 
@@ -14479,7 +14369,7 @@ def test_a_constant_unit_with_no_base_year_and_no_prices_choice_is_refused_as_be
     validation error, as it was before prices choices were held."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block())
+    show_parts(ctx, _offering_constant(), _constant_block())
     dataset, derived = requirements
     stated = dataset.model_dump(mode="json") | {
         "source_spec_id": _CONSTANT_GROSS,
@@ -14791,7 +14681,7 @@ def test_a_user_decision_the_user_s_answer_supersedes_goes_with_it(
     drops the user's gross decision with no edit of `decision_ids`."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     ctx.records = _measure_ask_events(_GROSS)
     first = _propose_one(
@@ -14826,7 +14716,7 @@ def test_an_amendment_at_approval_may_re_pin_a_measure_the_user_picked(
     the same re-pin is refused."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     ctx.records = _measure_ask_events(_GROSS)
     first = _propose_one(
@@ -17369,7 +17259,7 @@ def test_a_period_rolling_from_its_start_is_pinned_from_the_first_year_the_datas
     tools = planner_tools()
     ctx = _FakeToolContext()
     pin = _GDP_ALL["spec_id"]
-    _show_block(ctx, _every_year_block(_GDP_ALL["identity"], first_year=1960, rows=65))
+    show_parts(ctx, _every_year_block(_GDP_ALL["identity"], first_year=1960, rows=65))
     dataset = requirement(
         decision_ids=[],
         source_spec_id=pin,
@@ -17432,7 +17322,7 @@ def test_a_start_that_follows_the_newest_data_is_refused_without_a_whole_history
     if shown is None:
         _show(ctx, pin)
     else:
-        _show_block(ctx, _every_year_block(_GDP_ALL["identity"], **shown))
+        show_parts(ctx, _every_year_block(_GDP_ALL["identity"], **shown))
     if read:
         save_full_history(ctx.state, pin, None)
     dataset = requirement(
@@ -17706,7 +17596,7 @@ def _propose_split(
 
     `across_years` numbers the asks marked as one figure over several years.
     """
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     ctx.state[ASKS_STATE_KEY] = list(asks)
     ctx.state[ASKS_ACROSS_YEARS_STATE_KEY] = list(across_years)
     return call_planner_tool(
@@ -18364,7 +18254,9 @@ def test_one_measure_decision_over_several_periods_keeps_its_pin_and_each_its_co
 
 # --- reading a pinned dataset's first year, for a start that follows the newest data ---
 
-_AID_EVERY_YEAR_ID, _AID_EVERY_YEAR = windowed_identity(_AID_2020_2024, {"kind": "all"})
+_AID_EVERY_YEAR_ID = window_copy_id(
+    {"spec_id": _AID_2020_2024_SPEC, "definition": {"identity": _AID_2020_2024}}, {"kind": "all"}
+)
 
 
 class _DefinitionReads:
@@ -18581,14 +18473,14 @@ def test_amendment_keeps_measure_choice_from_the_compiled_family(
 ):
     tools = planner_tools()
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     first = _propose_one(
         tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
     )
     assert first["outcome"] == Outcome.OK.value, first
     translated = _translate(ctx)
-    source = source_from_spec_block(_FRANCE_KENYA)
+    source = held_source(_FRANCE_KENYA)
     facets = {"unit": {"ref": "US_Dollar"}}
     identity = {**source.identity, "facets": facets}
     reminted = spec_id_for(canonicalize(identity))
@@ -18665,6 +18557,7 @@ def test_prior_translator_provider_sources_remain_summable(decision, pinning_dec
         pinning_decision=pinning_decision,
         requirement=requirement,
     )
+    shown_as_parts(ctx)
     readings = [
         {
             "text": "aid to Ghana",
@@ -19411,7 +19304,7 @@ async def test_a_double_count_refusal_names_the_wider_figure_by_its_label(
     multilaterals, each declaring its own provider option: the refusal names the
     total by the count it carries, whose cause is not imputed multilateral flows."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, us_2023_block("health"), dac1_with_contributions())
+    show_parts(ctx, us_2023_block("health"), dac1_with_contributions())
     summed = SumOfRequirement(
         id=_SUM,
         decision_ids=["measure"],
@@ -19540,7 +19433,7 @@ async def test_comparing_two_shares_keeps_each_shares_declared_options(
     surface = WholeCompiles()
     ctx = _FakeToolContext()
     blocks = {name: _us_block(name) for name in {*wholes, "whole"} - {None}}
-    _show_blocks(
+    show_parts(
         ctx,
         us_2023_block("health"),
         _education_block("health", spec_id=_EDUCATION),
@@ -19633,7 +19526,7 @@ def test_comparing_two_quotients_counts_their_numerators_on_one_basis(
     ctx = _FakeToolContext()
     population = basis_block(f"spec_{'a' * 32}", narrow=False, active="measure_basis:gross")
     del population["resolved"]["scope_choices"]
-    _show_blocks(
+    show_parts(
         ctx,
         basis_block(HEALTH, narrow=False, active="measure_basis:gross"),
         basis_block(TOTAL, narrow=False, active="measure_basis:net"),
@@ -19762,7 +19655,7 @@ def test_a_sum_accepting_a_provider_difference_counts_flows_twice_only_where_the
     ctx = _FakeToolContext()
     left = bilateral(json.loads(json.dumps(us_2023_block("health"))))
     right = inclusive()
-    _show_blocks(ctx, left, right)
+    show_parts(ctx, left, right)
 
     result = call_planner_tool(
         planner_tools()["propose_plan"],
