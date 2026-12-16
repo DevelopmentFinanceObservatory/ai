@@ -1933,11 +1933,6 @@ def _v2_trace(ref: FrameRef, *, version: str | None) -> MaterialisationTrace:
     ("trace", "sent"),
     [
         pytest.param(
-            _v2_trace(_DERIVED_REF, version=_ROOT_REF.content_version),
-            _ROOT_REF,
-            id="rendering goes as its version",
-        ),
-        pytest.param(
             _v2_trace(_DERIVED_REF, version=_DERIVED_REF.content_version),
             _DERIVED_REF,
             id="canonical frame goes as given",
@@ -1953,8 +1948,8 @@ async def test_a_spec_pair_with_no_record_goes_as_its_stored_version_asking_dfo_
     sent: FrameRef,
 ) -> None:
     """A `spec_` pair the store keeps no mint record of was read from a `/v2` version,
-    which the frame store's trace names, so the platform is sent that version's pair
-    and dfo-apis' version 1 rendering name route is never asked."""
+    which the frame store's trace names as the frame's own pair, so the platform is sent
+    that pair and dfo-apis' version 1 rendering name route is never asked."""
 
     async def held_trace(ref: FrameRef) -> MaterialisationTrace | None:
         return trace
@@ -1967,6 +1962,37 @@ async def test_a_spec_pair_with_no_record_goes_as_its_stored_version_asking_dfo_
         set_record_lookup(None)
 
     assert (on_the_wire, asked) == (sent.model_dump(), [])
+
+
+@pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
+async def test_a_place_types_rendering_of_a_version_refuses_unsent(
+    materialisation_store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+) -> None:
+    """A frame `get_data` read with `place_types` is a rendering of its `/v2` version,
+    which the trace names under another pair. The platform holds the version's
+    canonical frame alone, which lacks the places' type columns, so the call refuses
+    `rendering_not_recorded` and sends nothing."""
+
+    async def held_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        return _v2_trace(_DERIVED_REF, version=_ROOT_REF.content_version)
+
+    monkeypatch.setattr(materialisation_store, "get_trace", held_trace)
+    requests, handler = _counting_handler(httpx2.Response(200, json=WRITE_BODY))
+    ref = _DERIVED_REF.model_dump()
+
+    async with _assembler(handler) as assembler:
+        if call == "get_frame_view":
+            reply = await assembler.get_frame_view(frame_ref=ref)
+        else:
+            reply = await assembler.create_component(
+                intent={"frame_ref": ref}, caller=Caller.EXTERNAL
+            )
+
+    assert isinstance(reply, Refusal)
+    assert (reply.error, reply.retry) == ("rendering_not_recorded", RetryMode.CORRECT_AND_RETRY)
+    assert requests == []
 
 
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])

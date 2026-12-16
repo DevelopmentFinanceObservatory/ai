@@ -880,10 +880,13 @@ class PlatformAssembler:
     @staticmethod
     async def _version_pair(spec_id: str, content_version: str) -> Sent | Refusal:
         """The pair of the `/v2` dataset version the frame `{spec_id, content_version}` was
-        read from (`common.materialisation.stores.holder.stored_version`). A frame the
-        store does not hold, or holds a trace naming no version of, goes as given, and
-        the platform answers for the pair. A store that failed the read refuses
-        retryably."""
+        read from (`common.materialisation.stores.holder.stored_version`), which is the
+        frame's own pair for a version's canonical frame. A rendering of a version, the
+        frame `get_data` reads with `place_types`, refuses `rendering_not_recorded`: the
+        platform holds the version's canonical frame alone, which lacks the places'
+        type columns. A frame the store does not hold, or holds a trace naming no
+        version of, goes as given, and the platform answers for the pair. A store that
+        failed the read refuses retryably."""
         given = Sent(
             pair=(spec_id, content_version), read=RecordVerdict(verdict=Verdict.SEND_AS_GIVEN)
         )
@@ -894,7 +897,9 @@ class PlatformAssembler:
             )
         if version is None:
             return given
-        return replace(given, pair=(version.spec_id, version.content_version))
+        if (version.spec_id, version.content_version) != (spec_id, content_version):
+            return rendering_not_recorded(spec_id, content_version, options=("place_types",))
+        return given
 
     async def request(
         self,

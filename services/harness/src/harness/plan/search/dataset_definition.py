@@ -20,6 +20,7 @@ from typing import Any, Final
 
 from common.apis.errors import LiveApisError
 from common.materialisation.records.record_lookup import record_lookup_client
+from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,21 @@ logger = logging.getLogger(__name__)
 # The code a failed route 7 read of a dataset's currencies is logged under: the read
 # goes on with no conversion offer for that dataset.
 CURRENCY_OFFER_UNREAD: Final = "currency_offer_unread"
+
+# The role noun a `/v2` definition names the places on each axis under, as dfo-apis
+# writes a stored definition's `roles` from an identity's entity keys.
+DEFINITION_ROLES: Final = MappingProxyType(
+    {"origin": "provider", "destination": "recipient", "place": "place"}
+)
+
+
+def definition_role(role: str) -> str:
+    """The role a `/v2` definition's `roles`, and route 5's `set.roles`, name the places
+    of `role`, a card's or an identity's role key, under: `provider` on the origin
+    axis, `recipient` on the destination axis, `place` for the place a measure is
+    about, and any other role as it is named."""
+    axis = IDENTITY_KEY_AXES.get(role)
+    return DEFINITION_ROLES[axis] if axis is not None else role
 
 
 async def read_dataset_definition(dataset_id: str) -> dict[str, Any] | None:

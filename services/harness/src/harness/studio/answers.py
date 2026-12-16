@@ -413,10 +413,10 @@ async def card_move(
     same way, `change_not_offered` for a value outside the card's offer and
     `change_no_data` for years its data holds none of, pointer
     `/apply_change`. A change of places reads the places its role can change
-    to through `places`, Search's places door, or takes them from `listed`
+    to through `places`, the places read (route 7), or takes them from `listed`
     when an earlier check read them, and a door that cannot be read refuses
     it 503 `transient_unavailable`, `place_options_unavailable`, to retry;
-    an apis that serves no places door refuses it 503 `capability_unavailable`,
+    an apis that mounts no /v2 datasets routes refuses it 503 `capability_unavailable`,
     as `/places` does. Any change of places is refused the same way while
     `places_gated` says cards offer no places, by the deployment's setting or
     because it learnt apis serves none (`harness.cards.units.place_options.places_offered`).
@@ -471,7 +471,7 @@ async def card_move(
 
 
 def places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
-    """The 503 for a read of Search's places door that failed or missed its
+    """The 503 for a read of the places read (route 7) that failed or missed its
     deadline (`harness.cards.units.place_options.read_role_places`): retry shortly."""
     return tool_error_response(
         ToolError(
@@ -837,7 +837,7 @@ def composition_refusal(
 
 def places_not_served_response() -> JSONResponse:
     """The 503 `capability_unavailable` of a deployment whose cards offer no
-    change of places, by its setting or because apis serves no options door."""
+    change of places, by its setting or because apis mounts no /v2 datasets routes."""
     return tool_error_response(
         ToolError(
             error=ErrorCode.CAPABILITY_UNAVAILABLE,

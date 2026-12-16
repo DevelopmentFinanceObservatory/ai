@@ -24,7 +24,9 @@ from typing import Any, override
 
 import httpx2
 import pytest
-from common.apis.errors import LiveApisError
+from common.apis.client import LiveApisClient
+from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
+from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from common.mcp.refusal import RetryMode
 from dfo_frame_grammar import Frame
@@ -58,6 +60,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSurfaceUnavailableError,
 )
+from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.studio.edit import decide, gate
 from harness.studio.edit import reads as reads_
 from harness.studio.edit.decide import _redrawn_edit, redrawn
@@ -459,15 +462,16 @@ def _new_ref(spec_id: str) -> dict[str, str]:
 _CURRENT = {"currency": "USD", "prices": "current"}
 
 
-# A card's change of years or places fetches its dataset again with a scope, and a card on
-# a sum fetches it summed. On `/v2` both are derived datasets (route 5 derive), which
-# `get_data` refuses (`derived_dataset_unavailable`), and a version result states neither
-# the served identity a scope is matched against nor a sum.
+# A unit change after a change of places reads the part in the new unit, whose route 5
+# edit double (`_edited_identity`) records a version 1 identity, and `WindowCopies`
+# serves every dataset it did not copy as `DEFINITION`. A fetch over a scope draws
+# route 5's copy, whose `/v2` definition the fetch reads and records nowhere on the
+# turn, so the card drawn on it finds no definition (`ConversationBlocks.definition`).
 _SCOPED_CHANGE = pytest.mark.xfail(
     strict=True,
-    reason="derived datasets (route 5 derive): a card's change of years or places reads "
-    "a scoped or summed get_data, which /v2 refuses, and the served identity its scope "
-    "is matched against, which a version result does not state",
+    reason="a unit change's copy is served as DEFINITION with no unit facet by the "
+    "doubles, and a fetch over a scope records no definition of the copy it draws, so "
+    "its card offers no change",
 )
 
 
@@ -937,7 +941,6 @@ def _changes_app(pg_engine: AsyncEngine) -> Any:
     )
 
 
-@_SCOPED_CHANGE
 async def test_a_card_offers_its_years_and_a_change_of_years_redraws_it_over_them(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -966,7 +969,6 @@ async def test_a_card_offers_its_years_and_a_change_of_years_redraws_it_over_the
     assert changer.asked() == [
         {
             "spec_id": SPEC,
-            "stat_vars": "sum",
             "scope": {"window": {"kind": "range", "start_year": 2010, "end_year": 2024}},
         }
     ]
@@ -987,11 +989,7 @@ async def test_a_card_offers_its_years_and_a_change_of_years_redraws_it_over_the
     _assert_records_drawn(conversation, created["component_id"], drawn_spec, {"country/KEN"})
     recorded = conversation.recorded_identity(drawn_spec)
     assert recorded is not None
-    assert recorded.identity["requested_window"] == {
-        "kind": "range",
-        "start_year": 2010,
-        "end_year": 2024,
-    }
+    assert recorded.identity["window"] == {"kind": "range", "from": 2010, "to": 2024}
 
 
 def _recorded_card_titles() -> list[str]:
@@ -1212,7 +1210,6 @@ async def test_a_second_change_keeps_the_first_and_is_offered_after_it(
     assert created["card_changes"]["spec_id"] == last_fetch["spec_id"]
 
 
-@_SCOPED_CHANGE
 async def test_a_card_offers_its_places_and_a_change_swaps_one(pg_engine: AsyncEngine) -> None:
     """France to Kenya binds one place in each of its roles, and Search is
     asked for none of them as it draws. A change of the recipient reads
@@ -1277,17 +1274,17 @@ def _assert_names_served(
 ) -> dict[str, Any]:
     """The change turn's record line and card `component_id`'s
     `fetched_with` name `spec_id`, the spec the card's retrieval was served
-    under, with the card's arguments, and the turn records its identity,
+    under, with the card's arguments, and the turn records its `/v2` definition,
     which names the recipients `places`. Neither names the spec the card was
     changed from. Returns the turn's record."""
     record = conversation.turns[-1]
     assert spec_id != SPEC
     fetched = conversation.components[component_id][FETCHED_KEY]
-    assert fetched == {"spec_id": spec_id, "stat_vars": "sum"}
+    assert fetched == {"spec_id": spec_id}
     assert f"(get_data {json.dumps(fetched, sort_keys=True)})" in record["user"]
     assert SPEC not in record["user"]
     identity = record["identities"][spec_id]["identity"]
-    assert set(identity["entities"]["financingRecipient"]) == places
+    assert set(identity["roles"]["recipient"]) == places
     recorded = conversation.recorded_identity(spec_id)
     assert recorded is not None
     assert recorded.identity == identity
@@ -1351,7 +1348,6 @@ async def test_a_unit_change_after_a_change_of_places_records_the_retrieval_it_d
     assert in_unit not in record["user"]
 
 
-@_SCOPED_CHANGE
 async def test_a_unit_change_whose_drawn_retrieval_search_refuses_closes_its_prices_next_turn(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -1398,12 +1394,17 @@ async def test_a_unit_change_whose_drawn_retrieval_search_refuses_closes_its_pri
 
 
 async def test_a_unit_change_whose_served_retrieval_states_no_identity_records_its_own_reading(
-    pg_engine: AsyncEngine,
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """After the card moves to Uganda, a unit change whose retrieval's lineage
-    names a served spec but no identity has no retrieval Search could read
-    again: the turn records the unit change's own reading, and its line and
-    the card's `fetched_with` name the card's spec over its scope."""
+    """After the card moves to Uganda, a unit change whose served dataset route 6
+    serves no definition of has no retrieval Search could read again: the turn records
+    the unit change's own reading, and its line and the card's `fetched_with` name the
+    card's spec over its scope."""
+
+    async def no_definition(_: str) -> None:
+        return None
+
+    monkeypatch.setattr(reads_, "read_dataset_definition", no_definition)
     search = Search()
     app = build_app(
         *first_turn(),
@@ -1442,6 +1443,42 @@ async def test_a_unit_change_whose_served_retrieval_states_no_identity_records_i
     assert conversation.components[created["component_id"]][FETCHED_KEY] == fetched
     assert changer.redrawn[-1] not in (record.get("identities") or {})
     assert changer.redrawn[-1] not in record["user"]
+
+
+@pytest.mark.parametrize("served", [True, False], ids=["route-6-serves", "route-6-unread"])
+async def test_a_served_retrieval_is_the_version_s_dataset_with_its_route_6_definition(
+    served: bool,
+) -> None:
+    """A changed card's one retrieval is a version result, which states no definition:
+    the retrieval is the version's dataset, with the definition route 6 stores for it,
+    and no dataset at all when route 6 serves none."""
+    copy = f"spec_{'c' * 32}"
+    facts = version_facts(dataset=copy, version="cv_" + "1" * 32)
+    member = ProvenanceInput(copy, facts["id"], version_result(facts))
+    lineage = CardLineage(
+        component_id="cmp_1", frame=(copy, facts["id"]), lineage=(member,), stat_var_count=1
+    )
+    definition = {"identity_version": 2, "roles": {"recipient": ["country/UGA"]}}
+    asked: list[str] = []
+
+    def route6(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        if not served:
+            return httpx2.Response(503, json={"code": "service_unavailable"})
+        return httpx2.Response(200, json={"id": copy, "kind": "base", "definition": definition})
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(route6), max_attempts=1
+        )
+    )
+    try:
+        retrieval = await reads_.served_retrieval(lineage)
+    finally:
+        await reset_record_lookup()
+
+    assert asked == [f"/v2/datasets/{copy}"]
+    assert retrieval == ((copy, definition) if served else None)
 
 
 async def test_a_change_of_places_whose_card_write_fails_ends_the_turn_once(
@@ -1612,7 +1649,6 @@ async def test_a_card_removed_while_a_change_of_places_redraws_it_is_not_read_ag
     assert "readings" not in conversation.turns[-1]
 
 
-@_SCOPED_CHANGE
 @pytest.mark.parametrize("answer", ["refused", "other", "pending", "timeout", "raises"])
 async def test_a_change_whose_retrieval_cannot_be_read_again_names_it_without_a_reading(
     pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, answer: str
@@ -1650,7 +1686,6 @@ async def test_a_change_whose_retrieval_cannot_be_read_again_names_it_without_a_
     assert served not in (record.get("specs") or {})
 
 
-@_SCOPED_CHANGE
 async def test_a_changed_card_is_sent_before_its_retrieval_is_read_again_and_a_client_that_leaves_keeps_the_change(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -1687,7 +1722,6 @@ async def test_a_changed_card_is_sent_before_its_retrieval_is_read_again_and_a_c
     assert "readings" not in record
 
 
-@_SCOPED_CHANGE
 async def test_a_stop_while_a_changed_cards_retrieval_is_read_again_keeps_the_change(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -1716,7 +1750,6 @@ async def test_a_stop_while_a_changed_cards_retrieval_is_read_again_keeps_the_ch
     assert "readings" not in record
 
 
-@_SCOPED_CHANGE
 async def test_a_read_again_that_outlasts_its_deadline_ends_the_change_without_a_reading(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1769,26 +1802,28 @@ def test_a_card_change_keeps_only_the_blocks_of_the_retrievals_it_drew(
 
 
 class _Asked(Places):
-    """Search's options door, keeping the identity each read posts."""
+    """Route 7's places, keeping the definition of the dataset each read asks for,
+    as route 6 serves it."""
 
     def __init__(self) -> None:
         super().__init__()
         self.identities: list[dict[str, Any]] = []
 
     async def __call__(
-        self, *, identity: Mapping[str, Any], role: str
+        self, *, dataset_id: str, role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        self.identities.append(dict(identity))
-        return await super().__call__(identity=identity, role=role)
+        definition = await read_dataset_definition(dataset_id)
+        self.identities.append(dict(definition or {}))
+        return await super().__call__(dataset_id=dataset_id, role=role)
 
 
 async def test_a_cards_places_are_read_over_the_years_and_places_it_shows(
     pg_engine: AsyncEngine,
 ) -> None:
-    """After a change of years, the places door is read for the card as it
-    stands, by the picker and by a change of places alike: the dataset's
-    definition with the years its scope names and the places on each role,
-    where Search filters one role's places by the other's and by the years."""
+    """After a change of years, route 7 is read for the card as it stands, by the
+    picker and by a change of places alike: the dataset route 5 stores for the card's
+    dataset with the years its scope names and the places on each role, so route 7
+    lists one role's places with data beside the other's and over those years."""
     app = _changes_app(pg_engine)
     door = _Asked()
     app.state.studio.place_options = door
@@ -1836,7 +1871,6 @@ class _ScopedSearch(Search):
         return part
 
 
-@_SCOPED_CHANGE
 @pytest.mark.parametrize(
     ("unknown", "window"), [(False, (1999, 2023)), (True, None)], ids=["read", "unknown"]
 )
@@ -1874,7 +1908,6 @@ async def test_after_a_change_of_places_the_years_offered_are_the_new_places(
     assert search.search.described()[-1] == changer.redrawn[-1]
 
 
-@_SCOPED_CHANGE
 @pytest.mark.parametrize(
     ("change", "kept"),
     [(YEARS, ["Kenya", "France"]), (UGANDA, ["France"])],
@@ -2195,26 +2228,23 @@ async def test_a_places_read_that_cannot_answer_is_refused(
 
 
 class _NoDoorApis:
-    """An apis with no options route: the route answers 404 and the
-    capabilities document lists no options door."""
+    """An apis that mounts no `/v2` datasets routes: route 7 answers
+    `route_group_absent`."""
 
-    async def read_entity_options(self, **_: Any) -> Any:
-        raise LiveApisError(status=404, code="not_found", retryable=False)
-
-    async def read_search_doors(self) -> frozenset[str]:
-        return frozenset({"stated_scope"})
+    async def read_place_options(self, **_: Any) -> Any:
+        raise LiveApisError(status=404, code=ROUTE_GROUP_ABSENT, retryable=False)
 
 
 async def test_an_apis_serving_no_options_door_stops_the_cards_offering_places(
     pg_engine: AsyncEngine,
 ) -> None:
-    """A change of places meets the 404 and answers `capability_unavailable`,
+    """A change of places meets `route_group_absent` and answers `capability_unavailable`,
     as the places read does after it, and the card offers its years and no
     places."""
     app = _changes_app(pg_engine)
     app.state.studio.place_options = ApisPlaceOptions(
         base_url="http://apis.test",
-        client=_NoDoorApis(),  # ty: ignore[invalid-argument-type] -- the two reads the reader makes
+        client=_NoDoorApis(),  # ty: ignore[invalid-argument-type] -- the one read the reader makes
     )
     async with app_client(app) as client:
         first = await stream_frames(
@@ -2741,7 +2771,6 @@ def test_a_change_of_places_names_the_new_places_in_the_select(
     assert intent["select"] == reselected
 
 
-@_SCOPED_CHANGE
 async def test_the_next_turns_model_reads_the_scope_a_changed_card_shows(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -2763,7 +2792,7 @@ async def test_the_next_turns_model_reads_the_scope_a_changed_card_shows(
     (served,) = changer.redrawn
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     new_id = frame_of(frames, "component.created")["component_id"]
-    said = json.dumps({"spec_id": served, "stat_vars": "sum"}, sort_keys=True)
+    said = json.dumps({"spec_id": served}, sort_keys=True)
     assert said in conversation.turns[-1]["user"]
     recalled = conversation.recall_part(part="canvas", component_id=new_id)
     model_facing = json.dumps(recalled)
@@ -2992,7 +3021,7 @@ def _togo_app(
 ) -> Any:
     return build_app(
         search_call("aid from France to Togo"),
-        fetch_call(SPEC, stat_vars="sum", scope={"entities": {"recipient": ["Togo"]}}),
+        fetch_call(SPEC, stat_vars="sum", scope={"entities": {"recipient": ["dcid:country/TGO"]}}),
         make_charts_call(chart(frame_id_for(_TOGO_REF), type_=TYPE, title="Aid to Togo")),
         text_part("Here is the card."),
         resolver=Answers(answer(part)),
@@ -3014,7 +3043,6 @@ def _togo_app(
     )
 
 
-@_SCOPED_CHANGE
 async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -3282,7 +3310,6 @@ def test_a_stored_card_offers_years_and_places_only_with_its_encoding(encoded: b
     assert changes_.stored_unit_change(entry, specs, []) is not None
 
 
-@_SCOPED_CHANGE
 async def test_a_place_with_no_name_is_never_shown_by_its_ref(pg_engine: AsyncEngine) -> None:
     """A card whose retrieval named no label for Togo offers no change of
     Togo's role, and a title built after a change of its other role names
@@ -3317,7 +3344,7 @@ async def test_a_places_change_while_the_offers_are_stopped_is_capability_unavai
     app = _changes_app(pg_engine)
     app.state.studio.place_options = ApisPlaceOptions(
         base_url="http://apis.test",
-        client=_NoDoorApis(),  # ty: ignore[invalid-argument-type] -- the two reads the reader makes
+        client=_NoDoorApis(),  # ty: ignore[invalid-argument-type] -- the one read the reader makes
     )
     async with app_client(app) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
@@ -3344,12 +3371,12 @@ async def _stop_offers(app: Any) -> list[float]:
     now = [0.0]
     reader = ApisPlaceOptions(
         base_url="http://apis.test",
-        client=_NoDoorApis(),  # ty: ignore[invalid-argument-type] -- the two reads the reader makes
+        client=_NoDoorApis(),  # ty: ignore[invalid-argument-type] -- the one read the reader makes
         clock=lambda: now[0],
     )
     app.state.studio.place_options = reader
     with pytest.raises(PlacesNotServedError):
-        await reader(identity={}, role="destination")
+        await reader(dataset_id=SPEC, role="destination")
     return now
 
 
@@ -3362,7 +3389,6 @@ async def _offered_places(client: Any, since: int) -> dict[str, Any]:
     return card["card_changes"]
 
 
-@_SCOPED_CHANGE
 async def test_a_card_drawn_while_the_offers_are_stopped_offers_places_once_they_resume(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -3384,7 +3410,6 @@ async def test_a_card_drawn_while_the_offers_are_stopped_offers_places_once_they
     assert "window" not in offered
 
 
-@_SCOPED_CHANGE
 async def test_a_card_rebuilt_while_the_offers_are_stopped_offers_places_once_they_resume(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -3487,7 +3512,6 @@ class _NarrowingSearch(Search):
         return answered
 
 
-@_SCOPED_CHANGE
 async def test_a_change_never_shrinks_the_years_a_card_offers(pg_engine: AsyncEngine) -> None:
     """Narrowed to 2018 to 2020 on an answer that states no years with data,
     the card still offers 1978 to 2024, and a change back to them is drawn."""
@@ -3721,7 +3745,6 @@ def _summed_app(
     return app, provenance
 
 
-@_SCOPED_CHANGE
 @pytest.mark.parametrize("change", [YEARS, UGANDA], ids=["years", "places"])
 async def test_a_card_on_a_sum_changes_by_summing_its_new_retrieval_as_recorded(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, change: dict[str, Any]
@@ -3749,7 +3772,7 @@ async def test_a_card_on_a_sum_changes_by_summing_its_new_retrieval_as_recorded(
     assert drawn["card_changes"]["window"]["first_year"] == 1978
     assert [p["role"] for p in drawn["card_changes"]["places"]] == ["destination", "origin"]
     (fetched,) = changer.asked()
-    assert fetched["stat_vars"] == "sum"
+    assert "stat_vars" not in fetched
     (summed,) = surface.summed
     root = {k: v for k, v in summed.items() if k == "frame_ref"}
     assert {k: v for k, v in summed.items() if k != "frame_ref"} == _SUM_PARAMETERS
@@ -4742,7 +4765,6 @@ async def test_an_edit_card_rebuild_of_a_defaulted_card_names_the_part(
     assert series not in json.dumps(conversation.conversation_digest_state())
 
 
-@_SCOPED_CHANGE
 async def test_a_place_change_of_a_defaulted_card_names_no_series(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -4759,7 +4781,6 @@ async def test_a_place_change_of_a_defaulted_card_names_no_series(
     entry = conversation.components[created["component_id"]]
     assert entry[FETCHED_KEY] == {
         "spec_id": SPEC,
-        "stat_vars": "sum",
         "scope": {
             "entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}
         },
@@ -4817,7 +4838,7 @@ async def test_a_place_change_of_a_stale_defaulted_card_resolves_its_part_once(
     2023 US dollars, once, and fetches the series it answers."""
     _, frames, changer, search, series = await _defaulted_card_changed(pg_engine, stale=True)
 
-    fetches = [call["args"]["spec_id"] for call in changer.calls if call["tool"] == "get_data"]
+    fetches = [fetched["spec_id"] for fetched in changer.asked()]
     assert fetches == [series, series]
     assert [search.stored(posted) for posted in _resolves(search)] == [series, series]
     assert frame_of(frames, "component.created")["unit_change"]["offer"]["start"] == CONSTANT_2023
@@ -6246,41 +6267,22 @@ class _DrawnSearch:
         return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [part]}})
 
 
-async def test_a_changed_cards_retrieval_is_read_from_the_edit_setting_its_window_and_roles() -> (
-    None
-):
-    """The retrieval a change of years or places drew, served under a version 2
-    definition, is read again as the dataset route 5 stores for the card's own dataset
-    with that definition's window and roles set, under the retrieval's id."""
+async def test_a_changed_cards_retrieval_is_read_as_the_dataset_route_5_stored() -> None:
+    """The retrieval a change of years or places drew is the dataset route 5 stored for
+    the card's scope (`read_as_stored`), so it is read again by its own id, with no
+    edit."""
     drawn = "spec_" + "d" * 32
-    card_dataset = _V2_DRAWN_PART["dataset"]["id"]
-    served = {
-        "identity_version": 2,
-        "shape": {"measure": "amount"},
-        "roles": {"recipient": ["country/UGA"]},
-        "window": {"kind": "range", "from": 2015, "to": 2020},
-    }
     search = _DrawnSearch(drawn)
 
     read = await reads_.drawn_readings(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
         spec_id=drawn,
-        identity=served,
-        origin={"spec_id": card_dataset},
+        origin={"spec_id": _V2_DRAWN_PART["dataset"]["id"]},
         reading=lambda: None,
         variable="ODA",
     )
 
-    assert search.posted == [
-        {
-            "spec_id": card_dataset,
-            "set": {
-                "window": served["window"],
-                "open_roles": [],
-                "roles": served["roles"],
-            },
-        }
-    ]
+    assert search.posted == [{"spec_id": drawn}]
     assert read is not None
     readings, block = read
     assert block["spec_id"] == drawn
@@ -6288,14 +6290,13 @@ async def test_a_changed_cards_retrieval_is_read_from_the_edit_setting_its_windo
 
 
 async def test_a_changed_cards_retrieval_another_dataset_answers_records_no_reading() -> None:
-    """A route 5 edit that stores another dataset than the retrieval the card drew
-    leaves the turn with no reading of it."""
+    """A describe answering another dataset than the retrieval the card drew leaves the
+    turn with no reading of it."""
     search = _DrawnSearch("spec_" + "e" * 32)
 
     read = await reads_.drawn_readings(
         search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
         spec_id="spec_" + "d" * 32,
-        identity={"identity_version": 2, "shape": {"measure": "amount"}},
         origin={"spec_id": _V2_DRAWN_PART["dataset"]["id"]},
         reading=lambda: None,
         variable="ODA",

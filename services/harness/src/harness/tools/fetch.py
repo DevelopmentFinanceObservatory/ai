@@ -73,8 +73,8 @@ _SCOPE_REPLACES = {"entities": "roles", "window": "window", "facets": "facets"}
 class FetchScope(GetDataScope):
     """How a fetch narrows or widens the searched data. Each member given,
     `entities`, `window` or `facets`, replaces that whole member of the
-    searched definition; a member left out stays as searched. A `window`
-    reads a copy of the dataset over those years."""
+    searched definition; a member left out stays as searched. A scope reads
+    route 5's copy of the dataset under it (`read_as_stored`)."""
 
 
 def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:
@@ -534,7 +534,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         def read_earlier(sent: dict[str, Any], key_block: Mapping[str, Any] | None) -> Any:
             return answered_earlier(key_of(sent, key_block))
 
-        # Each copy over a window a read was answered from (`read_as_stored`), and the
+        # Each copy under a scope a read was answered from (`read_as_stored`), and the
         # dataset it copies, which the frames it served are named as.
         copies: dict[str, str] = {}
 
