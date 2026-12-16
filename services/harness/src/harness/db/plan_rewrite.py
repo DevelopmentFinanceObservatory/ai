@@ -68,9 +68,12 @@ and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables. It
 refuses while any conversation is unconverted to `/v2` datasets, because loading
 one converts it and records the conversion in those tables.
 
-The tool has no restore. The before-images are for inspection, and
-`plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply
-wrote. A faulty apply is fixed forward.
+This tool's own rewrite has no restore: its before-images are for inspection,
+`plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply wrote,
+and a faulty apply is fixed forward. The `/v2` conversion's before-images, which
+`harness.db.price_key_rewrite` and a load write, are restored by
+`harness.db.conversion_restore`; `--drop-backup` drops them too, so it runs only
+once no rollback to a release that reads version 1 datasets remains possible.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, naming its row id (`conversation`) and

@@ -54,14 +54,21 @@ For each conversation:
    (`harness.db.jsonb.to_json_param`) gives for its value (`not_round_trip`
    otherwise). Record the conversation in `plan_rewrite_conversations` under targets
    `price_key_rewrite` and the before-image of every changed row, the conversation's
-   own included, in `plan_rewrite_backup`; bump the conversation's `version` and
-   each changed cursor's, and clear a lapsed lease so a stalled holder's writes fail.
+   own included, in `plan_rewrite_backup`, and the key of each turn record the
+   conversion added under `ADDED_ROW`; bump the conversation's `version` and each
+   changed cursor's, and clear a lapsed lease so a stalled holder's writes fail.
 
 The job shares `harness.db.plan_rewrite`'s session lock, so the two never run
 together, and takes the migrations' advisory lock in each transaction. The tables
 it records in are the migrations' (`0007_rewrite_record_tables.sql`), created
 again where `--drop-backup` dropped them.
-`plan_rewrite --drop-backup` drops the tables it writes. It has no restore.
+`plan_rewrite --drop-backup` drops the tables it writes.
+`python -m harness.db.conversion_restore` puts a converted conversation back to its
+before-images, for a rollback to a release that reads version 1 datasets.
+
+This job is the primary conversion path at the `/v2` turn-on: run with `--apply`
+until it exits 0, it leaves the load path's conversion (below) the conversations
+written between the run and the release.
 
 Modes: the default dry run does every write and rolls back. `--apply` commits.
 
@@ -132,6 +139,9 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.settings import Settings
 
 TARGETS_NAME: Final = "price_key_rewrite"
+# The prefix of the `plan_rewrite_backup.table_name` of a row the conversion added,
+# whose `row` holds the added row's key alone.
+ADDED_ROW: Final = "added:"
 # The module and name of the harness's key of a part from what is on record.
 NEW_KEY_FUNCTION: Final = ("harness.cards.units.price_decisions", "part_key_of_record")
 # The module and name of the harness's conversion of a conversation's stored records.
@@ -838,13 +848,26 @@ async def _write(
     )
     changed = [conversation.rows[index] for index in sorted(texts)]
     images = [
-        conversation.rows[0],
-        *(row for row in changed if row.table != "conversations" and not row.added),
+        (row.table, row.whole)
+        for row in (
+            conversation.rows[0],
+            *(row for row in changed if row.table != "conversations" and not row.added),
+        )
+    ]
+    # A row the conversion adds has no before-image: its key, under `ADDED_ROW`, is
+    # what a restore deletes (`harness.db.conversion_restore`).
+    images += [
+        (
+            ADDED_ROW + row.table,
+            json.dumps({"conversation": row.key[0], "position": row.key[1]}),
+        )
+        for row in changed
+        if row.added
     ]
     await conn.executemany(
         f"INSERT INTO {plan_rewrite.BACKUP_TABLE} (rewrite_id, conversation, table_name, row) "
         "VALUES ($1, $2, $3, $4::text::json)",
-        [(rewrite_id, pk, row.table, row.whole) for row in images],
+        [(rewrite_id, pk, table, whole) for table, whole in images],
         timeout=MIGRATION_CALL_TIMEOUT_S,
     )
     for index in sorted(texts):

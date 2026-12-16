@@ -537,6 +537,18 @@ An old key that maps to two new keys, or to a new key and none, is a `collision`
 
 Run it as the plan rewrite job runs, with `--args=-m,harness.db.price_key_rewrite` and then `--args=-m,harness.db.price_key_rewrite,--apply`, once the release whose part keys it writes serves.
 
+The same job converts each conversation stored before Studio read `/v2` datasets, and it is the primary conversion path at the `/v2` turn-on: once the turn-on release serves, run it with `--apply` until it exits 0. A load converts a conversation the run has not stamped, holding at most eight dfo-apis calls in flight across the process and refusing the request `conversation_converting` past its 30 second budget, so a large history waits for the job.
+
+### Conversion restore
+
+`python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. Run it after the rollback's image serves, as the rewrite jobs run, with `--args=-m,harness.db.conversion_restore` and then `--args=-m,harness.db.conversion_restore,--apply`.
+
+- A conversation born on `/v2` has no before-image and is left as it is (`v2_born`). The rolled-back release cannot read it until `/v2` returns.
+- A conversation written after its conversion, a `/v2` turn say, is left as it is (`written_since`), since its before-images hold none of that write.
+- A restored conversation is no longer stamped, so the next `/v2` release converts it again. A rerun changes nothing. Exit status: 0 when nothing is left, 1 when a conversation errs, 3 when only busy conversations remain.
+
+`plan_rewrite --drop-backup` drops the before-images, so it runs only once no such rollback remains possible.
+
 ## Langfuse export
 
 `python -m harness.langfuse_export` loads the Langfuse observations of one environment into the BigQuery table `observations`, day-partitioned on `start_time`. It runs as the Cloud Run job named by `JOB_LANGFUSE_EXPORT` on this image, and `build-deploy.yml` points that job at each new image in an Environment that sets the var. It reads these settings from the environment or `.env` and exits 2 naming any that is unset:
