@@ -13,7 +13,6 @@ import httpx2
 import pytest
 from common.apis.client import LiveApisClient
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.agents.planner.reads import source_reads as planner_source_reads
 from harness.agents.planner.submit.alignment.pins import Realignment, WindowWanted
 from harness.pipeline.results import ProblemCode
@@ -23,7 +22,6 @@ from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, planner_ax
 from harness.plan.state.plan_slots import (
     MINTED_WINDOWS_SLOT,
     PIN_SOURCES_SLOT,
-    PinSource,
     aligned_pins,
     drop_release_tied_wholes,
 )
@@ -36,7 +34,13 @@ from ....support.agents.basis_alignment import (
     derived_answer,
     us_2023_block,
 )
-from ....support.agents.route5_wholes import route5_wholes, through_route5
+from ....support.agents.route5_wholes import (
+    WHOLE_ANSWER_META_KEY,
+    definition_of,
+    held_part,
+    route5_wholes,
+    through_route5,
+)
 
 _WHOLE = "whole"
 
@@ -78,7 +82,7 @@ async def test_a_basis_compile_posts_the_dataset_whatever_sets_its_block_names(
         basis_block(TOTAL, narrow=False, active="measure_basis:grant_equivalent"),
         {"origin": group},
     )
-    PIN_SOURCES_SLOT.write(state, {TOTAL: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {TOTAL: held_part(block)})
 
     read = await through_route5(
         surface,
@@ -147,7 +151,7 @@ class _RegionWhole:
         whole["resolved"]["scope_choices"]["choices"][-1]["provenance"] = "default"
         answer = derived_answer(self.part, whole, axis=arguments["whole"]["axis"])
         envelope = {"parts": [{"status": "definite", "spec": answer}]}
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+        return ToolCallResult(is_error=False, meta={WHOLE_ANSWER_META_KEY: envelope})
 
 
 async def test_a_whole_reads_as_the_planners_only_where_it_holds_the_parts_option() -> None:
@@ -158,7 +162,7 @@ async def test_a_whole_reads_as_the_planners_only_where_it_holds_the_parts_optio
     part = _with_region(us_2023_block("health"), "region:members_and_residuals")
     part[PLANNER_AXES_BLOCK_KEY] = ["region", "sector"]
     state = cast(SessionState, {})
-    PIN_SOURCES_SLOT.write(state, {part["spec_id"]: PinSource(block=part, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {part["spec_id"]: held_part(part)})
 
     async with route5_wholes(_RegionWhole(part), state):
         read = await planner_source_reads.compile_whole(
@@ -190,7 +194,7 @@ _RELEASE = "r" * 64
 _DEFINITION = {
     "identity_version": 2,
     "shape": {"measure": "amount", "population_type": "FinancialFlow"},
-    "roles": {"destination": ["country/KEN"]},
+    "roles": {"recipient": ["country/KEN"]},
     "window": {"kind": "range", "from": 2022, "to": 2022},
 }
 
@@ -219,12 +223,17 @@ class _Route5:
 
 
 async def _whole_of(
-    block: dict[str, Any], apis: _Route5, *, axis: str = "donor"
+    block: dict[str, Any],
+    apis: _Route5,
+    *,
+    axis: str = "donor",
+    definition: dict[str, Any] | None = None,
 ) -> tuple[SessionState, dict[str, object] | None]:
-    """The state holding `block` as a shown pin once its whole over every `axis` is
+    """The state holding `block` as a shown `/v2` part, with `definition` as the one
+    route 6 stores for its dataset where given, once its whole over every `axis` is
     compiled against `apis`, and the refusal the compile answers."""
     state = cast(SessionState, {})
-    PIN_SOURCES_SLOT.write(state, {block["spec_id"]: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {block["spec_id"]: held_part(block, definition=definition)})
     set_record_lookup(
         LiveApisClient(
             base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
@@ -242,14 +251,14 @@ async def _whole_of(
 
 
 def _windowed(kind: str | None) -> dict[str, Any]:
-    """US health aid's block, its identity requesting a window of `kind`, or none."""
-    block = json.loads(json.dumps(us_2023_block("health")))
-    identity = block["definition"]["identity"]
+    """The definition route 6 stores for US health aid's dataset, requesting a window of
+    `kind`, or none."""
+    definition = definition_of(us_2023_block("health"))
     if kind is None:
-        identity.pop("requested_window", None)
+        definition.pop("window", None)
     else:
-        identity["requested_window"] = {**identity.get("requested_window", {}), "kind": kind}
-    return block
+        definition["window"] = {**definition.get("window", {}), "kind": kind}
+    return definition
 
 
 @pytest.mark.parametrize(
@@ -267,10 +276,10 @@ async def test_a_whole_posts_its_part_and_axis_alone_and_pins_route_5s_whole(
     the latest year, or one whose window is unknown, is tied to the release it was
     described under, and a new planner entry drops it; one over a fixed range is
     kept."""
-    block = _windowed(window)
+    block = us_2023_block("health")
     apis = _Route5()
 
-    state, refused = await _whole_of(block, apis)
+    state, refused = await _whole_of(block, apis, definition=_windowed(window))
 
     assert refused is None
     assert apis.requests == [

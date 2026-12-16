@@ -36,7 +36,7 @@ from .planner_agent import (
     _reduced,
 )
 from .planner_tools import call_planner_tool, planner_tools
-from .route5_wholes import compiled_answer
+from .route5_wholes import compiled_answer, held_part
 
 
 def _stated_gross() -> dict[str, Any]:
@@ -206,3 +206,48 @@ def _multilateral_compiles(
         copies=copies,
         translates=translates,
     )
+
+
+async def gross_and_net_average_parts(ctx: _FakeToolContext, decision: DecisionFactory) -> Plan:
+    """`_gross_compared_with_net_average` with the gross and the net total shown as
+    settled `/v2` parts (`held_part`), as a search holds them: the net average is
+    aligned on gross through the ready edit its part lists, which `_gross_compiles`
+    answers with the gross dataset. Returns the plan on record."""
+    PIN_SOURCES_SLOT.write(
+        ctx.state,
+        {_GROSS["spec_id"]: held_part(_GROSS), _NET: held_part(_left_on_net())},
+    )
+    question = "How does US gross ODA in 2023 compare with its average?"
+    ctx.state[ASKS_STATE_KEY] = [question]
+    surface = _gross_compiles()
+
+    def dataset(requirement_id: str, pin: str) -> DatasetRequirement:
+        return DatasetRequirement(
+            id=requirement_id,
+            decision_ids=["measure"],
+            measure="US total ODA",
+            entities=[Entity(name="United States of America", role="donor")],
+            period=Period(start=2023, end=2023),
+            source_spec_id=pin,
+        )
+
+    result = await call_planner_tool(
+        planner_tools(surface=cast(ToolSurface, surface))["propose_plan"],
+        question=question,
+        answer_mode=AnswerMode.COMPUTED,
+        decisions=drafts([decision()]),
+        answered=[AskAnswer(ask=0, outputs=(_COMPARE,))],
+        evidence_requirements=[
+            dataset("first", _GROSS["spec_id"]),
+            dataset("second", _NET),
+            _reduced("one", "first", Reduction.SUM),
+            _reduced("two", "second", Reduction.MEAN),
+            _difference("one", "two"),
+        ],
+        tool_context=ctx,
+    )
+    assert result["outcome"] == Outcome.OK.value, result
+    assert len(surface.calls) == 1
+    plan = load_plan(ctx.state)
+    assert plan is not None
+    return plan
