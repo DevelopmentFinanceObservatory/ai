@@ -21,9 +21,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from common.apis.held_back import HeldBack
-from common.mcp.echoed_text import quoted_value, truncate_value
+from common.mcp.echoed_text import quoted_value
 from common.mcp.refusal import detail_sentence
-from common.reading.figures import unit_reading
 from common.reading.held_note import held_fact_line
 from common.reading.lists import joined
 from common.reading.periods import span_words, states_span
@@ -46,17 +45,11 @@ CHOICE_AXIS_LEADS: dict[str, str] = {"what": "other counts"}
 # Where a part that found nothing says to read what DFO holds, on a server that lists `sources`.
 SOURCES_POINTER = "The `sources` tool lists what DFO holds and documents each dataset."
 
-# Up to three other values of a facet axis are named on a definite part's
-# line for that axis; more read as a count.
-_FACET_OPTIONS_CAP = 3
-
-# The nouns a facet axis's values are called by, singular and plural, and the
-# search field that names one, where there is one. An axis the table lacks
-# reads by its own name.
-_FACET_AXIS_NOUNS: dict[str, tuple[str, str, str | None]] = {
-    "provenance": ("source", "sources", "sources"),
-    "unit": ("unit", "units", "unit"),
-    "measurementMethod": ("method", "methods", None),
+# The noun a facet axis is called by. An axis the table lacks reads by its own name.
+_FACET_AXIS_NOUNS: dict[str, str] = {
+    "provenance": "source",
+    "unit": "unit",
+    "measurementMethod": "method",
 }
 
 # The column of the flow side a role word or sentence role names, which
@@ -168,47 +161,13 @@ class ScopeChoiceEntry:
 
 
 @dataclass(frozen=True, slots=True)
-class DroppedScopeEntry:
-    """A scope entry the answer left out: the option asked for, the option served
-    instead where the axis has a choice, and why in words."""
-
-    requested_label: str
-    served_label: str | None
-    reason: str
-
-
-@dataclass(frozen=True, slots=True)
-class FacetValue:
-    """A facet value the read could be narrowed to, as its dcid and label."""
-
-    dcid: str
-    label: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class FacetAxisEntry:
-    """A facet axis whose observed values the read could be narrowed to.
-
-    `values` excludes the elected value; `elected` says a value is elected;
-    `truncated` says Search holds more values than it sent.
-    """
-
-    axis: str
-    elected: bool
-    values: tuple[FacetValue, ...]
-    truncated: bool
-
-
-@dataclass(frozen=True, slots=True)
 class DefiniteEntry:
     """A definite part: its spec and the choices and notes its block shows."""
 
     spec: SpecSummary
     measure_choice: MeasureChoiceEntry | None = None
     scope_choices: tuple[ScopeChoiceEntry, ...] = ()
-    dropped_scope: tuple[DroppedScopeEntry, ...] = ()
     per_series_axes: tuple[str, ...] = ()
-    facet_options: tuple[FacetAxisEntry, ...] = ()
     held_back: tuple[HeldBack, ...] = ()
 
 
@@ -239,23 +198,6 @@ class AmbiguousEntity:
     role: str | None
     candidates: tuple[EntityCandidate, ...]
     more: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class SourceCandidate:
-    """A source an ambiguous source wording could mean, with its ref and kind."""
-
-    label: str
-    ref: str
-    kind: str
-
-
-@dataclass(frozen=True, slots=True)
-class AmbiguousSource:
-    """A source wording Search could not settle, with every source it could mean."""
-
-    text: str
-    candidates: tuple[SourceCandidate, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,10 +245,8 @@ class NoDataEntry:
     message: str | None = None
     unresolved: bool = False
     reason: str | None = None
-    gate: str | None = None
     unbound_qualifiers: tuple[UnboundQualifier, ...] = ()
     ambiguous_entities: tuple[AmbiguousEntity, ...] = ()
-    ambiguous_sources: tuple[AmbiguousSource, ...] = ()
     checked: int = 0
     nearest: tuple[NearbyEntry, ...] = ()
     flagged: FlaggedMatch | None = None
@@ -432,10 +372,6 @@ _DISCLOSED_BY: Mapping[str, frozenset[str]] = {
 _DIRECTION_DISCARDED = "direction_discarded"
 
 
-# The other side of a flow, which a party named on the wrong side may sit on.
-_OTHER_SIDE = {"origin": "destination", "destination": "origin"}
-
-
 def _unsupported_field_name(pointer: str) -> str | None:
     """The tool-facing field name behind an unsupported refusal's pointer, if any.
 
@@ -536,21 +472,19 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
     Search's own `message` explains the refusal where it sends one; with none, a
     header says whether Search could not read the ask or read it and found no
     data, or names the phrases it could not apply to a same-variable match. An
-    ambiguous entity or source wording replaces both with lines naming each
-    candidate (`_ambiguous_entity_lines`, `_ambiguous_source_lines`), since
-    Search's message names them without the dcid a resend needs. A part that
+    ambiguous entity wording replaces both with lines naming each candidate
+    (`_ambiguous_entity_lines`), since Search's message names them without the dcid a
+    resend needs. A part that
     offers nothing, no nearby reading, no flagged match and no ambiguity, ends
     by saying DFO may not hold the data and where to read what it holds
     (`sources_pointer`).
     """
     entity_lines = _ambiguous_entity_lines(entry.ambiguous_entities)
-    source_lines = _ambiguous_source_lines(entry.ambiguous_sources)
-    ambiguous = bool(entity_lines or source_lines)
+    ambiguous = bool(entity_lines)
     sections: list[str] = []
     if not ambiguous:
         sections.append(_no_data_header(entry))
     sections.extend(entity_lines)
-    sections.extend(source_lines)
     if checked := entry.checked:
         sections.append(
             "Checked 1 matching indicator. It has no data for this ask."
@@ -559,7 +493,7 @@ def _render_no_data_part(entry: NoDataEntry, *, sources_pointer: str) -> str:
         )
     sections.extend(_nearest_real_line(nearby) for nearby in entry.nearest)
     if entry.flagged is not None:
-        sections.append(_flagged_match_line(entry.flagged, reason=entry.reason, gate=entry.gate))
+        sections.append(_flagged_match_line(entry.flagged, reason=entry.reason))
         if entry.reason == "qualifier_not_bound":
             sections.extend(_unbound_qualifier_lines(entry.unbound_qualifiers))
     if not (entry.nearest or entry.flagged or ambiguous):
@@ -642,26 +576,6 @@ def _role_word(role: str | None) -> str | None:
     return role_nouns(column)[0] if column else role
 
 
-def _ambiguous_source_lines(groups: Sequence[AmbiguousSource]) -> list[str]:
-    """One line per ambiguous source wording, naming each source it could mean.
-
-    Each candidate reads as its label, then its ref and kind (`provenance`,
-    `dataset` or `source`), so a model can ask the user which one is meant. A wording
-    with more candidates than `CANDIDATE_CAP` is stated as their count, and the user is asked to name it more precisely.
-    """
-    lines = []
-    for group in groups:
-        if len(group.candidates) > CANDIDATE_CAP:
-            lines.append(
-                f"{quoted_value(group.text)} could mean any of {len(group.candidates):,} sources. "
-                "Ask the user to name it more precisely, then search again."
-            )
-        else:
-            shown = "; ".join(f"{c.label} ({c.ref}, {c.kind})" for c in group.candidates)
-            lines.append(f"{quoted_value(group.text)} could mean: {shown}.")
-    return lines
-
-
 def _render_unsupported_part(entry: UnsupportedEntry) -> str:
     # The engine writes `detail` as a fragment meant to continue a sentence. The
     # digest gives it a sentence of its own.
@@ -683,8 +597,7 @@ def _spec_lines(spec: SpecSummary) -> tuple[str, str]:
 
 def _spec_block(entry: DefiniteEntry) -> str:
     """A definite part's full block: sentence, spec_id, confidence and coverage, measure,
-    measure choice, scope choices, dropped scope entries, the sources of a measure
-    whose source varies by series, other facet values, held-back years.
+    measure choice, scope choices, the axes that vary by series, held-back years.
 
     The headline's sentence names the places, sides, unit and source in the user's
     terms, so no line repeats them by dcid."""
@@ -696,11 +609,9 @@ def _spec_block(entry: DefiniteEntry) -> str:
     if entry.measure_choice is not None:
         lines.append(_measure_choice_line(entry.measure_choice))
     lines.extend(_scope_choice_lines(entry.scope_choices, served=spec.served))
-    lines.extend(_dropped_scope_entry_lines(entry.dropped_scope))
     lines.extend(
-        f"{_axis_nouns(axis)[0].capitalize()} varies by series." for axis in entry.per_series_axes
+        f"{_axis_noun(axis).capitalize()} varies by series." for axis in entry.per_series_axes
     )
-    lines.extend(_facet_options_lines(entry.facet_options))
     # How to include a run left out belongs to get_data's `scope.window`, so no line
     # says it here.
     lines.extend(held_fact_line(run) for run in entry.held_back)
@@ -788,68 +699,8 @@ def _offered_label(option: ScopeOption, served: YearSpan | None) -> str:
     return f"{option.label} ({', '.join(spans)} only)"
 
 
-def _dropped_scope_entry_lines(dropped: Sequence[DroppedScopeEntry]) -> list[str]:
-    """One line per dropped scope entry: the option asked for, the option the answer
-    covers instead, and why.
-
-    For example "Not applied: asked for bilateral plus imputed multilateral aid. The
-    answer covers bilateral flows only, because imputed multilateral aid covers only
-    some years (2011 to 2024)."
-    """
-    lines = []
-    for entry in dropped:
-        asked = f"Not applied: asked for {entry.requested_label}"
-        if entry.served_label is not None:
-            lines.append(
-                f"{asked}. The answer covers {entry.served_label}, because {entry.reason}."
-            )
-        else:
-            lines.append(f"{asked}, because {entry.reason}.")
-    return lines
-
-
-def _facet_options_lines(axes: Sequence[FacetAxisEntry]) -> list[str]:
-    """One line per facet axis whose observed values the read could be narrowed to.
-
-    Where a facet is elected the line names the other values; where none is, the
-    read draws on every value, and the line names them all. Up to
-    `_FACET_OPTIONS_CAP` values are named with their label and dcid, closed once by
-    the `scope.facets` shape get_data takes; more read as a count, with the search
-    field that names one where there is one.
-    """
-    lines: list[str] = []
-    shape_axis: str | None = None
-    for entry in axes:
-        shown = entry.values
-        singular, plural, field = _axis_nouns(entry.axis)
-        other = "other " if entry.elected else ""
-        if len(shown) > _FACET_OPTIONS_CAP or entry.truncated:
-            count = f"{len(shown)} or more" if entry.truncated else str(len(shown))
-            pointer = f" Name one in search's `{field}` to get it." if field else ""
-            lines.append(f"{count} {other}{plural} hold this measure.{pointer}")
-            continue
-        noun = plural if len(shown) > 1 else singular
-        named = "; ".join(_facet_value_piece(entry.axis, value) for value in shown)
-        lines.append(f"{(other + noun).capitalize()}: {named}.")
-        shape_axis = shape_axis or entry.axis
-    if shape_axis is not None:
-        shape = f'{{"{shape_axis}": {{"ref": "<dcid>"}}}}'
-        lines.append(f"get_data fetches one with scope.facets {shape}.")
-    return lines
-
-
-def _axis_nouns(axis: str) -> tuple[str, str, str | None]:
-    return _FACET_AXIS_NOUNS.get(axis, (axis, axis, None))
-
-
-def _facet_value_piece(axis: str, value: FacetValue) -> str:
-    """A facet value as its label and dcid, or its dcid alone where it has no label; a
-    unit reads in words (`common.reading.figures.unit_reading`)."""
-    dcid = value.dcid
-    label = (value.label or "").rstrip(".") or None
-    if axis == "unit":
-        label = unit_reading(dcid, label=label).label or label
-    return f"{label} ({dcid})" if label and label != dcid else dcid
+def _axis_noun(axis: str) -> str:
+    return _FACET_AXIS_NOUNS.get(axis, axis)
 
 
 def _coverage_line(spec: SpecSummary) -> str:
@@ -878,71 +729,12 @@ def _nearest_real_line(nearby: NearbyEntry) -> str:
     return f"{line}\n{measure_line}" if measure_line else line
 
 
-# What each `NoData.gate` code dfo-apis sends says of the flagged match, and what the
-# model can change, in words: the code itself means nothing to a model. The codes are
-# dfo-apis' gate vocabulary (`search.engine.codes`).
-_GATE_SENTENCES = {
-    "no_member_has_data_at_place": (
-        "but it has no data for the places, providers or recipients this ask names. Check "
-        "the role each name plays first, such as a provider named as a recipient, then "
-        "search again without them or name others."
-    ),
-    "no_member_asserts_bound_properties": (
-        "but none of its series records the detail this ask names, such as a sector or a "
-        "type of flow. Search again without that detail, or name another."
-    ),
-    "only_alternate_has_data": (
-        "but it has no data for this ask; only a different indicator does. Search again "
-        "naming another indicator."
-    ),
-}
-# What a gate code outside `_GATE_SENTENCES` says, so a new code still reads in words.
-_UNKNOWN_GATE_SENTENCE = (
-    "but its data did not pass a check for this ask. Search again with a different place, "
-    "period or indicator."
-)
-
-
-# The gate that fires when the match has no data where the ask's named entities sit:
-# a place, or a party on the side of the flow the ask put it.
-_PLACE_GATE = "no_member_has_data_at_place"
-
-
-def _place_gate_sentence(match: FlaggedMatch) -> str:
-    """What the place gate says of the flagged match: the entities it has no data for,
-    each with the side of the flow it was read on, and, where one sits on a side, the
-    same name on the other side as the role to check: "but it has no data for France
-    as a recipient. Check the role each name plays, such as France as a provider, or
-    search without it." A match that names no labelled entity reads the generic
-    sentence."""
-    named = [(truncate_value(entity.label), entity.side) for entity in match.entities]
-    if not named:
-        return _GATE_SENTENCES[_PLACE_GATE]
-    texts = [f"{label} as a {role_nouns(side)[0]}" if side else label for label, side in named]
-    pronoun = "it" if len(named) == 1 else "them"
-    head = f"but it has no data for {joined(texts)}."
-    sided = next(((label, side) for label, side in named if side), None)
-    if sided is None:
-        return f"{head} Search again without {pronoun}, or name another place."
-    label, side = sided
-    other = role_nouns(_OTHER_SIDE[side])[0]
-    return (
-        f"{head} Check the role each name plays, such as {label} as a {other}, or search "
-        f"without {pronoun}."
-    )
-
-
-def _flagged_match_line(match: FlaggedMatch, *, reason: str | None, gate: str | None) -> str:
+def _flagged_match_line(match: FlaggedMatch, *, reason: str | None) -> str:
     """One line naming the elected variable a no_data outcome flagged as its nearest match.
 
-    `gate` and `reason` come from the outer `no_data` object: the flagged match is
-    a plain Spec with no gate of its own. `role_incompatible` and
-    `qualifier_not_bound` each carry their own wording and no gate (the refusal
-    fires before an availability verdict); every other reason that flags a match
-    fires because a quality gate rejected it, so the gate's sentence
-    (`_GATE_SENTENCES`) only renders when `gate` is set, and an unknown gate reads
-    `_UNKNOWN_GATE_SENTENCE`. The place gate names the entities the match resolved
-    and the role to check (`_place_gate_sentence`).
+    `reason` comes from the outer `no_data` object: `role_incompatible` and
+    `qualifier_not_bound` each carry their own wording; any other reason says only
+    that the match exists.
     """
     prefix = f"A same-variable match exists [{match.spec_id}]"
     if reason == "role_incompatible":
@@ -950,10 +742,6 @@ def _flagged_match_line(match: FlaggedMatch, *, reason: str | None, gate: str | 
     if reason == "qualifier_not_bound":
         line = f"{prefix} but does not satisfy every requested qualifier."
         return f'{line} It shows: "{match.sentence}"' if match.sentence else line
-    if gate == _PLACE_GATE:
-        return f"{prefix} {_place_gate_sentence(match)}"
-    if gate:
-        return f"{prefix} {_GATE_SENTENCES.get(gate, _UNKNOWN_GATE_SENTENCE)}"
     return f"{prefix}."
 
 

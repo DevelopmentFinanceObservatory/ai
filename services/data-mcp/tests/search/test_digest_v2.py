@@ -90,9 +90,7 @@ _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
         "SpecAlternativeMeasure.axis",
     ),
     ".parts[].body.scope_choices": ("ScopeChoice.active", "ScopeChoice.options"),
-    ".parts[].body.dropped_scope": ("ScopeChoices.dropped_entries",),
     ".parts[].body.per_series_axes": ("ResolvedFacet.selection",),
-    ".parts[].body.facet_options": ("ResolvedSpec.facet_options",),
     ".parts[].body.held_back": ("MissingYear.start_year", "MissingYear.end_year"),
     ".parts[].body.specs": ("CandidateSet.specs",),
     ".parts[].body.matched": ("CandidateSet.specs",),
@@ -100,10 +98,8 @@ _ENTRY_ROWS: Mapping[str, tuple[str, ...]] = {
     ".parts[].body.message": ("NoData.message",),
     ".parts[].body.unresolved": ("Unresolved.ask",),
     ".parts[].body.reason": ("NoData.reason",),
-    ".parts[].body.gate": ("NoData.gate",),
     ".parts[].body.unbound_qualifiers": ("NoData.unbound_qualifiers",),
     ".parts[].body.ambiguous_entities": ("NoData.ambiguous_entities",),
-    ".parts[].body.ambiguous_sources": ("NoData.ambiguous_sources",),
     ".parts[].body.checked": ("NoData.elected_count",),
     ".parts[].body.nearest": ("NoData.nearest_real",),
     ".parts[].body.flagged": ("NoData.flagged_match", "Spec.spec_id"),
@@ -121,10 +117,6 @@ _ENTRY_KEYS: Mapping[str, tuple[str, ...]] = {
     ".parts[].body.spec.confidence": ("warning:loose_match",),
     ".parts[].body.spec.served": ("served:{years}",),
     ".parts[].body.spec.served_is_asked": ("asked:{years}",),
-    ".parts[].body.dropped_scope": (
-        "departure:stated_choice_not_applied",
-        "departure:carried_choice_not_applied",
-    ),
 }
 
 # Entries an exact relation explains on one part of one pair, where v2's statement is the

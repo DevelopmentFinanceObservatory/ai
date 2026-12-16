@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import pyarrow as pa
-from data_mcp.frames.series_statistics import (
-    continuing_method,
-    series_index,
-    series_statistics_table,
-)
+from data_mcp.frames.series_statistics import series_index, series_statistics_table
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.evidence.series import evidence_from_retrieved
 from harness.pipeline.surface.retrieved import Retrieved
 
 from ..agents.planner_translation import SPEC_KENYA as SPEC
+
+
+def _continuing_method(manifest: Manifest) -> str | None:
+    """The method `manifest.trace.continuations` names, `None` when it names none."""
+    continuations = manifest.trace.get("continuations") or []
+    return next((entry["method"] for entry in continuations), None)
 
 
 def _trace(*refs: str) -> dict[str, object]:
@@ -118,7 +120,7 @@ def evidence_from_manifest(
             "series": None
             if series_stats is None
             else series_stats.append_column(
-                "series", series_index(series_stats, continuing=continuing_method(manifest))
+                "series", series_index(series_stats, continuing=_continuing_method(manifest))
             ),
         }
     )

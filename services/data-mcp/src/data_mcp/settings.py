@@ -36,13 +36,10 @@ class Settings(FrameServiceSettings):
 
     `dfo_apis_url` is the single base URL of apis, read from
     `DFO_APIS_URL` per BaseServiceSettings' case-insensitive env matching.
-    apis is one FastAPI app serving both `/api/search/*` (always
-    mounted) and `/api/datasets/*` (gated by apis' own
-    `DFO_DATASETS_SURFACE` flag, default off) on the same host, whether
-    that is port 8083 in local dev or one internal Cloud Run URL in
-    deployment, so one field covers both. The `SEARCH_PREFIX` /
-    `DATASETS_PREFIX` split happens at the path level in `client.py`, not
-    here.
+    apis is one FastAPI app serving every surface data-mcp calls on the same
+    host, whether that is port 8083 in local dev or one internal Cloud Run
+    URL in deployment, so one field covers all of them. The split between
+    surfaces happens at the path level in `client.py`, not here.
 
     `dfo_site_origin` is the website's public origin, scheme and host only, read
     from `DFO_SITE_ORIGIN`. The artifact links this service hands to models and

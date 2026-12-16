@@ -14,9 +14,6 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
   `fixtures-v2/manifest.json`), as `search`'s digest on `/mcp`
   (`data_mcp.search.tool.render_answer_digest` with
   `harness.public_mcp.server.middleware.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
-- the recorded mint manifests (data-mcp's `mint_composite_kenya_education.json` and
-  `mint_crs_health_every_party.json`, and `mint_manifest_*.json` here), as `get_data`'s
-  digest (`data_mcp.get_data.statistics_digest.compose_get_data_digest`);
 - dfo-apis' problem documents, parsed as data-mcp's client parses them: the
   datasets service's (data-mcp's `failed_operation_problems.json`) as `get_data` and
   `export_data` refuse them, and Search's (route 5's refusal of a unit edit,
@@ -44,8 +41,6 @@ from common.mcp.meta_keys import (
     REFUSAL_META_KEY,
 )
 from data_mcp.export.tool import _refusal as export_refusal
-from data_mcp.get_data.manifest import strip_manifest
-from data_mcp.get_data.statistics_digest import compose_get_data_digest
 from data_mcp.refusals.refusal import from_upstream_error, to_tool_result
 from data_mcp.search.tool import render_answer_digest
 from data_mcp.settings import Settings
@@ -169,13 +164,6 @@ def _corpus() -> Iterator[tuple[str, ToolResult]]:
             sources_pointer=PUBLIC_SOURCES_POINTER,
         )
         yield f"{name} as search", _text_result(digest)
-    for name, manifest in _mint_manifests():
-        digest = compose_get_data_digest(
-            manifest=manifest,
-            entity_labels={},
-            dropped_roles=[],
-        ).text
-        yield f"{name} as get_data", _text_result(digest)
     for name, problem in _problems(
         _DATA_FIXTURES / "definitions" / "failed_operation_problems.json"
     ):
@@ -197,26 +185,6 @@ _EXPORTED = {
     "spec_id": "spec_00000000000000000000000000000000",
     "content_version": "cv_00000000000000000000000000000000",
 }
-
-
-def _mint_manifests() -> Iterator[tuple[str, Any]]:
-    every_party = json.loads(
-        (_DATA_FIXTURES / "get_data" / "mint_crs_health_every_party.json").read_text()
-    )
-    payloads = {
-        "mint_composite_kenya_education": json.loads(
-            (_DATA_FIXTURES / "get_data" / "mint_composite_kenya_education.json").read_text()
-        ),
-        **{f"mint_crs_health_every_party[{k}]": v["manifest"] for k, v in every_party.items()},
-        "mint_manifest_recent_years": json.loads(
-            (_FIXTURES / "studio" / "mint_manifest_recent_years.json").read_text()
-        ),
-        "mint_manifest_donor_open_axis": json.loads(
-            (_FIXTURES / "public_mcp" / "mint_manifest_donor_open_axis.json").read_text()
-        )["manifest"],
-    }
-    for name, payload in payloads.items():
-        yield name, strip_manifest(payload)
 
 
 def _problems(path: Path) -> Iterator[tuple[str, Mapping[str, Any]]]:

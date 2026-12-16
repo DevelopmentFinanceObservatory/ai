@@ -108,7 +108,6 @@ def _log_body_unanswered(
     )
 
 
-SEARCH_PREFIX = "/api/search"
 DATASETS_PREFIX = "/api/datasets"
 # apis mounts Graph once that surface lands.
 GRAPH_PREFIX = "/api/graph"

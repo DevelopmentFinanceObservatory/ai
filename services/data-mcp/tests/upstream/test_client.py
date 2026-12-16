@@ -24,7 +24,6 @@ from data_mcp.upstream.client import (
     DATASETS_PREFIX,
     DEFAULT_ACCEPT_HEADER,
     GRAPH_PREFIX,
-    SEARCH_PREFIX,
     SKILLS_PREFIX,
     UpstreamClient,
 )
@@ -47,16 +46,17 @@ from ..support.upstream_client import (
     _settings,
 )
 
+_SEARCH = "/api/search"
+
 
 async def test_base_url_and_prefixes_resolve_from_settings() -> None:
-    assert SEARCH_PREFIX == "/api/search"
     assert DATASETS_PREFIX == "/api/datasets"
 
     requests, handler = _counting_handler(httpx2.Response(200, json={"ok": True}))
     settings = _settings(dfo_apis_url="https://dfo-apis.internal")
 
     async with _client(handler, settings=settings) as client:
-        await client.request("GET", f"{SEARCH_PREFIX}/query", route=f"{SEARCH_PREFIX}/query")
+        await client.request("GET", f"{_SEARCH}/query", route=f"{_SEARCH}/query")
         await client.request("GET", f"{DATASETS_PREFIX}/abc", route=f"{DATASETS_PREFIX}/{{id}}")
 
     assert str(requests[0].url) == "https://dfo-apis.internal/api/search/query"
@@ -438,7 +438,7 @@ async def test_default_accept_header_requests_the_buffered_body() -> None:
     requests, handler = _counting_handler(httpx2.Response(200, json={"ok": True}))
 
     async with _client(handler) as client:
-        await client.request("GET", f"{SEARCH_PREFIX}/query", route=f"{SEARCH_PREFIX}/query")
+        await client.request("GET", f"{_SEARCH}/query", route=f"{_SEARCH}/query")
 
     assert requests[0].headers["accept"] == DEFAULT_ACCEPT_HEADER == "application/json"
 
@@ -768,9 +768,7 @@ async def test_search_not_found_is_never_probed() -> None:
 
     async with _client(handler) as client:
         with pytest.raises(UpstreamError) as exc_info:
-            await client.request(
-                "POST", f"{SEARCH_PREFIX}/resolve", route=f"{SEARCH_PREFIX}/resolve"
-            )
+            await client.request("POST", f"{_SEARCH}/resolve", route=f"{_SEARCH}/resolve")
 
     assert not isinstance(exc_info.value, UpstreamSurfaceUnavailable)
     assert len(calls) == 1
@@ -786,7 +784,7 @@ async def test_error_carries_what_the_call_already_spent() -> None:
 
     async with _client(handler, settings=settings, sleep=sleep) as client:
         with pytest.raises(UpstreamError) as exc_info:
-            await client.request("GET", f"{SEARCH_PREFIX}/query", route=f"{SEARCH_PREFIX}/query")
+            await client.request("GET", f"{_SEARCH}/query", route=f"{_SEARCH}/query")
 
     assert exc_info.value.attempts == len(calls) == 3
     # A lower bound of zero would hold for any float, including the 0.0 the
@@ -810,7 +808,7 @@ async def test_a_near_zero_budget_still_raises_a_typed_error() -> None:
 
     async with _client(handler, settings=settings) as client:
         with pytest.raises(UpstreamTransportError):
-            await client.request("GET", f"{SEARCH_PREFIX}/query", route=f"{SEARCH_PREFIX}/query")
+            await client.request("GET", f"{_SEARCH}/query", route=f"{_SEARCH}/query")
 
     assert calls == []
 

@@ -16,10 +16,8 @@ from harness.plan.search.alternatives import (
     HeldScope,
     PartAlternatives,
     carried_entries,
-    scope_held,
 )
 from harness.plan.search.dataset_definition import PartRecords
-from harness.plan.search.scope_choices import PartScope
 from harness.plan.state.slot import SessionState
 from harness.tools.arguments import add_next_steps
 from harness.tools.budgets import service_failed, spend
@@ -84,16 +82,13 @@ def _search_context(state: SessionState) -> SearchContext:
     (`ORCHESTRATOR_SEARCHES_KEY`), oldest first (`carried_entries`), less
     the axes the planner's own words settled on a reading (`planner_axes`).
 
-    A reading of a resolve block holds its scope record (`SearchReading.scope`), and
-    one of a `/v2` part its scope alternatives (`SearchReading.scope_options`).
+    A reading of a `/v2` part holds its scope alternatives (`SearchReading.scope_options`).
     """
     held: list[tuple[str, HeldScope, Collection[str]]] = []
     for reading in conversation_readings(state):
         planner = tuple(reading.get("planner_axes") or ())
         pin = str(reading.get("spec_id") or "")
-        if reading.get("scope"):
-            held.append((pin, scope_held(PartScope.model_validate(reading["scope"])), planner))
-        elif reading.get("scope_options"):
+        if reading.get("scope_options"):
             options = PartAlternatives.model_validate(reading["scope_options"])
             held.append((pin, HeldScope(alternatives=options, settled={}), planner))
     return SearchContext(

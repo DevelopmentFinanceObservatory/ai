@@ -1,6 +1,5 @@
-"""Tests for `data_mcp.frames.series_statistics`: the continuing method a manifest
-names, and the series a `series-statistics/1` table's rows belong to.
-"""
+"""Tests for `data_mcp.frames.series_statistics`: the series a `series-statistics/1`
+table's rows belong to."""
 
 from __future__ import annotations
 
@@ -11,48 +10,9 @@ from typing import Any
 
 import pyarrow as pa
 import pytest
-from data_mcp.frames.series_statistics import continuing_method, series_index
-from data_mcp.get_data.manifest import strip_manifest
+from data_mcp.frames.series_statistics import series_index
 
 _ENTITIES_TYPE = pa.list_(pa.struct([("role", pa.string()), ("ref", pa.string())]))
-
-_MANIFEST: dict[str, Any] = {
-    "schema_version": 1,
-    "definition": {"schema_version": 1, "spec_id": "spec_" + "1" * 32, "identity": {}},
-    "content_version": "cv_" + "2" * 32,
-    "coverage": {"rows": 1, "dimensions": []},
-    "citation": {"text": "OECD DAC2a", "sources": []},
-    "trace": {},
-    "warnings": [],
-    "series_count": 1,
-    "artifacts": [],
-}
-
-
-@pytest.mark.parametrize(
-    ("trace", "method"),
-    [
-        pytest.param(
-            {
-                "continuations": [
-                    {
-                        "axis": "measurementMethod",
-                        "method": "Estimated",
-                        "periods": ["2025", "2026"],
-                    }
-                ]
-            },
-            "Estimated",
-            id="continued",
-        ),
-        pytest.param({"continuations": []}, None, id="nothing-continued"),
-        pytest.param({}, None, id="no-continuations-member"),
-    ],
-)
-def test_continuing_method_reads_the_trace(trace: dict[str, Any], method: str | None) -> None:
-    manifest = strip_manifest({**_MANIFEST, "trace": trace})
-
-    assert continuing_method(manifest) == method
 
 
 def _oracle_series_index(table: pa.Table, *, continuing: str | None) -> list[int]:

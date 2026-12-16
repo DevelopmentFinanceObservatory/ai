@@ -6,11 +6,14 @@ gathered from the pair's v1 envelope. data-mcp no longer reads v1 envelopes, so 
 equality tests compare `collect_v2` with these recorded entries.
 
 The file encodes a dataclass or `HeldBack` as an object whose `$` member names its class,
-beside its fields; a tuple as a list; and every other value as itself.
+beside its fields; a tuple as a list; and every other value as itself. A member the
+digest no longer holds (dropped scope entries, facet value lines, ambiguous source
+wordings, the no-data gate) is left out when decoding.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from functools import cache
 from pathlib import Path
@@ -27,13 +30,15 @@ def _decode(value: Any) -> Any:
         return tuple(_decode(item) for item in value)
     if not isinstance(value, dict):
         return value
-    fields = {key: _decode(item) for key, item in value.items() if key != "$"}
     name = value.get("$")
     if name is None:
-        return fields
+        return {key: _decode(item) for key, item in value.items()}
+    members = {key: item for key, item in value.items() if key != "$"}
     if name == "HeldBack":
-        return HeldBack(**fields)
-    return getattr(digest, name)(**fields)
+        return HeldBack(**{key: _decode(item) for key, item in members.items()})
+    cls = getattr(digest, name)
+    held = {field.name for field in dataclasses.fields(cls)}
+    return cls(**{key: _decode(item) for key, item in members.items() if key in held})
 
 
 @cache

@@ -1,9 +1,8 @@
 """Read a `/v2` answer into the search digest's entries.
 
-`collect_v2(answer)` fills the same `data_mcp.search.digest.DigestEntries` that
-`collect(envelope)` fills from a v1 resolve envelope, so `render` writes both. It reads
-only members of the contract's `Answer` schema, at the homes dfo-apis's consumer-equality
-register gives each v1 member the digest reads:
+`collect_v2(answer)` fills `data_mcp.search.digest.DigestEntries`, which `render`
+writes. It reads only members of the contract's `Answer` schema, at the homes dfo-apis's
+consumer-equality register gives each member the digest reads:
 
 - A part's variable is its `question`; its body follows its `status`.
 - A definite part's spec is its `dataset.id` and `sentence`. Its served years are
@@ -41,11 +40,9 @@ register gives each v1 member the digest reads:
 - Skills are the answer's `guides`. Their descriptions come from the skills routes,
   which do not depend on the answer: pass them as `skill_descriptions`.
 
-Entries whose v1 member another route serves stay empty: the facet value lines (route 7
-`GET /v2/datasets/{id}/options`), and the varying axes, which read the bound slots
-(`ResolvedSpec.slots`, route 6 `GET /v2/datasets/{id}`). Entries the answer states as
-provisional prose or not at all stay empty too: dropped scope entries (their departures name an option id with no
-label), ambiguous source wordings, and the no-data gate.
+The digest holds no entry for what the answer does not state: facet value lines (route 7
+`GET /v2/datasets/{id}/options` serves them), dropped scope entries (their departures
+name an option id with no label), ambiguous source wordings, and the no-data gate.
 """
 
 from __future__ import annotations

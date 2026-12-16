@@ -14,9 +14,8 @@ that option, which a switch posts as it is
 `PartAlternatives`; every reader of how a `/v2` part was counted reads it there.
 `unit_alternatives` reads the part's unit options, each other unit with its ready
 `edit`.
-`held_scope` reads a held pin, a `/v2` part or a resolve block's scope record
-(`scope_held`), into `HeldScope`, so every reader of how a pin was counted reads one
-shape whichever route answered it; `carried_entries` turns the readings of a
+`held_scope` reads a held pin, a `/v2` part, into `HeldScope`, so every reader of how
+a pin was counted reads one shape; `carried_entries` turns the readings of a
 conversation into the entries a later search carries. `stated_drops` reads the options
 the part's words stated that it did not apply, and `measure_named_by_words` whether
 its words named its measure.
@@ -33,7 +32,6 @@ from pydantic import Field
 from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.search.groups import mapping, sequence, text
 from harness.plan.search.scope_choices import (
-    PartScope,
     ProviderScope,
     ScopeChoice,
     StatedDrop,
@@ -224,49 +222,17 @@ def choice_alternatives(choice: ScopeChoice) -> AxisAlternatives:
     )
 
 
-def scope_alternatives(scope: PartScope) -> PartAlternatives:
-    """`scope`, a resolve block's scope record, as the options a `/v2` part lists on each
-    axis (`choice_alternatives`), the active option of each holding the concept of the
-    entry that settled it."""
-    axes = []
-    for choice in scope.choices:
-        held = choice_alternatives(choice)
-        concept = next(
-            (
-                entry.concept
-                for entry in scope.entries
-                if entry.axis == choice.axis and entry.option_id == choice.active
-            ),
-            None,
-        )
-        axes.append(
-            held.model_copy(
-                update={
-                    "options": tuple(
-                        option.model_copy(update={"concept": concept}) if option.active else option
-                        for option in held.options
-                    )
-                }
-            )
-        )
-    return PartAlternatives(axes=tuple(axes))
-
-
 class HeldScope(NamedTuple):
     """How a held pin was counted on each rule axis, read one way whichever route
     answered it (`held_scope`).
 
     `alternatives` are its options on each axis. `settled` is the harness's own record
     of what settled an axis where the part's `settled_by` does not say it: `SWITCHED`
-    on an axis a switch or an alignment moved. `choice_base` is the spec_id a resolve
-    block's choice ids name, the part before any choice (`PartScope.base`), as Search
-    wrote them; `None` for a `/v2` part, whose choice ids name the pin read
-    (`choice_id`).
+    on an axis a switch or an alignment moved.
     """
 
     alternatives: PartAlternatives
     settled: Mapping[str, str]
-    choice_base: str | None = None
 
     def settled_by(self, axis: str) -> str | None:
         """What settled `axis`: `settled`'s record, else its active option's
@@ -276,9 +242,8 @@ class HeldScope(NamedTuple):
         return self.settled.get(axis) or (active.settled_by if active is not None else None)
 
     def choice_id(self, axis: str, *, pin: str) -> str:
-        """The id of the choice on `axis` of the pin `pin`: `"<choice_base>:<axis>"`,
-        else `"<pin>:<axis>"`."""
-        return f"{self.choice_base or pin}:{axis}"
+        """The id of the choice on `axis` of the pin `pin`: `"<pin>:<axis>"`."""
+        return f"{pin}:{axis}"
 
 
 def held_scope(
@@ -297,23 +262,6 @@ def part_held(part: Mapping[str, Any], block: Mapping[str, Any] | None) -> HeldS
     (`part_alternatives`) with the harness's record of the edit that stored it
     (`settled_axes`)."""
     return HeldScope(alternatives=part_alternatives(part), settled=settled_axes(block))
-
-
-def scope_held(scope: PartScope) -> HeldScope:
-    """`scope`, a resolve block's scope record, as `HeldScope`: its options
-    (`scope_alternatives`), a choice an explicit entry from a choice settled
-    (`ChoiceOrigin`), as a switch or a compile the harness posted, `SWITCHED`, and its
-    choice ids naming its base."""
-    switched: dict[str, str] = {
-        choice.axis: SWITCHED
-        for choice in scope.choices
-        if choice.provenance == "explicit"
-        and any(
-            entry.axis == choice.axis and isinstance(entry.origin, ChoiceOrigin)
-            for entry in scope.entries
-        )
-    }
-    return HeldScope(alternatives=scope_alternatives(scope), settled=switched, choice_base=scope.id)
 
 
 def carried_entries(

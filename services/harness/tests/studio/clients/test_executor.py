@@ -232,11 +232,8 @@ _V2_ANSWER = (
 def _serving_v2_answer(
     monkeypatch: pytest.MonkeyPatch, answer: Mapping[str, Any]
 ) -> list[httpx2.Request]:
-    """Turn data-mcp's `search_reads_v2_answer` on and answer route 4 with `answer`, the
-    resolve route with an envelope, and every other route with a 404; the requests
-    made, in order."""
-    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "true")
-    monkeypatch.setenv("GET_DATA_READS_V2_VERSIONS", "true")
+    """Answer route 4 with `answer`, the resolve route with an envelope, and every other
+    route with a 404; the requests made, in order."""
     monkeypatch.setenv("SEARCH_SENDS_CONVERSATION_CONTEXT", "true")
     envelope = json.loads(
         (
