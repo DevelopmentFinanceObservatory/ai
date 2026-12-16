@@ -62,6 +62,7 @@ from harness.plan.terms.workflow import (
     OpenEntityAxis,
     ResolvedEntity,
     SelectedSource,
+    UnitInForce,
 )
 
 # The `/v2` name kinds that name a party or a place, whose `about` names the column.
@@ -408,6 +409,7 @@ def _own_source_fields(
         "groups": answer_groups(part),
         "unit_ref": unit["ref"] if unit else None,
         "unit_label": unit["label"] if unit else None,
+        "unit_in_force": unit_in_force(part),
         "provenance_ref": provenance["ref"] if provenance else None,
         "provenance_label": provenance["label"] if provenance else None,
         "provenance_account": PROVIDER_ACCOUNT if provider_reported(part) else None,
@@ -852,3 +854,32 @@ def pin_block_held_back(block: Mapping[str, Any] | None) -> tuple[HeldBack, ...]
             label=spec_id if isinstance(spec_id, str) else None,
         )
     )
+
+
+def unit_in_force(part: Mapping[str, object]) -> UnitInForce | None:
+    """The unit `part`, a `/v2` part, is served in, as the active option of its unit
+    axis states it on `params.unit` (dfo-apis' unit in force): `currency`, `prices` and,
+    at constant prices, `base_year`. `None` where the part leaves it unstated: a part
+    with no other unit lists no unit option, and an active option labelled by its own
+    name, a served unit whose currency or price basis the part does not state, or by
+    another definition, states no `params.unit`. A stated unit that is not one reads
+    as none."""
+    active = next(
+        (
+            alternative
+            for alternative in sequence(part.get("alternatives"))
+            if alternative.get("relation") == "scope"
+            and alternative.get("axis") == "unit"
+            and alternative.get("active") is True
+        ),
+        None,
+    )
+    stated = mapping(mapping(active.get("params")).get("unit")) if active is not None else {}
+    if not stated:
+        return None
+    try:
+        return UnitInForce.model_validate(
+            {key: stated[key] for key in ("currency", "prices", "base_year") if key in stated}
+        )
+    except ValidationError:
+        return None

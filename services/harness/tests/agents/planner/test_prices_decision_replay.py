@@ -82,6 +82,7 @@ from ...support.agents.planner_agent import (
 )
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
 from ...support.agents.session_events import response_event
+from ...support.cards.v2_units import unit_option
 
 _FIXTURE = Path(__file__).parents[2] / "fixtures" / "agents" / "prices_decision_uk_oda.json"
 
@@ -161,11 +162,48 @@ def _block(spec_id: str) -> dict[str, Any]:
     return next(dict(block) for block in _recorded_blocks(RECORDED) if block["spec_id"] == spec_id)
 
 
+def _unit_axis(spec_id: str) -> list[dict[str, Any]]:
+    """The unit axis dfo-apis lists on the part describing the dataset `spec_id`: the unit
+    in force, active, then the other price basis in US dollars with route 5's edit storing
+    the dataset in it. Every dataset the recording names is a US dollar series counted
+    natively at current prices, its definition stating constant 2024 US dollars or no unit."""
+    constant = unit_option("USD", "US dollars", base_year=2024)
+    current = unit_option("USD", "US dollars")
+    served, other = (
+        (constant, current) if _DEFINITIONS[spec_id].get("unit") else (current, constant)
+    )
+    unit = {k: v for k, v in other["params"]["unit"].items() if k != "noun"}
+    return [
+        {k: v for k, v in served.items() if k != "edit"}
+        | {"active": True, "settled_by": "assumed"},
+        other | {"edit": {"base": spec_id, "set": {"unit": unit}}},
+    ]
+
+
+def _without_rule_axes(alternatives: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`alternatives` less every scope alternative on a rule axis: the unit axis, which
+    lists the unit the part is served in, stays."""
+    return [a for a in alternatives if a.get("relation") != "scope" or a.get("axis") == "unit"]
+
+
 def _held(spec_id: str, *, warnings: tuple[str, ...] = ()) -> PinSource:
     """The dataset `spec_id` held as the settled `/v2` part describing it (`held_part`),
-    with the definition dfo-apis imports its recorded block to and `warnings`."""
+    listing its unit axis (`_unit_axis`), with the definition dfo-apis imports its recorded
+    block to and `warnings`."""
     held = held_part(_block(spec_id))
-    return held.model_copy(update={"definition": _DEFINITIONS[spec_id], "warnings": warnings})
+    part = {**(held.answer or {})}
+    part["alternatives"] = [*part["alternatives"], *_unit_axis(spec_id)]
+    block = spec_block_view(part, part=part)
+    if PLANNER_AXES_BLOCK_KEY in (held.block or {}):
+        block[PLANNER_AXES_BLOCK_KEY] = (held.block or {})[PLANNER_AXES_BLOCK_KEY]
+    return held.model_copy(
+        update={
+            "answer": part,
+            "block": block,
+            "definition": _DEFINITIONS[spec_id],
+            "warnings": warnings,
+        }
+    )
 
 
 def _part(spec_id: str) -> dict[str, Any]:
@@ -409,9 +447,11 @@ def _read_scope(
 # A candidate route 4 offers states no definition, and neither discovery
 # (`discover_source._with_definitions` reads route 6 for a `definite` answer's sources
 # alone) nor a scope read (`source_reads._described_scope` describes the dataset on route
-# 4 alone) reads route 6's for it. A candidate re-pinned holds none, so its price basis
-# reads as unknown (`harness.pipeline.prices.source_unit` reads the definition's unit)
-# and the user's constant prices on the part it measures read as dropped.
+# 4 alone) reads route 6's for it. A candidate's part, once described, states the unit in
+# force (`harness.plan.search.answer.unit_in_force`), but what it measures is read off the
+# definition alone (`harness.pipeline.prices.Parts.measure`), so a candidate re-pinned
+# measures nothing the part the user priced measures, and the user's constant prices on
+# that part read as dropped.
 _CANDIDATE_DEFINITION_UNREAD = pytest.mark.xfail(
     strict=True, reason="candidate_definition_unread: a candidate pin holds no definition"
 )
@@ -729,14 +769,14 @@ def _re_pin(**extra: Any) -> dict[str, Any]:
 @_CANDIDATE_DEFINITION_UNREAD
 def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate() -> None:
     """The share becomes `FOUND`, a candidate stating no scope choices, minus
-    the UK's in-donor refugee costs, here a part offering no scope alternative.
+    the UK's in-donor refugee costs, here a part offering no choice on a rule axis.
     Alignment needs two inputs carrying a choice, so whatever `FOUND`'s read
     answers, nothing moves: the plan is recorded with no call to dfo-apis."""
     apis = recorded_apis()
     tools, ctx = after_hand_back(answer=as_candidates(), apis=apis)
     shown = PIN_SOURCES_SLOT.read(ctx.state)
     part = copy.deepcopy(dict(shown[_IDRC].answer or {}))
-    part["alternatives"] = [a for a in part["alternatives"] if a.get("relation") != "scope"]
+    part["alternatives"] = _without_rule_axes(part["alternatives"])
     PIN_SOURCES_SLOT.write(
         ctx.state,
         {
@@ -886,11 +926,11 @@ def test_a_candidate_the_planner_was_shown_leaves_the_share_aligned(
 @_CANDIDATE_DEFINITION_UNREAD
 def test_a_candidate_read_as_stating_no_choices_is_admitted_on_that_answer() -> None:
     """The planner was shown `FOUND` as a candidate, and route 4's describe of it
-    offers no scope alternative. That answer is the block on record from then on, so
+    offers no choice on a rule axis. That answer is the block on record from then on, so
     `FOUND` is read once and the re-pin lands on `FOUND` as dfo-apis counts it,
     with nothing to align it on."""
     part = _part(FOUND)
-    part["alternatives"] = [a for a in part["alternatives"] if a.get("relation") != "scope"]
+    part["alternatives"] = _without_rule_axes(part["alternatives"])
     apis = recorded_apis(described={FOUND: part})
     tools, ctx = after_hand_back(held=False, answer=as_candidates(), apis=apis)
     _shown_as_candidate(ctx)

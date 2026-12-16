@@ -220,6 +220,22 @@ class MeasureAlternative(StrictModel):
     )
 
 
+class UnitInForce(StrictModel):
+    """The unit a `/v2` part serves, as the active option of its unit axis states it on
+    `params.unit`: an ISO 4217 `currency`, the `prices`, and at constant prices the
+    `base_year` (`harness.plan.search.answer.unit_in_force`)."""
+
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    prices: Literal["current", "constant"]
+    base_year: int | None = None
+
+    @model_validator(mode="after")
+    def _base_year_goes_with_constant_prices(self) -> UnitInForce:
+        if (self.prices == "constant") != (self.base_year is not None):
+            raise ValueError("constant prices state a base_year, and current prices none")
+        return self
+
+
 class ElectedMeasure(StrictModel):
     """The measure `search` elected for a source, and the others it could answer with.
 
@@ -274,6 +290,10 @@ class SelectedSource(StrictModel):
     the definition's family holds, with the others it offers in its place
     (`ElectedMeasure`); `None` when the envelope states no
     `resolved.measure_label`, as for a source with no measure family.
+
+    `unit_in_force` is the unit the source's `/v2` part states it is served in
+    (`UnitInForce`); `None` where the part leaves it unstated, as a part listing no
+    unit option does, and on a source an entry the part offers states.
 
     `unit_per_series` is `True` when `resolved.facets.unit` selects a unit
     per series (`selection: per_series`), so each series states its own unit
@@ -465,6 +485,11 @@ class SelectedSource(StrictModel):
     )
     unit_ref: str | None = None
     unit_label: str | None = None
+    # Left out of every dump while unset, so a source saved without it keeps
+    # its serialised form.
+    unit_in_force: Annotated[UnitInForce | None, HASHED_WHEN_SET] = Field(
+        default=None, exclude_if=lambda unit: unit is None
+    )
     unit_per_series: Annotated[bool | None, HASHED_WHEN_SET] = None
     provenance_ref: str | None = None
     provenance_label: str | None = None

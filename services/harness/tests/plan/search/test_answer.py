@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness.pipeline.prices import source_unit
+from harness.plan.search.alternatives import answered_part
 from harness.plan.search.answer import (
     ANSWER_ENTRY_KEY,
     UNRESOLVED_REFUSALS,
@@ -21,6 +23,8 @@ from harness.plan.search.answer import (
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.terms.records import ResolvedSourceMention
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity
+
+from ...support.cards.v2_units import CURRENT_USD, constant_usd, v2_block
 
 _FIXTURES = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
 
@@ -326,3 +330,33 @@ def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provid
         OpenEntityAxis(column="observationAbout"),
     )
     assert source.provider_counted == "Bilateral aid only"
+
+
+_NOMINAL = {"identity_version": 2, "shape": {"measurement_qualifier": "Nominal"}}
+_CONSTANT_2015 = {"currency": "USD", "prices": "constant", "base_year": 2015}
+
+
+@pytest.mark.parametrize(
+    ("served", "definition", "unit"),
+    [
+        (constant_usd(2024), _NOMINAL, ("USD", "constant", 2024)),
+        (None, {**_NOMINAL, "unit": _CONSTANT_2015}, ("USD", "constant", 2015)),
+    ],
+    ids=["part_states_it", "definition_where_part_lists_none"],
+)
+def test_a_source_reads_its_part_s_unit_in_force_before_its_definition(
+    served: dict[str, Any] | None,
+    definition: dict[str, Any],
+    unit: tuple[str, str, int],
+) -> None:
+    """A source's unit is the unit in force its `/v2` part's active unit option states,
+    whatever its definition says of its prices. A part listing no unit option leaves it to
+    the unit the definition states."""
+    block = v2_block(served=served or CURRENT_USD, spec_id="spec_" + "a" * 32)
+    part = dict(answered_part(block) or {})
+    if served is None:
+        part["alternatives"] = []
+
+    source = source_of_answer(part, part=part, definition=definition)
+
+    assert tuple(source_unit(source)) == unit
