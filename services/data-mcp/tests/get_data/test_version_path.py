@@ -660,8 +660,8 @@ async def test_place_types_are_read_from_the_version_csv(
 
     assert result.is_error is False, result.structured_content
     assert [f"{r.method} {r.url.path}?{r.url.params['format']}" for r in apis.calls[1:]] == [
-        f"GET {_ROWS}?parquet",
         f"GET {_ROWS}?csv",
+        f"GET {_ROWS}?parquet",
     ]
     columns = (
         "financingProvider_party_class",
@@ -696,8 +696,10 @@ async def test_place_types_are_read_from_the_version_csv(
     assert rows["country/DEU"]["financingProvider_type"] == "Country"
     assert rows["country/DEU"]["financingRecipient_party_class"] == "untyped"
     assert "financingProvider_label" not in held[0].columns
-    # The version's canonical frame is not stored under the rendering's pair.
-    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
+    # The version's canonical frame is held under its own pair, without the types.
+    canonical = await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV))
+    assert canonical is not None
+    assert not set(columns) & set(canonical[0].columns)
 
 
 async def test_a_csv_whose_rows_do_not_line_up_with_the_parquet_is_refused(
@@ -715,7 +717,11 @@ async def test_a_csv_whose_rows_do_not_line_up_with_the_parquet_is_refused(
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
     assert "do not line up" in result.structured_content["message"]
-    assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
+    # The canonical frame is checked and stored before its types are read; the refused
+    # read records no mint.
+    assert (
+        await frame_store.get_mint_record(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
+    )
 
 
 def _series(label: str, unit: str, first: float, latest: float) -> dict[str, Any]:
@@ -971,7 +977,7 @@ async def test_a_recorded_root_with_type_columns_is_read_with_the_places_types(
     assert isinstance(read, version_path.RootRead)
     assert read.dataset == FrameRef(spec_id=_DATASET, content_version=_CV)
     assert read.frame != read.dataset
-    assert [r.url.params["format"] for r in apis.calls[1:]] == ["parquet", "csv"]
+    assert [r.url.params["format"] for r in apis.calls[1:]] == ["csv", "parquet"]
     assert await frame_store.get(read.frame) is not None
 
 
@@ -1014,3 +1020,49 @@ async def test_a_recorded_root_asking_for_a_derived_dataset_refuses_before_any_r
     assert apis.calls == []
     assert read.structured_content["code"] == "derived_dataset_unavailable"
     assert read.structured_content["fix"] == {"asks": asks}
+
+
+async def test_a_second_read_of_a_held_version_requests_no_file(
+    monkeypatch: pytest.MonkeyPatch, frame_store: InMemoryMaterialisationStore
+) -> None:
+    """The second read of a version whose frame is held asks dfo-apis for the version
+    again, which names the latest, and requests no file: neither the rows route nor the
+    storage GET. Its result is the first read's."""
+    stored_gets: list[httpx2.Request] = []
+
+    def storage(request: httpx2.Request) -> httpx2.Response:
+        stored_gets.append(request)
+        return httpx2.Response(200, content=_PARQUET)
+
+    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    # One session: the server's lifespan closes the frame store when it ends.
+    async with _client(apis) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp) as client:
+            set_store(_StubStore(None))
+            first, second = [
+                await client.call_tool("get_data", {"spec_id": _DATASET}, raise_on_error=False)
+                for _ in range(2)
+            ]
+
+    assert first.is_error is False, first.structured_content
+    assert second.is_error is False, second.structured_content
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}", f"POST {_VERSIONS}"]
+    assert len(stored_gets) == 1
+    assert second.structured_content == first.structured_content
+
+
+async def test_a_version_read_writes_its_mint_record(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is False, result.structured_content
+    pair = FrameRef(spec_id=_DATASET, content_version=_CV)
+    assert await frame_store.get_mint_record(pair) == MintRecord(
+        frame=pair, dataset=pair, options=dict(DEFAULT_MINT_OPTIONS), stat_var_count=1
+    )

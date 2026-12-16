@@ -83,6 +83,7 @@ __all__ = [
     "materialise_and_register",
     "recorded_stamp",
     "register_canonical",
+    "register_rendering",
 ]
 
 # The mint option that asks apis to add the enrichment the version's own role columns take
@@ -381,6 +382,44 @@ async def register_canonical(
             on_frame=on_frame,
         )
     return await _recorded(outcome, ref=ref, record=record, kinds_asked=kinds_asked)
+
+
+async def register_rendering(
+    frame: Frame,
+    *,
+    ref: FrameRef,
+    trace: MaterialisationTrace,
+    writer: str,
+    deadline: CallDeadline | None,
+) -> MaterialisationOutcome:
+    """Store `frame`, a rendering the caller built from a registered canonical frame,
+    under its own pair `ref`, or report why it could not.
+
+    The frame's rows are claimed from the row budget for the write, a claim that does not
+    fit refuses `service_unavailable`, and the write ends by the deadline a canonical
+    write keeps (`_write_deadline`). No mint record is written: the canonical frame's
+    record is the one `register_canonical` writes."""
+    try:
+        claim = row_budget().claim(frame.num_rows)
+    except RowBudgetExhausted as exc:
+        return MaterialisationOutcome(
+            status="refused",
+            attempts=0,
+            refusal=ToolRefusal.row_budget_full(
+                requested=exc.requested, free=exc.free, max_rows=exc.max_rows
+            ),
+        )
+    with claim:
+        outcome = await _put(
+            frame,
+            ref=ref,
+            trace=trace,
+            writer=writer,
+            store=get_store(),
+            claim=claim,
+            write_deadline=_write_deadline(deadline),
+        )
+    return replace(outcome, frame_ref=ref) if outcome.status != "refused" else outcome
 
 
 async def _load_and_put(

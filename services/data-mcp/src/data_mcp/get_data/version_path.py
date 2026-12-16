@@ -20,9 +20,11 @@ the same route on its identity version 2 dataset, which this module follows once
 
 A problem refuses as the v1 problem of the same code does
 (`data_mcp.refusals.v2_problem`), and a code that says dfo-apis holds no such dataset
-as `definition_not_held`. The Parquet file is the version's canonical frame, which is
-registered in the materialisation store under `{dataset, cv}` after its rows hash to
-the facts' `rows_sha256`.
+as `definition_not_held`. The Parquet file is the version's canonical frame. It
+registers through `data_mcp.frames.register.register_canonical`, the registration a v1
+mint of the canonical frame uses, under `{dataset, cv}`: a pair the store already holds
+is read back with no file request, a fetched file registers once its rows hash to the
+facts' `rows_sha256`, and each read writes the pair's mint record.
 
 A call that asks for `place_types` reads the version's CSV file beside the Parquet file
 (route 11 `format=csv`, a third API call). The CSV holds the same rows in the same order,
@@ -31,7 +33,7 @@ then per role its `_label` and `_code` and the enrichment columns a v1 mint's
 `{role}_party_kind`, `{role}_party_class` and `{role}_party_whole`. `with_place_types`
 adds those enrichment columns to the canonical frame as role keys, an empty cell written
 `UNTYPED`, and the frame is registered as a rendering of the version, named by its
-columns and the CSV's digest (`frame_ref_for`).
+columns and the CSV's digest (`frame_ref_for`, `data_mcp.frames.register.register_rendering`).
 """
 
 from __future__ import annotations
@@ -51,11 +53,9 @@ import pyarrow as pa
 import pyarrow.csv as pa_csv
 from common.apis.move_facts import MoveFacts
 from common.apis.parsers import segment
-from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
-from common.materialisation.stores.holder import get_store
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
@@ -66,7 +66,6 @@ from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_writer
 from common.service.logging import JSON_FIELDS
-from common.service.row_budget import RowBudgetExhausted, row_budget
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED, enrichment_role
 from dfo_frame_grammar import (
     STATUS_COLUMN,
@@ -81,8 +80,13 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 
-from data_mcp.frames.fetch import parquet_footer
 from data_mcp.frames.parse import observed_shape
+from data_mcp.frames.register import (
+    DegradedReason,
+    MaterialisationOutcome,
+    register_canonical,
+    register_rendering,
+)
 from data_mcp.get_data.admission import background_result
 from data_mcp.get_data.digest import (
     STATISTICS_SERIES_CAP,
@@ -462,10 +466,16 @@ def _file_link(facts: Mapping[str, Any], file_format: str, *, dataset: str, cv: 
 
 
 async def _fetch_file(
-    client: UpstreamClient, link: str, *, deadline: CallDeadline, what: str = "Parquet file"
+    client: UpstreamClient,
+    link: str,
+    *,
+    deadline: CallDeadline,
+    what: str = "Parquet file",
+    budget_s: float | None = None,
 ) -> bytes:
     """The bytes of the version's file `what` names: the rows route answers 302 to a
-    signed storage URL, which is read with no dfo-apis credential."""
+    signed storage URL, which is read with no dfo-apis credential, within `budget_s`
+    where given."""
     response = await client.request(
         "GET", link, route=ROWS_ROUTE, retry=False, deadline=deadline, redirects=True
     )
@@ -474,7 +484,11 @@ async def _fetch_file(
     url = httpx2.URL(_location(response, what="rows route"))
     if url.scheme not in ("http", "https") or not url.host:
         raise _unusable(f"the rows route redirected to {str(url)!r}, not a storage URL")
-    timeout = min(_STORAGE_GET_TIMEOUT_S, max(deadline.remaining(), 0.0))
+    timeout = min(
+        _STORAGE_GET_TIMEOUT_S,
+        budget_s if budget_s is not None else _STORAGE_GET_TIMEOUT_S,
+        max(deadline.remaining(), 0.0),
+    )
     try:
         async with httpx2.AsyncClient(
             transport=storage_transport, timeout=httpx2.Timeout(timeout)
@@ -575,7 +589,7 @@ def _checked_against_ceiling(row_count: int, *, settings: Settings) -> None:
 
 
 async def _register(
-    data: bytes,
+    client: UpstreamClient,
     *,
     ref: FrameRef,
     facts: Mapping[str, Any],
@@ -584,76 +598,125 @@ async def _register(
     deadline: CallDeadline,
     csv_data: bytes | None = None,
 ) -> tuple[FrameRef, tuple[str, ...], int]:
-    """Register the canonical frame `data` holds under `ref`, once its rows hash to the
-    facts' `rows_sha256`, and return the pair it is held under, its role keys and its
-    distinct StatVar count. With `csv_data`, the version's CSV file, the frame holds the
-    places' types (`with_place_types`) and is held as a rendering of `ref`, under the
-    pair its columns and the CSV's digest name (`frame_ref_for`)."""
-    try:
-        row_count, _ = parquet_footer(data)
-    except pa.ArrowException as exc:
-        raise _unusable(f"the Parquet file did not parse: {exc}") from exc
-    _checked_against_ceiling(row_count, settings=settings)
-    try:
-        claim = row_budget().claim(row_count)
-    except RowBudgetExhausted as exc:
-        raise Refused(
-            ToolRefusal.row_budget_full(
-                requested=exc.requested, free=exc.free, max_rows=exc.max_rows
-            )
-        ) from exc
-    with claim:
-        try:
-            frame = frame_from_verified_parquet_bytes(data)
-            rows_sha256 = frame_sha256(frame)
-        except (FrameError, pa.ArrowException, KeyError) as exc:
-            raise _unusable(f"the Parquet file did not parse into a valid frame: {exc}") from exc
-        if facts.get("rows_sha256") != rows_sha256:
-            raise _unusable(
-                f"the frame's rows hash to {rows_sha256!r}, not to the version's rows_sha256"
-            )
-        dataset = ref
-        options: dict[str, Any] = {}
-        artifact_digest = None
-        if csv_data is not None:
-            frame, columns = with_place_types(frame, csv_data)
-            if columns:
-                options = {"columns": list(columns)}
-                artifact_digest = hashlib.sha256(csv_data).hexdigest()
-                ref = frame_ref_for(
-                    spec_id=dataset.spec_id,
-                    content_version=dataset.content_version,
-                    columns=columns,
-                    artifact_digest=artifact_digest,
-                )
-                rows_sha256 = frame_sha256(frame)
-        trace = MaterialisationTrace(
-            upstream_trace=dict(facts.get("trace") or {}),
-            spec_id=ref.spec_id,
-            content_version=ref.content_version,
-            options=options,
-            artifact_digest=artifact_digest,
-            dataset_content_version=dataset.content_version,
-            # A `/v2` cv_ hashes the dataset beside the rows, so the frame's own
-            # frame-grammar cv_ is recorded for the store's content-version check.
-            rendered_content_version=mint_content_version(frame_sha256=rows_sha256),
+    """Register the version's canonical frame under `ref` through `register_canonical`,
+    and return the pair the frame read is held under, its role keys and its distinct
+    StatVar count.
+
+    A pair the store holds is read back with no file request. Otherwise the Parquet file
+    is fetched (`_fetch_file`), checked against the facts' `sha256`, and registered once
+    its rows hash to their `rows_sha256`. The mint record names the pair as both frame
+    and dataset, with the options of a v1 mint of the canonical frame. With `csv_data`,
+    the version's CSV file, the frame read holds the places' types (`with_place_types`)
+    and is held as a rendering of `ref`, under the pair its columns and the CSV's digest
+    name (`frame_ref_for`, `register_rendering`).
+
+    Raises:
+        Refused: A refusal, or a degrade that leaves no registered frame.
+    """
+    link = _file_link(facts, "parquet", dataset=ref.spec_id, cv=ref.content_version)
+
+    async def load(budget_s: float, _failure_reason: DegradedReason) -> bytes:
+        data = await _fetch_file(client, link, deadline=deadline, budget_s=budget_s)
+        _checked_against_facts(data, facts)
+        return data
+
+    def verify(rows_sha256: str) -> ToolRefusal | None:
+        if facts.get("rows_sha256") == rows_sha256:
+            return None
+        return ToolRefusal.upstream_response_unusable(
+            detail=f"the frame's rows hash to {rows_sha256!r}, not to the version's rows_sha256"
         )
-        try:
-            async with asyncio.timeout(
-                max(deadline.reserving(_AFTER_WRITE_RESERVE_S).remaining(), 0.0)
-            ):
-                await claim.hold_through(
-                    get_store().put(ref, frame=frame, trace=trace, writer=writer)
-                )
-        except TimeoutError as exc:
-            raise Refused(
-                ToolRefusal.service_unavailable(
-                    service="the frame store",
-                    detail=f"the frame of {ref.spec_id} was not stored inside this call's deadline",
-                    retry_after_s=DEADLINE_RETRY_AFTER_S,
-                )
-            ) from exc
-        return (ref, *observed_shape(frame))
+
+    def trace(rows_sha256: str) -> MaterialisationTrace:
+        return _trace(facts, ref=ref, dataset=ref, rows_sha256=rows_sha256)
+
+    typed: list[tuple[Frame, tuple[str, ...]]] = []
+
+    def on_frame(frame: Frame) -> None:
+        if csv_data is not None:
+            typed.append(with_place_types(frame, csv_data))
+
+    outcome = await register_canonical(
+        ref,
+        load_bytes=load,
+        verify=verify,
+        trace=trace,
+        record=MintRecord(frame=ref, dataset=ref, options=dict(DEFAULT_MINT_OPTIONS)),
+        settings=settings,
+        writer=writer,
+        deadline=deadline,
+        on_frame=on_frame,
+    )
+    _registered_or_refused(outcome, ref=ref)
+    assert outcome.role_keys is not None  # a registered outcome read the frame
+    assert outcome.stat_var_count is not None
+    if csv_data is None or not typed or not typed[-1][1]:
+        return ref, outcome.role_keys, outcome.stat_var_count
+    frame, columns = typed[-1]
+    rendering = frame_ref_for(
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        columns=columns,
+        artifact_digest=hashlib.sha256(csv_data).hexdigest(),
+    )
+    stored = await register_rendering(
+        frame,
+        ref=rendering,
+        trace=_trace(
+            facts,
+            ref=rendering,
+            dataset=ref,
+            rows_sha256=frame_sha256(frame),
+            columns=columns,
+            artifact_digest=hashlib.sha256(csv_data).hexdigest(),
+        ),
+        writer=writer,
+        deadline=deadline,
+    )
+    _registered_or_refused(stored, ref=rendering)
+    assert stored.role_keys is not None
+    assert stored.stat_var_count is not None
+    return rendering, stored.role_keys, stored.stat_var_count
+
+
+def _trace(
+    facts: Mapping[str, Any],
+    *,
+    ref: FrameRef,
+    dataset: FrameRef,
+    rows_sha256: str,
+    columns: tuple[str, ...] = (),
+    artifact_digest: str | None = None,
+) -> MaterialisationTrace:
+    """The trace the frame held under `ref`, read from the version `dataset`, is stored
+    with: the canonical frame with no options, a rendering with its `columns` and the
+    digest of the CSV file they came from."""
+    return MaterialisationTrace(
+        upstream_trace=dict(facts.get("trace") or {}),
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        options={"columns": list(columns)} if columns else {},
+        artifact_digest=artifact_digest,
+        dataset_content_version=dataset.content_version,
+        # A `/v2` cv_ hashes the dataset beside the rows, so the frame's own
+        # frame-grammar cv_ is recorded for the store's content-version check.
+        rendered_content_version=mint_content_version(frame_sha256=rows_sha256),
+    )
+
+
+def _registered_or_refused(outcome: MaterialisationOutcome, *, ref: FrameRef) -> None:
+    """Raise `Refused` unless `outcome` registered the frame held under `ref`: its own
+    refusal, else `service_unavailable` for a degrade that leaves no registered frame."""
+    if outcome.refusal is not None:
+        raise Refused(outcome.refusal)
+    if outcome.status != "registered":
+        raise Refused(
+            ToolRefusal.service_unavailable(
+                service="the frame store",
+                detail=f"the frame of {ref.spec_id} was not stored inside this call's deadline",
+                retry_after_s=DEADLINE_RETRY_AFTER_S,
+            )
+        )
 
 
 def _digest(facts: Mapping[str, Any], *, ref: FrameRef, stat_var_count: int) -> GetDataDigest:
@@ -898,16 +961,13 @@ async def _read_frame(
         # Refused before any file is read, so a version past the ceiling stays out of
         # memory. The Parquet footer's count is checked again once the file is read.
         _checked_against_ceiling(rows, settings=settings)
-    link = _file_link(facts, "parquet", dataset=ref.spec_id, cv=ref.content_version)
-    data = await _fetch_file(client, link, deadline=deadline)
-    _checked_against_facts(data, facts)
     csv_data = None
     if place_types:
         link = _file_link(facts, "csv", dataset=ref.spec_id, cv=ref.content_version)
         csv_data = await _fetch_file(client, link, deadline=deadline, what="CSV file")
         _checked_against_facts(csv_data, facts, file_format="csv")
     registered, role_keys, stat_var_count = await _register(
-        data,
+        client,
         ref=ref,
         facts=facts,
         settings=settings,
