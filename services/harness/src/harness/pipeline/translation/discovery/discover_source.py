@@ -189,6 +189,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState
 from harness.plan.state.source_saves import save_searched_sources
 from harness.plan.state.standing import (
+    DEFINITION_BLOCK_KEY,
     FOUND_BY_BLOCK_KEY,
     SHOWING_KEYS,
     compile_warnings,
@@ -1766,11 +1767,16 @@ def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
     choices this release cannot read marks none.
     A block of an answer that is not definite, a candidate or a nearest
     series, is marked unread as any such block is (`harness.plan.state.plan_slots.scope_unread`).
+    A source read with the version 2 definition dfo-apis stores for its dataset
+    (`_with_definitions`) holds it under `DEFINITION_BLOCK_KEY`.
     """
     definite = outcome.status is DiscoveryStatus.DEFINITE
     found: dict[str, dict[str, Any]] = {}
     for source, block in zip(outcome.sources, outcome.blocks, strict=True):
-        digest: dict[str, Any] = {"spec_block": dict(block) if definite else scope_unread(block)}
+        held = dict(block) if definite else scope_unread(block)
+        if source.identity is not None and source.identity.get("identity_version") == 2:
+            held[DEFINITION_BLOCK_KEY] = dict(source.identity)
+        digest: dict[str, Any] = {"spec_block": held}
         mark_searched_axes(digest, spec_id=source.spec_id)
         found[source.spec_id] = digest["spec_block"]
     return found

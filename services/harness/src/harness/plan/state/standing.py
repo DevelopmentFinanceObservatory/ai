@@ -64,6 +64,13 @@ FOUND_BY_BLOCK_KEY = "_found_by"
 # A later discovery search leaves them (`save_searched_sources`).
 READ_ROWS_BLOCK_KEY = "_rows_read"
 
+# The key a found block carries for the definition dfo-apis stores for its dataset, as
+# translation's discovery read it beside a `definite` answer
+# (`harness.pipeline.translation.discovery.discover_source.found_blocks`). A found
+# source is held with it, and with the `/v2` part its block keeps, as a compiled pin is
+# (`held_blocks`), so its prices and measure read as a shown part's do.
+DEFINITION_BLOCK_KEY = "_definition"
+
 # The keys a spec block carries for the search answer that served it rather
 # than for the series its spec_id names: the source constraints the part was
 # asked with, the entity rows it bound (`harness.pipeline.answer_digest`),
@@ -164,6 +171,19 @@ def with_blocks(
     }
 
 
+def _found_source(block: Mapping[str, Any]) -> PinSource:
+    """A found source's entry: its block, with the `/v2` part the block keeps when that is
+    a part, stating its `status`, and the definition discovery read for its dataset
+    (`DEFINITION_BLOCK_KEY`)."""
+    part = block.get(ANSWER_ENTRY_KEY)
+    definition = block.get(DEFINITION_BLOCK_KEY)
+    return PinSource(
+        block=dict(block),
+        answer=dict(part) if isinstance(part, Mapping) and part.get("status") else None,
+        definition=dict(definition) if isinstance(definition, Mapping) else None,
+    )
+
+
 def compile_warnings(state: SessionState) -> dict[CompileKey, tuple[str, ...]]:
     """The warning codes `ALIGNED_PIN_WARNINGS_STATE_KEY` holds, by compile; empty when unset.
 
@@ -226,9 +246,7 @@ def held_blocks(
         **shown,
     }
     held |= {
-        spec_id: PinSource(block=dict(block))
-        for spec_id, block in found.items()
-        if spec_id not in held
+        spec_id: _found_source(block) for spec_id, block in found.items() if spec_id not in held
     }
     rivalled = shown.keys() & (compiled_blocks.keys() | found.keys()) | (
         compiled_blocks.keys() & found.keys()
@@ -245,5 +263,13 @@ def held_blocks(
             holder = compiled_blocks[spec_id]
             block = standing_block(holder, found.get(spec_id))
         if block is not holder and block is not None:
-            held[spec_id] = source.model_copy(update={"block": dict(block), "earlier_turn": False})
+            read = _found_source(block)
+            held[spec_id] = source.model_copy(
+                update={
+                    "block": dict(block),
+                    "earlier_turn": False,
+                    "answer": source.answer or read.answer,
+                    "definition": source.definition or read.definition,
+                }
+            )
     return held
