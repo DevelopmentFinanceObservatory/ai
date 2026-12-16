@@ -8,6 +8,8 @@ from typing import Any
 
 import pyarrow as pa
 import pytest
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import StoreUnread
 from dfo_frame_grammar import Frame
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import FrameColumns, every_series_selects
@@ -642,27 +644,39 @@ _SERVED = {"spec_id": _REF["spec_id"], "content_version": "cv_" + "c" * 32}
 _KINDS = {_PROVIDER: {"donor/00": "party", "donor/01": "total"}}
 
 
+_VERSION = "cv_" + "d" * 32
+
+
 @pytest.mark.parametrize(
-    ("spec_id", "served", "sent", "kinds"),
+    ("spec_id", "version", "served", "sent", "kinds"),
     [
-        (_REF["spec_id"], [_SERVED], [_REF["spec_id"]], _KINDS),
-        ("ops_" + "a" * 32, [_SERVED], [], None),
-        (_REF["spec_id"], None, [_REF["spec_id"]], None),
+        (_REF["spec_id"], None, [_SERVED], ["cv_" + "b" * 32], _KINDS),
+        (_REF["spec_id"], _VERSION, [_SERVED], [_VERSION], _KINDS),
+        ("ops_" + "a" * 32, None, [_SERVED], [], None),
+        (_REF["spec_id"], None, None, ["cv_" + "b" * 32], None),
     ],
-    ids=["dataset", "derived", "refused"],
+    ids=["dataset", "rendering", "derived", "refused"],
 )
 async def test_a_dataset_frames_kinds_are_read_from_its_dataset(
     monkeypatch: pytest.MonkeyPatch,
     spec_id: str,
+    version: str | None,
     served: list[dict[str, Any]] | None,
     sent: list[str],
     kinds: dict[str, dict[str, str]] | None,
 ) -> None:
-    """A dataset frame's kinds are read from the version it holds, by the frame's own
-    pair with the places' types, and the served frame's cells. A derived frame sends
-    nothing; a refused read gives no kinds."""
+    """A dataset frame's kinds are read from the version it holds, with the places'
+    types, and the served frame's cells: by the frame's own pair, or for a rendering
+    (`common.materialisation.frame_name.frame_ref_for`) by the pair of the version the
+    store's trace names it read from. A derived frame sends nothing; a refused read
+    gives no kinds."""
     frames = {_SERVED["content_version"]: _kinds_frame(_KINDS[_PROVIDER])}
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _PairStore(frames))
+
+    async def stored_version(spec_id: str, content_version: str, *, logger: Any) -> FrameRef | None:
+        return None if version is None else FrameRef(spec_id=spec_id, content_version=version)
+
+    monkeypatch.setattr(frame_rows, "stored_version", stored_version)
     asked: list[dict[str, Any]] = []
 
     async def read(ask: frame_rows.KindAsk) -> list[dict[str, Any]] | None:
@@ -674,5 +688,26 @@ async def test_a_dataset_frames_kinds_are_read_from_its_dataset(
 
     assert got == kinds
     assert asked == [
-        frame_rows.KindAsk(frame_rows.VERSION_TYPES_TOOL, {"frame_ref": ref}) for _ in sent
+        frame_rows.KindAsk(
+            frame_rows.VERSION_TYPES_TOOL,
+            {"frame_ref": {"spec_id": spec_id, "content_version": one}},
+        )
+        for one in sent
     ]
+
+
+async def test_a_kinds_read_whose_version_the_store_cannot_tell_for_now_is_unread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed read of the store's trace (`StoreUnread`) is a kinds read to repeat."""
+
+    async def stored_version(spec_id: str, content_version: str, *, logger: Any) -> StoreUnread:
+        return StoreUnread()
+
+    monkeypatch.setattr(frame_rows, "stored_version", stored_version)
+
+    async def read(ask: frame_rows.KindAsk) -> list[dict[str, Any]] | None:
+        raise AssertionError(ask)
+
+    with pytest.raises(frame_rows.KindsUnread):
+        await frame_rows.member_kinds(_REF, read)

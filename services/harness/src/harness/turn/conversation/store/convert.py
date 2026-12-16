@@ -6,7 +6,9 @@ rewrites them once, durably, so every turn after it reads `/v2` parts only: for 
 version 1 dataset whose identity the records hold, it asks dfo-apis' route 5 for the
 dataset it imports the identity to (`import_definition`) and route 4 to describe that
 dataset (`described_answer`), once each per conversation, at most
-`REMOTE_CONCURRENCY` calls in flight across the process.
+`REMOTE_CONCURRENCY` calls in flight across the process and `CONVERSATION_CONCURRENCY`
+of them for one conversation, so a large history leaves the other permits to the
+conversations loading beside it.
 
 The sweep (`python -m harness.db.price_key_rewrite --apply`) is the primary path that
 runs it, at the `/v2` turn-on; a load runs it on a conversation the sweep has not
@@ -102,7 +104,8 @@ import asyncio
 import json
 import logging
 import weakref
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -243,7 +246,8 @@ async def converted(values: StoredValues) -> Conversion:
         ]
     )
     asked = list(identities)
-    answers = await asyncio.gather(*(_import(one, identities[one]) for one in asked))
+    own = asyncio.Semaphore(CONVERSATION_CONCURRENCY)
+    answers = await asyncio.gather(*(_import(one, identities[one], own) for one in asked))
     imported: dict[str, _Imported] = {}
     refused: dict[str, str] = {}
     transient: dict[str, str] = {}
@@ -269,7 +273,7 @@ async def converted(values: StoredValues) -> Conversion:
     turns = [moves.record(record) for record in held.turns]
     components = {key: moves.value(entry) for key, entry in held.components.items()}
     definitions = {one.dataset_id: one.definition for one in imported.values()}
-    cards = await _drawn_cards(components, definitions)
+    cards = await _drawn_cards(components, definitions, own)
     if isinstance(cards, _CardsFailed):
         return Conversion(
             ConversionOutcome.TRANSIENT, values, aliases, refused, transient=cards.codes
@@ -399,14 +403,16 @@ def _fetch_args_moved(args: object, definition: Mapping[str, Any] | None) -> obj
 
 
 async def _drawn_cards(
-    components: Mapping[str, Any], definitions: Mapping[str, Mapping[str, Any]]
+    components: Mapping[str, Any],
+    definitions: Mapping[str, Mapping[str, Any]],
+    own: asyncio.Semaphore,
 ) -> tuple[dict[str, Any], dict[str, Mapping[str, Any]]] | _CardsFailed:
     """`components`, the moved card entries, each card whose `unit_card` holds a
     version 1 `scope` drawing the dataset route 5 stores for it (`_drawn_card`) over
     `definitions`, the `/v2` definition of each imported dataset by its id, with the
     route 6 definition of each copy by its id; `_CardsFailed`, each failed card's
     component key with its code, where route 5 or 6 failed for a reason a later run
-    can mend."""
+    can mend. `own` is the conversation's share of the remote permits (`_permit`)."""
     held = {
         key: entry
         for key, entry in components.items()
@@ -415,7 +421,7 @@ async def _drawn_cards(
         and entry[_CARD_UNIT].get("scope")
     }
     drawn = await asyncio.gather(
-        *(_drawn_card(entry[_CARD_UNIT], definitions) for entry in held.values())
+        *(_drawn_card(entry[_CARD_UNIT], definitions, own) for entry in held.values())
     )
     moved = dict(components)
     copies: dict[str, Mapping[str, Any]] = {}
@@ -435,7 +441,9 @@ async def _drawn_cards(
 
 
 async def _drawn_card(  # noqa: PLR0911 -- one outcome per way a card draws no copy
-    unit: Mapping[str, Any], definitions: Mapping[str, Mapping[str, Any]]
+    unit: Mapping[str, Any],
+    definitions: Mapping[str, Mapping[str, Any]],
+    own: asyncio.Semaphore,
 ) -> tuple[dict[str, Any], str, Mapping[str, Any]] | _Failed | None:
     """`unit`, a stored `UnitCard` holding a version 1 `scope`, drawing the dataset
     route 5 stores for that scope's edit of its `/v2` dataset (`_scope_set`), with the
@@ -460,7 +468,7 @@ async def _drawn_card(  # noqa: PLR0911 -- one outcome per way a card draws no c
     if client is None:
         return _Failed(APIS_UNAVAILABLE)
     try:
-        async with _remote_permits():
+        async with _permit(own):
             copy = str((await client.post_dataset_edit(edit=edit))["id"])
             copied = await stored_definition(copy)
     except LiveApisError as exc:
@@ -508,6 +516,10 @@ def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any
 # one permit (`_remote_permits`), so a large history waits its turn within the load's
 # deadline rather than sending every import at once.
 REMOTE_CONCURRENCY: Final = 8
+# The most of those permits one conversation holds at once. A large history then
+# leaves the rest to the conversations loading beside it, which convert within their
+# own deadlines while it runs.
+CONVERSATION_CONCURRENCY: Final = 2
 _REMOTE_PERMITS: Final[weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]] = (
     weakref.WeakKeyDictionary()
 )
@@ -522,10 +534,21 @@ def _remote_permits() -> asyncio.Semaphore:
     return permits
 
 
-async def _import(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Refused | _Failed:
+@asynccontextmanager
+async def _permit(own: asyncio.Semaphore) -> AsyncGenerator[None]:
+    """One of the conversation's permits `own`, then one of the process's
+    (`_remote_permits`), each waited for in turn. A conversation at its share waits on
+    its own permits, so it never queues more than its share for the process's."""
+    async with own, _remote_permits():
+        yield
+
+
+async def _import(
+    spec_id: str, identity: Mapping[str, Any], own: asyncio.Semaphore
+) -> _Imported | _Refused | _Failed:
     """The `/v2` dataset dfo-apis imports `spec_id` to and its describe, or why not,
-    asked under one of the process's remote permits (`_remote_permits`)."""
-    async with _remote_permits():
+    asked under one of the conversation's permits `own` (`_permit`)."""
+    async with _permit(own):
         return await _imported(spec_id, identity)
 
 

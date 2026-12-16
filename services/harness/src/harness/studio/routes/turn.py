@@ -9,8 +9,6 @@ from typing import Any
 
 from common.mcp.refusal import RetryMode
 from common.service.caller import (
-    set_supplied_caller,
-    set_supplied_end_caller,
     set_supplied_turn,
 )
 from fastapi import Header
@@ -21,10 +19,7 @@ from harness.cards.units.moves import ChangeMove, UnitMove
 from harness.cards.units.place_options import places_offered
 from harness.pipeline.surface.context import (
     current_conversation_caller,
-    current_conversation_id,
-    current_conversation_key,
     current_turn_id,
-    ledger_conversation_id,
 )
 from harness.settings import Settings
 from harness.studio.answers import (
@@ -41,6 +36,7 @@ from harness.studio.routes.claim import (
     acquire_or_conflict,
     answer_after_stop,
     close_stopped_turn,
+    name_callers,
     release_claim,
     streaming_conflict_response,
     studio_caller,
@@ -137,6 +133,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         leasing: str | None = None
         begun: ConversationState | None = None
         try:
+            name_callers(principal, body.conversation_id, end_caller)
             conversation = await studio.store.load(principal, body.conversation_id)
             if conversation is None:
                 if (
@@ -195,17 +192,13 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             user_message = body.message if pick is None else f"count {chip_label}"
             if moved is not None:
                 user_message = change_request_line(moved)
-            # The conversation's identity, set in the request task's context
-            # (`set_turn_context` sets it again with the rest of the turn's)
-            # before the turn begins, so the turn records the caller its MCP
+            # The conversation's identity, named in the request task's context
+            # before the load (`name_callers`; `set_turn_context` sets it again
+            # with the rest of the turn's), so the turn records the caller its MCP
             # clients send. The graph's in-process dfo-apis calls (the
             # executor's statistics and labels, the translator's lookups) run
             # outside any MCP request, so they name the conversation and turn
             # through the supplied ones.
-            current_conversation_id.set(ledger_conversation_id(principal, body.conversation_id))
-            current_conversation_key.set((principal, body.conversation_id))
-            set_supplied_caller(current_conversation_caller())
-            set_supplied_end_caller(end_caller)
             usage = TurnUsage(
                 caller=current_conversation_caller(),
                 account=account,

@@ -41,6 +41,7 @@ from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
+from common.materialisation.stores.holder import StoreUnread, stored_version
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry.tracing import work_span
@@ -932,6 +933,29 @@ def kind_read_arguments(ref: Mapping[str, Any]) -> KindAsk | None:
     return KindAsk(VERSION_TYPES_TOOL, {"frame_ref": pair})
 
 
+async def _version_kind_read(ref: Mapping[str, Any]) -> KindAsk | None:
+    """`kind_read_arguments` of the frame stored under the pair `ref`, sent for the
+    version the frame was read from, as the store's trace names it (`stored_version`):
+    a rendering's pair (`common.materialisation.frame_name.frame_ref_for`), a groupby
+    or a cut of a version 1 mint say, is no version route 10 serves. The frame's own
+    pair where the trace names no version.
+
+    Raises:
+        KindsUnread: The store's trace could not be read for now.
+    """
+    arguments = kind_read_arguments(ref)
+    if arguments is None:
+        return None
+    pair = arguments.arguments["frame_ref"]
+    version = await stored_version(pair["spec_id"], pair["content_version"], logger=logger)
+    if isinstance(version, StoreUnread):
+        raise KindsUnread(f"the stored frame {pair} could not be read")
+    if version is None:
+        return arguments
+    held = {"spec_id": version.spec_id, "content_version": version.content_version}
+    return KindAsk(VERSION_TYPES_TOOL, {"frame_ref": held})
+
+
 def _views_kinds(view: Mapping[str, Any]) -> bool:
     """Whether `view` lists a kind or type column beside each typed role it lists, so a
     cut of any of them ranks by the rows' own cells."""
@@ -970,7 +994,7 @@ async def member_kinds(
 ) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells, for a cut of the dataset frame
     stored under the pair `ref` whose rows carry none: its stored version read again
-    with the places' types through `read` (`kind_read_arguments`), or the call
+    with the places' types through `read` (`_version_kind_read`), or the call
     `arguments` a surface states in place of it, and the served frame's rows read
     (`role_cells`). Studio and `/mcp` both read kinds through it.
 
@@ -979,11 +1003,12 @@ async def member_kinds(
     gave no kind refuses its cut (`plan_cut`).
 
     Raises:
-        KindsUnread: The read failed for now: its `get_data` call (`read`), or a
-            served frame's read that may pass when repeated (`FrameUnread.passes`).
+        KindsUnread: The read failed for now: the store's trace naming its version,
+            its `get_data` call (`read`), or a served frame's read that may pass when
+            repeated (`FrameUnread.passes`).
     """
     if arguments is None:
-        arguments = kind_read_arguments(ref)
+        arguments = await _version_kind_read(ref)
     if arguments is None:
         return None
     served = await read(arguments)

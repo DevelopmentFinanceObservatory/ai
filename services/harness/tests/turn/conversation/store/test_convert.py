@@ -401,6 +401,51 @@ async def test_the_conversions_hold_at_most_the_process_s_remote_permits(
     assert search.peak == 1
 
 
+def _windowed(start_year: int) -> _Json:
+    """`_DAC2A` over a window of its own from `start_year`, a version 1 dataset of
+    another id."""
+    block = copy.deepcopy(_DAC2A)
+    identity = block["definition"]["identity"]
+    identity["requested_window"] = {
+        "end_year": start_year + 2,
+        "kind": "range",
+        "start_year": start_year,
+    }
+    block["spec_id"] = block["definition"]["spec_id"] = v1_id(identity)
+    return block
+
+
+async def test_a_large_history_leaves_a_small_conversation_its_share_of_the_permits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With two process permits, one conversation holds one at most: a conversation of
+    six datasets loading first leaves the other permit to a conversation of one, which
+    converts while the large one still runs."""
+    monkeypatch.setattr(convert_module, "REMOTE_CONCURRENCY", 2)
+    monkeypatch.setattr(convert_module, "CONVERSATION_CONCURRENCY", 1)
+    monkeypatch.setattr(convert_module, "_REMOTE_PERMITS", weakref.WeakKeyDictionary())
+    large = [_windowed(2000 + 3 * n) for n in range(6)]
+    small = _windowed(1980)
+    search = SearchStub(
+        imports={block["spec_id"]: _IMPORTED for block in [*large, small]},
+        delay_s={_IMPORTED.id: 0.05},
+    )
+    ended: list[str] = []
+
+    async def convert(name: str, values: StoredValues) -> None:
+        conversion = await converted(values)
+        assert conversion.outcome is ConversionOutcome.CONVERTED
+        ended.append(name)
+
+    async with serving_apis(search), asyncio.TaskGroup() as group:
+        group.create_task(convert("large", _values(_record(*large))))
+        await asyncio.sleep(0)
+        group.create_task(convert("small", _values(_record(small))))
+
+    assert ended == ["small", "large"]
+    assert search.peak == 2
+
+
 async def test_a_refused_dataset_leaves_every_structured_field_of_the_records() -> None:
     plan = {
         "sources": [

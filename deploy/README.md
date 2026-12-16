@@ -543,8 +543,10 @@ The same job converts each conversation stored before Studio read `/v2` datasets
 
 `python -m harness.db.conversion_restore` puts each conversation the conversion wrote back to the before-images in `plan_rewrite_backup`, for a rollback to a release that reads version 1 datasets. Run it after the rollback's image serves, as the rewrite jobs run, with `--args=-m,harness.db.conversion_restore` and then `--args=-m,harness.db.conversion_restore,--apply`.
 
-- A conversation born on `/v2` has no before-image and is left as it is (`v2_born`). The rolled-back release cannot read it until `/v2` returns.
-- A conversation written after its conversion, a `/v2` turn say, is left as it is (`written_since`), since its before-images hold none of that write.
+- A conversation no conversion reached is still version 1 and is left as it is (`not_converted`). The rolled-back release reads it.
+- A conversation born on `/v2` has no before-image and is left as it is (`v2_born`). A converted conversation whose before-images `--drop-backup` dropped is left as it is too (`no_backup`). The rolled-back release cannot read either until `/v2` returns.
+- A conversation written after its conversion, a `/v2` turn or a later key move say, is left as it is (`written_since`), since its before-images hold none of that write.
+- A conversation whose restore raises is rolled back and reported `error` with the message, and the run goes on to the next.
 - A restored conversation is no longer stamped, so the next `/v2` release converts it again. A rerun changes nothing. Exit status: 0 when nothing is left, 1 when a conversation errs, 3 when only busy conversations remain.
 
 `plan_rewrite --drop-backup` drops the before-images, so it runs only once no such rollback remains possible.

@@ -12,16 +12,22 @@ conversation this job:
 
 1. Locks its row `FOR UPDATE NOWAIT` under the migrations' advisory lock; a refused
    lock or a live lease is `busy`.
-2. Finds the latest record of it in `plan_rewrite_backup`. One a restore wrote means
-   it is restored already (`restored_already`). No record at all means no
-   conversion wrote it: it was born on `/v2`, created stamped
-   (`harness.turn.conversation.store.store`), and holds no before-image to go back
-   to, so it is left as it is (`v2_born`). The release it rolls back to cannot read
-   it; it reads again once `/v2` returns.
-3. Compares the conversation's `version` with the one the conversion wrote, its
-   before-image's plus one. Another means a write followed the conversion, a `/v2`
-   turn say, which the before-images do not hold and a restore would lose: the
-   conversation is left as it is (`written_since`).
+2. Finds the latest record of it in `plan_rewrite_backup` that is a restore's or a
+   conversion's: a `price_key_rewrite` record whose before-image of the
+   conversation is unstamped (`plan_rewrite.CONVERSION_STAMP`). A record of that job whose
+   before-image is stamped moved keys of a conversation already on `/v2`, and holds
+   no version 1 rows. A restore's record means it is restored already
+   (`restored_already`). With neither, the conversation's stamp decides: unstamped,
+   no conversion wrote it and the release it rolls back to reads it as it is
+   (`not_converted`); stamped, it was born on `/v2`, created stamped
+   (`harness.turn.conversation.store.store`), with no before-image to go back to
+   (`v2_born`), or, when the run found no backup table, `--drop-backup` dropped its
+   before-images (`no_backup`). Either is left as it is; the release it rolls back to
+   cannot read it, and it reads again once `/v2` returns.
+3. Compares the conversation's `version`, and each converted cursor's, with the one
+   the conversion wrote, its before-image's plus one. Another means a write followed
+   the conversion, a `/v2` turn say, which the before-images do not hold and a
+   restore would lose: the conversation is left as it is (`written_since`).
 4. Writes the before-images back: the conversation's `turn_state`, each turn
    record, card entry and cursor state, and each card lineage, inserted again where
    the conversion deleted it; and deletes each turn record the conversion added. It
@@ -31,21 +37,25 @@ conversation this job:
    `TARGETS_NAME`, so a rerun changes nothing and the restored conversation, no
    longer stamped, is converted again once `/v2` returns.
 
-The job shares the rewrite jobs' session lock. Modes: the default dry run does
+The job shares the rewrite jobs' session lock, and creates the record tables where
+`--drop-backup` dropped them before it reads any. A conversation whose restore raises
+is rolled back and reported `error` with the exception's message, and the run goes
+on to the next. Modes: the default dry run does
 every write and rolls back. `--apply` commits.
 
 Output: a start line naming the mode and the `restore_id`, one JSON line per
 conversation with a change or a problem, and one summary line counting each outcome.
 Exit status: 0 when nothing is left, 1 when a conversation errs or the database
 refused, 3 when only `busy` conversations remain, 2 on a usage error or with no
-database configured. `v2_born` and `written_since` conversations are reported and
-counted, and leave the status at 0.
+database configured. `not_converted`, `v2_born`, `no_backup` and `written_since`
+conversations are reported and counted, and leave the status at 0.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 import uuid
 from collections import Counter, defaultdict
@@ -62,6 +72,8 @@ from harness.db.engine import DATABASE_NOW, run_job
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
 from harness.db.price_key_rewrite import ADDED_ROW
 from harness.db.price_key_rewrite import TARGETS_NAME as CONVERSION_TARGETS
+
+logger = logging.getLogger(__name__)
 
 TARGETS_NAME: Final = "conversion_restore"
 _CARD_LINEAGE: Final = "conversation_card_lineage"
@@ -80,21 +92,31 @@ _RESTORED: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...], bool]]] = {
     ),
 }
 
-# The latest record of a conversation in the backup table: its run, and whether that
-# run converted the conversation or restored it.
+# The latest record of a conversation in the backup table that a restore ($3) wrote,
+# or a conversion ($2) whose before-image of the conversation is unstamped: its run,
+# and which of the two it is.
 _LATEST: Final = (
     f"SELECT b.rewrite_id, c.targets FROM {plan_rewrite.BACKUP_TABLE} b "
     f"JOIN {plan_rewrite.CONVERSATIONS_TABLE} c "
     "ON c.rewrite_id = b.rewrite_id AND c.conversation = b.conversation "
-    "WHERE b.conversation = $1 AND c.targets = ANY($2::text[]) "
+    "WHERE b.conversation = $1 AND b.table_name = 'conversations' AND (c.targets = $3 "
+    f"OR (c.targets = $2 AND (b.row -> 'turn_state' ->> '{plan_rewrite.CONVERSION_STAMP}') "
+    "IS DISTINCT FROM 'true')) "
     "ORDER BY b.taken_at DESC LIMIT 1"
+)
+# Whether a conversation is stamped converted.
+_STAMPED: Final = (
+    f"SELECT coalesce((turn_state ->> '{plan_rewrite.CONVERSION_STAMP}') = 'true', false) "
+    "FROM conversations WHERE id = $1"
 )
 
 
 class Outcome(StrEnum):
     RESTORED = "restored"
     RESTORED_ALREADY = "restored_already"
+    NOT_CONVERTED = "not_converted"
     V2_BORN = "v2_born"
+    NO_BACKUP = "no_backup"
     WRITTEN_SINCE = "written_since"
     BUSY = "busy"
     GONE = "gone"
@@ -161,10 +183,16 @@ async def _delete_added(conn: Any, table: str, whole: str) -> str | None:
 
 
 async def restore_conversation(
-    conn: Any, pk: int, *, restore_id: str, time_sql: str = DATABASE_NOW
+    conn: Any,
+    pk: int,
+    *,
+    restore_id: str,
+    time_sql: str = DATABASE_NOW,
+    backup_held: bool = True,
 ) -> Outcome:
     """Restore conversation `pk` to the before-images of its latest conversion in the
-    open transaction on `conn`, as the module states. The caller commits or rolls
+    open transaction on `conn`, as the module states. `backup_held` is whether the run
+    found the backup table, which `--drop-backup` drops. The caller commits or rolls
     back."""
     await bound_and_lock(conn)
     try:
@@ -174,10 +202,10 @@ async def restore_conversation(
     if row is None:
         return Outcome.GONE
     latest = await conn.fetchrow(
-        _LATEST, pk, [CONVERSION_TARGETS, TARGETS_NAME], timeout=MIGRATION_CALL_TIMEOUT_S
+        _LATEST, pk, CONVERSION_TARGETS, TARGETS_NAME, timeout=MIGRATION_CALL_TIMEOUT_S
     )
     if latest is None:
-        return Outcome.V2_BORN
+        return await _unrecorded(conn, pk, backup_held=backup_held)
     if latest["targets"] == TARGETS_NAME:
         return Outcome.RESTORED_ALREADY
     images = await conn.fetch(
@@ -187,10 +215,7 @@ async def restore_conversation(
         pk,
         timeout=MIGRATION_CALL_TIMEOUT_S,
     )
-    (before,) = [
-        json.loads(image["whole"]) for image in images if image["table_name"] == "conversations"
-    ]
-    if row["version"] != before["version"] + 1:
+    if await _written_since(conn, row["version"], images):
         return Outcome.WRITTEN_SINCE
     replaced: list[tuple[str, str]] = []
     for image in images:
@@ -202,7 +227,6 @@ async def restore_conversation(
             current = await _put_back(conn, table, whole)
         if current is not None:
             replaced.append((table, current))
-    await plan_rewrite.ensure_tables(conn)
     await plan_rewrite.record(
         conn, pk=pk, revisions={}, rewrite_id=restore_id, targets=TARGETS_NAME
     )
@@ -214,6 +238,39 @@ async def restore_conversation(
     )
     await conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
     return Outcome.RESTORED
+
+
+async def _unrecorded(conn: Any, pk: int, *, backup_held: bool) -> Outcome:
+    """The outcome of conversation `pk`, which no conversion or restore record names:
+    `not_converted` unstamped, else `v2_born`, or `no_backup` when the run found no
+    backup table."""
+    if not await conn.fetchval(_STAMPED, pk, timeout=MIGRATION_CALL_TIMEOUT_S):
+        return Outcome.NOT_CONVERTED
+    return Outcome.V2_BORN if backup_held else Outcome.NO_BACKUP
+
+
+async def _written_since(conn: Any, version: int, images: Sequence[Any]) -> bool:
+    """Whether the conversation, at `version`, or a cursor the conversion wrote moved
+    past the version the conversion left it at: its before-image's in `images` plus
+    one."""
+    (before,) = [
+        json.loads(image["whole"]) for image in images if image["table_name"] == "conversations"
+    ]
+    if version != before["version"] + 1:
+        return True
+    cursors = [
+        json.loads(image["whole"]) for image in images if image["table_name"] == "turn_cursors"
+    ]
+    if not cursors:
+        return False
+    versions = dict(
+        await conn.fetch(
+            "SELECT id, version FROM turn_cursors WHERE id = ANY($1::bigint[])",
+            [cursor["id"] for cursor in cursors],
+            timeout=MIGRATION_CALL_TIMEOUT_S,
+        )
+    )
+    return any(versions.get(cursor["id"]) != cursor["version"] + 1 for cursor in cursors)
 
 
 @dataclass
@@ -268,6 +325,13 @@ async def run(
                 print("conversion_restore: another run holds the lock", file=sys.stderr)
                 return 1
             try:
+                backup_held = (
+                    await conn.fetchval("SELECT to_regclass($1)", plan_rewrite.BACKUP_TABLE)
+                    is not None
+                )
+                async with conn.transaction():
+                    await bound_and_lock(conn)
+                    await plan_rewrite.ensure_tables(conn)
                 named = list(dict.fromkeys(conversations))
                 records = await conn.fetch(
                     "SELECT id, conversation_id FROM conversations "
@@ -276,7 +340,7 @@ async def run(
                 )
                 public = {record["id"]: record["conversation_id"] for record in records}
                 for pk in named or list(public):
-                    await _one(conn, summary, pk, public.get(pk), time_sql, out)
+                    await _one(conn, summary, pk, public.get(pk), time_sql, out, backup_held)
             finally:
                 await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite.RUN_LOCK_KEY)
     except plan_rewrite.DATABASE_ERRORS as exc:
@@ -288,23 +352,33 @@ async def run(
 
 
 async def _one(
-    conn: Any, summary: Summary, pk: int, public_id: str | None, time_sql: str, out: TextIO
+    conn: Any,
+    summary: Summary,
+    pk: int,
+    public_id: str | None,
+    time_sql: str,
+    out: TextIO,
+    backup_held: bool,
 ) -> None:
     """Restore conversation `pk` in a transaction of its own, committed only under
-    `Mode.APPLY`."""
+    `Mode.APPLY`. An exception rolls it back and reports it `error`, and the run goes
+    on; a connection the database closed ends the run."""
     transaction = conn.transaction()
     await transaction.start()
     try:
         outcome = await restore_conversation(
-            conn, pk, restore_id=summary.restore_id, time_sql=time_sql
+            conn, pk, restore_id=summary.restore_id, time_sql=time_sql, backup_held=backup_held
         )
-    except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
+    except asyncpg.InterfaceError:
+        raise
+    except Exception as exc:
+        logger.warning("conversion_restore: conversation %s failed", pk, exc_info=True)
         await transaction.rollback()
         summary.left["error"].append(pk)
         _report(
             out,
             {"conversation": pk, "conversation_id": public_id, "outcome": "error"}
-            | {"error": type(exc).__name__},
+            | {"error": type(exc).__name__, "detail": str(exc)},
         )
         return
     if outcome is Outcome.RESTORED and summary.mode is Mode.APPLY:

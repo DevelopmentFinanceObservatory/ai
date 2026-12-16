@@ -9,8 +9,6 @@ from typing import Any
 
 from common.mcp.refusal import RetryMode
 from common.service.caller import (
-    set_supplied_caller,
-    set_supplied_end_caller,
     set_supplied_turn,
 )
 from fastapi import Header
@@ -19,8 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from harness.pipeline.surface.context import (
     current_conversation_caller,
-    current_conversation_id,
-    current_conversation_key,
     current_turn_id,
     ledger_conversation_id,
 )
@@ -37,6 +33,7 @@ from harness.studio.routes.approvals import approval_admission, taken_approval
 from harness.studio.routes.claim import (
     acquire_or_conflict,
     answer_after_stop,
+    name_callers,
     release_claim,
     release_claim_save,
     streaming_conflict_response,
@@ -141,6 +138,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
         segment_id: str | None = None
         saving: str | None = None
         try:
+            name_callers(principal, body.conversation_id, end_caller)
             conversation = await studio.store.load(principal, body.conversation_id)
             if conversation is None:
                 hold.release()
@@ -280,14 +278,10 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
             # the surface its graph state names (`turn_opening`), so the
             # resumed segment's span and the turn's line name them, and the
             # claim save below persists them with the segment. The caller is
-            # read once the conversation it names is set. The resume
-            # continues the paused turn, so it names that turn's id, as the
-            # in-process dfo-apis calls do.
-            current_conversation_id.set(ledger_conversation_id(principal, body.conversation_id))
-            current_conversation_key.set((principal, body.conversation_id))
+            # the conversation's, named before the load (`name_callers`). The
+            # resume continues the paused turn, so it names that turn's id, as
+            # the in-process dfo-apis calls do.
             current_turn_id.set(work.trace_id)
-            set_supplied_caller(current_conversation_caller())
-            set_supplied_end_caller(end_caller)
             set_supplied_turn(work.trace_id)
             surface = cursor.state.get("surface") if cursor is not None else None
             work.take_identity(

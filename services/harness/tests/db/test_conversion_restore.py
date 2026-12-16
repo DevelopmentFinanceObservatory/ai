@@ -8,7 +8,8 @@ import io
 import json
 from typing import Any
 
-from harness.db import conversion_restore
+import pytest
+from harness.db import conversion_restore, plan_rewrite
 from harness.db.conversion_restore import Mode
 from harness.db.price_key_rewrite import Conversion, ConversionOutcome, StoredValues
 from harness.db.price_key_rewrite import Mode as RewriteMode
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import SearchStub, serving_apis
 
 from ..support.studio.store_clock import StoreClock
-from .test_price_key_rewrite import _V1, _new, _run, _seed
+from .test_price_key_rewrite import _DEFAULT, _OLD_V1, _V1, _new, _run, _seed
 
 type _Json = dict[str, Any]
 
@@ -167,3 +168,142 @@ async def test_a_conversation_born_on_v2_or_written_since_its_conversion_is_left
         written: "written_since",
     }
     assert await _rows(pg_engine) == held
+
+
+async def _stamp(engine: AsyncEngine, pk: int) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE conversations SET turn_state = turn_state || '{\"v2_converted\": true}' "
+                "WHERE id = :pk"
+            ),
+            {"pk": pk},
+        )
+
+
+async def test_a_key_move_after_the_stamp_is_no_conversion_to_restore(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    """A key move of a stamped conversation records a stamped before-image. Restore
+    goes past it to the conversion's own: a conversation born on `/v2` and only ever
+    rekeyed is `v2_born`, and one converted and then rekeyed is `written_since`, so
+    neither is put back to a stamped state."""
+    born = await _seed(pg_engine, "conv-born-rekeyed")
+    converted = await _seed(pg_engine, "conv-converted-rekeyed")
+    await _stamp(pg_engine, born)
+    status, _, _ = await _run(
+        pg_engine,
+        RewriteMode.APPLY,
+        new_key=_new,
+        convert=_adds_a_turn_and_drops_the_lineage,
+        conversations=[converted],
+    )
+    assert status == 0
+    # A decision under an old key again, as a later release's key change leaves one.
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE conversations SET turn_state = jsonb_set(turn_state, "
+                "'{turn_price_decisions}', CAST(:moved AS jsonb)) WHERE id = :pk"
+            ),
+            {"pk": converted, "moved": json.dumps({_OLD_V1: _DEFAULT})},
+        )
+    status, _, rekeyed = await _run(pg_engine, RewriteMode.APPLY, new_key=_new)
+    assert status == 0
+    assert {line["conversation"] for line in rekeyed} == {born, converted}
+    held = await _rows(pg_engine)
+
+    status, lines = await _restore(pg_engine)
+
+    assert status == 0
+    assert {line["conversation"]: line["outcome"] for line in lines} == {
+        born: "v2_born",
+        converted: "written_since",
+    }
+    assert await _rows(pg_engine) == held
+
+
+@pytest.mark.parametrize("dropped", [False, True], ids=["held", "dropped"])
+async def test_a_conversation_no_conversion_recorded_is_named_for_its_stamp(
+    pg_engine: AsyncEngine, clock: StoreClock, dropped: bool
+) -> None:
+    """With no record, an unstamped conversation was never converted, and a stamped
+    one is born on `/v2`, or has no before-images once `--drop-backup` dropped them."""
+    unconverted = await _seed(pg_engine, "conv-never")
+    stamped = await _seed(pg_engine, "conv-stamped")
+    status, _, _ = await _run(
+        pg_engine,
+        RewriteMode.APPLY,
+        new_key=_new,
+        convert=_adds_a_turn_and_drops_the_lineage,
+        conversations=[stamped],
+    )
+    assert status == 0
+    if dropped:
+        async with pg_engine.begin() as conn:
+            for table in (
+                plan_rewrite.BACKUP_TABLE,
+                plan_rewrite.CONVERSATIONS_TABLE,
+                plan_rewrite.MAP_TABLE,
+            ):
+                await conn.execute(text(f"DROP TABLE {table}"))
+    else:
+        async with pg_engine.begin() as conn:
+            await conn.execute(text(f"DELETE FROM {plan_rewrite.BACKUP_TABLE}"))
+
+    status, lines = await _restore(pg_engine)
+
+    assert status == 0
+    assert {line["conversation"]: line["outcome"] for line in lines} == {
+        unconverted: "not_converted",
+        stamped: "no_backup" if dropped else "v2_born",
+    }
+
+
+async def test_a_cursor_written_since_the_conversion_leaves_the_conversation(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    await _seed(pg_engine, "conv-cursor")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
+    )
+    assert status == 0
+    async with pg_engine.begin() as conn:
+        await conn.execute(text("UPDATE turn_cursors SET version = version + 1"))
+    held = await _rows(pg_engine)
+
+    status, (line,) = await _restore(pg_engine)
+
+    assert (status, line["outcome"]) == (0, "written_since")
+    assert await _rows(pg_engine) == held
+
+
+async def test_a_conversation_whose_restore_raises_is_reported_and_the_run_goes_on(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    bad = await _seed(pg_engine, "conv-bad")
+    good = await _seed(pg_engine, "conv-good")
+    status, _, _ = await _run(
+        pg_engine, RewriteMode.APPLY, new_key=_new, convert=_adds_a_turn_and_drops_the_lineage
+    )
+    assert status == 0
+    async with pg_engine.begin() as conn:
+        # A second before-image of the conversation row under the same run.
+        await conn.execute(
+            text(
+                f"INSERT INTO {plan_rewrite.BACKUP_TABLE} (rewrite_id, conversation, table_name, "
+                "row) SELECT rewrite_id, conversation, table_name, row "
+                f"FROM {plan_rewrite.BACKUP_TABLE} "
+                "WHERE conversation = :pk AND table_name = 'conversations'"
+            ),
+            {"pk": bad},
+        )
+
+    status, lines = await _restore(pg_engine)
+
+    assert status == 1
+    outcomes = {line["conversation"]: line for line in lines}
+    assert outcomes[good]["outcome"] == "restored"
+    assert outcomes[bad]["outcome"] == "error"
+    assert outcomes[bad]["error"] == "ValueError"
+    assert outcomes[bad]["detail"]

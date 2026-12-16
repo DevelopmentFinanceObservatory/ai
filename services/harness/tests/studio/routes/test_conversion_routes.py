@@ -15,8 +15,11 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from common.service.caller import CALLER_HEADER, END_CALLER_HEADER, vouched_caller_headers
+from harness.settings import Settings
 from harness.studio.answers import canonical_request
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store import store as store_module
 from harness.turn.conversation.store.convert import (
     CONVERSION_PENDING,
     HISTORY_ONLY,
@@ -29,7 +32,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import SearchStub, serving_apis
 from testkit.harness.studio_routes import AUTH
 
-from ...support.studio.studio_app import app_client, build_app, studio_turn_body
+from ...support.studio.studio_app import (
+    app_client,
+    build_app,
+    interrupt_body,
+    studio_turn_body,
+)
+from ...support.studio.studio_resume import resume_body
 
 type _Json = dict[str, Any]
 
@@ -138,6 +147,48 @@ async def test_a_stop_closes_a_paused_turn_of_an_unconverted_conversation_with_n
         status = (await conn.execute(text("SELECT status FROM turn_cursors"))).scalar_one()
     assert status == "cancelled"
     assert KEY_CONVERTED not in turn_state
+
+
+_ACCOUNT: Final = "user:" + "0123456789abcdef" * 2
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/studio/turn", {**studio_turn_body(), "conversation_id": _CONVERSATION}),
+        (
+            "/api/studio/interrupt",
+            {**interrupt_body("int_1", "approve"), "conversation_id": _CONVERSATION},
+        ),
+        ("/api/studio/resume", resume_body(1, _CONVERSATION)),
+    ],
+    ids=["turn", "interrupt", "resume"],
+)
+async def test_a_load_converts_under_the_conversation_and_the_end_caller(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, path: str, body: _Json
+) -> None:
+    """The conversion a request's load runs sends dfo-apis the conversation's caller
+    and the end caller the request's `x-dfo-caller` names, as the turn's own calls do."""
+    sent: list[dict[str, str]] = []
+
+    async def converting(values: Any) -> Any:
+        sent.append(vouched_caller_headers("p"))
+        raise TimeoutError
+
+    monkeypatch.setattr(store_module, "converted", converting)
+    await _store(
+        pg_engine,
+        {"turn_index": 1, "turn_recorded": True},
+        {"user": "Aid to Kenya?", "assistant": "Here.", "specs": {_V1: _DAC2A}},
+    )
+    app = build_app(engine=pg_engine, settings=Settings(studio_api_token="test-token"))
+    async with app_client(app) as client:
+        response = await client.post(path, json=body, headers={**AUTH, CALLER_HEADER: _ACCOUNT})
+
+    assert response.status_code == 503, response.text
+    (headers,) = sent
+    assert headers.get(CALLER_HEADER, "").startswith("conversation:")
+    assert headers.get(END_CALLER_HEADER) == _ACCOUNT
 
 
 @pytest.mark.parametrize("imports", [True, False], ids=["converted", "converting"])

@@ -7,8 +7,6 @@ from types import FunctionType
 
 from common.mcp.refusal import RetryMode
 from common.service.caller import (
-    set_supplied_caller,
-    set_supplied_end_caller,
     set_supplied_turn,
 )
 from fastapi import Header
@@ -16,8 +14,6 @@ from fastapi.responses import JSONResponse, Response
 
 from harness.pipeline.surface.context import (
     current_conversation_caller,
-    current_conversation_id,
-    current_conversation_key,
     current_turn_id,
     ledger_conversation_id,
 )
@@ -27,6 +23,7 @@ from harness.studio.routes.approvals import taken_approval, turn_approvals
 from harness.studio.routes.claim import (
     acquire_or_conflict,
     answer_after_stop,
+    name_callers,
     release_claim,
     release_claim_save,
     streaming_conflict_response,
@@ -222,6 +219,7 @@ def build_resume(
         # retry of it once this request let go of the conversation.
         carry: InterruptResponse | None = None
         try:
+            name_callers(principal, conversation_id, end_caller)
             conversation = await studio.store.load(principal, conversation_id)
             if conversation is None:
                 hold.release()
@@ -277,11 +275,7 @@ def build_resume(
                 claiming = work
                 # The resumed turn keeps who asked it, and names its own id, as
                 # an `/interrupt` resume does.
-                current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
-                current_conversation_key.set((principal, conversation_id))
                 current_turn_id.set(work.trace_id)
-                set_supplied_caller(current_conversation_caller())
-                set_supplied_end_caller(end_caller)
                 set_supplied_turn(work.trace_id)
                 surface = cursor.state.get("surface") if cursor is not None else None
                 work.take_identity(

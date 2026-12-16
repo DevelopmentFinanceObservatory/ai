@@ -9,11 +9,22 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from common.mcp.refusal import RetryMode
-from common.service.caller import ADDRESS_CALLER, WEBSITE_CALLER
+from common.service.caller import (
+    ADDRESS_CALLER,
+    WEBSITE_CALLER,
+    set_supplied_caller,
+    set_supplied_end_caller,
+)
 from common.telemetry.tracing import flush_telemetry
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from harness.pipeline.surface.context import (
+    current_conversation_caller,
+    current_conversation_id,
+    current_conversation_key,
+    ledger_conversation_id,
+)
 from harness.settings import Settings
 from harness.studio.runner import StudioRunner
 from harness.studio.stream.stream import LockHold
@@ -69,6 +80,17 @@ def studio_caller(*, caller: str | None, settings: Settings) -> str | None:
         return None
     caller = (caller or "").strip().lower()
     return caller if WEBSITE_CALLER.fullmatch(caller) else None
+
+
+def name_callers(principal: str, conversation_id: str, end_caller: str | None) -> None:
+    """Name the conversation, its caller and `end_caller` in the request task's context
+    before its first load, so the dfo-apis calls a load's conversion makes, and every
+    later call of the request, carry both callers
+    (`common.service.caller.vouched_caller_headers`)."""
+    current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
+    current_conversation_key.set((principal, conversation_id))
+    set_supplied_caller(current_conversation_caller())
+    set_supplied_end_caller(end_caller)
 
 
 def streaming_conflict_response(detail: str, *, retry_after_seconds: int = 5) -> JSONResponse:
