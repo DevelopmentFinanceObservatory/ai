@@ -3434,7 +3434,9 @@ async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no
             inherits={new: old},
         )
 
-    result = await _node(node_ctx(message="switch"))
+    ctx = node_ctx(message="switch")
+    async with route5_wholes(None, cast(SessionState, ctx.state)):
+        result = await _node(ctx)
     assert scripted.requests == []
     revised = Plan.model_validate(result["plan"])
     assert (revised.version, revised.status) == (2, PlanStatus.PENDING_APPROVAL)
@@ -3442,17 +3444,21 @@ async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no
     (dataset_after,) = [
         r for r in revised.evidence_requirements if isinstance(r, DatasetRequirement)
     ]
-    assert dataset_after.source_spec_id == new
+    # The pin reads route 5's copy of `new` over the requirement's years, and the
+    # scope decisions are the copy's.
+    pinned = dataset_after.source_spec_id
+    assert pinned is not None
+    assert windowed_origins(cast(SessionState, ctx.state))[pinned] == new
     by_slot = {d.slot: d for d in revised.decisions}
     assert not [slot for slot in by_slot if slot.endswith(old)]
-    sector = by_slot[f"scope_sector_{new}"]
+    sector = by_slot[f"scope_sector_{pinned}"]
     assert (sector.chosen, sector.resolved_by, sector.rationale) == (
         "health (CRS 120) and population and reproductive health (CRS 130)",
         ResolvedBy.USER,
         "The user chose health (CRS 120) and population and reproductive health (CRS 130) "
         "on the plan.",
     )
-    assert {f"scope_{axis}_{new}" for axis in ("sector", "region", "measure_basis")} <= set(
+    assert {f"scope_{axis}_{pinned}" for axis in ("sector", "region", "measure_basis")} <= set(
         dataset_after.decision_ids
     )
     assert result["summary"]["revision"] == plan_revision(revised)
@@ -3572,24 +3578,42 @@ async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment
         await _propose(amending, _amendment(), translate=translate)
         return {"done": True}
 
-    await _node(node_ctx(message="switch"))
+    ctx = node_ctx(message="switch")
+    async with route5_wholes(None, cast(SessionState, ctx.state)):
+        await _node(ctx)
 
     switched_plan, amended = drafted[0], drafted[-1]
     assert (switched_plan.version, amended.version) == (2, 3)
+    # Each pin reads route 5's copy of its dataset over the requirement's years.
+    origins = windowed_origins(cast(SessionState, ctx.state))
     pins = {
-        r.id: r.source_spec_id
+        r.id: origins.get(str(r.source_spec_id), r.source_spec_id)
         for r in amended.evidence_requirements
         if isinstance(r, DatasetRequirement)
     }
     assert pins == {dataset.id: new, "more": added}
-    by_slot = {d.slot: d for d in amended.decisions}
-    region = by_slot[f"scope_region_{new}"]
+
+    def region_of(plan: Plan) -> Any:
+        """`plan`'s region decision on the dataset `dataset`'s requirement pins."""
+        (pin,) = [
+            r.source_spec_id
+            for r in plan.evidence_requirements
+            if isinstance(r, DatasetRequirement) and r.id == dataset.id
+        ]
+        return next(d for d in plan.decisions if d.slot == f"scope_region_{pin}")
+
+    region = region_of(amended)
     assert (region.chosen, region.resolved_by, region.rationale) == (
         "Africa incl. regional buckets",
         ResolvedBy.USER,
         "The user chose Africa incl. regional buckets on the plan.",
     )
-    assert region == next(d for d in switched_plan.decisions if d.slot == f"scope_region_{new}")
+    switched_region = region_of(switched_plan)
+    assert (switched_region.chosen, switched_region.resolved_by, switched_region.rationale) == (
+        region.chosen,
+        region.resolved_by,
+        region.rationale,
+    )
 
 
 async def test_a_revision_whose_words_search_cannot_read_refuses_at_the_scope_stage(
@@ -3747,8 +3771,10 @@ async def test_a_revision_the_translation_refers_back_refuses_with_its_code_and_
             inherits={new: old},
         )
 
+    ctx = node_ctx(message="switch")
     with caplog.at_level(logging.INFO, logger=planner_adapter.__name__):
-        result = await _node(node_ctx(message="switch"))
+        async with route5_wholes(None, cast(SessionState, ctx.state)):
+            result = await _node(ctx)
 
     refused = result["refused"]
     assert (refused["code"], refused["final"], refused["reason"]) == (code, final, reason)

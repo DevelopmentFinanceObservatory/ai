@@ -79,7 +79,11 @@ from harness.pipeline.translation.stated_drop import (
     STATED_DROP_STATUS,
     stated_drop_answer,
 )
-from harness.pipeline.window_copy import WindowNotCopiedError, window_copy
+from harness.pipeline.window_copy import (
+    CONFIGURATION_FAULTS,
+    WindowNotCopiedError,
+    window_copy,
+)
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.alternatives import (
     answered_part,
@@ -632,6 +636,9 @@ async def _described_scope(read: ScopeRead, block: Mapping[str, Any]) -> SourceR
     except EditNotAppliedError as exc:
         if exc.retryable:
             return _refusing(_scope_not_read(read, str(exc)))
+        if exc.code in CONFIGURATION_FAULTS:
+            logger.error("scope read: dfo-apis is not configured for it: %s (%s)", exc, exc.code)
+            return _refusing(_scope_not_read(read, f"{exc} ({exc.code})"))
         return _refusing(
             _scope_unservable(
                 read,
@@ -860,8 +867,11 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     or aggregates. It holds the route 4 answer describing
     the dataset it stored (`WindowedPin.block`) with the definition dfo-apis stores for
     it (`WindowedPin.identity`). Where dfo-apis refuses the edit, or its answer or
-    definition cannot be read, it holds no copy and why, and the pin keeps its own
-    window. The read is never refused.
+    definition cannot be read, for a reason no later ask mends, it holds no copy and
+    why, and the pin keeps its own window. Where the same ask can succeed later, or the
+    deployment is at fault (`WindowNotCopiedError.configuration_fault`, logged as an
+    error), it holds nothing and refuses the proposal (`_window_not_minted`), so a
+    later proposal asks again.
 
     A copy held is recorded as settled at the time the edit was posted
     (`harness.plan.state.plan_slots.record_spec_searched`): dfo-apis answered the
@@ -874,6 +884,10 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     try:
         copy = await window_copy(wanted.spec_id, wanted.window, party_totals=wanted.party_totals)
     except WindowNotCopiedError as exc:
+        if exc.configuration_fault:
+            logger.error("window copy: dfo-apis is not configured for it: %s", exc)
+        if exc.retryable or exc.configuration_fault:
+            return _refusing(_window_not_minted(wanted, exc))
         reason = str(exc)
     minted = MintedWindow(
         origin=wanted.spec_id,
@@ -1085,6 +1099,21 @@ def _scope_not_read(read: ScopeRead, cause: str) -> dict[str, object]:
     )
 
 
+def _window_not_minted(wanted: WindowWanted, exc: WindowNotCopiedError) -> dict[str, object]:
+    """The `SURFACE_UNAVAILABLE` problem for a copy of `wanted`'s dataset over its window
+    that dfo-apis did not store just now, or cannot store on this deployment.
+
+    Nothing is recorded, so a later proposal asks for the copy again.
+    """
+    return problem(
+        ProblemCode.SURFACE_UNAVAILABLE,
+        f"{wanted.requirement_id!r} could not be read over the years it states: {exc}. "
+        "The plan is sound and nothing was recorded; propose it again.",
+        outcome=Outcome.REFUSED,
+        detail={"window": {**wanted._asdict(), "code": exc.code}},
+    )
+
+
 def _basis_uncompiled(realignment: Realignment, cause: str) -> dict[str, object]:
     """The `SURFACE_UNAVAILABLE` problem for a compile on another basis or provider
     scope that did not complete.
@@ -1201,7 +1230,9 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
             if any(item.key in minted for item in windows):
                 # Held and asked again: dfo-apis' answer will not change within the call.
                 return result
-            await _held_in_order((mint_window(item) for item in windows), state=state)
+            refused = await _held_in_order((mint_window(item) for item in windows), state=state)
+            if refused is not None:
+                return refused
             continue
         reads = scopes_wanted(result)
         if reads:

@@ -226,7 +226,8 @@ def with_minted_windows[T](
 async def _minted(wanted: Iterable[WindowWanted], state: SessionState) -> None:
     async with route5_wholes(None, state):
         for item in wanted:
-            (await mint_window(item))(state)
+            if (refused := (await mint_window(item))(state)) is not None:
+                raise AssertionError(f"route 5 did not copy {item.spec_id}: {refused}")
 
 
 def with_window_copies(
@@ -260,4 +261,5 @@ async def _attempted_with_windows(
             if not windows or any(item.key in held for item in windows):
                 return result
             for item in windows:
-                (await mint_window(item))(state)
+                if (refused := (await mint_window(item))(state)) is not None:
+                    return refused

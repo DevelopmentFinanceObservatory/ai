@@ -142,11 +142,6 @@ _NEEDS_A_DERIVED_DATASET = pytest.mark.xfail(
     reason="derived datasets (route 5 derive): analysis over a /v2 version pair, or a "
     "sum or breakdown of one, is refused by dfo-apis' v1 analysis and mint doors",
 )
-_NEEDS_A_VERSION_WINDOW = pytest.mark.xfail(
-    strict=True,
-    reason="a chart counting back reads its frame's fetched years from the frame's mint "
-    "record (RollingCards.window), which a /v2 version's frame has none of",
-)
 
 
 @pytest.fixture
@@ -2054,7 +2049,7 @@ async def test_a_revise_to_other_donors_is_refused_and_its_card_rebuilt_on_their
     assert rebuilt["component"]["provenance"]["inputs"][0] == moved
 
 
-@_NEEDS_A_VERSION_WINDOW
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_chart_of_fetched_data_counts_its_period_back_from_the_latest_data(
     studio: _Studio,
 ) -> None:
@@ -2099,7 +2094,7 @@ async def test_a_chart_of_fetched_data_counts_its_period_back_from_the_latest_da
     assert studio.replays == []
 
 
-@_NEEDS_A_VERSION_WINDOW
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_chart_counting_back_on_data_fetched_to_a_stated_end_year_is_refused(
     studio: _Studio,
 ) -> None:
