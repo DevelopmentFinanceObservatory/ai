@@ -12,13 +12,14 @@ import pytest
 from data_mcp.search.answer import _dropped_cause_words
 from data_mcp.search.scope import REASON_COPY, ScopeEntry, ScopeReasonCode
 from data_mcp.search.tool import SearchContext
-from harness.pipeline.contracts import graph_envelope, reading_facts
+from harness.pipeline.contracts import graph_envelope, reading_facts, settled_window
 from harness.plan.search.groups import block_groups, wire_groups
 from harness.plan.search.scope_choices import PartScope
 from harness.plan.terms.workflow import ResolvedGroup
 from pydantic import ValidationError
 
 from ..support.agents.basis_alignment import dac1_with_contributions
+from ..support.cards.v2_units import v2_block
 
 _DATA_MCP_FIXTURES = Path(__file__).parents[3] / "data-mcp" / "tests" / "fixtures"
 
@@ -1146,6 +1147,36 @@ def test_the_window_comes_from_the_requested_window_or_the_served_coverage(
     part = _definite("spec_1", identity=identity, data_date_range=served)
     digest = graph_envelope({"status": "definite", "parts": [part]})
     assert digest.get("window") == window
+
+
+@pytest.mark.parametrize(
+    ("scope", "window"),
+    [
+        pytest.param(None, {"start": 2010, "end": 2022, "source": "coverage"}, id="no-scope"),
+        pytest.param(
+            {"kind": "range", "start_year": 2015},
+            {"start": 2015, "end": 2022, "source": "coverage"},
+            id="open-ended-scope",
+        ),
+        pytest.param(
+            {"kind": "latest"}, {"start": 2022, "end": 2022, "source": "elected"}, id="latest"
+        ),
+    ],
+)
+def test_a_v2_parts_window_is_completed_from_the_years_its_coverage_serves(
+    scope: dict | None, window: dict
+) -> None:
+    """A block keeping a `/v2` part, served from 2010 to 2022, states no resolver
+    coverage: a read of it with no window, or an open one, settles on the years the
+    part's coverage serves, and a `latest` read on its last year."""
+    block = v2_block()
+    spec = (
+        block
+        if scope is None
+        else {**block, "definition": {"identity": {"requested_window": scope}}}
+    )
+
+    assert settled_window(spec) == window
 
 
 def test_the_download_window_wins_over_the_served_coverage() -> None:

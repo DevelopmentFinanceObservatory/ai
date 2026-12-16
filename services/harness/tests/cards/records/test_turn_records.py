@@ -67,7 +67,7 @@ from ...support.cards.turn_records import (
     switchable_scope,
     top_donors_plan,
 )
-from ...support.cards.v2_units import constant_usd, unit_option, v2_block
+from ...support.cards.v2_units import CURRENT_USD, constant_usd, unit_option, v2_block
 from ...support.plan.split_plan import SPEC_DEBT, stored_split_plan
 
 _BILATERAL_SPEC = "spec_4b23d29a5d384574e1a40d2ffb22e952"
@@ -2250,6 +2250,12 @@ _HELD = held_currency_map(
             _TREND,
             PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2022})),
         ),
+        ([v2_block(served={**CURRENT_USD, "settled_by": "asked"})], _TREND, "prices_bound"),
+        (
+            [v2_block(served={**CURRENT_USD, "settled_by": "assumed"})],
+            _TREND,
+            PriceDefault(_CONSTANT_2024),
+        ),
     ],
     ids=[
         "trend-in-current-dollars",
@@ -2262,6 +2268,8 @@ _HELD = held_currency_map(
         "one-part-current-only-moves-none",
         "parts-in-different-currencies",
         "v2-part-listing-constant-units",
+        "price-basis-asked",
+        "currency-alone-asked",
     ],
 )
 def test_a_trend_in_current_money_defaults_to_constant_prices(

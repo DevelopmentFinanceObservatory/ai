@@ -24,7 +24,7 @@ from data_mcp.search.answer import ambiguous_entities, source_codes
 from pydantic import ValidationError
 
 from harness.plan.search.alternatives import answered_part, settled_alternatives
-from harness.plan.search.answer import measure_alternatives, measure_label
+from harness.plan.search.answer import measure_alternatives, measure_label, served_years
 from harness.plan.search.envelope import bound_refs, resolved_source_mentions, warning_code
 from harness.plan.search.families import DESCRIBED_SHAPE_KIND, open_entity_axes_of
 from harness.plan.search.groups import readable_groups, readable_wire_groups, total_reading
@@ -321,13 +321,16 @@ def settled_window(spec: dict[str, Any]) -> dict[str, int | str] | None:
     range only under its `range` kind, at `start_year`/`end_year`; that
     pair (`requested_range`) wins when both parse, `source: "requested"`.
     A `range` naming only one end ("since 1990"), or an `all` kind with no
-    time text at all, falls back to the years the resolver found data
-    across (`_coverage_window`): a bare open end is completed from it
+    time text at all, falls back to the years the data is served across: the
+    years the coverage of the `/v2` part the block keeps states
+    (`harness.plan.search.answer.served_years`), else the years the resolver
+    found data across (`_coverage_window`). A bare open end is completed from them
     (`{"start": 1990, "end": <the coverage's latest year>}`), and a
     fully open request takes the whole span, `source: "coverage"`.
-    `latest` names one year, the year Search elected to serve
-    (`_elected_year`): that year is both ends, `source: "elected"`, and
-    the coverage is not read, since it spans every year the members hold.
+    `latest` names one year, the year Search elected to serve, the last year
+    the `/v2` part's coverage states, else `_elected_year`: that year is both
+    ends, `source: "elected"`, and the resolver's coverage is not read, since it
+    spans every year the members hold.
     Returns `None` when no side states a usable range or year, leaving
     `window` out of the envelope and the period a decision for the
     caller."""
@@ -338,14 +341,18 @@ def settled_window(spec: dict[str, Any]) -> dict[str, int | str] | None:
     kind = requested.get("kind") if isinstance(requested, Mapping) else None
     start = _year(requested.get("start_year")) if kind == "range" else None
     end = _year(requested.get("end_year")) if kind == "range" else None
+    part = answered_part(spec)
     if kind == "latest":
-        elected = _elected_year(spec.get("resolved") or {})
+        served = served_years(part) if part is not None else None
+        elected = served[1] if served is not None else _elected_year(spec.get("resolved") or {})
         if elected is None:
             return None
         return {"start": elected, "end": elected, "source": "elected"}
     if kind not in (None, "range", "all"):
         return None
-    coverage = _coverage_window(spec.get("resolved") or {})
+    coverage = (
+        served_years(part) if part is not None else _coverage_window(spec.get("resolved") or {})
+    )
     if coverage is None:
         return None
     coverage_start, coverage_end = coverage

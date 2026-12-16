@@ -94,6 +94,7 @@ it timed out and `discovery_budget_exhausted` otherwise (`_budget_referral`).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -507,18 +508,19 @@ async def _recorded_source(
     the roles it leaves open from the definition dfo-apis stores for the dataset (`read_dataset_definition`). `revision` is the `plan_revision` of the draft being
     translated, whose own searches `_named_on_record` passes over.
 
-    `None` when no such identity is on record, or when Search does not
-    answer it with that one dataset: the caller then searches as for a pin
+    `None` for a requirement with no pin, when no such identity is on record, or when
+    Search does not answer it with that one dataset: the caller then searches as for a pin
     with nothing on record. When data-mcp or Search could not be reached it
     is `SURFACE_UNAVAILABLE` with no `action`, which the translator refers
     back as `discovery_unavailable`, since the same plan can succeed later.
     """
-    spec_id = requirement.source_spec_id or ""
-    copy = records.copies.get(spec_id)
-    if copy is not None:
+    spec_id = requirement.source_spec_id
+    copy = records.copies.get(spec_id) if spec_id is not None else None
+    if spec_id is None or copy is not None:
+        # A requirement with no pin has no pin source to read.
         return (
             _minted_copy_source(records, copy, requirement=requirement, revision=revision)
-            if copy.block is not None
+            if copy is not None and copy.block is not None
             else None
         )
     recorded = definition_on_record(
@@ -989,12 +991,11 @@ async def _licensed_outcome(
     blocks: list[dict[str, Any]] = []
     for source, block in zip(outcome.sources, outcome.blocks, strict=True):
         identity = source.identity
-        window = identity.get("requested_window") if identity is not None else None
-        if identity is None or not isinstance(window, Mapping):
+        window = _identity_window(identity) if identity is not None else None
+        if window is None:
             sources.append(source)
             blocks.append(block)
             continue
-        window = cast("Mapping[str, Any]", window)
         licensed = {key: value for key, value in window.items() if key != "include"}
         years = closed_range(window)
         if years is not None and (
@@ -1010,7 +1011,7 @@ async def _licensed_outcome(
             surface, spec_id=source.spec_id, set={"window": dataset_window(licensed)}
         )
         resolved_spec(part)
-        again = outcome_from_answer({"parts": [part]})
+        again = await _with_definitions(outcome_from_answer({"parts": [part]}))
         licensed_source = named_by_part(again.sources[0], source, opened=None)
         licensed_source = licensed_source.model_copy(
             update={"resolved_sources": licensed_source.resolved_sources + source.resolved_sources}
@@ -1718,11 +1719,33 @@ def _stated_choice_dropped(
     )
 
 
-def _searched_outcome(
+async def _with_definitions(outcome: DiscoveryOutcome) -> DiscoveryOutcome:
+    """`outcome`, a `/v2` answer read without definitions (`outcome_from_answer`), with
+    each `definite` source read with the definition dfo-apis stores for its dataset
+    (`read_dataset_definition`, `block_source`) as its `identity`, so the evidence check
+    and the window licence read the dataset as route 6 states it. A source whose
+    dataset route 6 does not serve keeps no identity, and the evidence check refuses
+    it; an answer that is not `definite` is returned as it is."""
+    if outcome.status is not DiscoveryStatus.DEFINITE:
+        return outcome
+    definitions = await asyncio.gather(
+        *(read_dataset_definition(source.spec_id) for source in outcome.sources)
+    )
+    sources = tuple(
+        block_source(block, definition=definition) if definition is not None else source
+        for source, block, definition in zip(
+            outcome.sources, outcome.blocks, definitions, strict=True
+        )
+    )
+    return outcome.model_copy(update={"sources": sources})
+
+
+async def _searched_outcome(
     meta: Mapping[str, object], *, entities: Sequence[EntityKey]
 ) -> DiscoveryOutcome:
     """What discovery's `search` answered, from the result's `_meta`: the `/v2` answer
-    under `SEARCH_ANSWER_META_KEY` (`outcome_from_answer`) with data-mcp's
+    under `SEARCH_ANSWER_META_KEY` (`outcome_from_answer`), each `definite` source with
+    its dataset's stored definition (`_with_definitions`), with data-mcp's
     `search_reads_v2_answer` on, else the envelope under `SEARCH_ENVELOPE_META_KEY`
     (`outcome_from_envelope`).
 
@@ -1732,7 +1755,7 @@ def _searched_outcome(
     """
     answer = meta.get(SEARCH_ANSWER_META_KEY)
     if isinstance(answer, Mapping):
-        return outcome_from_answer(cast("Mapping[str, object]", answer))
+        return await _with_definitions(outcome_from_answer(cast("Mapping[str, object]", answer)))
     envelope = meta.get(SEARCH_ENVELOPE_META_KEY)
     if not isinstance(envelope, Mapping):
         raise ValueError(
@@ -1929,7 +1952,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         read: DiscoveryOutcome | None = None
         dropped: StatedDropAnswer | None = None
         try:
-            read = _searched_outcome(answer.meta or {}, entities=entities)
+            read = await _searched_outcome(answer.meta or {}, entities=entities)
             # Read off the search's own blocks: a block resolved again over the
             # licensed window answers a resubmit, which reads no words, so it states
             # no drop of what the words asked for.

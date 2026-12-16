@@ -119,3 +119,20 @@ def dataset_currencies(
     spec_id, by code in route 7's order; `None` when it holds none."""
     spec_id = (block or {}).get("spec_id")
     return currencies.get(spec_id) if isinstance(spec_id, str) else None
+
+
+def prices_bound(block: Mapping[str, Any] | None) -> bool:
+    """Whether the question's words fixed the price basis of the part `block` keeps, as
+    "in current dollars" or "in constant 2015 dollars" do: the active option of its unit
+    axis is `settled_by` `asked`. A currency alone leaves the basis open, its unit
+    `assumed`, or `held` on a described dataset; a block keeping no part states none."""
+    part = answered_part(block)
+    if part is None:
+        return False
+    return any(
+        alternative.get("relation") == "scope"
+        and alternative.get("axis") == "unit"
+        and alternative.get("active") is True
+        and alternative.get("settled_by") == "asked"
+        for alternative in sequence(part.get("alternatives"))
+    )

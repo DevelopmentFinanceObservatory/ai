@@ -1400,7 +1400,6 @@ async def test_a_plan_read_moved_to_a_series_posts_the_parts_unit_edit() -> None
         _CONSTANT_USD,
         surface,  # ty: ignore[invalid-argument-type] -- the one tool a series read calls
         because=_Why(),
-        decision=None,
     )
 
     assert surface.posted == [
@@ -1425,7 +1424,6 @@ async def test_a_plan_read_back_in_its_searched_unit_sets_the_sources_window() -
         _CURRENT_CHOICE,
         surface,  # ty: ignore[invalid-argument-type] -- the one tool a series read calls
         because=_Why(),
-        decision=None,
         searched=_CURRENT_CHOICE,
     )
 
