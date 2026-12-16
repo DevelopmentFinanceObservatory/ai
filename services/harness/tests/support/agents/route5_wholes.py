@@ -127,6 +127,10 @@ class Route5Wholes:
         compiled = getattr(self.surface, "definitions", None)
         if request.method == "GET" and isinstance(compiled, Mapping) and dataset in compiled:
             return httpx2.Response(200, json={"id": dataset, "definition": compiled[dataset]})
+        if request.method == "GET" and dataset in self.edited:
+            definition = self._definition_of(dataset)
+            if definition is not None:
+                return httpx2.Response(200, json={"id": dataset, "definition": definition})
         return _problem(404, "dataset_unknown", "fix")
 
     async def _edited(self, base: str, options: Sequence[str]) -> httpx2.Response:
@@ -145,8 +149,18 @@ class Route5Wholes:
             return _problem(502, "upstream_error", "fix")
         (part,) = parts
         dataset = part["dataset"]["id"]
-        self.edited[dataset] = part
-        return httpx2.Response(201, json={"id": dataset, "kind": "base"})
+        compiled = getattr(self.surface, "definitions", None)
+        definition = compiled.get(dataset) if isinstance(compiled, Mapping) else None
+        held = (
+            stored_id(definition, self._stored(), fresh=dataset)
+            if definition is not None
+            else dataset
+        )
+        if held != dataset:
+            # dfo-apis' ids are content-addressed: the edit stores a dataset it holds.
+            part = self._part_of(held) or _reidentified(part, held)
+        self.edited[held] = part
+        return httpx2.Response(201, json={"id": held, "kind": "base"})
 
     def _windowed(self, base: str, window: Mapping[str, Any]) -> httpx2.Response:
         """Route 5's answer to the edit setting the window of `base` to `window`: the
@@ -159,9 +173,7 @@ class Route5Wholes:
         if block is None or stored is None:
             return _problem(404, "dataset_unknown", "fix")
         definition = {**stored, "window": dict(window)}
-        spec_id = next(
-            (held for held, stored in self._stored().items() if stored == definition), None
-        ) or minted_id(definition)
+        spec_id = stored_id(definition, self._stored())
         copy = json.loads(json.dumps(block))
         copy["spec_id"] = spec_id
         copy.setdefault("definition", {}).setdefault("identity", {})
@@ -181,17 +193,23 @@ class Route5Wholes:
         return {**known, **self.wholes}
 
     def _stored(self) -> dict[str, dict[str, Any]]:
-        """The version 2 definition of each dataset this double knows as one: the copies
-        it stored, and each held block whose identity is a version 2 definition. A
-        version 1 dataset or a malformed identity names no stored dataset, since route 5
-        stores version 2 definitions alone."""
+        """The version 2 definition of each dataset this double knows as one: the
+        definition the session holds beside each `/v2` part, each held block whose
+        identity is a version 2 definition, and the copies it stored. A version 1
+        dataset or a malformed identity names no stored dataset, since route 5 stores
+        version 2 definitions alone."""
+        held = {
+            spec_id: dict(source.definition)
+            for spec_id, source in held_sources(self.state).items()
+            if source.definition and source.definition.get("identity_version") == 2
+        }
         stored = {
             spec_id: dict(identity)
             for spec_id, block in self._known().items()
             if isinstance(identity := (block.get("definition") or {}).get("identity"), Mapping)
             and identity.get("identity_version") == 2
         }
-        return {**stored, **self.definitions}
+        return {**held, **stored, **self.definitions}
 
     def _block_of(self, spec_id: str) -> Mapping[str, Any] | None:
         """The block of `spec_id` (`_known`), else a block stating only the identity a
@@ -417,8 +435,9 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
     (`converted_blocks.described_part`: its sentence, members, the axes its family
     varies along, the members it counts on each entity axis it leaves open, its parties,
     places and named sets, unit, source and component warnings), under the block's own
-    spec_id, with its coverage window whatever its coverage kind and the options of each
-    scope choice it states (`_scope_alternatives`). A block whose named sets this
+    spec_id, with its coverage window whatever its coverage kind, the options of each
+    scope choice it states (`_scope_alternatives`), and the codes each slot's named
+    codes were widened to (`_widened_codes`). A block whose named sets this
     release cannot read (`harness.db.version_1.source` refuses them) is described with
     no named set. The part names no measure: a caller describing the block's measure
     adds it, as `orchestrator_tools.described_block` does.
@@ -448,7 +467,28 @@ def described(block: Mapping[str, Any]) -> dict[str, Any]:
             "rows": coverage.get("observation_count", 1 if coverage.get("has_data") else 0),
         },
         "alternatives": _scope_alternatives(block),
+        **({"assumptions": widened} if (widened := _widened_codes(block)) else {}),
     }
+
+
+def _widened_codes(block: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The `expanded_to_children` assumption, about `how:<property>`, of each slot of
+    `block`, a version 1 spec block, whose named codes the code index widened
+    (`expansion.added`), listing the codes added, as route 4 states it and
+    `harness.plan.search.families.definition_slot_codes` reads it."""
+    assumptions = []
+    for slot in (block.get("resolved") or {}).get("slots") or ():
+        prop = ((slot.get("key") or {}).get("property") or {}).get("ref")
+        added = [
+            {"id": code["ref"], "label": code.get("label") or code["ref"]}
+            for code in (slot.get("expansion") or {}).get("added") or ()
+            if isinstance(code.get("ref"), str)
+        ]
+        if isinstance(prop, str) and added:
+            assumptions.append(
+                {"code": "expanded_to_children", "about": f"how:{prop}", "value": added}
+            )
+    return assumptions
 
 
 def _scope_alternatives(block: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -514,36 +554,122 @@ def compiled_answer(
     options: Sequence[str] = (),
 ) -> ToolCallResult:
     """data-mcp's `resolve_definition` answer to a route 5 edit dfo-apis stored as the
-    dataset of `block`, a spec block: the route 4 answer describing it (`described`).
-    The definition route 6 stores for it (`definition_of`), with the scope `options`
-    the edit set, is held in `definitions` by its id, which `Route5Wholes` serves."""
-    definition = definition_of(block)
-    if options:
-        definition["options"] = sorted(options)
-    definitions[block["spec_id"]] = definition
+    dataset of `block`, a spec block, counted on the scope `options` the edit set: the
+    route 4 answer describing it (`described`), naming its measure as a shown part does
+    (`with_measure`). The definition route 6 stores for it (`definition_of`, each of
+    `options` active on its axis) is held in `definitions` under the id dfo-apis stores
+    it by (`stored_id`): that of a dataset `definitions` holds with that definition,
+    else `block`'s spec_id. `Route5Wholes` serves it."""
+    definition = definition_of(counted_on(block, options))
+    dataset = stored_id(definition, definitions, fresh=str(block["spec_id"]))
+    definitions[dataset] = definition
+    part = with_measure(described({**block, "spec_id": dataset}), block)
     return ToolCallResult(
         is_error=False,
-        meta={SEARCH_ANSWER_META_KEY: {"release": RELEASE, "parts": [described(block)]}},
+        meta={SEARCH_ANSWER_META_KEY: {"release": RELEASE, "parts": [part]}},
     )
 
 
+def counted_on(block: Mapping[str, Any], options: Sequence[str]) -> dict[str, Any]:
+    """`block`, a spec block, with each of `options` active on the scope choice of its
+    axis, as the dataset a route 5 edit counting `block` on them is."""
+    copied = json.loads(json.dumps(block))
+    by_axis = {option.partition(":")[0]: option for option in options}
+    choices = ((copied.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
+    for choice in choices:
+        if choice.get("axis") in by_axis:
+            choice["active"] = by_axis[choice["axis"]]
+    return copied
+
+
+def with_measure(part: dict[str, Any], block: Mapping[str, Any]) -> dict[str, Any]:
+    """`part`, the `/v2` part describing the dataset of `block`, a version 1 spec block,
+    naming its measure as route 4 names a measure it elected among others: by the
+    block's `measure_label`, where the block offers other measures
+    (`alternative_measures`). A block offering none names no measure, so its retrieval
+    is named by the planner's words. A part naming a measure already is kept."""
+    resolved = block.get("resolved") or {}
+    label = resolved.get("measure_label")
+    names = part.get("names") or []
+    if (
+        not resolved.get("alternative_measures")
+        or not isinstance(label, str)
+        or any(name.get("kind") == "measure" for name in names)
+    ):
+        return part
+    part["names"] = [{"kind": "measure", "label": label, "role": "assumed"}, *names]
+    return part
+
+
+# The members of a version 2 definition dfo-apis canonicalises before it mints the
+# dataset's id (`dfo_apis.stores.specs.v2.canonical_projection`, written back by
+# `public_definition`), and `identity`, this double's digest of the version 1 identity
+# members `stored_definition` does not translate.
+_DEFINITION_MEMBERS = (
+    "identity_version",
+    "shape",
+    "family",
+    "party_totals",
+    "roles",
+    "open_roles",
+    "window",
+    "unit",
+    "facets",
+    "identity",
+)
+
+
+def canonical(definition: Mapping[str, Any]) -> dict[str, Any]:
+    """The members of `definition` dfo-apis keys a dataset by (`_DEFINITION_MEMBERS`),
+    an empty collection left out as `public_definition` leaves it out."""
+    return {
+        member: definition[member]
+        for member in _DEFINITION_MEMBERS
+        if member in definition and definition[member] not in ({}, [], None)
+    }
+
+
 def minted_id(definition: Mapping[str, Any]) -> str:
-    """The id route 5 stores `definition`, a version 2 definition, under: one id per
-    definition, which no harness code computes."""
-    digest = hashlib.sha256(json.dumps(definition, sort_keys=True).encode()).hexdigest()
-    return f"spec_{digest[:32]}"
+    """The id route 5 stores `definition`, a version 2 definition, under where no dataset
+    has that definition yet: a digest of its canonical members (`canonical`), so one
+    definition is one dataset, as dfo-apis mints `mint_spec_id(canonicalize(...))`. No
+    harness code computes it."""
+    digest = hashlib.sha256(json.dumps(canonical(definition), sort_keys=True).encode())
+    return f"spec_{digest.hexdigest()[:32]}"
+
+
+def stored_id(
+    definition: Mapping[str, Any],
+    known: Mapping[str, Mapping[str, Any]],
+    *,
+    fresh: str | None = None,
+) -> str:
+    """The id route 5 answers an edit or compile storing `definition` with: that of the
+    first dataset of `known` (definitions by id) whose definition is the same
+    (`canonical`), as dfo-apis' ids are content-addressed, else `fresh`, by default
+    `minted_id`'s."""
+    wanted = canonical(definition)
+    return next(
+        (dataset for dataset, held in known.items() if canonical(held) == wanted),
+        fresh if fresh is not None else minted_id(definition),
+    )
 
 
 def definition_of(block: Mapping[str, Any]) -> dict[str, Any]:
     """The definition route 6 stores for the dataset of `block`: its identity where that
     is a version 2 definition, else `stored_definition`'s, beside a digest of the
-    version 1 identity's other members (`identity`), so two version 1 datasets whose
-    identities `stored_definition` reads alike stay two datasets."""
+    version 1 identity's other members and the scope option each choice of the block
+    counts it on (`identity`), so two version 1 datasets whose identities
+    `stored_definition` reads alike stay two datasets, and a pin compiled onto the
+    options another dataset is counted on is that dataset."""
     identity = (block.get("definition") or {}).get("identity") or {}
     if identity.get("identity_version") == 2:
         return dict(identity)
     unwindowed = {key: value for key, value in identity.items() if key != "requested_window"}
-    digest = hashlib.sha256(json.dumps(unwindowed, sort_keys=True).encode()).hexdigest()
+    choices = ((block.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
+    counted = sorted(str(choice.get("active")) for choice in choices if choice.get("active"))
+    keyed = {"identity": unwindowed, "counted_on": counted} if counted else unwindowed
+    digest = hashlib.sha256(json.dumps(keyed, sort_keys=True).encode()).hexdigest()
     return {**stored_definition(block), "identity": digest[:32]}
 
 
@@ -579,9 +705,10 @@ def block_open_axes(resolved: Mapping[str, Any]) -> tuple[OpenEntityAxis, ...]:
 
 def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
     """The definition route 6 stores for the dataset of `block`, a spec block, as
-    identity version 2: its shape, the parties its identity binds on each role, the
-    roles it leaves open, and its window. A version 1 identity keys its roles by role
-    column; the definition states each by its public role (`_PUBLIC_ROLE`)."""
+    identity version 2: its shape with the slots it binds (`definition_slots`), the
+    parties its identity binds on each role, the roles it leaves open, and its window.
+    A version 1 identity keys its roles by role column; the definition states each by
+    its public role (`_PUBLIC_ROLE`)."""
     identity = (block.get("definition") or {}).get("identity") or {}
     shape = identity.get("shape") or {}
     window = identity.get("requested_window") or {}
@@ -607,9 +734,53 @@ def stored_definition(block: Mapping[str, Any]) -> dict[str, Any]:
         },
         "window": dataset_window(window),
     }
+    if slots := definition_slots(block):
+        definition["shape"]["slots"] = slots
     if open_roles:
         definition["open_roles"] = open_roles
     return definition
+
+
+def definition_slots(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The slots the definition of `block`'s dataset binds, by property, in a `/v2`
+    definition's `shape.slots` form, as dfo-apis' `public_definition` writes them: each
+    slot its version 1 identity binds, the slot each scope option it is counted on
+    binds (an option binding a slot, as DAC1's multilateral row binds `dac1AidType`)
+    in place of the identity's. A node is a value binding, `{"set": [...]}` a set and
+    `{"exact": node}` an exact one; an unbound slot is left out."""
+    identity = (block.get("definition") or {}).get("identity") or {}
+    slots: dict[str, Any] = {}
+    for slot in identity.get("slots") or ():
+        prop, binding = slot.get("property"), slot.get("binding") or {}
+        if isinstance(prop, str) and (public := _public_binding(binding)) is not None:
+            slots[prop] = public
+    choices = ((block.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
+    for choice in choices:
+        for option in choice.get("options") or ():
+            binding = option.get("binding") or {}
+            if option.get("option_id") != choice.get("active") or binding.get("kind") != "slot":
+                continue
+            refs = list(binding.get("refs") or ())
+            if binding.get("state") == "set":
+                slots[binding["slot"]] = {"set": refs}
+            elif refs:
+                slots[binding["slot"]] = refs[0]
+    return slots
+
+
+def _public_binding(binding: Mapping[str, Any]) -> Any:
+    """A version 1 slot `binding` as a `/v2` definition's `shape.slots` states it, `None`
+    for an unbound one."""
+    match binding.get("state"):
+        case "value":
+            return binding.get("ref")
+        case "exact":
+            return {"exact": binding.get("ref")}
+        case "set":
+            return {"set": list(binding.get("refs") or ())}
+        case "absent":
+            return {"absent": True}
+    return None
 
 
 def _option_label(block: Mapping[str, Any], option_id: str) -> str | None:
@@ -715,7 +886,8 @@ class Route5Edits:
 
     The edit setting a window or a unit (`{base, set}`) on a held dataset stores the
     definition it makes (`edited_definition`) under one id per definition
-    (`minted_id`), described as its base's part over that window or in that unit
+    (`stored_id`): a held dataset with that definition answers as it is held, and any
+    other is described as its base's part over that window or in that unit
     (`edited_part`). The edit counting a held dataset on a scope option (`{base,
     options}`) answers with the held dataset `count_on` names for that base and
     option, whose part states that option active (`active_options`). Options that are no list of
@@ -751,7 +923,12 @@ class Route5Edits:
         if not edit_set or not set(edit_set) <= {"window", "unit"}:
             return None
         definition = edited_definition(base.definition, edit_set)
-        dataset = minted_id(definition)
+        dataset = stored_id(
+            definition, {held.id: held.definition for held in self.search.datasets.values()}
+        )
+        held = self.search.datasets.get(dataset)
+        if held is not None:
+            return replace(held, made_by=(*held.made_by, dict(body)))
         return StubDataset(
             part=edited_part(base.part, dataset, edit_set),
             definition=definition,
@@ -875,3 +1052,43 @@ def v1_block_source(block: Mapping[str, Any]) -> SelectedSource:
     definition route 6 stores for it (`definition_of`)."""
     part = described(block)
     return source_from_spec_block(spec_block_view(part), definition=definition_of(block))
+
+
+class CompilesAmong:
+    """A tool surface whose `resolve_definition` applies route 5's edit of scope options
+    to a spec block of `blocks` (`compiled_answer`): the edit stores the dataset of the
+    first block of `blocks` sharing the edited block's scope base and counted on each
+    option the edited one holds, the edit's options in place of its own on their axes,
+    so a DAC1 total counted on the multilateral row is the multilateral ODA part already
+    shown. Each call's arguments are recorded in `calls`."""
+
+    def __init__(self, *blocks: Mapping[str, Any]) -> None:
+        self.blocks = blocks
+        self.calls: list[Mapping[str, Any]] = []
+        self.definitions: dict[str, dict[str, Any]] = {}
+
+    async def list_tools(self) -> list[Any]:
+        return []
+
+    @staticmethod
+    def _counted_on(block: Mapping[str, Any]) -> tuple[str, dict[str, str]]:
+        scope = block["resolved"]["scope_choices"]
+        return scope["base"]["spec_id"], {c["axis"]: c["active"] for c in scope["choices"]}
+
+    async def call_tool(
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
+    ) -> ToolCallResult:
+        del on_progress
+        assert op == "resolve_definition", op
+        self.calls.append(arguments)
+        edited = next(b for b in self.blocks if b["spec_id"] == arguments["spec_id"])
+        base, actives = self._counted_on(edited)
+        options = arguments["scope_options"]
+        wanted = (base, {**actives, **{o.partition(":")[0]: o for o in options}})
+        block = next(
+            b
+            for b in self.blocks
+            if (b["resolved"].get("scope_choices") or {}).get("base")
+            and self._counted_on(b) == wanted
+        )
+        return compiled_answer(block, self.definitions, options=options)

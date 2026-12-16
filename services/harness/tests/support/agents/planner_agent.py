@@ -88,11 +88,13 @@ from .basis_alignment import (
 )
 from .decision_drafts import drafts
 from .route5_wholes import (
+    CompilesAmong,
     Route5Edits,
     definition_of,
     described,
     minted_id,
     window_copy_id,
+    with_measure,
 )
 from .session_events import (
     model_response,
@@ -1158,9 +1160,9 @@ def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
     with a count of its members an `entity_axes` entry, as the version 1 reader reads
     them (`harness.db.version_1.readable_source`). A block offering other measures
     names its measure by its label, as route 4 names a measure it elected among them,
-    and each other measure is a `measure` alternative naming that measure's dataset; a
-    block offering none names no measure, so its retrieval is named by the planner's
-    words."""
+    and each other measure is a `measure` alternative naming that measure's dataset
+    (`with_measure`, as a compiled part names it); a block offering none names no
+    measure, so its retrieval is named by the planner's words."""
     part = described(block)
     resolved = block.get("resolved") or {}
     read = version_1.readable_source(block)
@@ -1215,11 +1217,8 @@ def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
         for other in resolved.get("alternative_measures") or ()
         if isinstance(spec_id := (other.get("definition") or {}).get("spec_id"), str)
     ]
-    if others and isinstance(label := resolved.get("measure_label"), str):
-        measure = {"kind": "measure", "label": label, "role": "assumed" if others else "asked"}
-        part["names"] = [measure, *part["names"]]
     part["alternatives"] = [*part["alternatives"], *others]
-    return part
+    return with_measure(part, block)
 
 
 def _name_rows(part: dict[str, Any], block: Mapping[str, Any]) -> None:
@@ -1366,3 +1365,15 @@ def held_source(block: Mapping[str, Any]) -> SelectedSource:
     held = held_part(block)
     assert held.block is not None
     return block_source(held.block, definition=held.definition)
+
+
+def compiles_among(*blocks: Mapping[str, Any]) -> CompilesAmong:
+    """A `CompilesAmong` over `blocks`, then the DAC1 rows the planner tests read
+    (`_US_TOTAL`, `_US_MULTILATERAL` and `_SUM_BLOCKS`'s spec blocks): route 5's compile
+    of one of them on another's options answers that one's dataset."""
+    return CompilesAmong(
+        *blocks,
+        _US_TOTAL,
+        _US_MULTILATERAL,
+        *(b for b in _SUM_BLOCKS.values() if isinstance(b, dict) and "resolved" in b),
+    )

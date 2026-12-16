@@ -866,7 +866,7 @@ class _Resolves:
 
     An edit of one of `blocks`, or of a dataset an earlier edit stored, onto scope
     options answers the found block counted on every option posted so far, each
-    active and explicit, under the id route 5 stores that edit under (`minted_id`). A
+    active and explicit, under the id route 5 stores its definition under (`minted_id`). A
     `resolve_definition` call posting options answers the same, and one posting none
     describes the dataset it names as `state` holds it. Each edit and compile is
     recorded in `calls` as the base it was posted from and the options it posts. With
@@ -892,13 +892,8 @@ class _Resolves:
         if origin not in self.blocks:
             return None
         counted = {**counted, **{option_axis(o): o for o in options}}
-        spec_id = minted_id({"base": origin, "options": sorted(counted.values())})
-        self._made[spec_id] = (origin, counted)
-        block = json.loads(json.dumps(self.blocks[origin]))
-        block["spec_id"] = spec_id
-        for choice in block["resolved"]["scope_choices"]["choices"]:
-            if choice["axis"] in counted:
-                choice["active"], choice["provenance"] = counted[choice["axis"]], "explicit"
+        block = _counted_block(self.blocks[origin], counted)
+        self._made[block["spec_id"]] = (origin, counted)
         return block
 
     async def list_tools(self) -> list[Any]:
@@ -925,6 +920,17 @@ class _Resolves:
         if block is None:
             return ToolCallResult(is_error=True, structured_content={"code": "unreachable"})
         return compiled_answer(block, self.definitions, options=options)
+
+
+def _counted_block(block: Mapping[str, Any], counted: Mapping[str, str]) -> dict[str, Any]:
+    """`block` counted on the option `counted` names for each axis, each active and
+    explicit, under the id route 5 stores its definition under (`minted_id`)."""
+    copied = json.loads(json.dumps(block))
+    for choice in copied["resolved"]["scope_choices"]["choices"]:
+        if choice["axis"] in counted:
+            choice["active"], choice["provenance"] = counted[choice["axis"]], "explicit"
+    copied["spec_id"] = minted_id(definition_of(copied))
+    return copied
 
 
 @dataclass(frozen=True)
@@ -1100,7 +1106,9 @@ async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_wa
         assert len(share.surface.calls) == 1
     else:
         gross = {"base": TOTAL, "options": ["measure_basis:gross"]}
-        bilateral = {"base": minted_id(gross), "options": ["provider:bilateral"]}
+        surface = cast(_Resolves, share.surface)
+        compiled = _counted_block(surface.blocks[TOTAL], {"measure_basis": "measure_basis:gross"})
+        bilateral = {"base": compiled["spec_id"], "options": ["provider:bilateral"]}
         assert share.surface.calls == (
             [gross, bilateral] if kind == "provider-and-basis" else [gross]
         )

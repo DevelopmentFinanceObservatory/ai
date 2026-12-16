@@ -94,12 +94,15 @@ from ..support.graph.graph_runs import (
 from ..support.graph.plan_cards import _Planner
 from ..support.graph.plan_turns import approve_answer
 
-# A provider read as its published total binds no party, and admission then refuses.
+# A program read of a published group total lowers to a requirement naming no party.
 _TOTAL_PARTY_UNBOUND = pytest.mark.xfail(
     strict=True,
-    reason="total_party_unbound: a DAC1 row whose provider is the published DAC countries total names it "
-    "with total_of, which binds no provider entity (the contract's Name.total_of), and admission "
-    "then refuses the share or comparison bases_unaligned on provider:multilateral",
+    reason="total_party_unbound: a /v2 part names a published group total (DAC countries, "
+    "G7) with total_of, which plan.search.answer._entities leaves out of "
+    "SelectedSource.entities as the contract's Name.total_of says, and "
+    "agents.planner.draft.model._source_parties states a group's party only beside an "
+    "entity of its role, so a program read of the total lowers to a dataset requirement "
+    "naming no entity and propose_plan refuses it invalid_plan",
 )
 
 
