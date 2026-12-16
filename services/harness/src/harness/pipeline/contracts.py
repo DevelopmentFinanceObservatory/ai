@@ -14,6 +14,7 @@ from enum import StrEnum
 from typing import Any
 
 from common.apis.held_back import HeldBack, reaches_left_out
+from common.apis.identity_view import identity_window
 from common.mcp.refusal import RetryMode
 from common.reading.held_note import pertinent
 
@@ -228,7 +229,7 @@ def requested_range(identity: Mapping[str, Any]) -> tuple[int, int] | None:
     """The years an identity's `requested_window` names outright: both ends
     of a `range` kind, as whole years. `None` for any other kind, and for a
     range naming one end or neither."""
-    requested = identity.get("requested_window") or {}
+    requested = identity_window(identity) or {}
     if not isinstance(requested, Mapping) or requested.get("kind") != "range":
         return None
     start = _year(requested.get("start_year"))

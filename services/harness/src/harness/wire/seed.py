@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
+from common.apis.identity_view import engine_view, is_version_2
 from data_mcp.definitions.writes import SPEC_ID_PATTERN
 from pydantic import Field, field_validator, model_validator
 
@@ -150,8 +151,8 @@ def block_identity(spec: Mapping[str, Any]) -> dict[str, Any] | None:
     identity = definition.get("identity") if isinstance(definition, Mapping) else None
     if (
         isinstance(identity, Mapping)
-        and isinstance(identity.get("shape"), Mapping)
-        and identity.get("identity_version") != 2
+        and not is_version_2(identity)
+        and isinstance(engine_view(identity).get("shape"), Mapping)
     ):
         return dict(identity)
     return None

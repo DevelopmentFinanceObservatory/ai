@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from common.apis.identity_view import engine_view, identity_window, is_version_2
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_severity, named_members
@@ -75,7 +76,7 @@ def asked_for(period: Period, evidence: RetrievalEvidence) -> str:
     is judged against `period`.
     """
     asked = f"the requirement asks for {period.start}-{period.end}"
-    requested = (evidence.identity or {}).get("requested_window")
+    requested = identity_window(evidence.identity or {})
     if not isinstance(requested, dict) or requested.get("kind") != "range":
         return asked
     start, end = requested.get("start_year"), requested.get("end_year")
@@ -107,10 +108,14 @@ def scope_issues(
     than the requirement (`SCOPE_ENTITIES_WIDER`). With no name resolved, as
     at run time when a manifest's entities carry no label, nothing is compared.
     """
-    if not evidence.identity:
+    # A version 2 definition is Search's binding of the words: its roles name a set by
+    # its own node, which the rows Search bound for the words need not name, and its
+    # window is the one route 5 copied the pin over. Only a version 1 identity is
+    # compared here.
+    if not evidence.identity or is_version_2(evidence.identity):
         return []
     issues: list[EvidenceIssue] = []
-    bound = _identity_entities(evidence.identity.get("entities"))
+    bound = _identity_entities(engine_view(evidence.identity).get("entities"))
     if bound is not None:
         named = _named_axes(requirement, evidence)
         for axis in sorted(named.keys() & bound.keys()):
@@ -118,7 +123,7 @@ def scope_issues(
         unnamed = sorted(bound.keys() - named.keys())
         if named and unnamed:
             issues.append(_unnamed_axes_issue(requirement, {axis: bound[axis] for axis in unnamed}))
-    requested = evidence.identity.get("requested_window")
+    requested = identity_window(evidence.identity)
     if isinstance(requested, dict):
         issues.extend(_scope_window_issues(requirement, requested))
     return issues

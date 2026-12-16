@@ -94,6 +94,7 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
+from common.apis.identity_view import identity_window
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from pydantic import JsonValue
 
@@ -182,7 +183,6 @@ from harness.plan.state.plan_slots import (
     WindowedPin,
     aligned_pins,
     dataset_window,
-    requested_window,
     retrieves_period,
     scope_unread,
 )
@@ -678,7 +678,7 @@ def _read_over_its_window(
         copies=records.copies,
     )
     return retrieves_period(
-        _identity_window(identity),
+        identity_window(identity),
         requirement,
         first_year=first_year,
         include=licensed_include(requirement, plan, block),
@@ -791,7 +791,7 @@ async def _route_5_copy(surface: ToolSurface, copy: WindowedPin) -> WindowedPin 
             (`DefinitionNotResolvedError.retryable`).
     """
     try:
-        window = _identity_window(copy.identity)
+        window = identity_window(copy.identity)
         if window is None:
             raise ValueError("the copy states no window")
         part = await resolve_definition(
@@ -834,16 +834,6 @@ async def _version_2_definition(spec_id: str) -> Mapping[str, Any] | None:
     if definition is None or definition.get("identity_version") != 2:
         return None
     return definition
-
-
-def _identity_window(identity: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The years `identity` is over, as an identity's `requested_window`: a `/v2`
-    definition's `window` read back (`requested_window`), else its own
-    `requested_window`."""
-    if identity.get("identity_version") == 2:
-        return requested_window(identity.get("window"))
-    window = identity.get("requested_window")
-    return window if isinstance(window, Mapping) else None
 
 
 def _minted_copy_source(
@@ -1000,7 +990,7 @@ async def _licensed_outcome(
     blocks: list[dict[str, Any]] = []
     for source, block in zip(outcome.sources, outcome.blocks, strict=True):
         identity = source.identity
-        window = _identity_window(identity) if identity is not None else None
+        window = identity_window(identity) if identity is not None else None
         if window is None:
             sources.append(source)
             blocks.append(block)

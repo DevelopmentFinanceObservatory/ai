@@ -114,6 +114,7 @@ from enum import StrEnum
 from typing import Any, Final, TextIO, TypeIs
 
 import asyncpg
+from common.apis.identity_view import engine_view, is_version_2, without_window
 from common.materialisation.records.record_lookup import (
     aclose_record_lookup,
     install_record_lookup,
@@ -179,7 +180,6 @@ def wired_new_key() -> NewKey:
 # live function gave for the recorded fixtures (`tests/db/test_price_key_rewrite.py`).
 
 _OLD_BASES: Final[dict[str, PriceBasis]] = {"Nominal": "current", "RealValue": "constant"}
-_OLD_WINDOW_AND_UNIT: Final = {1: frozenset({"requested_window"}), 2: frozenset({"window", "unit"})}
 
 
 def _old_priceless(identity: object) -> dict[str, Any] | None:
@@ -187,8 +187,9 @@ def _old_priceless(identity: object) -> dict[str, Any] | None:
     `None` when it is no identity."""
     if not isinstance(identity, Mapping):
         return None
-    left_out = _OLD_WINDOW_AND_UNIT[2 if identity.get("identity_version") == 2 else 1]
-    kept = {k: v for k, v in identity.items() if k not in left_out}
+    kept = without_window(identity)
+    if is_version_2(identity):
+        kept.pop("unit", None)
     facets = kept.pop("facets", None)
     if isinstance(facets, Mapping) and (others := {k: v for k, v in facets.items() if k != "unit"}):
         kept["facets"] = others
@@ -207,7 +208,7 @@ def _old_source_unit(source: SelectedSource) -> UnitReading:
         return UnitReading(requested.currency, requested.prices, requested.base_year)
     reading = read_unit_dcid(source.unit_ref)
     if reading.prices is None:
-        shape = (source.identity or {}).get("shape")
+        shape = engine_view(source.identity or {}).get("shape")
         qualifier = shape.get("measurement_qualifier") if isinstance(shape, dict) else None
         reading = reading._replace(
             prices=_OLD_BASES.get(qualifier) if isinstance(qualifier, str) else None

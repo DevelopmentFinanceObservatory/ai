@@ -21,6 +21,8 @@ table exists to hold against the real servers.
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 from typing import Any, Final
 
 import pyarrow as pa
@@ -124,22 +126,9 @@ _SCRIPTED_CAPABILITIES: tuple[ToolCapability, ...] = tuple(
 # `services/data-mcp/tests/fixtures-v2/imports.json`), stated for Kenya over the years
 # the scripted series covers. The approved source and the manifest a retrieval of it
 # answers both state it, so a scripted run finds no drift between them.
-SCRIPTED_DEFINITION: Final[dict[str, Any]] = {
-    "family": "@Person|lifeExpectancy|measuredValue||",
-    "identity_version": 2,
-    "roles": {"place": ["country/KEN"]},
-    "shape": {
-        "measure": "lifeExpectancy",
-        "population_type": "Person",
-        "slots": {
-            "age": {"absent": True},
-            "gender": {"absent": True},
-            "residentStatus": {"absent": True},
-        },
-        "stat_type": "measuredValue",
-    },
-    "window": {"from": 1960, "kind": "range", "to": 2023},
-}
+SCRIPTED_DEFINITION: Final[dict[str, Any]] = json.loads(
+    (Path(__file__).parent / "scripted_definition.json").read_text(encoding="utf-8")
+)
 
 
 def _scripted_source(spec_id: str) -> SelectedSource:

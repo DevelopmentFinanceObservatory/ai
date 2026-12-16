@@ -21,6 +21,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, NamedTuple, cast
 
+from common.apis.identity_view import identity_window
 from common.mcp.refusal import RetryMode
 from pydantic import ValidationError
 
@@ -68,8 +69,8 @@ from harness.plan.search.dataset_definition import (
 from harness.plan.state.plan_slots import (
     WINDOWED_PINS_SLOT,
     WindowedPin,
+    dataset_window,
     definition_unit_request,
-    definition_window,
     requested_window,
     scope_unread,
     windowed_origins,
@@ -682,7 +683,7 @@ def _plan_read(
     stated unit enters the solve on its own."""
     pin = requirement.source_spec_id
     spec_id = _origin(state, origins.get(pin, pin) if pin is not None else source.spec_id)
-    window = requested_window(definition_window(source.identity))
+    window = identity_window(source.identity or {})
     scope = {"window": window} if window is not None else None
     read = PartRead(spec_id, source=source, scope=scope)
     stated = (
@@ -1047,8 +1048,8 @@ async def _series_wanted(
     Raises:
         ValueError: If `unit` is not one Search states, or the source names no dataset.
     """
-    window = definition_window(read.source.identity)
-    windowed = {"set": {"window": window}} if window is not None else {}
+    window = identity_window(read.source.identity or {})
+    windowed = {"set": {"window": dataset_window(window)}} if window is not None else {}
     if unit == searched and read.block:
         # Back to the part as searched, over the read's years: a read whose
         # source is a series in another unit, a pricing copy among them.

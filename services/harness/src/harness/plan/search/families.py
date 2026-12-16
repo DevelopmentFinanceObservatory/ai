@@ -6,6 +6,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import Enum, StrEnum
 from typing import Final
 
+from common.apis.identity_view import engine_view, is_version_2
 from common.canonical import canonical_digest
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 
@@ -280,15 +281,38 @@ def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
 
 def _is_definition(identity: Mapping[str, object] | None) -> bool:
     """Whether `identity` is a `/v2` definition: it states `"identity_version": 2`."""
-    return (identity or {}).get("identity_version") == 2
+    return is_version_2(identity or {})
 
 
 def _definition_slots(identity: Mapping[str, object] | None) -> Mapping[str, object]:
-    """The slots `identity` states as a `/v2` definition, its `shape.slots` by property;
-    empty for any other identity, and for a definition stating none."""
+    """The slots `identity` states as a `/v2` definition, by property, each binding in
+    the definition's form (`_stated_binding`) as its engine view reads it
+    (`common.apis.identity_view.engine_view`); empty for any other identity, and for a
+    definition stating none."""
     if not _is_definition(identity):
         return {}
-    return mapping(mapping((identity or {}).get("shape")).get("slots"))
+    slots = engine_view(identity or {}).get("slots")
+    return {
+        slot["property"]: _stated_binding(mapping(slot.get("binding")))
+        for slot in (slots if isinstance(slots, list) else ())
+        if isinstance(slot, Mapping) and isinstance(slot.get("property"), str)
+    }
+
+
+def _stated_binding(binding: Mapping[str, object]) -> object:
+    """An engine slot binding as a `/v2` definition states it: a node, `{"set": [...]}`,
+    `{"exact": node}`, `{"absent": true}`, or `None` for an unbound slot."""
+    match binding.get("state"):
+        case "value":
+            return binding.get("ref")
+        case "set":
+            return {"set": binding.get("refs")}
+        case "exact":
+            return {"exact": binding.get("ref")}
+        case "absent":
+            return {"absent": True}
+        case _:
+            return None
 
 
 def _family(source: SelectedSource) -> str | None:
@@ -332,10 +356,10 @@ def _described_shape(source: SelectedSource) -> Mapping[str, object] | None:
     (`shape.variable`), a shape stating no field, and any other identity."""
     if not _is_definition(source.identity):
         return None
-    shape = mapping((source.identity or {}).get("shape"))
-    if "variable" in shape:
+    shape = mapping(engine_view(source.identity or {}).get("shape"))
+    if shape.get("kind") != "statvar_schema":
         return None
-    fields = {field: value for field, value in shape.items() if field != "slots"}
+    fields = {field: value for field, value in shape.items() if field != "kind"}
     return fields or None
 
 
@@ -344,7 +368,8 @@ def pinned_stat_var(identity: Mapping[str, object] | None) -> str | None:
     a definition that describes a family and for any other identity."""
     if not _is_definition(identity):
         return None
-    return text(mapping(mapping((identity or {}).get("shape"))).get("variable"))
+    shape = mapping(engine_view(identity or {}).get("shape"))
+    return text(shape.get("id")) if shape.get("kind") == "stat_var" else None
 
 
 def is_family(source: SelectedSource) -> bool:

@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from common.apis.identity_view import identity_window, is_version_2
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -17,7 +18,13 @@ from common.reading.held_note import (
 )
 from common.reading.periods import period_year
 from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
+from data_mcp.definitions.writes import (
+    Copy,
+    IdentityUnusable,
+    Same,
+    caller_definition,
+    window_edit,
+)
 from pydantic import BaseModel, ValidationError
 
 from harness.cards.charts.reply_figures import drawn_series
@@ -317,27 +324,27 @@ def copied_sources(
 ) -> set[str]:
     """The spec_ids of `candidates` that one of `sources` copies over another window.
 
-    A copy's identity is its source's with `requested_window` replaced
-    (`data_mcp.definitions.writes.windowed_identity`), so a candidate whose
+    A copy's identity is its source's with its window replaced
+    (`data_mcp.definitions.writes.window_edit`), so a candidate whose
     identity over the copy's window hashes to the copy's spec_id is the one
     it copies.
     """
     copied: set[str] = set()
     for source in sources:
-        window = (source.identity or {}).get("requested_window")
-        if not isinstance(window, dict):
+        window = identity_window(source.identity or {})
+        if window is None:
             continue
         for spec_id, recorded in candidates.items():
-            if spec_id == source.spec_id:
+            # No copy of a version 2 identity is made in this repository
+            # (`data_mcp.definitions.writes.unapplied_window` refuses each).
+            if spec_id == source.spec_id or is_version_2(recorded.identity):
                 continue
-            try:
-                windowed_id = windowed_identity(recorded.identity, window)[0]
-            except IdentityUnusable:
-                # A version 2 candidate has no local copy, so it never matched.
-                continue
-            if windowed_id == source.spec_id:
-                copied.add(spec_id)
-                break
+            match window_edit(recorded.identity, window):
+                case Copy(spec_id=windowed_id) if windowed_id == source.spec_id:
+                    copied.add(spec_id)
+                    break
+                case Same() | Copy():
+                    continue
     return copied
 
 

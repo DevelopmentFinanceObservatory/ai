@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final, Literal, cast
 
+from common.apis.identity_view import identity_window
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from harness.agents.planner.call import (
@@ -590,15 +591,14 @@ def _reading(
     window = None if reading.window is None else (reading.window.start, reading.window.end)
     if block is None:
         return Reading(spec_id=str(reading.spec_id), text=reading.text, window=window)
-    asked = (definition or {}).get("window")
-    asked = asked if isinstance(asked, Mapping) else {}
+    asked = identity_window(definition or {}) or {}
     words = _party_words(definition)
     source = readable_source(block, definition=definition)
     return Reading(
         spec_id=str(reading.spec_id),
         text=reading.text,
         window=window,
-        open_end=asked.get("kind") == "range" and asked.get("to") is None,
+        open_end=asked.get("kind") == "range" and asked.get("end_year") is None,
         parties=_source_parties(source, words),
         across=_open_sides(reading, words),
         unit=_served_unit(block),

@@ -53,6 +53,7 @@ from enum import StrEnum
 from itertools import chain
 from typing import Annotated, Any, NamedTuple, cast
 
+from common.apis.identity_view import is_version_2, same_window
 from common.reading.lists import joined
 from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
 from data_mcp.settings import settings as data_mcp_settings
@@ -2246,11 +2247,7 @@ def _window_pins(
             if requirement.id in collapsed and keeps_party_totals(identity)
             else None
         )
-        if (
-            identity.get("identity_version") == 2
-            and identity.get("window") == stated
-            and totals is None
-        ):
+        if is_version_2(identity) and same_window(identity, window) and totals is None:
             pinning[requirement.id] = pin
             retrieved[requirement.id] = pin
             continue

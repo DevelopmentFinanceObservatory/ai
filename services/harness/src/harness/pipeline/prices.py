@@ -39,6 +39,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Final, Literal, NamedTuple
 
+from common.apis.identity_view import engine_view
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.series import requested_unit as requested_unit_of
@@ -841,7 +842,7 @@ def source_unit(source: SelectedSource) -> UnitReading:
         return UnitReading(stated.currency, stated.prices, stated.base_year)
     reading = read_unit_dcid(source.unit_ref)
     if reading.prices is None:
-        shape = (source.identity or {}).get("shape")
+        shape = engine_view(source.identity or {}).get("shape")
         qualifier = shape.get("measurement_qualifier") if isinstance(shape, dict) else None
         reading = reading._replace(
             prices=BASES.get(qualifier) if isinstance(qualifier, str) else None

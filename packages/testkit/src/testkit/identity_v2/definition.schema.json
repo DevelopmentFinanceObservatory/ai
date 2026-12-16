@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["identity_version", "shape"],
+  "not": {"required": ["unit", "facets"], "properties": {"facets": {"required": ["unit"]}}},
+  "if": {"properties": {"shape": {"required": ["variable"]}}},
+  "then": {"properties": {"open_roles": {"maxItems": 0}, "family": false}},
+  "properties": {
+    "identity_version": {"const": 2},
+    "family": {"type": "string", "minLength": 1},
+    "shape": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["variable"],
+          "properties": {"variable": {"$ref": "#/$defs/node"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "anyOf": [
+            {"required": ["measure"]}, {"required": ["population_type"]},
+            {"required": ["stat_type"]}, {"required": ["measurement_qualifier"]},
+            {"required": ["measurement_denominator"]}
+          ],
+          "properties": {
+            "measure": {"$ref": "#/$defs/node"},
+            "population_type": {"$ref": "#/$defs/node"},
+            "stat_type": {"$ref": "#/$defs/node"},
+            "measurement_qualifier": {"$ref": "#/$defs/node"},
+            "measurement_denominator": {
+              "oneOf": [
+                {"type": "object", "required": ["ref"], "additionalProperties": false, "properties": {"ref": {"$ref": "#/$defs/node"}}},
+                {"const": {"unresolved": true}}
+              ]
+            },
+            "slots": {
+              "type": "object",
+              "maxProperties": 64,
+              "additionalProperties": {
+                "oneOf": [
+                  {"$ref": "#/$defs/binding"},
+                  {"const": {"absent": true}},
+                  {"type": "object", "required": ["exact"], "additionalProperties": false, "properties": {"exact": {"$ref": "#/$defs/node"}}}
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "roles": {"type": "object", "propertyNames": {"$ref": "#/$defs/roleName"}, "maxProperties": 16, "additionalProperties": {"$ref": "#/$defs/nodes"}},
+    "open_roles": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/roleName"}},
+    "party_totals": {"enum": ["left_out", "kept"]},
+    "window": {
+      "type": "object",
+      "required": ["kind"],
+      "if": {"properties": {"kind": {"const": "range"}}},
+      "then": {"anyOf": [
+        {"required": ["from"], "properties": {"from": {"type": "integer"}}},
+        {"required": ["to"], "properties": {"to": {"type": "integer"}}}
+      ]},
+      "else": {"properties": {"from": {"type": "null"}, "to": {"type": "null"}}},
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["all", "latest", "range"]},
+        "from": {"type": ["integer", "null"]},
+        "to": {"type": ["integer", "null"]},
+        "include": {"type": "array", "items": {"enum": ["partial", "projected"]}}
+      }
+    },
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currency", "prices"],
+      "properties": {
+        "currency": {"oneOf": [{"type": "string", "pattern": "^[A-Z]{3}$"}, {"$ref": "#/$defs/role"}]},
+        "prices": {"enum": ["current", "constant"]},
+        "base_year": {"type": "integer"}
+      },
+      "if": {"properties": {"prices": {"const": "constant"}}},
+      "then": {"required": ["base_year"]},
+      "else": {"not": {"required": ["base_year"]}}
+    },
+    "facets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provenance": {"$ref": "#/$defs/binding"},
+        "measurement_method": {"$ref": "#/$defs/binding"},
+        "unit": {"oneOf": [
+          {"$ref": "#/$defs/binding"},
+          {"type": "object", "required": ["national_currency"], "additionalProperties": false, "properties": {"national_currency": {"$ref": "#/$defs/role"}}}
+        ]}
+      }
+    }
+  },
+  "$defs": {
+    "roleName": {"type": "string", "minLength": 1, "maxLength": 1024, "pattern": "^[^:\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890-\\u0891\\u08e2\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\ud800-\\udfff\\ufeff\\ufff9-\\ufffb\ud804\udcbd\ud804\udccd\ud80d\udc30-\ud80d\udc3f\ud82f\udca0-\ud82f\udca3\ud834\udd73-\ud834\udd7a\udb40\udc01\udb40\udc20-\udb40\udc7f]+(?![\\s\\S])", "not": {"enum": ["origin", "destination", "observationAbout"]}},
+    "role": {"type": "object", "required": ["role"], "additionalProperties": false, "properties": {"role": {"enum": ["provider", "recipient", "place"]}}},
+    "node": {"type": "string", "minLength": 1},
+    "nodes": {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"$ref": "#/$defs/node"}},
+    "binding": {"oneOf": [
+      {"type": "null"},
+      {"$ref": "#/$defs/node"},
+      {"type": "object", "required": ["set"], "additionalProperties": false, "properties": {"set": {"$ref": "#/$defs/nodes"}}}
+    ]}
+  }
+}

@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
+from common.apis.identity_view import engine_view, without_window
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition
 from pydantic import Field
@@ -581,17 +582,12 @@ def requested_window(window: object) -> dict[str, Any] | None:
     return stated
 
 
-def definition_window(definition: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """The `window` `definition`, a source's `/v2` definition, reads; `None` when it
-    states none."""
-    window = (definition or {}).get("window")
-    return dict(window) if isinstance(window, Mapping) else None
-
-
 def definition_unit_request(definition: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
-    """The unit `definition`, a source's `/v2` definition, binds by request, its `unit`;
+    """The unit `definition`, a source's `/v2` definition, binds by request, as its engine
+    view states it (`common.apis.identity_view.engine_view`, `facets.unit.request`);
     `None` when it binds its unit by ref or binds none."""
-    request = (definition or {}).get("unit")
+    unit = (engine_view(definition or {}).get("facets") or {}).get("unit")
+    request = unit.get("request") if isinstance(unit, Mapping) else None
     return request if isinstance(request, Mapping) else None
 
 
@@ -1031,15 +1027,9 @@ def compiled_pin(state: SessionState, entry: AlignedInput) -> AlignedPin | None:
     return next((pin for pin in aligned_pins(state) if pin.key == entry.key), None)
 
 
-# The member of a definition naming its years: a `/v2` definition's `window`, a resolve
-# identity's `requested_window`.
-_WINDOW_KEYS = frozenset({"window", "requested_window"})
-
-
 def dataset_of(identity: Mapping[str, Any]) -> dict[str, Any]:
-    """`identity`, a `/v2` definition or a resolve identity, without its years: what a
-    dataset and every copy of it over another window share."""
-    return {key: value for key, value in identity.items() if key not in _WINDOW_KEYS}
+    """`identity` without its years: what a dataset and every copy of it over another window share."""
+    return without_window(identity)
 
 
 def clear_plan(state: MutableMapping[str, Any]) -> None:

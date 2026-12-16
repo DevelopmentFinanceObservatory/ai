@@ -111,6 +111,7 @@ from typing import Any, Final
 
 from common.apis.edit import DatasetEdit
 from common.apis.errors import LiveApisError
+from common.apis.identity_view import identity_window
 from common.materialisation.records.record_lookup import record_lookup_client
 from pydantic import ValidationError
 
@@ -142,7 +143,7 @@ from harness.plan.search.dataset_edit import (
     EditNotAppliedError,
     described_answer,
 )
-from harness.plan.state.plan_slots import dataset_window, definition_window, requested_window
+from harness.plan.state.plan_slots import dataset_window
 from harness.plan.state.standing import SHOWING_KEYS
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.serialize import (
@@ -364,9 +365,7 @@ def _scope_set(scope: Mapping[str, Any], definition: Mapping[str, Any]) -> dict[
                 edit_set["facets"] = nodes
             clear += [f"facets.{axis}" for axis in stated if axis not in nodes]
     window = scope.get("window")
-    if isinstance(window, Mapping) and requested_window(definition_window(definition)) != dict(
-        window
-    ):
+    if isinstance(window, Mapping) and identity_window(definition) != dict(window):
         edit_set["window"] = dataset_window(window)
     if not edit_set and not clear:
         return None

@@ -12,6 +12,7 @@ from itertools import chain
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
 import rfc8785
+from common.apis.identity_view import engine_view, identity_window
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.pins import (
@@ -66,7 +67,6 @@ from harness.plan.search.alternatives import (
 from harness.plan.search.answer import (
     answer_exact_codes,
     dataset_id,
-    role_column,
     source_of_answer,
 )
 from harness.plan.search.envelope import readable_source
@@ -471,8 +471,8 @@ class _Flows:
         so they are the summable slots a `/v2` definition binds. A definition not on
         record states nothing, which keeps two parts together."""
         roles = _definition_roles(definition)
-        window = mapping((definition or {}).get("window"))
-        start, end = window.get("from"), window.get("to")
+        window = identity_window(definition or {}) or {}
+        start, end = window.get("start_year"), window.get("end_year")
         codes = definition_slot_codes(definition, part or {}) or {}
         return cls(
             donors=frozenset(roles.get("origin", ())),
@@ -515,23 +515,23 @@ def _definition_rank(definition: Mapping[str, Any] | None) -> int:
     """How narrow a `/v2` dataset whose stored definition is `definition` is: 2 when
     its shape binds a narrowing slot (`NARROWING_SLOTS`), 1 when it binds a recipient,
     0 otherwise or with no definition on record."""
-    slots = mapping(mapping((definition or {}).get("shape")).get("slots"))
-    if any(
-        isinstance(binding, str) or "set" in mapping(binding)
-        for slot, binding in slots.items()
-        if slot in NARROWING_SLOTS
-    ):
+    bound = {
+        slot.get("property")
+        for slot in engine_view(definition or {}).get("slots") or ()
+        if isinstance(slot, Mapping)
+        and mapping(slot.get("binding")).get("state") in ("value", "set")
+    }
+    if bound & NARROWING_SLOTS:
         return 2
     return 1 if _definition_roles(definition).get("destination") else 0
 
 
 def _definition_roles(definition: Mapping[str, Any] | None) -> dict[str, tuple[str, ...]]:
-    """The parties `definition`, a `/v2` stored definition, binds on each role column:
-    its `roles` are keyed by public role, each read as the column it fills
-    (`role_column`)."""
+    """The parties `definition`, a `/v2` stored definition, binds on each role column,
+    as its engine view keys them (`common.apis.identity_view.engine_view`)."""
     return {
-        role_column(role): tuple(party for party in parties if isinstance(party, str))
-        for role, parties in mapping((definition or {}).get("roles")).items()
+        column: tuple(party for party in parties if isinstance(party, str))
+        for column, parties in mapping(engine_view(definition or {}).get("entities")).items()
         if isinstance(parties, list)
     }
 

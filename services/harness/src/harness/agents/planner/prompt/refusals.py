@@ -195,6 +195,10 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "A read reaches a projected year the question does not ask about. State to "
         "as the last year that is not projected."
     ),
+    ProblemCode.WINDOW_EDIT_NEEDS_SERVER: (
+        "A read covers other years than the search that found its source. Search again "
+        "for those years."
+    ),
     ProblemCode.USER_DECISION_CONTRADICTED: (
         "The program goes against a choice the user made. Keep the user's choice."
     ),

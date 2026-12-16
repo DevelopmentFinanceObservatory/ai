@@ -15,14 +15,19 @@ from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.definitions.writes import (
     MAX_IDENTITY_BYTES,
+    Copy,
     EditNeedsServer,
     IdentityUnusable,
+    Same,
+    WindowEditNeedsServer,
     caller_definition,
     put_definitions,
     stored_definition,
     unit_identity,
+    window_edit,
     windowed_identity,
 )
+from testkit import identity_v2
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -266,27 +271,81 @@ def test_a_current_price_unit_replaces_a_bound_unit_whole() -> None:
     }
 
 
-_V2_IDENTITY: dict[str, Any] = {
-    "identity_version": 2,
-    "shape": {
-        "measure": "amount",
-        "population_type": "FinancialFlow",
-        "stat_type": "measuredValue",
-    },
-    "window": {"kind": "all"},
-}
+_V2_IDENTITY: dict[str, Any] = identity_v2.vector("no-family")
 
 
 @pytest.mark.parametrize(
-    "edit",
+    ("edit", "refused"),
     [
-        lambda: windowed_identity(
-            _V2_IDENTITY, {"kind": "range", "start_year": 2020, "end_year": 2022}
+        (
+            lambda: windowed_identity(
+                _V2_IDENTITY, {"kind": "range", "start_year": 2020, "end_year": 2022}
+            ),
+            WindowEditNeedsServer,
         ),
-        lambda: unit_identity(_V2_IDENTITY, {"currency": "EUR", "prices": "current"}),
+        (
+            lambda: unit_identity(_V2_IDENTITY, {"currency": "EUR", "prices": "current"}),
+            EditNeedsServer,
+        ),
     ],
     ids=["window", "unit"],
 )
-def test_an_edit_of_a_version_2_identity_needs_the_server(edit: Any) -> None:
-    with pytest.raises(EditNeedsServer):
+def test_an_edit_of_a_version_2_identity_needs_the_server(
+    edit: Any, refused: type[ValueError]
+) -> None:
+    with pytest.raises(refused):
         edit()
+
+
+@pytest.mark.parametrize(
+    ("identity", "window"),
+    [
+        (identity_v2.vector("no-family"), {"kind": "all"}),
+        (
+            identity_v2.vector("conversion-and-window"),
+            {"kind": "range", "start_year": 2020, "include": ["partial", "projected"]},
+        ),
+        (
+            identity_v2.vector("conversion-and-window"),
+            {"kind": "range", "start_year": 2020, "include": ["projected", "partial"]},
+        ),
+        (
+            identity_v2.edited("no-family", window={"kind": "all", "include": []}),
+            {"kind": "all"},
+        ),
+        # dfo-apis reads a version 2 identity stating no window as one over every year.
+        (
+            {k: v for k, v in identity_v2.vector("no-family").items() if k != "window"},
+            {"kind": "all"},
+        ),
+    ],
+    ids=["all", "range", "range-include-as-posted", "empty-include", "no-window"],
+)
+def test_a_version_2_identity_already_over_the_window_is_the_same(
+    identity: dict[str, Any], window: dict[str, Any]
+) -> None:
+    identity_v2.validate(identity)
+    assert window_edit(identity, window) == Same()
+
+
+def test_a_version_2_identity_over_other_years_needs_the_server() -> None:
+    identity = identity_v2.vector("no-family")
+    window = {"kind": "range", "start_year": 2020, "end_year": 2022}
+
+    with pytest.raises(WindowEditNeedsServer) as refused:
+        window_edit(identity, window)
+
+    assert refused.value.code == "window_edit_needs_server"
+    assert refused.value.edit.identity["window"] == {"kind": "range", "from": 2020, "to": 2022}
+    identity_v2.validate(refused.value.edit.identity)
+
+
+def test_a_version_1_window_edit_copies_under_the_requested_window() -> None:
+    identity = {"identity_version": "spec1", "requested_window": {"kind": "all"}}
+    window = {"kind": "range", "start_year": 2020, "end_year": 2022}
+
+    edit = window_edit(identity, window)
+
+    assert isinstance(edit, Copy)
+    assert edit.identity == {"identity_version": "spec1", "requested_window": window}
+    assert window_edit(edit.identity, window) == Same()

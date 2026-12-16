@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import NamedTuple, cast
 
+from common.apis.identity_view import engine_view
 from dfo_analysis_engine.vocabulary.place_type import IDENTITY_KEY_AXES, PartyClass
 from pydantic import JsonValue
 
@@ -239,7 +240,7 @@ def source_whole_side(source: SelectedSource, column: str) -> WholeSide | None:
     `None` where it records no identity, so nothing says what it binds."""
     if source.identity is None:
         return None
-    entities = source.identity.get("entities")
+    entities = engine_view(source.identity).get("entities")
     side = identity_side(column)
     bound: list[str] = []
     if isinstance(entities, Mapping):

@@ -19,6 +19,7 @@ from data_mcp.definitions.identity import (
     verify_read,
     verify_write,
 )
+from testkit import identity_v2
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -33,18 +34,8 @@ _IDENTITY: dict[str, object] = {
 # The "unbound" vector of dfo-apis `contract/identity-v2/vectors.json`: a
 # version 2 identity as posted and the spec_id apis issues for it, which
 # hashes its own projection of the identity, so the local hash differs.
-_V2_IDENTITY: dict[str, object] = {
-    "identity_version": 2,
-    "shape": {
-        "measure": "amount",
-        "population_type": "FinancialFlow",
-        "stat_type": "measuredValue",
-        "slots": {"sector": None},
-    },
-    "family": "test-flow",
-    "window": {"kind": "all"},
-}
-_V2_SPEC_ID = "spec_07e139aef8531190261f70b3aa652f73"
+_V2_IDENTITY: dict[str, object] = identity_v2.vector("unbound")
+_V2_SPEC_ID = identity_v2.vector_spec_id("unbound")
 
 
 def test_canonicalize_is_stable_under_key_reordering() -> None:
