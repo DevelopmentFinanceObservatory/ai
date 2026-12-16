@@ -21,6 +21,7 @@ from harness.cards.units.moves import ChangeMove
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.answer import spec_block_view
+from harness.plan.state.plan_slots import requested_window
 from harness.turn.slots.frames import frame_id_for
 from harness.wire.units import (
     CardChanges,
@@ -555,7 +556,9 @@ class Changer:
     as the next id, drawing the years the fetch's scope names, else the years
     the card drew.
 
-    A fetch of a spec whose identity it knows (the first card's, or a dataset
+    A fetch of a copy over a window `WindowCopies` stored is served as a fetch of
+    the dataset it copies over that window (`WINDOW_COPIES`, `asked`). A fetch of a
+    spec whose identity it knows (the first card's, or a dataset
     `search` stores) is served under that identity with the fetch's scope
     bound (`_served_identity`), whose spec_id it hashes to, as a recorded mint
     manifest's does, and every `Search` describes it as a dataset of its own
@@ -596,6 +599,7 @@ class Changer:
                 "refusal": {"code": "definition_not_held", "message": "not held"},
             }
         if tool == "get_data":
+            args = as_asked(args)
             window = (args.get("scope") or {}).get("window")
             if window is not None:
                 self.window = (window["start_year"], window["end_year"])
@@ -625,6 +629,11 @@ class Changer:
 
     def fetched(self) -> list[dict[str, Any]]:
         return [call["args"] for call in self.calls if call["tool"] == "get_data"]
+
+    def asked(self) -> list[dict[str, Any]]:
+        """Each `get_data` call's arguments, a copy over a window named as the dataset
+        it copies with that window in its scope (`as_asked`)."""
+        return [as_asked(args) for args in self.fetched()]
 
 
 def change_move(title: str, change: Any) -> ChangeMove:
@@ -788,3 +797,64 @@ def spec_block(
     """`SPEC`'s block as a search keeps it (`spec_block_view`) of its part `spec_part`."""
     part = spec_part(unit, converts=converts, measure=measure)
     return spec_block_view(part)
+
+
+# Each copy over a window `WindowCopies` stored, by id: the dataset it copies and the
+# window, as a `get_data` scope states one.
+WINDOW_COPIES: dict[str, tuple[str, dict[str, Any]]] = {}
+
+
+def as_asked(args: Mapping[str, Any]) -> dict[str, Any]:
+    """`args`, a `get_data` call's arguments, where it reads a copy over a window
+    `WindowCopies` stored, as the read of the dataset it copies over that window; else
+    `args` as they stand."""
+    copied = WINDOW_COPIES.get(str(args.get("spec_id")))
+    if copied is None:
+        return dict(args)
+    base, window = copied
+    return {**args, "spec_id": base, "scope": {**(args.get("scope") or {}), "window": window}}
+
+
+class WindowCopies:
+    """dfo-apis' `/v2` routes a Studio window change reads
+    (`harness.pipeline.window_copy.read_as_stored`): route 6 serves `DEFINITION`, over
+    every year, for each dataset but a copy; route 5 stores the edit `{base, set:
+    {window}}` as a copy under an id hashing the body (`WINDOW_COPIES`), which route 6
+    serves `DEFINITION` over that window for and route 4 describes as France's aid to
+    Kenya over its years (`_part_for`). `posted` holds each route 5 body, in order."""
+
+    def __init__(self) -> None:
+        self.posted: list[dict[str, Any]] = []
+        self._windows: dict[str, dict[str, Any]] = {}
+
+    async def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        if request.method == "POST" and path == "/v2/datasets":
+            body = json.loads(request.content)
+            window = (body.get("set") or {}).get("window")
+            if set(body) != {"base", "set"} or set(body["set"]) != {"window"}:
+                return httpx2.Response(422, json={"code": "request_invalid"})
+            self.posted.append(body)
+            digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+            copied = "spec_" + digest[:32]
+            self._windows[copied] = dict(window)
+            WINDOW_COPIES[copied] = (str(body["base"]), requested_window(window) or {})
+            return httpx2.Response(201, json={"id": copied, "kind": "edit"})
+        if request.method == "POST" and path == ANSWER_PATH:
+            copied = str(json.loads(request.content).get("base"))
+            if copied not in self._windows:
+                return httpx2.Response(404, json={"code": "dataset_unknown"})
+            window = self._windows[copied]
+            years = (window.get("from") or 2010, window.get("to") or 2024)
+            part = _part_for(SERVED_IDENTITY, copied, years)
+            return httpx2.Response(
+                200, json={"status": "definite", "release": RELEASE, "parts": [part]}
+            )
+        if request.method == "GET" and path.startswith("/v2/datasets/"):
+            dataset = path.removeprefix("/v2/datasets/")
+            window = self._windows.get(dataset, DEFINITION["window"])
+            definition = {**DEFINITION, "window": dict(window)}
+            return httpx2.Response(
+                200, json={"id": dataset, "kind": "base", "definition": definition}
+            )
+        return httpx2.Response(404, json={"code": "route_unknown"})

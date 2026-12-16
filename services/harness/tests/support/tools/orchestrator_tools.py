@@ -654,3 +654,33 @@ def _sibling_part() -> dict[str, Any]:
         }
     ]
     return block
+
+
+def as_asked(search: _UnitSearch, dataset_id: str) -> str:
+    """`dataset_id`, a dataset `get_data` read, named as the dataset it copies where
+    route 5 stored it as that dataset's copy over a window (`StubDataset.made_by`), as
+    a fetch over a window reads (`harness.pipeline.window_copy.read_as_stored`); else
+    `dataset_id` itself."""
+    held = search.search.datasets.get(dataset_id)
+    for body in held.made_by if held is not None else ():
+        if set(body.get("set") or {}) == {"window"}:
+            return str(body["base"])
+    return dataset_id
+
+
+def window_edits(search: _UnitSearch) -> list[dict[str, Any]]:
+    """The route 5 edits `search` was posted that set a window: a dataset copied over
+    other years."""
+    return [body for body in search.search.edited() if "window" in (body.get("set") or {})]
+
+
+def other_edits(search: _UnitSearch) -> list[dict[str, Any]]:
+    """The route 5 edits `search` was posted that set no window."""
+    return [body for body in search.search.edited() if "window" not in (body.get("set") or {})]
+
+
+def stored_copies(search: _UnitSearch) -> list[str]:
+    """The id route 5 stored for each edit `search` was posted that set no window
+    (`StubDataset.made_by`), in order: `_UnitSearch.stored` without the copies over a
+    window."""
+    return [dataset for dataset in search.stored if as_asked(search, dataset) == dataset]

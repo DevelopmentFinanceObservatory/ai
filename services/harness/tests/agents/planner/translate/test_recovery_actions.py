@@ -1031,8 +1031,8 @@ async def test_requirement_unmeetable_action_refers(
     assert referred["outcome"] == "referred"
 
 
-# A breakdown by sector of a family whose purpose slot Search bound to health
-# (120) and population (130).
+# A breakdown by sector of a family whose `/v2` definition binds its purpose slot
+# to health (120) and population (130).
 def _by_sector(
     draft: DraftFactory,
     source: SourceFactory,
@@ -1047,7 +1047,7 @@ def _by_sector(
     context = context_holding(draft(evidence_requirements=[by_sector, derived_requirement()]))
     refs = ["CRSPurposeCode120", "CRSPurposeCode130"]
     family = source(
-        identity={"slots": [{"property": "crsPurpose", "binding": {"state": "set", "refs": refs}}]},
+        identity={"identity_version": 2, "shape": {"slots": {"crsPurpose": {"set": refs}}}},
         open_axes=(OpenAxis(property="crsPurpose", summable=True),),
         served_count=None,
         stat_var_member_count=30,

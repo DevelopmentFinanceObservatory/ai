@@ -16,12 +16,12 @@ turn that fetches or draws.
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from google.genai import types
 from harness.agents.orchestrator.agent import Orchestrator, orchestrator_agent
-from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.tools.build import build_orchestrator_tools
@@ -69,10 +69,27 @@ def definite_envelope(
     return {"status": "definite", "release": "b" * 64, "parts": [part]}
 
 
+async def canned_digest(
+    answer: Mapping[str, Any], *, parts: Sequence[Mapping[str, Any]] | None
+) -> dict[str, Any]:
+    """`answer`, a route 4 answer to a search for `parts`, digested as
+    `harness.studio.clients.resolver.McpResolver` digests it
+    (`harness.pipeline.answer_digest.recorded_answer_digest`): with the definition and
+    currencies the dfo-apis client the process holds stores for each definite part's
+    dataset, none where it holds no client.
+
+    Raises:
+        ResolverError: If the digest cannot read `answer` for `parts`.
+    """
+    try:
+        return await recorded_answer_digest(answer, skill_descriptions={}, request_parts=parts)
+    except ValueError as exc:
+        raise ResolverError(f"search answered unreadably: {exc}") from exc
+
+
 class CannedSearch:
     """A resolver answering each search with the next route 4 answer, digested as
-    `harness.studio.clients.resolver.McpResolver` digests it
-    (`harness.pipeline.answer_digest.answer_digest`), with no stored definition read.
+    `harness.studio.clients.resolver.McpResolver` digests it (`canned_digest`).
     `calls` records each call's arguments. A search past the last answer raises
     `ResolverError`, as does an answer the digest cannot read for the parts asked."""
 
@@ -84,12 +101,7 @@ class CannedSearch:
         self.calls.append(kwargs)
         if not self._answers:
             raise ResolverError("no further search result was scripted")
-        try:
-            return answer_digest(
-                self._answers.pop(0), skill_descriptions={}, request_parts=kwargs.get("parts")
-            )
-        except ValueError as exc:
-            raise ResolverError(f"search answered unreadably: {exc}") from exc
+        return await canned_digest(self._answers.pop(0), parts=kwargs.get("parts"))
 
 
 def scripted_orchestrator(

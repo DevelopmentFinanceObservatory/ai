@@ -140,7 +140,8 @@ def build_translate(
             plan goes back on, whose `outcome` says what it asks of the
             planner. Either carries `named_in_place_of_across` when a group
             was named, each entry the requirement, the entity named and the
-            `across` dropped. Each names a requirement by the id the model
+            `across` dropped; the entity is `None` where the pin reads that side
+            as its total over every member. Each names a requirement by the id the model
             wrote (`authored_answer`).
 
         A translation that reaches a compile lists the surface once, however
@@ -173,7 +174,11 @@ def build_translate(
                 "named_in_place_of_across": [
                     {
                         "requirement_id": group.requirement_id,
-                        "entity": group.entity.model_dump(mode="json"),
+                        "entity": (
+                            group.entity.model_dump(mode="json")
+                            if group.entity is not None
+                            else None
+                        ),
                         "across": group.across,
                     }
                     for group in named

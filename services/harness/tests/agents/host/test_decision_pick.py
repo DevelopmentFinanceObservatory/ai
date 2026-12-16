@@ -30,9 +30,12 @@ from harness.cards.plan_card.display import decision_option_id, switchable_decis
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.discover_source import _PinRecords, _recorded_source
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
+from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
@@ -42,17 +45,15 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     Unit,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.held_plan import load_plan, save_decision_pick
 from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     DECISION_PICK_STATE_KEY,
     WINDOWED_PINS_SLOT,
-    current_recorded_identity,
     windowed_origins,
 )
 from harness.plan.terms.records import GroupBy, Period, RankAmong, RankDirection, Reduction
-from harness.turn.conversation.digest import turn_identities
+from harness.plan.terms.workflow import SelectedSource
 from harness.turn.store import AgentRecord
 
 from ...support.agents.basis_alignment import HEALTH, TOTAL, provider_block
@@ -71,8 +72,8 @@ from ...support.agents.planner_agent import (
     _offering_constant,
     _prices_ask_events,
     _read_in,
+    _SearchRefused,
     _share,
-    _show_block,
     _unit_answered,
     compiles_among,
     show_constant_part,
@@ -1373,50 +1374,46 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
         group_by=(GroupBy.PERIOD,),
     )
     ctx = _FakeToolContext()
-    _show_block(ctx, _FRANCE_KENYA)
+    show_parts(ctx, _FRANCE_KENYA)
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    token = current_recorded_identity.set(turn_identities({_GROSS: _FRANCE_KENYA}, ()).get)
-    try:
-        card = propose(
-            question="how much aid does France give Kenya",
-            answer_mode=AnswerMode.COMPUTED,
-            decisions=drafts([decision(), shape, year]),
-            evidence_requirements=[aid, total],
-            tool_context=ctx,
-        )
-        assert card["outcome"] == Outcome.OK.value, card
-        (copy,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
-        shown = load_plan(ctx.state)
-        assert shown is not None
-        settled_year = next(d for d in shown.decisions if d.slot == "year")
-        pick = decision_pick(
-            shown,
-            choice_id="decision/shape",
-            option_id=decision_option_id("mean"),
-            to_origin={copy.spec_id: copy.windowed_from},
-            alignments={},
-        )
-        assert pick is not None
-        assert pick.cited_by_every == ("shape", "year")
-        save_decision_pick(ctx.state, pick)
+    card = propose(
+        question="how much aid does France give Kenya",
+        answer_mode=AnswerMode.COMPUTED,
+        decisions=drafts([decision(), shape, year]),
+        evidence_requirements=[aid, total],
+        tool_context=ctx,
+    )
+    assert card["outcome"] == Outcome.OK.value, card
+    (copy,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
+    shown = load_plan(ctx.state)
+    assert shown is not None
+    settled_year = next(d for d in shown.decisions if d.slot == "year")
+    pick = decision_pick(
+        shown,
+        choice_id="decision/shape",
+        option_id=decision_option_id("mean"),
+        to_origin={copy.spec_id: copy.windowed_from},
+        alignments={},
+    )
+    assert pick is not None
+    assert pick.cited_by_every == ("shape", "year")
+    save_decision_pick(ctx.state, pick)
 
-        result = propose(
-            amends_version=card["version"],
-            decisions=drafts(
-                [
-                    shape.model_copy(
-                        update={
-                            "chosen": "mean",
-                            "fixes": DecisionFixes(reduction=Reduction.MEAN),
-                        }
-                    )
-                ]
-            ),
-            evidence_requirements=[total.model_copy(update={"reduction": Reduction.MEAN})],
-            tool_context=ctx,
-        )
-    finally:
-        current_recorded_identity.reset(token)
+    result = propose(
+        amends_version=card["version"],
+        decisions=drafts(
+            [
+                shape.model_copy(
+                    update={
+                        "chosen": "mean",
+                        "fixes": DecisionFixes(reduction=Reduction.MEAN),
+                    }
+                )
+            ]
+        ),
+        evidence_requirements=[total.model_copy(update={"reduction": Reduction.MEAN})],
+        tool_context=ctx,
+    )
 
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
@@ -1427,7 +1424,17 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
     requirements = {r.id: r for r in plan.evidence_requirements}
     assert requirements["total"].decision_ids == ("shape", "year")
     assert requirements["aid"].source_spec_id == copy.spec_id  # type: ignore[union-attr]
-    source = source_from_spec_block(cast(Any, {**_FRANCE_KENYA, "spec_id": copy.spec_id}))
+    aid_read = requirements["aid"]
+    assert isinstance(aid_read, DatasetRequirement)
+    source = await _recorded_source(
+        _PinRecords(ctx.state),
+        plan=plan,
+        requirement=aid_read,
+        first_year=None,
+        surface=cast(ToolSurface, _SearchRefused()),
+        revision=plan_revision(plan),
+    )
+    assert isinstance(source, SelectedSource)
     tools = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=child_executor
     ).list_tools()

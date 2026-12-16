@@ -79,6 +79,7 @@ from harness.pipeline.translation.stated_drop import (
     STATED_DROP_STATUS,
     stated_drop_answer,
 )
+from harness.pipeline.window_copy import WindowNotCopiedError, window_copy
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.alternatives import (
     answered_part,
@@ -852,8 +853,8 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     `harness.plan.state.plan_slots.MINTED_WINDOWS_SLOT` for admission
     (`harness.agents.planner.submit.chain._window_pins`) to pin.
 
-    Posts route 5's edit `{base, set: {window}}`
-    (`harness.plan.search.dataset_edit.edited_answer`), which replaces the dataset's
+    Posts route 5's edit `{base, set: {window}}` (`harness.pipeline.window_copy.window_copy`),
+    which replaces the dataset's
     window whole and keeps every other choice, with `party_totals` in the `set` where
     `wanted` states it, so the copy's versions leave out the group totals a step ranks
     or aggregates. It holds the route 4 answer describing
@@ -867,36 +868,13 @@ async def mint_window(wanted: WindowWanted) -> SourceRead:
     definition it stores now, which lifts an executor's refusal of the copy that a
     refreshed definition recovers from.
     """
-    edit_set: dict[str, Any] = {"window": dict(wanted.window)}
-    if wanted.party_totals is not None:
-        edit_set["party_totals"] = wanted.party_totals
-    edit = {"base": wanted.spec_id, "set": edit_set}
     copy: WindowedPin | None = None
     reason: str | None = None
     posted_at = datetime.now(UTC)
     try:
-        answer = await edited_answer(edit)
-    except EditNotAppliedError as exc:
-        reason = f"dfo-apis did not copy {wanted.spec_id} over its window ({exc.code})"
-    else:
-        (part,) = answer["parts"]
-        spec_id = dataset_id(part)
-        definition = await read_dataset_definition(spec_id) if spec_id is not None else None
-        digest = answer_digest(
-            answer,
-            skill_descriptions={},
-            definitions={spec_id: definition} if spec_id and definition else None,
-        )
-        block = digest.get("spec_block")
-        if not isinstance(block, Mapping) or spec_id is None or definition is None:
-            reason = f"dfo-apis' copy of {wanted.spec_id} over its window could not be read"
-        else:
-            copy = WindowedPin(
-                spec_id=spec_id,
-                identity=definition,
-                windowed_from=wanted.spec_id,
-                block=dict(block),
-            )
+        copy = await window_copy(wanted.spec_id, wanted.window, party_totals=wanted.party_totals)
+    except WindowNotCopiedError as exc:
+        reason = str(exc)
     minted = MintedWindow(
         origin=wanted.spec_id,
         window=wanted.window,

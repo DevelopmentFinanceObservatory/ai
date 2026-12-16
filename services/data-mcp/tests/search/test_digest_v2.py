@@ -2,7 +2,9 @@
 
 `tests/fixtures-v2/` holds one v2 answer per recorded v1 envelope, its `manifest.json` and
 its `equality.json`, all written by dfo-apis's `scripts/project_consumer_fixtures.py` for the
-`ai` consumer. `equality.json` holds dfo-apis's consumer-equality register (`rows`: one row
+`ai` consumer. `tests/fixtures-v2/v1/` holds, under the v2 answer's file name, the v1
+envelope it was projected from (the manifest row's `source` at `pointer`), whose hash the
+manifest row states as `v1_sha256`. `equality.json` holds dfo-apis's consumer-equality register (`rows`: one row
 per v1 member ai reads, with its v2 home and comparator), the row differences dfo-apis's
 replay judge approved per file and part (`differences`), and the keys the digest may offer on
 one side only (`may_differ`). `support.consumer_equality` mirrors the generator's
@@ -47,7 +49,6 @@ from data_mcp.search.digest_v2 import collect_v2
 from ..support import consumer_equality as eq
 from ..support.v1_digest_entries import names, v1_entries
 
-_ROOT = Path(__file__).resolve().parents[4]
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures-v2"
 _MANIFEST = json.loads((_FIXTURES / "manifest.json").read_text())
 _EQUALITY = json.loads((_FIXTURES / "equality.json").read_text())
@@ -140,22 +141,14 @@ _WORDS = frozenset({"label", "text", "description", "sentence", "counted_as"})
 _IDS = ("ref", "spec_id", "dcid", "skill_id", "measured_property")
 
 
-def _at(document: Any, pointer: str) -> Any:
-    """The value at an RFC 6901 `pointer` in `document`."""
-    for token in pointer.split("/")[1:] if pointer else []:
-        key = token.replace("~1", "/").replace("~0", "~")
-        document = document[int(key)] if isinstance(document, list) else document[key]
-    return document
-
-
 @cache
-def _source(path: str) -> Any:
-    return json.loads((_ROOT / path).read_text())
+def _v1(name: str) -> Any:
+    """The v1 envelope the v2 answer `name` was projected from."""
+    return json.loads((_FIXTURES / "v1" / name).read_text())
 
 
 def _pair(row: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    v1 = _at(_source(row["source"]), row["pointer"])
-    return v1, json.loads((_FIXTURES / row["v2"]).read_text())
+    return _v1(row["v2"]), json.loads((_FIXTURES / row["v2"]).read_text())
 
 
 def _differences(v1: object, v2: object, path: str = "") -> Iterator[str]:
@@ -303,12 +296,11 @@ def _skill_descriptions(v1: Mapping[str, Any]) -> dict[str, str]:
 
 def test_the_manifest_hashes_the_v1_envelopes_the_tests_hold() -> None:
     stale = [
-        row["source"] + row["pointer"]
-        for row in _MANIFEST["rows"]
-        if "v1_sha256" in row
-        and hashlib.sha256(
+        row["v2"]
+        for row in _VALID
+        if hashlib.sha256(
             json.dumps(
-                _at(_source(row["source"]), row["pointer"]),
+                _v1(row["v2"]),
                 sort_keys=True,
                 separators=(",", ":"),
                 ensure_ascii=False,

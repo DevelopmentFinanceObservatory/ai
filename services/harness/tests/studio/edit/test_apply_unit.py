@@ -17,7 +17,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
@@ -121,6 +121,7 @@ from ...support.studio.apply_unit import (
     Changer,
     Places,
     Search,
+    WindowCopies,
     answer,
     apply_body,
     change_body,
@@ -440,6 +441,15 @@ async def test_a_second_unit_change_works_on_a_reopened_conversation(
     assert created["unit_change"]["offer"]["start"] == unit
     manifest = frame_of(second, "done")["composition"]
     assert [block["component_id"] for block in manifest["blocks"]] == ["cmp_01unit0003"]
+
+
+@pytest.fixture(autouse=True)
+async def _window_copies() -> AsyncIterator[WindowCopies]:
+    """dfo-apis' routes a change of a card's years reads the dataset's copy over them
+    from (`WindowCopies`), the process's dfo-apis client for the test unless a test
+    installs its own."""
+    async with serving_apis(WindowCopies()) as copies:  # a transport handler, as `SearchStub` is
+        yield copies
 
 
 def _new_ref(spec_id: str) -> dict[str, str]:
@@ -953,7 +963,7 @@ async def test_a_card_offers_its_years_and_a_change_of_years_redraws_it_over_the
         "spec_id": SPEC,
         "window": {"start_year": 2015, "end_year": 2023, "first_year": 1978, "last_year": 2024},
     }
-    assert changer.fetched() == [
+    assert changer.asked() == [
         {
             "spec_id": SPEC,
             "stat_vars": "sum",
@@ -1192,7 +1202,7 @@ async def test_a_second_change_keeps_the_first_and_is_offered_after_it(
     ]
     assert read["turn"]["card_change"] == {"component_id": named[1], **marks[second]}
 
-    first_fetch, last_fetch = changer.fetched()
+    first_fetch, last_fetch = changer.asked()
     assert _kept(first_fetch, first)
     assert _kept(last_fetch, first)
     assert _kept(last_fetch, second)
@@ -1240,7 +1250,7 @@ async def test_a_card_offers_its_places_and_a_change_swaps_one(pg_engine: AsyncE
             "max": LIMITS.line_chart_series,
         },
     ]
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["scope"] == {
         "entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}
     }
@@ -1324,7 +1334,7 @@ async def test_a_unit_change_after_a_change_of_places_records_the_retrieval_it_d
             client, "/api/studio/turn", _unit_step(frame_of(moved, "component.created"))
         )
 
-    _, fetched = changer.fetched()
+    _, fetched = changer.asked()
     in_unit = fetched["spec_id"]
     assert in_unit != SPEC
     assert fetched["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
@@ -1373,7 +1383,7 @@ async def test_a_unit_change_whose_drawn_retrieval_search_refuses_closes_its_pri
 
     _, drawn = changer.redrawn
     assert search.resubmitted == changer.redrawn
-    _, fetched = changer.fetched()
+    _, fetched = changer.asked()
     in_unit = fetched["spec_id"]
     assert in_unit != drawn
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
@@ -1417,7 +1427,7 @@ async def test_a_unit_change_whose_served_retrieval_states_no_identity_records_i
             client, "/api/studio/turn", _unit_step(frame_of(moved, "component.created"))
         )
 
-    _, fetched = changer.fetched()
+    _, fetched = changer.asked()
     in_unit = fetched["spec_id"]
     asked = [search.stored(p) for p in search.posted[posted:]]
     assert in_unit in asked
@@ -2056,7 +2066,7 @@ async def test_a_change_keeps_the_facets_the_card_was_drawn_with(
             client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, change)
         )
 
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     bound = {axis: {"ref": ref} for axis, ref in _ELECTED.items()}
     assert fetched["scope"]["facets"] == bound
     created = [f for f in frames if f["event"] == "component.created"]
@@ -2559,7 +2569,7 @@ async def test_a_card_showing_one_year_moves_to_another_year(
         "last_year": 2024,
         "single": True,
     }
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["scope"] == {"window": {"kind": "range", "start_year": 2020, "end_year": 2020}}
     write = next(call for call in changer.calls if call["tool"] == "write_component")
     assert "window" not in write["args"]["intent"]
@@ -2599,7 +2609,7 @@ async def test_a_card_showing_one_year_changes_place_at_that_year(
         )
 
     shown = frame_of(first, "component.created")["card_changes"]["window"]["start_year"]
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     window = {"kind": "range", "start_year": shown, "end_year": shown}
     assert fetched["scope"]["window"] == window
     assert picker.status_code == 200
@@ -2673,7 +2683,7 @@ async def test_a_chart_cut_to_one_place_can_add_places_back(pg_engine: AsyncEngi
 
     (destination, _) = created["card_changes"]["places"]
     assert destination["multiple"] is True
-    (_, fetched) = changer.fetched()
+    (_, fetched) = changer.asked()
     assert fetched["scope"]["entities"]["destination"] == ["dcid:country/UGA", "dcid:country/KEN"]
     (destination, _) = frame_of(added, "component.created")["card_changes"]["places"]
     assert [o["label"] for o in destination["chosen"]] == ["Uganda", "Kenya"]
@@ -3036,7 +3046,7 @@ async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
         "origin": [("country/FRA", "France")],
     }
     assert (read.status_code, places.asked[0]) == (200, "destination")
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["scope"]["entities"] == {
         "destination": ["dcid:country/TGO"],
         "origin": ["dcid:country/DEU"],
@@ -3738,7 +3748,7 @@ async def test_a_card_on_a_sum_changes_by_summing_its_new_retrieval_as_recorded(
     assert "unit_change" not in drawn
     assert drawn["card_changes"]["window"]["first_year"] == 1978
     assert [p["role"] for p in drawn["card_changes"]["places"]] == ["destination", "origin"]
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["stat_vars"] == "sum"
     (summed,) = surface.summed
     root = {k: v for k, v in summed.items() if k == "frame_ref"}
@@ -3785,7 +3795,7 @@ async def test_a_headline_on_a_sum_moved_fetches_the_year_it_draws_alone(
         app.state.studio.recorder._executor = changer
         await stream_frames(client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, UGANDA))
 
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["scope"]["window"] == {"kind": "range", "start_year": 2022, "end_year": 2022}
 
 
@@ -3971,7 +3981,7 @@ async def test_a_sum_whose_new_retrieval_is_counted_otherwise_is_refused_before_
             client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, YEARS)
         )
 
-    assert len(changer.fetched()) == 1
+    assert len(changer.asked()) == 1
     described = [c["args"]["frame_ref"] for c in changer.calls if c["tool"] == "describe_frame"]
     assert described[-1]["spec_id"] != SPEC
     assert surface.summed == []
@@ -3998,7 +4008,7 @@ async def test_a_sum_binds_the_facets_its_series_share_and_checks_them_again(
             client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, YEARS)
         )
 
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["scope"]["facets"] == {axis: {"ref": ref} for axis, ref in _ELECTED.items()}
     assert len(surface.summed) == 1
     assert frame_of(frames, "component.created")["replaces"] == "cmp_01unit0001"
@@ -4013,8 +4023,8 @@ class _UnitBindingChanger(_SummedChanger):
         self.units = units
 
     async def __call__(self, *, tool: str, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
-        if tool == "describe_frame" and self.fetched():
-            bound = ((self.fetched()[-1].get("scope") or {}).get("facets") or {}).get("unit")
+        if tool == "describe_frame" and self.asked():
+            bound = ((self.asked()[-1].get("scope") or {}).get("facets") or {}).get("unit")
             self.view = [_facet("unit", *([bound["ref"]] if bound else self.units))]
         return await super().__call__(tool=tool, args=args, **kw)
 
@@ -4038,7 +4048,7 @@ async def test_a_sum_pinned_to_one_unit_binds_it_on_the_new_retrieval(
             client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, YEARS)
         )
 
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["scope"]["facets"]["unit"] == {"ref": units[1]}
     (summed,) = surface.summed
     assert summed["unit"] == pinned["unit"]
@@ -4119,7 +4129,7 @@ async def test_a_changed_sum_selects_the_family_its_new_retrieval_is_summed_unde
             client, "/api/studio/turn", change_body(created["component_id"], SPEC, then)
         )
 
-    assert len(changer.fetched()) == 2
+    assert len(changer.asked()) == 2
     assert [intent["select"] for intent in changer.written] == [
         {"stat_var": f"dcid:{summed['frame_ref']['spec_id']}"} for summed in surface.summed
     ]
@@ -4466,7 +4476,7 @@ async def test_a_sum_keeps_the_source_its_retrieval_was_counted_in(
             client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, YEARS)
         )
 
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["scope"]["facets"]["provenance"] == {"ref": _CRS}
     assert len(surface.summed) == (1 if summed else 0)
     if not summed:
@@ -4597,7 +4607,7 @@ async def test_a_change_of_a_card_drawn_in_another_unit_follows_the_users_pick()
 
     assert not isinstance(gated, str)
     _, served = gated
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["spec_id"] == served.spec_id == default_series()
     assert "unit" not in ((fetched.get("scope") or {}).get("facets") or {})
 
@@ -4790,7 +4800,7 @@ async def test_a_place_change_keeps_a_defaulted_cards_constant_unit(
     _, frames, changer, search, series = await _defaulted_card_changed(pg_engine)
     created = frame_of(frames, "component.created")
 
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["spec_id"] == series
     assert fetched["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
     # The first turn's default alone resolved the series.
@@ -4849,7 +4859,7 @@ async def test_a_unit_change_of_a_defaulted_card_is_the_users_decision_on_its_pa
     conversation.begin_turn()
     user = {"unit": _CURRENT, "route": None, "source": "user", "reason": None}
     assert [conversation.price_decision(spec) for spec in (series, SPEC)] == [user, user]
-    (drawn,) = [args["spec_id"] for args in changer.fetched()]
+    (drawn,) = [args["spec_id"] for args in changer.asked()]
     assert gated == [(drawn, user)]
 
 
@@ -4865,7 +4875,7 @@ async def test_a_place_change_search_refuses_in_a_defaulted_cards_unit_is_refuse
         pg_engine, stale=True, refuses=True
     )
 
-    assert [fetched["spec_id"] for fetched in changer.fetched()] == [series]
+    assert [fetched["spec_id"] for fetched in changer.asked()] == [series]
     assert not [frame for frame in frames if frame["event"] == "component.created"]
     failed = [f for f in frames if f["event"] == "activity.step" and f["status"] == "failed"]
     sentences = {
@@ -4908,7 +4918,7 @@ async def test_a_years_change_of_a_card_drawn_on_the_part_follows_its_default() 
 
     assert not isinstance(gated, str)
     _, served = gated
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched["spec_id"] == served.spec_id == default_series()
     assert served.part is not None
     assert (served.part.spec_id, served.part.unit_served["source"]) == (SPEC, "default")
@@ -4937,7 +4947,7 @@ async def test_a_place_change_of_a_card_fetched_over_facets_keeps_its_series(
 
     resolves = [posted["set"]["facets"] for posted in _resolves(search)]
     assert [facets["provenance"] for facets in resolves] == ["provenance/ONEDAC2a"]
-    assert [fetched["spec_id"] for fetched in changer.fetched()] == [series, series]
+    assert [fetched["spec_id"] for fetched in changer.asked()] == [series, series]
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     (link,) = conversation.unit_defaults()[series]
     assert (link["part"], link["facets"]) == (SPEC, _PROVENANCE)
@@ -5114,7 +5124,7 @@ async def test_a_headline_moved_where_its_series_lacks_the_basis_lands_with_its_
             client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, change)
         )
 
-    (asked,) = changer.fetched()
+    (asked,) = changer.asked()
     start, end = fetched
     assert asked["scope"]["window"] == {"kind": "range", "start_year": start, "end_year": end}
     (written,) = changer.written()
@@ -5296,7 +5306,7 @@ async def test_a_headline_moved_fetches_the_periods_its_change_compares(
             client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, change)
         )
 
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     start, end = years
     assert fetched["scope"]["window"] == {"kind": "range", "start_year": start, "end_year": end}
     (written,) = changer.written()
@@ -5387,7 +5397,7 @@ async def test_a_headline_moved_over_unread_rows_keeps_only_the_change_it_held(
         app.state.studio.recorder._executor = changer
         await stream_frames(client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, change))
 
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     start, end = years
     assert fetched["scope"]["window"] == {"kind": "range", "start_year": start, "end_year": end}
     (written,) = changer.written()
@@ -5536,7 +5546,7 @@ async def test_a_headline_moved_again_lists_places_at_the_year_it_draws(
     assert picker.status_code == 200
     one_year = {"kind": "range", "from": 2020, "to": 2020}
     assert [identity.get("window") for identity in door.identities] == [one_year] * 2
-    assert [fetched["scope"]["window"] for fetched in changer.fetched()] == [
+    assert [fetched["scope"]["window"] for fetched in changer.asked()] == [
         {"kind": "range", "start_year": 2019, "end_year": 2020}
     ] * 2
     assert "component.created" in [f["event"] for f in again]
@@ -5589,7 +5599,7 @@ async def test_a_widened_fetch_of_a_part_refused_a_default_asks_the_same_unit(
     assert not isinstance(gated, str)
     _, served = gated
     assert served.part is None
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     assert fetched == {"spec_id": SPEC, "stat_vars": "sum", "scope": {"window": window}}
 
 
@@ -5693,7 +5703,7 @@ async def test_a_unit_change_keeps_a_headlines_change_over_the_periods_it_keeps(
     assert "component.created" in [f["event"] for f in frames]
     record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[-1]
     assert record["assistant"] == "The card now shows constant 2023 US dollars."
-    (fetched,) = changer.fetched()
+    (fetched,) = changer.asked()
     drawn = written["frame_ref"]
     assert pairs and {(p["spec_id"], p["content_version"]) for p in pairs} == {
         (drawn["spec_id"], _STORE_CV)
@@ -5995,7 +6005,7 @@ async def test_a_card_stored_with_no_type_is_left_unchanged(pg_engine: AsyncEngi
             client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, UGANDA)
         )
 
-    assert changer.fetched() == []
+    assert changer.asked() == []
     assert changer.written() == []
     steps = [f for f in frames if f["event"] == "activity.step"]
     assert (steps[-1]["step_id"], steps[-1]["status"]) == ("u1", "failed")

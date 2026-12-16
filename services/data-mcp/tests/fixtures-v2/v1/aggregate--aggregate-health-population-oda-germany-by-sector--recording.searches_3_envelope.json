@@ -1,0 +1,92 @@
+{
+  "diagnostics": {
+    "engine_build": "a6d8b2b706e3debb2e21c2d31f62cc3786253d07",
+    "timed_out": true,
+    "timing_ms": {
+      "by_step": {
+        "coverage": 0
+      },
+      "total": 45403
+    },
+    "trace_id": "297b03c050e645a78459485c9b51999c",
+    "warnings": []
+  },
+  "kind": "resolution",
+  "parts": [
+    {
+      "assumptions": [],
+      "departures": [],
+      "no_data": {
+        "ambiguous_entities": [],
+        "ambiguous_sources": [],
+        "category": "unresolved",
+        "entity_terms": [],
+        "message": "Could not match \"gross ODA disbursements\" to a supported indicator. Try a different wording or a related indicator.",
+        "options": [],
+        "reason": "variable_not_resolved",
+        "source_terms": [],
+        "unbound_qualifiers": []
+      },
+      "operations": [],
+      "rendered_sentence": "Could not match \"gross ODA disbursements\" to a supported indicator. Try a different wording or a related indicator.",
+      "restatement": {
+        "entities": [
+          {
+            "role_text": "from",
+            "text": "Germany"
+          }
+        ],
+        "operations": [],
+        "sources": [
+          {
+            "polarity": "include",
+            "ref": "provenance/OECDCreditorReportingSystem",
+            "text": "OECD Creditor Reporting System"
+          }
+        ],
+        "time_text": "2018 to 2023",
+        "variable_text": "gross ODA disbursements"
+      },
+      "sentence_plan": [
+        {
+          "entity_refs": [],
+          "kind": "text",
+          "segment": "heading",
+          "states": [],
+          "text": "Could not match \"gross ODA disbursements\" to a supported indicator. Try a different wording or a related indicator."
+        }
+      ],
+      "status": "no_data",
+      "timing_ms": {
+        "total": 0
+      },
+      "variable_text": "gross ODA disbursements",
+      "warnings": [
+        {
+          "code": "skills_not_matchable",
+          "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+          "severity": "warn"
+        }
+      ]
+    }
+  ],
+  "query_echo": {
+    "entry_path": "parsed",
+    "extract_skipped": true,
+    "raw_query": "Germany gross ODA disbursements 2018 to 2023 OECD Creditor Reporting System"
+  },
+  "rendered_sentence": "Could not match \"gross ODA disbursements\" to a supported indicator. Try a different wording or a related indicator.",
+  "schema_version": 1,
+  "sentence_plan": [
+    {
+      "entity_refs": [],
+      "kind": "text",
+      "part_index": 0,
+      "segment": "heading",
+      "states": [],
+      "text": "Could not match \"gross ODA disbursements\" to a supported indicator. Try a different wording or a related indicator."
+    }
+  ],
+  "skills": {},
+  "status": "no_data"
+}

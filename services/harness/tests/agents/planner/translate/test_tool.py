@@ -129,6 +129,7 @@ from harness.plan.terms.records import (
     Period,
     RankAmong,
     RankDirection,
+    Reduction,
     RelativePeriod,
     RollingWindow,
     SourceNameCandidate,
@@ -2561,6 +2562,104 @@ async def test_a_rank_over_a_side_a_pin_holds_to_a_group_ranks_its_members(
     assert (ranked.entities, ranked.across, ranked.source_spec_id) == (
         ((members,), (), SPEC_DAC_MEMBERS) if named else ((), ("donor",), SPEC_DAC_MEMBERS)
     )
+
+
+# ODA to Kenya: the `/v2` definition binds the recipient and names no provider role, so
+# it reads the total over every provider.
+SPEC_KENYA_ALL_PROVIDERS = "spec_3cc20820" + "0" * 24
+_KENYA_ALL_PROVIDERS_BLOCK = _spec(
+    SPEC_KENYA_ALL_PROVIDERS,
+    "Gross ODA disbursements to Kenya from 53 providers",
+    coverage={"kind": "exact", "has_data": True, "window": {"start_year": 2020, "end_year": 2024}},
+)
+
+
+@pytest.mark.parametrize(
+    ("reader", "dropped"),
+    [
+        (
+            AggregateRequirement(
+                id="table",
+                input_id="oda",
+                reduction=Reduction.SUM,
+                group_by=(GroupBy.ENTITY, GroupBy.PERIOD),
+            ),
+            True,
+        ),
+        (
+            AggregateRequirement(
+                id="table", input_id="oda", reduction=Reduction.MEAN, group_by=(GroupBy.PERIOD,)
+            ),
+            False,
+        ),
+        (
+            RankRequirement(
+                id="top_donors",
+                input_id="oda",
+                direction=RankDirection.HIGHEST_FIRST,
+                among=RankAmong.POPULATION,
+                axis="donor",
+                reduction=Reduction.SUM,
+                limit=3,
+            ),
+            False,
+        ),
+    ],
+    ids=["summed-per-recipient-and-year", "averaged", "ranked-over-the-side"],
+)
+async def test_a_pin_holding_the_side_across_asks_for_at_its_total_drops_the_word_where_it_is_summed(
+    real_schemas: list[ToolSchema],
+    draft: DraftFactory,
+    pinning_decision: Callable[..., Any],
+    requirement: RequirementFactory,
+    context_holding: ContextHolding,
+    reader: AggregateRequirement | RankRequirement,
+    dropped: bool,
+) -> None:
+    """ODA to Kenya read across every donor and summed per recipient and year is the
+    pin's total over the providers, so `across` drops "donor", the pin stays and is
+    honoured with no search. An average over the donors, or a rank of them, needs each
+    donor's figure, which the total does not hold: the pin is left to be set aside."""
+    context = context_holding(
+        draft(
+            decisions=[pinning_decision(SPEC_KENYA_ALL_PROVIDERS)],
+            evidence_requirements=[
+                requirement(
+                    id="oda",
+                    measure="gross ODA disbursements",
+                    entities=[Entity(name="Kenya", role="recipient")],
+                    period=Period(start=2020, end=2024),
+                    across=("donor",),
+                    source_spec_id=SPEC_KENYA_ALL_PROVIDERS,
+                    unit=None,
+                ),
+                reader.model_copy(update={"decision_ids": ("measure",)}),
+            ],
+        )
+    )
+    held = _held(_KENYA_ALL_PROVIDERS_BLOCK)
+    assert held.definition is not None
+    assert held.definition["identity_version"] == 2
+    assert "provider" not in {
+        *(held.definition.get("roles") or {}),
+        *(held.definition.get("open_roles") or ()),
+    }
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA_ALL_PROVIDERS: held})
+    surface = _CountingSurface(schemas=real_schemas)
+
+    found = await name_pinned_groups(context.state, surface=surface)
+
+    assert found == ((NamedGroup("oda", None, "donor"),) if dropped else ())
+    read = _stored(context).requirement("oda")
+    assert isinstance(read, DatasetRequirement)
+    assert (read.entities, read.across, read.source_spec_id) == (
+        (Entity(name="Kenya", role="recipient"),),
+        () if dropped else ("donor",),
+        SPEC_KENYA_ALL_PROVIDERS,
+    )
+    assert "search" not in surface.calls
+    if dropped:
+        assert load_log(context.state).recorded_source(SPEC_KENYA_ALL_PROVIDERS) is not None
 
 
 SPEC_AFRICA_HISTORY = "spec_fb3cc27e" + "1" * 24

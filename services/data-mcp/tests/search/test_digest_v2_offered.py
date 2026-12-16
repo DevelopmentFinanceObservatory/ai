@@ -5,7 +5,8 @@ Per part, what the digest offers is read as `kind:id` keys (`support.consumer_eq
 digest_keys`) from the entries `render` writes: the entries v1's digest gathered from the v1
 envelope (`support.v1_digest_entries`) on one side and `collect_v2(v2)`, given the years each
 v1 part asked (`support.consumer_equality.years_asked`), on the other, over every valid fixture
-pair in `tests/fixtures-v2/`. dfo-apis's fixture
+pair in `tests/fixtures-v2/`, whose v1 envelope `tests/fixtures-v2/v1/` holds under the v2
+answer's file name. dfo-apis's fixture
 generator writes, per pair and part, the keys the `digest` surface may offer on one side only
 (`may_differ`), each tied to the approved-list entry whose relation gives it from that pair.
 Every key one side alone offers must be among them, on that side; any other key fails the
@@ -17,7 +18,6 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Mapping, Sequence
-from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +27,6 @@ from data_mcp.search.digest_v2 import collect_v2
 from ..support import consumer_equality as eq
 from ..support.v1_digest_entries import v1_entries
 
-_ROOT = Path(__file__).resolve().parents[4]
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures-v2"
 _MANIFEST = json.loads((_FIXTURES / "manifest.json").read_text())
 _MAY_DIFFER: Mapping[str, Sequence[Mapping[str, Any]]] = json.loads(
@@ -37,21 +36,12 @@ _VALID = [row for row in _MANIFEST["rows"] if row["status"] == "valid"]
 _SURFACE = "digest"
 
 
-def _at(document: Any, pointer: str) -> Any:
-    for token in pointer.split("/")[1:] if pointer else []:
-        key = token.replace("~1", "/").replace("~0", "~")
-        document = document[int(key)] if isinstance(document, list) else document[key]
-    return document
-
-
-@cache
-def _source(path: str) -> Any:
-    return json.loads((_ROOT / path).read_text())
-
-
 def _pair(row: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    v1 = _at(_source(row["source"]), row["pointer"])
-    return v1, json.loads((_FIXTURES / row["v2"]).read_text())
+    name = row["v2"]
+    return (
+        json.loads((_FIXTURES / "v1" / name).read_text()),
+        json.loads((_FIXTURES / name).read_text()),
+    )
 
 
 def _skill_descriptions(v1: Mapping[str, Any]) -> dict[str, str]:
