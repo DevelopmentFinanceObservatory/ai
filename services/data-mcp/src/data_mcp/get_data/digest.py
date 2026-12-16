@@ -42,7 +42,7 @@ from typing import Any, NamedTuple, cast
 from common.apis.composite import ManifestComponent, manifest_components, year_spans, years_of
 from common.apis.dcid import ENTITY_DCID_MARKER
 from common.apis.held_back import served_window
-from common.apis.identity_window import identity_window
+from common.apis.identity_view import identity_window
 from common.reading.breakdown_labels import BREAKDOWN_COLUMN_PREFIX
 from common.reading.figures import SERIES_LINE_CAP
 from common.reading.held_note import held_sentence, pertinent, reached_runs

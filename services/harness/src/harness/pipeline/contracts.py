@@ -17,7 +17,7 @@ from enum import StrEnum
 from typing import Any
 
 from common.apis.held_back import HeldBack
-from common.apis.identity_window import identity_window
+from common.apis.identity_view import identity_window
 from common.mcp.refusal import RetryMode
 from common.mcp.skills import ordered_skill_ids
 from common.reading.held_note import held_fact_line, pertinent, reached_runs

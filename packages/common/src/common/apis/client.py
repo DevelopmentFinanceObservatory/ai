@@ -66,7 +66,7 @@ from common.apis.errors import (
     LiveApisTransportError,
     LiveApisUnreadableAnswerError,
 )
-from common.apis.identity_window import identity_window
+from common.apis.identity_view import identity_window
 from common.apis.models import (
     ComponentRead,
     Current,

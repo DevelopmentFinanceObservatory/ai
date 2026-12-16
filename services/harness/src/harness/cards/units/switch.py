@@ -28,7 +28,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from common.apis.identity_window import identity_window, with_window
+from common.apis.identity_view import identity_window, with_window
 from data_mcp.definitions.writes import (
     Copy,
     EditNeedsServer,

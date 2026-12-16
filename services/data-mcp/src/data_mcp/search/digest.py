@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from common.apis.held_back import held_back_of, served_window
-from common.apis.identity_window import identity_window
+from common.apis.identity_view import identity_window
 from common.mcp.echoed_text import quoted_value, truncate_value
 from common.mcp.refusal import detail_sentence
 from common.reading.figures import unit_reading

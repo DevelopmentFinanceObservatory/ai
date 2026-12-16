@@ -11,7 +11,7 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx2
-from common.apis.identity_window import identity_window, without_window
+from common.apis.identity_view import identity_window, without_window
 from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.tool import SearchPart
@@ -64,7 +64,7 @@ _FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of_
 
 
 # The identity member each `get_data` scope member replaces, but for the window, which
-# replaces the identity's years in either version (`common.apis.identity_window`).
+# replaces the identity's years in either version (`common.apis.identity_view`).
 _SCOPE_REPLACES = {"entities": "entities", "facets": "facets"}
 
 

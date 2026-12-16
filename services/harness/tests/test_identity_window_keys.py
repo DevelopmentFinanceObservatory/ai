@@ -1,4 +1,4 @@
-"""No source file names an identity's window member but `common.apis.identity_window`.
+"""No source file names an identity's window member but `common.apis.identity_view`.
 
 A version 1 identity states its years under `requested_window`, a version 2 one under
 `window`, and a reader naming either member reads one version only. So no module but
@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[3]
-_ACCESSOR = _ROOT / "packages/common/src/common/apis/identity_window.py"
+_ACCESSOR = _ROOT / "packages/common/src/common/apis/identity_view.py"
 
 _V1 = "requested_window"
 _V2 = "window"

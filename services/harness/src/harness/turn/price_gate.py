@@ -21,7 +21,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast
 
-from common.apis.identity_window import identity_window, with_window
+from common.apis.identity_view import identity_window, with_window
 from common.mcp.refusal import RetryMode
 from data_mcp.definitions.writes import Copy, Same, WindowEditNeedsServer, window_edit
 from pydantic import ValidationError

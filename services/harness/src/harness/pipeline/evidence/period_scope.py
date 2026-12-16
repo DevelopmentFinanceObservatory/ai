@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from common.apis.identity_window import identity_window
+from common.apis.identity_view import identity_window
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_severity, named_members

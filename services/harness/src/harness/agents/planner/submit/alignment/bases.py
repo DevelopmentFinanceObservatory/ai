@@ -11,7 +11,7 @@ from itertools import chain
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
 import rfc8785
-from common.apis.identity_window import identity_window
+from common.apis.identity_view import identity_window
 from data_mcp.search.scope import ChoiceOrigin
 from pydantic import JsonValue
 

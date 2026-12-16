@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from common.apis.identity_window import identity_window
+from common.apis.identity_view import identity_window
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 from harness.pipeline.evidence.entities import (

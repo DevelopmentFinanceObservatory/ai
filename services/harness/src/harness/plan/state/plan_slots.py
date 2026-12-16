@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
-from common.apis.identity_window import identity_window, without_window
+from common.apis.identity_view import identity_window, without_window
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import (
     Copy,

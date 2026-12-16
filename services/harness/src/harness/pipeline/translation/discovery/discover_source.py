@@ -101,7 +101,7 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from common.apis.identity_window import identity_window
+from common.apis.identity_view import identity_window
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import (
     Copy,

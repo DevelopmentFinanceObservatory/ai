@@ -5,6 +5,10 @@ files of those names in dfo-apis `contract/identity-v2/` at `SOURCE_REV`. A test
 a version 2 identity from a vector (`vector`) and edits it through `edited`, which
 refuses an edit the schema does not admit, so a version 2 identity in a test is one
 apis could have issued.
+
+`engine.json` pairs each definition vector with the engine form dfo-apis'
+`dfo_apis.stores.specs.definition.engine_definition` expands it to at `SOURCE_REV`, written
+by running that function over the vectors (`engine_form`).
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from typing import Any
 
 import jsonschema
 
-# The dfo-apis revision the three files are copied from.
+# The dfo-apis revision the files are copied from, and `engine.json` written at.
 SOURCE_REV = "ae45ed77fe4ef453d89836e45c35c0f4c1e0134b"
 
 _HERE = Path(__file__).parent
@@ -70,3 +74,20 @@ def edited(name: str, **members: Any) -> dict[str, Any]:
     identity = {**vector(name), **members}
     validate(identity)
     return identity
+
+
+@cache
+def _engine_forms() -> dict[str, dict[str, Any]]:
+    stored = json.loads((_HERE / "engine.json").read_text())
+    assert stored["source_rev"] == SOURCE_REV
+    return {pair["name"]: pair["engine"] for pair in stored["pairs"]}
+
+
+def engine_names() -> tuple[str, ...]:
+    """The names of the vectors `engine.json` pairs with an engine form."""
+    return tuple(_engine_forms())
+
+
+def engine_form(name: str) -> dict[str, Any]:
+    """A fresh copy of the engine form dfo-apis expands the vector `name` to."""
+    return copy.deepcopy(_engine_forms()[name])

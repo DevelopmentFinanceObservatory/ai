@@ -7,7 +7,7 @@ import logging
 from enum import StrEnum
 from typing import Annotated, Any, Literal, cast, get_args
 
-from common.apis.identity_window import identity_window, window_key
+from common.apis.identity_view import identity_window, window_key
 from dfo_analysis_engine.vocabulary.place_type import PartyClass
 from pydantic import (
     BaseModel,
@@ -100,7 +100,7 @@ class SeedDefinition(WireModel):
         """Hold the identity members a search reading states to their bounds.
 
         `harness.pipeline.contracts` reads the window
-        (`common.apis.identity_window`) and lists the
+        (`common.apis.identity_view`) and lists the
         `entities` roles and the `shape` kind. The identity as a whole is
         bounded where it is stored
         (`data_mcp.definitions.writes.MAX_IDENTITY_BYTES`).

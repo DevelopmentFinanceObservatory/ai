@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from common.apis.identity_window import identity_window, is_version_2
+from common.apis.identity_view import identity_window, is_version_2
 from common.reading.held_note import (
     drawn_window,
     held_period,

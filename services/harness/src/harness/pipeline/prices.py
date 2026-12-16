@@ -42,7 +42,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Final, Literal, NamedTuple
 
-from common.apis.identity_window import without_window
+from common.apis.identity_view import without_window
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.series import requested_unit as requested_unit_of

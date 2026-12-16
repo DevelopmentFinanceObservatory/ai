@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import rfc8785
-from common.apis.identity_window import same_window, with_window
+from common.apis.identity_view import same_window, with_window
 from fastmcp.tools import ToolResult
 
 from data_mcp.definitions.holder import get_store
@@ -271,7 +271,7 @@ def edit_of(edited: Mapping[str, Any]) -> Copy:
 
 def window_edit(identity: Mapping[str, Any], window: Mapping[str, Any]) -> Same | Copy:
     """`identity` over `window`, a window of the version 1 form, in place of its own years
-    (`common.apis.identity_window`): `Same` when it already asks for `window`, else
+    (`common.apis.identity_view`): `Same` when it already asks for `window`, else
     `edit_of` the edited identity.
 
     Raises:

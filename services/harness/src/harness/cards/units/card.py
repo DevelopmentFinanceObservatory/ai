@@ -62,7 +62,7 @@ from typing import Any
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
-from common.apis.identity_window import identity_window, with_window
+from common.apis.identity_view import identity_window, with_window
 from common.materialisation.frame_ref import FrameRef
 from common.reading.periods import period_year
 from dfo_analysis_engine.vocabulary.place_type import (

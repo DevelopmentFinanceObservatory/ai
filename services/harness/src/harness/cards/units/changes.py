@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from common.apis.identity_window import identity_window, with_window
+from common.apis.identity_view import identity_window, with_window
 
 from harness.cards.units.card import (
     CARD_UNIT_KEY,

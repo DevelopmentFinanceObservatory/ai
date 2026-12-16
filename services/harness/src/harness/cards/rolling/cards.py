@@ -160,7 +160,7 @@ from typing import Any, Final, Literal, Protocol
 import rfc8785
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.errors import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
-from common.apis.identity_window import identity_window as stated_window
+from common.apis.identity_view import identity_window as stated_window
 from common.apis.recipe import read_roots, recipe_migration
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
@@ -344,7 +344,7 @@ def merged_card(stored: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str
 
 def identity_window(identity: Any) -> Mapping[str, Any] | None:
     """The window a definition's identity document states, in the version 1 form
-    (`common.apis.identity_window`), `None` when it states none (`RollingCards.window`)."""
+    (`common.apis.identity_view`), `None` when it states none (`RollingCards.window`)."""
     return stated_window(identity) if isinstance(identity, Mapping) else None
 
 
