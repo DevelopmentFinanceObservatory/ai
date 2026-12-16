@@ -76,7 +76,6 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     open_window,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest
 from harness.plan.shapes.rules import FIXED, EndDrift, PeriodDrift, StartDrift
 from harness.plan.state.plan_slots import retrieves_period
@@ -121,6 +120,8 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from pydantic import JsonValue
+
+from ...support.pipeline.converted_blocks import converted_source
 
 SPEC_DEBT = "spec_" + "a" * 32
 SPEC_GDP = "spec_" + "b" * 32
@@ -878,7 +879,7 @@ def test_a_place_level_filter_holds_the_population_to_that_level(
 ) -> None:
     # Health spending in every country: the source leaves its places open, so
     # the population is every series at the level the filter keeps.
-    open_place = source_from_spec_block(place_scope_block)
+    open_place = converted_source(place_scope_block)
     health = DatasetRequirement(
         id="health",
         decision_ids=["measure"],

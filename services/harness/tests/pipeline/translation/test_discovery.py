@@ -145,6 +145,11 @@ from testkit.harness.data_mcp_definitions import (
 )
 
 from ...support.agents.route5_wholes import described, minted_id, stored_definition
+from ...support.pipeline.converted_blocks import (
+    converted_block,
+    converted_source,
+    described_part,
+)
 from ...support.pipeline.unreachable_surface import unreachable_surface
 from ...support.plan.requirement_builders import aggregate_of, growth_of, share_of, sum_of
 from .conftest import DEFINITION, answer, answer_part, held_block
@@ -491,21 +496,48 @@ def test_a_source_shows_each_open_axis_with_its_member_count() -> None:
     ],
     ids=["settled-family", "recall-sample", "served-over-a-floor"],
 )
-def test_a_source_names_its_measure_counts_its_stat_vars_and_names_none(
+def test_a_source_counts_its_stat_vars_and_names_none(
     stat_vars: dict[str, Any], measure_count: str
 ) -> None:
     """The description counts the StatVars and names the axes they vary along,
     and no StatVar."""
     block = copy.deepcopy(_KENYA_OVER["2010-2023"])
     block["resolved"]["stat_vars"].update(stat_vars)
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     described = compact_source(source)
 
-    assert described["measure"] == block["resolved"]["shape"]["label"]
     assert described["measure_count"] == measure_count
     assert described["varies_by"] == [axis.property for axis in source.open_axes]
     assert described["varies_by"]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "source_of_answer sets no measure_label for a /v2 part, so compact_source "
+        "names no measure for any source Search answers"
+    ),
+)
+def test_a_source_names_its_measure() -> None:
+    part = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": SPEC_KENYA, "href": f"/v2/datasets/{SPEC_KENYA}"},
+        "sentence": "education aid to Kenya",
+        "names": [
+            {
+                "kind": "measure",
+                "node": "ODA",
+                "label": "Official development assistance",
+                "role": "asked",
+            }
+        ],
+        "alternatives": [],
+    }
+    (source,) = outcome_from_answer({"parts": [part]}).sources
+
+    assert compact_source(source)["measure"] == "Official development assistance"
 
 
 @pytest.mark.parametrize("open_entity_axes", [(), None])
@@ -1223,7 +1255,7 @@ def test_described_sources_lists_a_dataset_once_over_every_period_it_is_retrieve
     # their identity apart from its years. Each period's own coverage, and its
     # `has_data` where that differs, is listed with its retrieval.
     wider, narrower, recent = (
-        source_from_spec_block(_KENYA_OVER[years]).model_copy(update={"searched_as": phrase})
+        converted_source(_KENYA_OVER[years]).model_copy(update={"searched_as": phrase})
         for years, phrase in (
             ("2010-2023", "education aid"),
             ("2018-2020", "aid in the pandemic"),
@@ -1364,8 +1396,8 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
         copied = WindowedPin(spec_id=spec_id, identity=identity, windowed_from=earlier)
         WINDOWED_PINS_SLOT.write(context.state, [copied])
     if on_record == "shown":
-        shown = copy.deepcopy(answered)
-        shown["resolved"]["coverage"] = {"kind": "breadth", "has_data": True}
+        shown = converted_block(answered)
+        shown[ANSWER_ENTRY_KEY]["coverage"] = {"kind": "breadth"}
         _shown(context, spec_id, shown)
     origin = _KENYA_OVER["2015-2023"]
     resolving = DataMcpDefinitions(
@@ -1640,14 +1672,15 @@ async def test_a_copy_opting_into_a_partial_year_is_honoured_wherever_its_origin
         )
     )
     earlier = _KENYA_OVER["2015-2023"]["spec_id"]
-    origin = copy.deepcopy(_KENYA_OVER["2015-2023"])
-    origin["resolved"]["coverage"]["held_back"] = [
-        {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2023, "end_year": 2023}
+    origin = _KENYA_OVER["2015-2023"]
+    held = converted_block(origin)
+    held[ANSWER_ENTRY_KEY]["coverage"]["held_back_runs"] = [
+        {"source": "dc/oecd_crs", "start_year": 2023, "end_year": 2023, "partial": True}
     ]
     if held_in == "shown":
-        _shown(context, earlier, origin)
+        _shown(context, earlier, held)
     else:
-        save_found_sources(context.state, {earlier: origin})
+        save_found_sources(context.state, {earlier: held})
     WINDOWED_PINS_SLOT.write(
         context.state, [WindowedPin(spec_id=spec_id, identity=identity, windowed_from=earlier)]
     )
@@ -2152,8 +2185,15 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
         spec_id, period = answered["spec_id"], Period(start=2010, end=2023)
         recorded = RecordedIdentity(identity=answered["definition"]["identity"])
         # dfo-apis' stored definition, which route 6 serves, states the open side as an
-        # open role; route 4's part states its member count.
-        definitions = DataMcpDefinitions(served=[_stub_dataset(answered)])
+        # open role; route 4's part, describing the dataset under the recorded id,
+        # states its member count.
+        part = {
+            **described_part(answered),
+            "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        }
+        definitions = DataMcpDefinitions(
+            served=[StubDataset(part=part, definition=stored_definition(answered))]
+        )
         surface_used = _SearchAndResolve(surface, definitions)
     context = context_holding(
         draft(

@@ -170,19 +170,31 @@ def _binds_unlisted(source: SelectedSource, other: SelectedSource) -> bool:
 def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
     """The codes `source`'s identity binds `prop` to, in identity order.
 
-    A `value` binding names one code and a `set` binding each of its refs, once;
-    an unbound property, one the identity does not list, and a source with
-    no identity name none. These are the codes the question named, before
-    the code index widened them to their descendants (`SelectedSource.slot_codes`).
+    A `/v2` definition states each slot under `shape.slots` (`_definition_slots`): a
+    node binds one code, `{"set": [...]}` each of its nodes, and `{"exact": node}`
+    that one code with no descendants. A resolve identity's `value` binding names one
+    code and a `set` binding each of its refs. Each is named once; an unbound
+    property, one the identity does not list, and a source with no identity name
+    none. These are the codes the question named, before the code index widened them
+    to their descendants (`SelectedSource.slot_codes`).
     """
-    slots = (source.identity or {}).get("slots")
-    for slot in slots if isinstance(slots, list) else ():
+    if (slots := _definition_slots(source.identity)) is not None:
+        binding = slots.get(prop)
+        if isinstance(binding, str):
+            refs: Sequence[object] = [binding]
+        elif isinstance(binding, Mapping):
+            refs = sequence_of_any(binding.get("set")) or [binding.get("exact")]
+        else:
+            refs = []
+        return tuple(dict.fromkeys(ref for ref in refs if isinstance(ref, str) and ref))
+    slots_list = (source.identity or {}).get("slots")
+    for slot in slots_list if isinstance(slots_list, list) else ():
         if not isinstance(slot, Mapping) or slot.get("property") != prop:
             continue
         binding = mapping(slot.get("binding"))
         match binding.get("state"):
             case "value":
-                refs: Sequence[object] = [binding.get("ref")]
+                refs = [binding.get("ref")]
             case "set":
                 refs = sequence_of_any(binding.get("refs"))
             case _:
@@ -191,8 +203,19 @@ def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
     return ()
 
 
+def _definition_slots(identity: Mapping[str, object] | None) -> Mapping[str, object] | None:
+    """The slots `identity` states as a `/v2` definition, its `shape.slots` by property;
+    `None` for any other identity, and for a definition stating none."""
+    if (identity or {}).get("identity_version") != 2:
+        return None
+    slots = mapping(mapping((identity or {}).get("shape")).get("slots"))
+    return slots or None
+
+
 def _listed_properties(source: SelectedSource) -> set[object] | None:
     """The properties `source`'s identity lists a slot for, or `None` when it lists none."""
+    if (definition_slots := _definition_slots(source.identity)) is not None:
+        return set(definition_slots)
     slots = (source.identity or {}).get("slots")
     if not isinstance(slots, list):
         return None
