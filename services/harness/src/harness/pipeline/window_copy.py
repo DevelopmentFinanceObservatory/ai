@@ -97,6 +97,7 @@ async def read_as_stored(
     the dataset itself. `definition` is the definition dfo-apis stores for `sent`'s
     dataset where the caller holds it; route 6 is read for it otherwise.
 
+    A refusal of the copy names the dataset `sent` asked for, as a refusal of it would.
     Where dfo-apis stores no readable copy, the answer is a refusal, as `get_data`
     states one: `transient_unavailable` where the same call can succeed later, else
     `derived_dataset_unavailable`.
@@ -116,7 +117,29 @@ async def read_as_stored(
         copy = await window_copy(spec_id, dataset_window(window))
     except WindowNotCopiedError as exc:
         return _uncopied(exc), None
-    return await get_data({**read, "spec_id": copy.spec_id}), copy.spec_id
+    data = await get_data({**read, "spec_id": copy.spec_id})
+    return _refusal_named_as_asked(data, copy.spec_id, spec_id), copy.spec_id
+
+
+def _refusal_named_as_asked(data: dict[str, Any], copied: str, spec_id: str) -> dict[str, Any]:
+    """`data`, a `get_data` answer read from `copied`, its refusal, where it is one,
+    naming `spec_id`, the dataset the call asked for, at every mention of `copied`.
+    Frame refs keep the copy's id, which the store holds the frames under."""
+    refusal = data.get("refusal")
+    if refusal is None:
+        return data
+    return {**data, "refusal": _renamed(refusal, copied, spec_id)}
+
+
+def _renamed(value: Any, old: str, new: str) -> Any:
+    """`value` with every mention of `old` in its strings naming `new`."""
+    if isinstance(value, str):
+        return value.replace(old, new)
+    if isinstance(value, Mapping):
+        return {key: _renamed(item, old, new) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_renamed(item, old, new) for item in value]
+    return value
 
 
 def _uncopied(exc: WindowNotCopiedError) -> dict[str, Any]:

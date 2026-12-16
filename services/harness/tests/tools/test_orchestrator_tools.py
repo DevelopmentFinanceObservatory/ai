@@ -104,6 +104,7 @@ from harness.plan.state.plan_slots import (
     SCOPE_UNREAD_BLOCK_KEY,
     current_earlier_blocks,
     current_recorded_identity,
+    requested_window,
 )
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.parties import PartyRole
@@ -207,14 +208,18 @@ from ..support.tools.orchestrator_tools import (
     _searched_parts,
     _unit_requests,
     _UnitSearch,
+    as_asked,
     described_block,
     describing,
     in_unit,
     mint_record,
     oda_dataset,
+    other_edits,
     over_window,
     search_answer,
+    stored_copies,
     us_total_part,
+    window_edits,
 )
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
@@ -1393,6 +1398,10 @@ async def test_a_weak_score_stays_out_of_the_model_view_and_marks_no_loose_match
     assert loose_match_notes(ctx.state["orchestrator:searches"], specs=specs, plans=[]) == []
 
 
+# A dataset no search of the turn named.
+_SPEC_OTHER = "spec_" + "e" * 32
+
+
 @pytest.mark.parametrize(
     ("stored", "earlier"),
     [
@@ -1414,20 +1423,20 @@ async def test_fetch_reads_a_family_and_a_single_indicator_as_stored(
     tools, ctx = _tools(executor=executor)
     ctx.state.update(stored)
     current_earlier_blocks.set(lambda: earlier.get)
+    _copying(**{_SPEC_OTHER: US_TOTAL_DEFINITION})
+    copy_, _ = over_window(US_TOTAL_DEFINITION, (2015, 2020))
 
     aid = await tools["fetch"](SPEC_AID, ctx)
     life = await tools["fetch"](SPEC_LIFE, ctx)
     unknown = await tools["fetch"](
-        "spec_other", ctx, scope={"window": {"kind": "range", "start_year": 2015, "end_year": 2020}}
+        _SPEC_OTHER, ctx, scope={"window": {"kind": "range", "start_year": 2015, "end_year": 2020}}
     )
 
+    # A window reads the dataset's copy over it, as stored.
     assert [args for tool, args in executor.calls if tool == "get_data"] == [
         {"spec_id": SPEC_AID},
         {"spec_id": SPEC_LIFE},
-        {
-            "spec_id": "spec_other",
-            "scope": {"window": {"kind": "range", "start_year": 2015, "end_year": 2020}},
-        },
+        {"spec_id": copy_},
     ]
     assert aid["frames"] == [{"frame": frame_id_for(REF), "view": VIEW}]
     assert life["summary"] == "64 observations"
@@ -1438,7 +1447,7 @@ async def test_fetch_reads_a_family_and_a_single_indicator_as_stored(
             "ref": REF,
             "view": VIEW,
             "fetch_args": {
-                "spec_id": "spec_other",
+                "spec_id": _SPEC_OTHER,
                 "scope": {"window": {"kind": "range", "start_year": 2015, "end_year": 2020}},
             },
         }
@@ -1622,6 +1631,27 @@ def _role_open_block(
     return spec_block_view(part)
 
 
+def _copying(**held: Mapping[str, Any]) -> _UnitSearch:
+    """dfo-apis' routes holding each dataset `held` names, by id, with its definition
+    (`_DEFINITIONS` holds the definition of each `_role_open_block`), so route 5
+    copies it over a window a fetch asks for (`harness.pipeline.window_copy`)."""
+    search = _UnitSearch()
+    for dataset_id, definition in held.items():
+        search.hold(oda_dataset(dataset_id, definition))
+    return search
+
+
+def _read_windows(search: _UnitSearch, executor: FakeExecutor) -> list[dict[str, Any]]:
+    """The window each `get_data` call reads over, as a `get_data` scope states a
+    window (`requested_window`): the window of the definition `search` stores for the
+    dataset it reads, a copy over a window included."""
+    return [
+        requested_window(search.definition(args["spec_id"]).get("window")) or {}
+        for tool, args in executor.calls
+        if tool == "get_data"
+    ]
+
+
 GHANA = {"entities": {"destination": ["country/GHA"]}}
 WINDOW_2023 = {"kind": "range", "start_year": 2023, "end_year": 2023}
 
@@ -1646,6 +1676,7 @@ async def test_fetch_of_the_same_data_twice_in_a_turn_retrieves_it_once(
         SPEC_AID: _role_open_block(SPEC_AID),
         SPEC_LIFE: _role_open_block(SPEC_LIFE, **second),
     }
+    _copying(**{spec_id: _DEFINITIONS[spec_id] for spec_id in (SPEC_AID, SPEC_LIFE)})
 
     first = await tools["fetch"](SPEC_AID, ctx, scope=scope)
     again = await tools["fetch"](SPEC_LIFE, ctx, scope=scope)
@@ -1717,6 +1748,12 @@ async def test_two_v2_datasets_whose_definitions_differ_in_the_scoped_window_fet
         SPEC_LIFE: _v2_block(SPEC_LIFE),
     }
     _v2_definitions(monkeypatch, {SPEC_AID: {"kind": "latest"}, SPEC_LIFE: {"kind": "all"}})
+    _copying(
+        **{
+            spec_id: {**US_TOTAL_DEFINITION, "window": window}
+            for spec_id, window in ((SPEC_AID, {"kind": "latest"}), (SPEC_LIFE, {"kind": "all"}))
+        }
+    )
 
     first = await tools["fetch"](SPEC_AID, ctx, scope={"window": WINDOW_2023})
     again = await tools["fetch"](SPEC_LIFE, ctx, scope={"window": WINDOW_2023})
@@ -1788,6 +1825,7 @@ async def test_fetch_drops_an_include_the_users_words_do_not_license(
     ctx.state["orchestrator:specs"] = {
         SPEC_AID: _held_block({**_CRS_2025, "served": True}, _IDS_2026, requested_window=searched)
     }
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     words = "How much health aid went to Africa?"
     ctx.state[STATED_SCOPE_STATE_KEY] = StatedScopeRecord(
         words=words,
@@ -1799,8 +1837,10 @@ async def test_fetch_drops_an_include_the_users_words_do_not_license(
     finally:
         current_user_message.reset(token)
 
-    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    assert sent["scope"]["window"] == sent_window
+    # The window, with the classes kept, is the window of the copy `get_data` reads.
+    assert _read_windows(search, executor) == [sent_window]
+    ((_, sent),) = [call for call in executor.calls if call[0] == "get_data"]
+    assert as_asked(search, sent["spec_id"]) == SPEC_AID
     assert "window_note" in found
 
 
@@ -1932,16 +1972,15 @@ async def test_fetch_keeps_an_include_the_users_words_license(
         named_years=held.named, projection=held.projection
     ).model_dump(mode="json")
     ctx.state["orchestrator:specs"] = {SPEC_AID: _held_block(*held_back, requested_window=window)}
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     token = current_user_message.set(words)
     try:
         found = await tools["fetch"](SPEC_AID, ctx, scope={"window": window})
     finally:
         current_user_message.reset(token)
 
-    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    sent_window = sent["scope"]["window"]
     expected = {key: value for key, value in window.items() if key != "include"}
-    assert sent_window == ({**expected, "include": kept} if kept else expected)
+    assert _read_windows(search, executor) == [{**expected, "include": kept} if kept else expected]
     # Only a class the words do not license is noted. One that cannot change the
     # read is dropped quietly.
     assert ("window_note" in found) is noted
@@ -1954,6 +1993,7 @@ async def test_fetch_with_no_reader_drops_a_model_written_include(on_record: boo
     whether or not a block on record states the runs the read reaches."""
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
+    search = _copying(**{SPEC_AID: {**US_TOTAL_DEFINITION, "window": {"kind": "latest"}}})
     if on_record:
         ctx.state["orchestrator:specs"] = {
             SPEC_AID: _held_block(_CRS_2025, _IDS_2026, requested_window={"kind": "latest"})
@@ -1964,8 +2004,9 @@ async def test_fetch_with_no_reader_drops_a_model_written_include(on_record: boo
     finally:
         current_user_message.reset(token)
 
-    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    assert sent["scope"]["window"] == {"kind": "range", "start_year": 2023, "end_year": 2027}
+    assert _read_windows(search, executor) == [
+        {"kind": "range", "start_year": 2023, "end_year": 2027}
+    ]
     assert "window_note" in found
 
 
@@ -1991,6 +2032,7 @@ async def test_a_typed_follow_up_keeps_the_licence_an_earlier_turn_set() -> None
         )
         for spec_id in (SPEC_AID, SPEC_LIFE)
     }
+    search = _copying(**{spec_id: _DEFINITIONS[spec_id] for spec_id in (SPEC_AID, SPEC_LIFE)})
     found = []
     for (words, _), spec_id in zip(readings.items(), (SPEC_AID, SPEC_LIFE), strict=True):
         token = current_user_message.set(words)
@@ -2001,8 +2043,7 @@ async def test_a_typed_follow_up_keeps_the_licence_an_earlier_turn_set() -> None
 
     # Turn 2 asks for the same data over the same window, so turn 1's read
     # answers it, where a window without `include` would be read again.
-    sent = [args["scope"]["window"] for tool, args in executor.calls if tool == "get_data"]
-    assert sent == [_BOTH_TO_2027]
+    assert _read_windows(search, executor) == [_BOTH_TO_2027]
     assert found[1]["same_data_as"] == SPEC_AID
     assert ["window_note" in result for result in found] == [False, False]
 
@@ -2022,6 +2063,7 @@ async def test_a_reader_fault_licenses_nothing_for_the_fetch_and_is_raised_to_th
     ctx.state["orchestrator:specs"] = {
         SPEC_AID: _held_block(_CRS_2025, _IDS_2026, requested_window={"kind": "latest"})
     }
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     token = current_user_message.set("Kenya debt service 2023 to 2027 with projections")
     try:
         found = await tools["fetch"](SPEC_AID, ctx, scope={"window": _BOTH_TO_2027})
@@ -2030,8 +2072,9 @@ async def test_a_reader_fault_licenses_nothing_for_the_fetch_and_is_raised_to_th
     finally:
         current_user_message.reset(token)
 
-    (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    assert sent["scope"]["window"] == {"kind": "range", "start_year": 2023, "end_year": 2027}
+    assert _read_windows(search, executor) == [
+        {"kind": "range", "start_year": 2023, "end_year": 2027}
+    ]
     assert "window_note" in found
 
 
@@ -2070,6 +2113,7 @@ async def test_a_failed_read_of_the_turns_words_is_retried_once_and_licenses_not
         {"kind": "range", "start_year": start, "end_year": 2027, "include": ["projected"]}
         for start in (2021, 2022, 2023)
     ]
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     token = current_user_message.set("Kenya debt service 2023 to 2027 with projections")
     try:
         found = [await tools["fetch"](SPEC_AID, ctx, scope={"window": w}) for w in windows]
@@ -2078,8 +2122,9 @@ async def test_a_failed_read_of_the_turns_words_is_retried_once_and_licenses_not
         current_user_message.reset(token)
 
     assert len(reads) == 2
-    sent = [args["scope"]["window"] for tool, args in executor.calls if tool == "get_data"]
-    assert sent == [{k: v for k, v in w.items() if k != "include"} for w in windows]
+    assert _read_windows(search, executor) == [
+        {k: v for k, v in w.items() if k != "include"} for w in windows
+    ]
     assert all("window_note" in result for result in found)
     assert refusal is not None
     assert refusal["code"] == ProblemCode.STATED_SCOPE_UNAVAILABLE.value
@@ -2089,13 +2134,15 @@ async def test_a_failed_read_of_the_turns_words_is_retried_once_and_licenses_not
 async def test_fetch_of_one_spec_with_other_arguments_retrieves_again():
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
+    search = _copying(**{SPEC_LIFE: US_TOTAL_DEFINITION})
 
     await tools["fetch"](SPEC_LIFE, ctx)
     again = await tools["fetch"](SPEC_LIFE, ctx)
     await tools["fetch"](SPEC_LIFE, ctx, scope={"window": WINDOW_2023})
     await tools["fetch"]("spec_other", ctx)
 
-    assert [args["spec_id"] for tool, args in executor.calls if tool == "get_data"] == [
+    # The window reads SPEC_LIFE's copy over 2023.
+    assert _fetched_ids(executor, search) == [
         SPEC_LIFE,
         SPEC_LIFE,
         "spec_other",
@@ -2979,15 +3026,15 @@ async def test_make_charts_stops_after_its_cap_of_calls_that_drew_nothing():
 
 
 class ScopedFrameExecutor(FakeExecutor):
-    """Serves `scoped_ref` for a fetch with a scope, as a narrower retrieval
-    states its own frame."""
+    """Serves `scoped_ref` for a read of a dataset other than `SPEC_LIFE`, such as its
+    copy over a window, as a narrower retrieval states its own frame."""
 
     def __init__(self, scoped_ref: dict[str, Any]) -> None:
         super().__init__()
         self.scoped_ref = scoped_ref
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if tool == "get_data" and "scope" in args:
+        if tool == "get_data" and args["spec_id"] != SPEC_LIFE:
             self.calls.append((tool, args))
             return {"outcome": "ok", "frame_refs": [self.scoped_ref], "summary": "8 observations"}
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
@@ -2997,7 +3044,8 @@ REF_NARROW = {"spec_id": SPEC_LIFE, "content_version": "cv_2"}
 
 
 async def _fetched(tools: dict[str, Any], ctx: Any, executor: FakeExecutor, ref: dict) -> None:
-    """A fetch with a different scope, whose `get_data` states `ref`."""
+    """A fetch over another window, whose `get_data` of the copy over it states `ref`."""
+    _copying(**{SPEC_LIFE: US_TOTAL_DEFINITION})
     window = {"kind": "range", "start_year": 2015, "end_year": 2020}
     await tools["fetch"](SPEC_LIFE, ctx, scope={"window": window})
 
@@ -8694,8 +8742,28 @@ async def _searched_us_total(
     return await _searched_parts(search, _US_TOTAL_ID, *datasets)
 
 
-def _fetched_ids(executor: FakeExecutor) -> list[str]:
-    return [args["spec_id"] for tool, args in executor.calls if tool == "get_data"]
+def _asked(search: _UnitSearch | None, args: Mapping[str, Any]) -> str:
+    """The dataset a `get_data` call with `args` reads, a copy over a window `search`
+    stored named as the dataset it copies (`as_asked`)."""
+    return as_asked(search, args["spec_id"]) if search is not None else args["spec_id"]
+
+
+def _copy_window(search: _UnitSearch, dataset_id: str) -> dict[str, Any]:
+    """The `/v2` window `search` stored the dataset `dataset_id` over as a copy
+    (`StubDataset.made_by`); `{}` for a dataset stored as no copy over a window."""
+    held = search.search.datasets.get(dataset_id)
+    for body in held.made_by if held is not None else ():
+        if (window := (body.get("set") or {}).get("window")) is not None:
+            return dict(window)
+    return {}
+
+
+def _fetched_ids(executor: FakeExecutor, search: _UnitSearch) -> list[str]:
+    """The datasets `executor`'s `get_data` calls read, each copy over a window named
+    as the dataset it copies (`as_asked`)."""
+    return [
+        as_asked(search, args["spec_id"]) for tool, args in executor.calls if tool == "get_data"
+    ]
 
 
 # US total ODA counted as gross disbursements: a dataset of its own, its definition one
@@ -8764,7 +8832,7 @@ async def test_a_fetch_of_a_count_a_v2_part_offers_reads_the_count_s_own_part() 
 
     assert "refusal" not in found, found
     assert gross in search.search.described()
-    assert _fetched_ids(executor) == [gross]
+    assert _fetched_ids(executor, search) == [gross]
     assert found["summary"] == "64 observations"
     block = ctx.state["orchestrator:specs"][gross]
     assert served_unit(block) == UnitChoice(currency="USD", prices=UnitPrices.CURRENT)
@@ -8792,27 +8860,37 @@ async def test_the_recorded_trend_part_leaves_its_prices_open() -> None:
     """The control: the search answered by dev Search's US total ODA block
     leaves the part's prices open, and a fetch with no surface to re-read it
     on fetches it as searched."""
-    _, ctx, executor = await _searched_us_total(_UnitSearch())
+    search = _UnitSearch()
+    _, ctx, executor = await _searched_us_total(search)
     ctx_without = OrchestratorCall(state=ctx.state, turn_id="turn-1")
 
     assert set(open_parts(ctx.state)) == {_US_TOTAL_ID}
     unchanged, _ = _tools(executor=executor)
     await unchanged["fetch"](_US_TOTAL_ID, ctx_without, scope=_TREND)
-    assert _fetched_ids(executor) == [_US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID]
 
 
 class _RefusingExecutor(FakeExecutor):
-    """A `FakeExecutor` whose `get_data` refuses every spec_id but `served`,
-    stating `code` and `retry_mode`."""
+    """A `FakeExecutor` whose `get_data` refuses every spec_id but `served` and its
+    copies over a window `search` stored (`as_asked`), stating `code` and
+    `retry_mode`."""
 
-    def __init__(self, served: str, *, retry_mode: str, code: str = "upstream_error") -> None:
+    def __init__(
+        self,
+        served: str,
+        *,
+        retry_mode: str,
+        code: str = "upstream_error",
+        search: _UnitSearch | None = None,
+    ) -> None:
         super().__init__()
         self.served = served
         self.retry_mode = retry_mode
         self.code = code
+        self.search = search
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        if tool == "get_data" and args["spec_id"] != self.served:
+        if tool == "get_data" and _asked(self.search, args) != self.served:
             self.calls.append((tool, args))
             return {
                 "outcome": "refusal",
@@ -8840,9 +8918,9 @@ async def test_a_trend_fetch_of_current_money_serves_constant_prices_by_default(
 
     (posted,) = _unit_requests(search)
     assert posted == {"base": _US_TOTAL_ID, "set": {"unit": _CONSTANT_2024}}
-    (constant,) = search.stored
+    (constant,) = stored_copies(search)
     assert constant != _US_TOTAL_ID
-    assert _fetched_ids(executor) == [constant]
+    assert _fetched_ids(executor, search) == [constant]
     assert found["spec_id"] == again["spec_id"] == _US_TOTAL_ID
     assert (
         found["unit_served"]
@@ -8888,7 +8966,7 @@ async def test_a_defaulted_unit_is_no_reading_and_no_choice_of_the_users() -> No
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
     await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    (series,) = search.stored
+    (series,) = stored_copies(search)
 
     readings = [r["spec_id"] for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]]
     assert series not in readings
@@ -8901,7 +8979,7 @@ async def test_a_defaulted_unit_is_no_reading_and_no_choice_of_the_users() -> No
     await _answered(ctx.state, search, {"kind": "unit", "currency": "USD", "prices": "current"})
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    assert (found["spec_id"], _fetched_ids(executor)[-1]) == (_US_TOTAL_ID, _US_TOTAL_ID)
+    assert (found["spec_id"], _fetched_ids(executor, search)[-1]) == (_US_TOTAL_ID, _US_TOTAL_ID)
     assert "unit_served" not in found
 
 
@@ -8934,7 +9012,7 @@ async def test_a_part_searched_in_an_earlier_turn_defaults_to_constant_prices() 
 
     (posted,) = _unit_requests(search)
     assert posted == {"base": _US_TOTAL_ID, "set": {"unit": _CONSTANT_2024}}
-    assert _fetched_ids(executor) == search.stored
+    assert _fetched_ids(executor, search) == stored_copies(search)
     assert found["spec_id"] == _US_TOTAL_ID
     assert found["unit_served"]["source"] == "default"
 
@@ -8958,7 +9036,7 @@ async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_th
     assert posted["base"] == bilateral
     assert other["spec_id"] == bilateral
     assert other["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, *search.stored]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, *stored_copies(search)]
 
 
 def test_a_turn_that_only_defaulted_a_unit_opens_a_prior_ledger() -> None:
@@ -9044,7 +9122,7 @@ async def test_only_a_users_pick_keeps_the_part_out_of_a_later_turns_default(
     tools, first, executor = await _searched_us_total(search)
     conversation = await _decided_by(how, search, tools, first)
     requests = len(_unit_requests(search))
-    fetched = len(_fetched_ids(executor))
+    fetched = len(_fetched_ids(executor, search))
     later = _next_turn(conversation, {}, 3)
 
     found = await tools["fetch"](_US_TOTAL_ID, later, scope=_TREND)
@@ -9053,7 +9131,7 @@ async def test_only_a_users_pick_keeps_the_part_out_of_a_later_turns_default(
     assert (found.get("unit_served") or {}).get("source") == ("default" if defaults else None)
     if not defaults:
         assert len(_unit_requests(search)) == requests
-        assert _fetched_ids(executor)[fetched:] == [_US_TOTAL_ID]
+        assert _fetched_ids(executor, search)[fetched:] == [_US_TOTAL_ID]
 
 
 @pytest.mark.parametrize(
@@ -9079,14 +9157,14 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     later = _next_turn(conversation, {}, 3)
     again, _, _ = await _searched_parts(search, other, bilateral, executor=executor)
     await again["search"](later, [{"variable": "US total ODA"}, {"variable": "US bilateral ODA"}])
-    fetched = len(_fetched_ids(executor))
+    fetched = len(_fetched_ids(executor, search))
 
     found = await again["fetch"](other, later, scope=_TREND)
     defaulted = await again["fetch"](bilateral, later, scope=_TREND)
 
     assert found["spec_id"] == other
     assert "unit_served" not in found
-    assert (_fetched_ids(executor)[fetched] != other) is constant
+    assert (_fetched_ids(executor, search)[fetched] != other) is constant
     assert defaulted["unit_served"]["source"] == "default"
 
 
@@ -9112,7 +9190,7 @@ async def test_a_fetch_keeps_current_prices_over_one_year_a_scoped_unit_or_the_u
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=scope)
 
-    assert (_unit_requests(search), _fetched_ids(executor)) == ([], [_US_TOTAL_ID])
+    assert (_unit_requests(search), _fetched_ids(executor, search)) == ([], [_US_TOTAL_ID])
     assert found["spec_id"] == _US_TOTAL_ID
     assert "unit_served" not in found
 
@@ -9120,7 +9198,8 @@ async def test_a_fetch_keeps_current_prices_over_one_year_a_scoped_unit_or_the_u
 async def test_a_chip_turn_takes_the_default() -> None:
     """A turn applying a chip is no choice of a unit: a fetch over several
     years there still defaults to constant prices."""
-    tools, ctx, executor = await _searched_us_total(_UnitSearch())
+    search = _UnitSearch()
+    tools, ctx, executor = await _searched_us_total(search)
     ctx.state[APPLY_CHOICE_STATE_KEY] = {
         "choice_id": "c",
         "option_id": "o",
@@ -9130,7 +9209,7 @@ async def test_a_chip_turn_takes_the_default() -> None:
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
     assert found["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [_served_series(ctx.state, found)]
+    assert _fetched_ids(executor, search) == [_served_series(ctx.state, found)]
 
 
 # The definition dfo-apis stores for US bilateral ODA to Kenya in 2019, in current US
@@ -9261,8 +9340,9 @@ async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
     part's dataset with the unit set and the scope's facets set, and reads the series
     as the dataset route 5 stored. Where the search showed the part's copy in constant
     2024 US dollars beside it, the edit setting no facet lands on that copy's dataset,
-    one id per definition. `get_data` gets the series with the scope's window and no
-    facets, and the part's reading, which offers chips, keeps the model's arguments."""
+    one id per definition. `get_data` reads the series' copy over the scope's window
+    (a second route 5 edit), with no scope, and the part's reading, which offers
+    chips, keeps the model's arguments."""
     search = _UnitSearch()
     shown = _shown(search, how)
     part = shown[0]
@@ -9274,13 +9354,16 @@ async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
     bound = {axis: facet["ref"] for axis, facet in (facets or {}).items()}
     unit = {"unit": _CONSTANT_2024}
     expected = {"base": part, "set": {**unit, **({"facets": bound} if bound else {})}}
-    assert search.search.edited() == [expected]
-    (series,) = search.stored
+    assert other_edits(search) == [expected]
+    (series,) = stored_copies(search)
     assert (series == _US_TOTAL_2024_ID) is (how in ("us-total", "sibling") and not bound)
-    assert search.search.described()[-1] == series
+    assert window_edits(search) == [
+        {"base": series, "set": {"window": {"kind": "range", "from": 2010, "to": 2022}}}
+    ]
+    assert series in search.search.described()
     ((_, args),) = [call for call in executor.calls if call[0] == "get_data"]
-    assert args["spec_id"] == series == _served_series(ctx.state, found)
-    assert args["scope"] == {"window": _TREND["window"]}
+    assert set(args) == {"spec_id"}
+    assert as_asked(search, args["spec_id"]) == series == _served_series(ctx.state, found)
     (reading,) = [
         SearchReading.model_validate(r)
         for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]
@@ -9323,15 +9406,15 @@ async def test_a_series_whose_mint_refuses_serves_the_part_as_searched(
     more in the same fetch. The part stays as searched for the rest of the
     turn."""
     search = _UnitSearch()
-    executor = _RefusingExecutor(_US_TOTAL_ID, retry_mode=retry_mode, code=code)
+    executor = _RefusingExecutor(_US_TOTAL_ID, retry_mode=retry_mode, code=code, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    series = search.stored[0]
+    series = stored_copies(search)[0]
     asked = [series, series] if code in _RESOLVE_AGAIN_CODES else [series]
     assert series not in json.dumps(found)
-    assert _fetched_ids(executor) == [*asked, _US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [*asked, _US_TOTAL_ID]
     assert found["frames"]
     served = found["unit_served"]
     assert (served["source"], served["unit"]) == (
@@ -9343,7 +9426,10 @@ async def test_a_series_whose_mint_refuses_serves_the_part_as_searched(
     again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     third = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     assert again["unit_served"]["source"] == third["unit_served"]["source"] == "default_refused"
-    assert (_fetched_ids(executor), len(search.posted)) == ([*asked, _US_TOTAL_ID], len(asked))
+    assert (_fetched_ids(executor, search), len(search.posted)) == (
+        [*asked, _US_TOTAL_ID],
+        len(asked),
+    )
 
 
 @pytest.mark.parametrize(
@@ -9362,12 +9448,12 @@ async def test_a_series_get_data_that_raises_serves_the_part_as_searched(
     runs past its deadline: the part is fetched as searched, its frames
     returned with `default_refused`."""
     search = _UnitSearch()
-    executor = _SeriesExecutor(_US_TOTAL_ID, raises=raised)
+    executor = _SeriesExecutor(_US_TOTAL_ID, raises=raised, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    assert _fetched_ids(executor) == [search.stored[0], _US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [stored_copies(search)[0], _US_TOTAL_ID]
     assert found["frames"]
     assert found["unit_served"]["source"] == "default_refused"
 
@@ -9377,14 +9463,16 @@ async def test_a_part_refused_after_its_series_failed_is_the_models_refusal() ->
     refusal is returned, under the part's spec_id, saying the default was not
     served."""
     search = _UnitSearch()
-    executor = _RefusingExecutor("none", retry_mode="correct_and_retry", code="entity_not_found")
+    executor = _RefusingExecutor(
+        "none", retry_mode="correct_and_retry", code="entity_not_found", search=search
+    )
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
     assert (found["spec_id"], found["code"]) == (_US_TOTAL_ID, "entity_not_found")
     assert found["unit_served"]["source"] == "default_refused"
-    assert search.stored[0] not in json.dumps(found)
+    assert stored_copies(search)[0] not in json.dumps(found)
 
 
 @pytest.mark.parametrize("left", [0.0, 5.0], ids=["none-left", "some-left"])
@@ -9397,7 +9485,7 @@ async def test_a_series_failure_fetches_the_part_within_what_is_left_of_the_turn
     the part is fetched."""
     search = _UnitSearch()
     executor = _RefusingExecutor(
-        _US_TOTAL_ID, retry_mode="do_not_retry", code="spec_not_exportable"
+        _US_TOTAL_ID, retry_mode="do_not_retry", code="spec_not_exportable", search=search
     )
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     now = [0.0]
@@ -9410,31 +9498,40 @@ async def test_a_series_failure_fetches_the_part_within_what_is_left_of_the_turn
     finally:
         current_turn_budget.reset(token)
 
-    series = search.stored[0]
+    series = stored_copies(search)[0]
     assert found["unit_served"]["source"] == "default_refused"
     if left:
-        assert _fetched_ids(executor) == [series, _US_TOTAL_ID]
+        assert _fetched_ids(executor, search) == [series, _US_TOTAL_ID]
         assert found["frames"]
     else:
-        assert _fetched_ids(executor) == [series]
+        assert _fetched_ids(executor, search) == [series]
         assert (found["spec_id"], found["code"]) == (_US_TOTAL_ID, "deadline_exceeded")
 
 
 class _SeriesExecutor(FakeExecutor):
     """A `FakeExecutor` whose `get_data` raises `raises` for every spec_id but
-    `part`, or answers every spec_id with no observations when `empty`."""
+    `part` and its copies over a window `search` stored (`as_asked`), or answers every
+    spec_id with no observations when `empty`."""
 
-    def __init__(self, part: str, *, raises: Exception | None = None, empty: bool = False) -> None:
+    def __init__(
+        self,
+        part: str,
+        *,
+        raises: Exception | None = None,
+        empty: bool = False,
+        search: _UnitSearch | None = None,
+    ) -> None:
         super().__init__()
         self.part = part
         self.raises = raises
         self.empty = empty
+        self.search = search
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool == "get_data" and self.empty:
             self.calls.append((tool, args))
             return {"outcome": "ok", "rows": 0}
-        if tool == "get_data" and args["spec_id"] != self.part and self.raises is not None:
+        if tool == "get_data" and _asked(self.search, args) != self.part and self.raises:
             self.calls.append((tool, args))
             raise self.raises
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
@@ -9471,7 +9568,7 @@ async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     conversation.close_turn(final_text="Here it is.")
     conversation.begin_turn()
 
-    series = search.stored[0]
+    series = stored_copies(search)[0]
     assert _served_series(ctx.state, found) == series
     frames = ctx.state[ORCHESTRATOR_FRAMES_KEY]
     surfaces = {
@@ -9504,7 +9601,7 @@ async def test_a_replayed_refusal_names_the_unit_of_the_fetch_replaying_it() -> 
     assert (first["code"], first["unit_served"]["source"]) == ("empty_result", "default")
     assert (again["code"], again["same_data_as"]) == ("empty_result", _US_TOTAL_ID)
     assert "unit_served" not in again
-    assert len(_fetched_ids(executor)) == 1
+    assert len(_fetched_ids(executor, search)) == 1
 
 
 async def test_a_resolve_the_turn_has_no_time_for_serves_the_part_as_searched() -> None:
@@ -9515,26 +9612,26 @@ async def test_a_resolve_the_turn_has_no_time_for_serves_the_part_as_searched() 
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    assert _fetched_ids(executor) == [_US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID]
     assert found["frames"]
     assert found["unit_served"]["source"] == "default_refused"
 
 
 class _WindowRefusingExecutor(FakeExecutor):
-    """A `FakeExecutor` whose `get_data` refuses, not to retry, every spec_id
-    but `served` fetched over a window starting in `start_year`."""
+    """A `FakeExecutor` whose `get_data` refuses, not to retry, the copy `search`
+    stored over a window starting in `start_year` of every dataset but `served`."""
 
-    def __init__(self, served: str, *, start_year: int) -> None:
+    def __init__(self, served: str, *, start_year: int, search: _UnitSearch) -> None:
         super().__init__()
         self.served = served
         self.start_year = start_year
+        self.search = search
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        window = (args.get("scope") or {}).get("window") or {}
         if (
             tool == "get_data"
-            and args["spec_id"] != self.served
-            and window.get("start_year") == self.start_year
+            and _asked(self.search, args) != self.served
+            and _copy_window(self.search, args["spec_id"]).get("from") == self.start_year
         ):
             self.calls.append((tool, args))
             return {
@@ -9553,7 +9650,7 @@ async def test_a_series_refused_over_one_scope_keeps_the_part_as_searched_for_th
     serves US total ODA as searched. One unit per part per turn: a fetch over
     2015 to 2022 serves it as searched too, with no series asked for."""
     search = _UnitSearch()
-    executor = _WindowRefusingExecutor(_US_TOTAL_ID, start_year=2010)
+    executor = _WindowRefusingExecutor(_US_TOTAL_ID, start_year=2010, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     refused = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     later = {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
@@ -9562,7 +9659,7 @@ async def test_a_series_refused_over_one_scope_keeps_the_part_as_searched_for_th
 
     assert refused["unit_served"]["source"] == "default_refused"
     assert found["unit_served"]["source"] == "default_refused"
-    assert _fetched_ids(executor)[-1] == _US_TOTAL_ID
+    assert _fetched_ids(executor, search)[-1] == _US_TOTAL_ID
 
 
 async def test_a_trend_fetch_search_cannot_resolve_in_constant_prices_serves_current() -> None:
@@ -9577,7 +9674,7 @@ async def test_a_trend_fetch_search_cannot_resolve_in_constant_prices_serves_cur
     again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
     assert len(search.posted) == 1
-    assert _fetched_ids(executor) == [_US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID]
     served = found["unit_served"]
     assert {key: served[key] for key in ("unit", "source")} == {
         "unit": {"currency": "USD", "prices": "current"},
@@ -9608,7 +9705,7 @@ async def test_a_trend_fetch_search_cannot_resolve_just_now_serves_the_part_for_
     assert again["unit_served"]["source"] == "default_refused"
     assert next_turn["unit_served"]["source"] == "default"
     assert len(search.posted) == 2
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, search.stored[0]]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, stored_copies(search)[0]]
 
 
 # --- one unit per part, decided by its first fetch -------------------------
@@ -9658,7 +9755,7 @@ async def test_a_part_served_in_constant_prices_is_never_served_as_searched_this
     assert first["unit_served"]["source"] == later["unit_served"]["source"] == "default"
     assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
     assert "frames" not in other
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
 
 
 @pytest.mark.parametrize(
@@ -9678,7 +9775,7 @@ async def test_a_default_part_fetched_over_a_scope_that_states_its_unit_is_refus
 
     assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
     assert "frames" not in other
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
 
 
 def _hold_other_provenance(search: _UnitSearch) -> str:
@@ -9703,7 +9800,7 @@ async def test_a_value_facet_fetch_of_a_part_is_served_through_its_series() -> N
     assert found["unit_served"]["source"] == later["unit_served"]["source"] == "default"
     (posted,) = _unit_requests(search)
     assert posted["set"]["facets"] == {"provenance": "provenance/OECDDAC1"}
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
 
 
 async def test_a_first_fetch_naming_its_unit_decides_the_part_for_the_turn() -> None:
@@ -9720,24 +9817,24 @@ async def test_a_first_fetch_naming_its_unit_decides_the_part_for_the_turn() -> 
     assert "unit_served" not in first
     assert later["spec_id"] == _US_TOTAL_ID
     assert _unit_requests(search) == []
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, _US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, _US_TOTAL_ID]
 
 
 class _EmptyFrom(FakeExecutor):
-    """A `FakeExecutor` whose `get_data` of any spec_id but `part` over a
-    window starting at or after `year` serves no observations."""
+    """A `FakeExecutor` whose `get_data` of the copy `search` stored over a window
+    starting at or after `year` of any dataset but `part` serves no observations."""
 
-    def __init__(self, part: str, year: int) -> None:
+    def __init__(self, part: str, year: int, *, search: _UnitSearch) -> None:
         super().__init__()
         self.part = part
         self.year = year
+        self.search = search
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        window = (args.get("scope") or {}).get("window") or {}
         if (
             tool == "get_data"
-            and args["spec_id"] != self.part
-            and window.get("start_year", 0) >= self.year
+            and _asked(self.search, args) != self.part
+            and _copy_window(self.search, args["spec_id"]).get("from", 0) >= self.year
         ):
             self.calls.append((tool, args))
             return {"outcome": "ok", "rows": 0}
@@ -9750,7 +9847,7 @@ async def test_an_empty_narrower_fetch_of_a_default_part_is_its_empty_result() -
     `empty_result`, the part's own answer, and the same fetch again answers
     from that, with no second `get_data`."""
     search = _UnitSearch()
-    executor = _EmptyFrom(_US_TOTAL_ID, 2022)
+    executor = _EmptyFrom(_US_TOTAL_ID, 2022, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     narrow = {"window": {"kind": "range", "start_year": 2022, "end_year": 2023}}
@@ -9760,7 +9857,7 @@ async def test_an_empty_narrower_fetch_of_a_default_part_is_its_empty_result() -
 
     assert (empty["code"], again["code"]) == ("empty_result", "empty_result")
     assert empty["unit_served"]["source"] == "default"
-    assert len(_fetched_ids(executor)) == 2
+    assert len(_fetched_ids(executor, search)) == 2
 
 
 @pytest.mark.parametrize("source", ["default", "user"])
@@ -9780,13 +9877,13 @@ async def test_an_empty_default_series_on_a_first_fetch_is_the_part_s_empty_resu
     `empty_result` in constant prices, the part's own answer, with no fetch
     of the part as searched, and the part stays decided in them."""
     search = _UnitSearch()
-    executor = _EmptyFrom(_US_TOTAL_ID, 2010)
+    executor = _EmptyFrom(_US_TOTAL_ID, 2010, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
     assert (empty["code"], empty["unit_served"]["source"]) == ("empty_result", "default")
-    assert _fetched_ids(executor) == [search.stored[0]]
+    assert _fetched_ids(executor, search) == [stored_copies(search)[0]]
     decision = spec_price_decision(ctx.state, _US_TOTAL_ID) or {}
     assert (decision.get("source"), decision.get("unit")) == ("default", _CONSTANT_2024)
 
@@ -9817,9 +9914,9 @@ async def test_an_empty_series_refusal_names_the_part_never_the_series() -> None
 
     empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    series = search.stored[0]
+    series = stored_copies(search)[0]
     assert empty["code"] == "empty_result"
-    assert _fetched_ids(executor) == [series]
+    assert _fetched_ids(executor, search) == [series]
     assert series not in json.dumps(empty)
     assert f"{_US_TOTAL_ID} holds nothing" in empty["refusal"]
 
@@ -9843,8 +9940,8 @@ async def test_a_conversation_with_an_old_turn_takes_no_default_but_keeps_a_new_
     assert "unit_served" not in trend
     assert undecided is None
     assert _unit_requests(search)
-    series = search.stored[-1]
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, series]
+    series = stored_copies(search)[-1]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, series]
     assert "unit_served" not in picked
     assert (spec_price_decision(ctx.state, _US_TOTAL_ID) or {}).get("unit") == _CONSTANT_2024
 
@@ -10012,8 +10109,8 @@ async def test_a_series_refusal_on_a_decided_part_is_its_own_unless_it_names_the
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
-    series = search.stored[0]
-    assert _fetched_ids(executor) == [series]
+    series = stored_copies(search)[0]
+    assert _fetched_ids(executor, search) == [series]
     assert series not in json.dumps(found)
     if own:
         assert (found["code"], found["retry_mode"]) == (code, "correct_and_retry")
@@ -10040,9 +10137,9 @@ async def test_a_unit_picked_mid_turn_reads_a_series_in_it_over_the_same_facets(
 
     requested = [posted["set"]["unit"] for posted in _unit_requests(search)]
     assert requested == [_CONSTANT_2024, picked]
-    series = search.stored
+    series = stored_copies(search)
     assert len(set(series)) == 2
-    assert _fetched_ids(executor) == series
+    assert _fetched_ids(executor, search) == series
     assert first["unit_served"]["source"] == "default"
     assert "unit_served" not in again
 
@@ -10067,7 +10164,7 @@ async def test_a_default_part_re_searched_with_its_prices_closed_stays_in_its_un
 
     assert again["unit_served"]["source"] == "default"
     assert _served_series(ctx.state, again) == _served_series(ctx.state, first)
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
 
 
 async def test_a_series_reused_by_its_link_in_a_later_turn_keeps_its_block() -> None:
@@ -10102,7 +10199,7 @@ async def test_two_parts_one_series_serves_are_both_linked_to_it() -> None:
     series = _served_series(ctx.state, first)
     assert other != _US_TOTAL_ID
     assert first["unit_served"]["source"] == second["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [series]
+    assert _fetched_ids(executor, search) == [series]
     assert {link["part"] for link in unit_defaults(ctx.state)[series]} == {_US_TOTAL_ID, other}
 
 
@@ -10118,10 +10215,10 @@ async def test_a_stale_series_is_resolved_again_in_the_same_fetch(code: str) -> 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_LATER_TREND)
 
-    series = search.stored[0]
+    series = stored_copies(search)[0]
     assert found["unit_served"]["source"] == later["unit_served"]["source"] == "default"
     assert len(search.posted) == 2
-    assert _fetched_ids(executor) == [series, series, series]
+    assert _fetched_ids(executor, search) == [series, series, series]
 
 
 async def test_a_headline_after_a_constant_trend_is_served_in_constant_prices() -> None:
@@ -10134,9 +10231,9 @@ async def test_a_headline_after_a_constant_trend_is_served_in_constant_prices() 
 
     headline = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_ONE_YEAR)
 
-    (series,) = search.stored
+    (series,) = stored_copies(search)
     assert headline["unit_served"]["source"] == "default"
-    assert _fetched_ids(executor) == [series, series]
+    assert _fetched_ids(executor, search) == [series, series]
 
 
 async def test_a_first_fetch_of_one_year_keeps_a_later_trend_as_searched() -> None:
@@ -10154,7 +10251,7 @@ async def test_a_first_fetch_of_one_year_keeps_a_later_trend_as_searched() -> No
     assert trend["unit_served"]["unit"] == {"currency": "USD", "prices": "current"}
     assert trend["unit_served"]["reason"]
     assert search.posted == []
-    assert _fetched_ids(executor) == [_US_TOTAL_ID, _US_TOTAL_ID]
+    assert _fetched_ids(executor, search) == [_US_TOTAL_ID, _US_TOTAL_ID]
 
 
 async def test_a_constant_default_lasts_the_conversation() -> None:
@@ -10168,7 +10265,7 @@ async def test_a_constant_default_lasts_the_conversation() -> None:
     headline = await tools["fetch"](_US_TOTAL_ID, second, scope=_ONE_YEAR)
 
     assert headline["unit_served"]["source"] == "default"
-    assert _US_TOTAL_ID not in _fetched_ids(executor)
+    assert _US_TOTAL_ID not in _fetched_ids(executor, search)
 
 
 class _GatedUnitSearch(_UnitSearch):
@@ -10231,9 +10328,9 @@ async def test_two_fetches_of_one_part_at_once_decide_once(first: str) -> None:
     executor.release.set()
     found = {first: await leading, second: await trailing}
 
-    ids = _fetched_ids(executor)
+    ids = _fetched_ids(executor, search)
     if first == "trend":
-        (series,) = search.stored
+        (series,) = stored_copies(search)
         assert found["trend"]["unit_served"]["source"] == "default"
         assert found["headline"]["unit_served"]["source"] == "default"
         assert ids == [series, series]
@@ -10275,14 +10372,14 @@ async def test_each_fetch_path_makes_the_calls_the_design_counts(
     if path == "later-turn":
         ctx = _next_turn(ConversationState(conversation_id="c1"), ctx.state, 2)
     executor.refusing = path.endswith("fails")
-    posted, calls = len(search.posted), len(_fetched_ids(executor))
+    posted, calls = len(search.posted), len(_fetched_ids(executor, search))
     scope = {"later-headline": _ONE_YEAR, "later-new-facets": _PROVENANCE_SCOPE}.get(
         path, _PROVENANCE_SCOPE if path == "later-fails" else _TREND
     )
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=scope)
 
-    assert (len(search.posted) - posted, len(_fetched_ids(executor)) - calls) == (
+    assert (len(search.posted) - posted, len(_fetched_ids(executor, search)) - calls) == (
         resolves,
         fetched,
     )
@@ -10313,7 +10410,7 @@ async def test_a_describe_refusal_names_the_part_not_its_series() -> None:
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
     assert found["frames_unavailable"] == [f"{_US_TOTAL_ID} not held."]
-    assert search.stored[0] not in json.dumps(found)
+    assert stored_copies(search)[0] not in json.dumps(found)
 
 
 async def test_a_fetch_over_another_window_reads_route_5_s_copy_over_it() -> None:
@@ -10325,7 +10422,7 @@ async def test_a_fetch_over_another_window_reads_route_5_s_copy_over_it() -> Non
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_ONE_YEAR)
 
     copy, _ = over_window(US_TOTAL_DEFINITION, (2022, 2022))
-    windowed = [body for body in search.search.edited() if "window" in (body.get("set") or {})]
+    windowed = window_edits(search)
     assert windowed == [
         {"base": _US_TOTAL_ID, "set": {"window": {"kind": "range", "from": 2022, "to": 2022}}}
     ]
@@ -10357,7 +10454,7 @@ async def test_a_fetch_over_the_window_its_dataset_holds_posts_no_copy(
 
     await tools["fetch"](dataset, ctx, scope={"window": window})
 
-    assert [b for b in search.search.edited() if "window" in (b.get("set") or {})] == []
+    assert window_edits(search) == []
     reads = [args for tool, args in executor.calls if tool == "get_data"]
     assert reads
     assert all("scope" not in args for args in reads), reads

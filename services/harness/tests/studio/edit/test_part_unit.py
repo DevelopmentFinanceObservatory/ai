@@ -38,8 +38,11 @@ from ...support.tools.orchestrator_tools import (
     US_TOTAL_DEFINITION,
     _unit_requests,
     _UnitSearch,
+    as_asked,
     oda_dataset,
+    stored_copies,
     us_total_part,
+    window_edits,
 )
 
 # The definition dfo-apis stores for France's gross aid to Kenya (route 6).
@@ -187,7 +190,8 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
     """A card drawn on France's aid to Kenya in current US dollars widens
     its years; an earlier turn holds the user's pick of constant 2023 US
     dollars under the part's spec_id. The change posts route 5 the part's
-    dataset with that unit set, and fetches the series route 5 stored."""
+    dataset with that unit set, and fetches the series route 5 stored, read over the
+    card's new years as its copy over them."""
     part = spec_block()
     conversation = ConversationState(conversation_id="c1")
     decision = decided(UnitChoice.model_validate(CONSTANT_2023), source="user")
@@ -221,8 +225,58 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
 
     assert not isinstance(gated, str)
     assert _unit_requests(search) == [{"base": SPEC, "set": {"unit": CONSTANT_2023}}]
+    (series,) = stored_copies(search)
+    assert window_edits(search) == [
+        {"base": series, "set": {"window": {"kind": "range", "from": 2010, "to": 2022}}}
+    ]
     (fetched,) = changer.fetched()
-    assert [fetched["spec_id"]] == search.stored
+    assert as_asked(search, fetched["spec_id"]) == series
+
+
+async def test_a_card_change_over_another_window_reads_route_5_s_copy_over_it() -> None:
+    """A card drawn on France's aid to Kenya, a dataset over every year, the user's
+    pick of current US dollars held, moves to 2010 to 2022. The change posts route 5
+    one edit copying the dataset over those years, and `get_data` reads that copy as
+    stored, sent no window."""
+    part = spec_block()
+    conversation = ConversationState(conversation_id="c1")
+    conversation.turns = [
+        {"specs": {SPEC: part}, "price_decisions": {SPEC: decided(_CURRENT, source="user")}}
+    ]
+    move = change_move(
+        "France's aid to Kenya", WindowChange(kind="window", start_year=2010, end_year=2022)
+    )
+    search = _UnitSearch()
+    search.hold(
+        oda_dataset(
+            SPEC,
+            _FRANCE_KENYA_DEFINITION,
+            sentence=part["resolved"]["rendered_sentence"],
+            provider="country/FRA",
+            years=(1978, 2024),
+        )
+    )
+    changer = Changer()
+    read = await gate.read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- data-mcp's resolve alone
+    assert isinstance(read, reads_.Read)
+
+    gated = await gate.gated_fetch(
+        search,  # ty: ignore[invalid-argument-type] -- data-mcp's resolve alone
+        changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
+        conversation,
+        move,
+        gate.changed_card(move, read),
+        read,
+        None,
+    )
+
+    assert not isinstance(gated, str)
+    assert search.search.edited() == [
+        {"base": SPEC, "set": {"window": {"kind": "range", "from": 2010, "to": 2022}}}
+    ]
+    (fetched,) = changer.fetched()
+    assert as_asked(search, fetched["spec_id"]) == SPEC != fetched["spec_id"]
+    assert "window" not in (fetched.get("scope") or {})
 
 
 async def test_a_part_with_no_definition_on_record_is_decided_under_its_spec_id() -> None:

@@ -73,7 +73,8 @@ _SCOPE_REPLACES = {"entities": "roles", "window": "window", "facets": "facets"}
 class FetchScope(GetDataScope):
     """How a fetch narrows or widens the searched data. Each member given,
     `entities`, `window` or `facets`, replaces that whole member of the
-    searched definition; a member left out stays as searched."""
+    searched definition; a member left out stays as searched. A `window`
+    reads a copy of the dataset over those years."""
 
 
 def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:
@@ -680,9 +681,10 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
     ) -> dict[str, Any]:
         """Retrieve the data behind a spec_id a search returned.
 
-        Reads the dataset as stored, one series per indicator. A `scope`, a
-        `stat_vars` "sum" or a `breakdown` needs a derived dataset, which this
-        deployment cannot build: such a fetch refuses `derived_dataset_unavailable`.
+        Reads the dataset as stored, one series per indicator. A `scope` window
+        reads a copy of the dataset over those years. A `stat_vars` "sum" or a
+        `breakdown` needs a derived dataset, which this deployment cannot build:
+        such a fetch refuses `derived_dataset_unavailable`.
 
         Returns a one-line summary and the frames the data landed in, each
         with an id to chart and a view listing its dimensions and their

@@ -15,6 +15,7 @@ from harness.cards.units.price_decisions import decided, decision_keys, merged_d
 from harness.cards.units.series import default_entry, facet_ref
 from harness.cards.units.switch import UnitRefused, resubmit_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.window_copy import read_as_stored
 from harness.plan.search.dataset_definition import currency_items, read_currency_offer
 from harness.studio.edit.reads import DefaultedPart, Read, default_of, read_again
 from harness.studio.edit.titles import changed_meta, changed_title, shown_labels, unit_said
@@ -129,7 +130,9 @@ async def gated_fetch(
     change's record writes it (`ConversationState.user_prices`). A change of
     years or places reads the card's own spec, or the part a default's
     series stood for, over the series' facets (`ConversationState.unit_defaults`),
-    and decides nothing. Returns the answer with `read`
+    and decides nothing. A scope setting a window reads route 5's copy of that
+    dataset over it as stored (`harness.pipeline.window_copy.read_as_stored`), as
+    Studio's `fetch` does. Returns the answer with `read`
     naming the series that served it, or the sentence the user reads for
     the gate's refusal (`failure_detail`)."""
     blocks = ConversationBlocks(conversation.turn.specs, conversation.turns, None)
@@ -163,8 +166,15 @@ async def gated_fetch(
     part_facets = _decision_unit_facets(view, part, part_block, part_facets)
     args = card.fetch_args(part, read.scope, facets=part_facets)
 
-    async def get_data(sent: dict[str, Any], _seconds: float | None) -> dict[str, Any]:
+    async def stored(sent: dict[str, Any]) -> dict[str, Any]:
         return await recorder(tool="get_data", args=sent)
+
+    async def get_data(sent: dict[str, Any], _seconds: float | None) -> dict[str, Any]:
+        # A change of years reads the dataset's copy over them (`read_as_stored`).
+        data, _ = await read_as_stored(
+            sent, stored, definition=conversation.held_definition(str(sent["spec_id"]))
+        )
+        return data
 
     gated = await serve_part(
         view,
