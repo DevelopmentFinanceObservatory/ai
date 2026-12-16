@@ -652,12 +652,12 @@ class EvidenceIssueCode(TitlelessEnum):
     SOURCE_UNVERIFIED = "source_unverified"
     # What a retrieval's own manifest reports, once a run has one to read.
     SOURCE_DRIFT = "source_drift"
+    # No check reports these two codes: a `/v2` dataset id names its definition, so
+    # `SOURCE_DRIFT` covers a moved binding. A run recorded while a v1 mint's trace
+    # stated the definition's binding (`STAT_VAR_MEMBERSHIP_DRIFT`) or the digest of
+    # its family (`STAT_VAR_FAMILY_MOVED`) holds them among its evidence findings, so
+    # the members stay for a saved session to load.
     STAT_VAR_MEMBERSHIP_DRIFT = "stat_var_membership_drift"
-    # The family's digest moved between approval and the mint
-    # (`harness.pipeline.evidence.source_checks._digest_issues`). A later Search answer states the
-    # family as it stands then, so a replan approves the moved digest again.
-    # A rebound binding (`STAT_VAR_MEMBERSHIP_DRIFT`) fails the same way for
-    # every search.
     STAT_VAR_FAMILY_MOVED = "stat_var_family_moved"
     # No check reports this code. A run recorded while `get_data` answered a
     # described identity under a second spec_id holds it among its evidence

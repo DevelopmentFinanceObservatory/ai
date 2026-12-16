@@ -60,11 +60,9 @@ from harness.plan.terms.workflow import (
 
 from ...support.pipeline.converted_blocks import converted_source
 from ...support.pipeline.evidence_manifest import (
-    _family_trace,
     _manifest,
     _series_stats,
     _stat,
-    _trace,
     evidence_from_manifest,
 )
 from ...support.pipeline.version_results import RECORDED_VERSION, version_facts, version_result
@@ -1256,7 +1254,6 @@ def test_a_manifest_is_read_into_evidence_by_series(
     assert evidence.origin == "manifest"
     assert evidence.spec_id == SPEC
     assert evidence.stat_vars == ("DebtServicePaid",)
-    assert evidence.resolved_stat_vars == ("DebtServicePaid",)
     assert [(e.role, e.ref) for e in evidence.entities] == [("recipient", "country/KEN")]
     assert evidence.unit_ref == "USD"
     assert evidence.window is not None and (evidence.window.start, evidence.window.end) == (
@@ -3122,11 +3119,8 @@ def test_a_retrieval_naming_nothing_under_the_open_column_is_an_error(
 
 
 def _summed_donor_family() -> tuple[SelectedSource, Manifest]:
-    """The recorded education-aid source approved to be read summed, and a manifest for it.
-
-    The manifest's trace serves two StatVars and states the family digest the
-    recorded block states, so membership is confirmed.
-    """
+    """The recorded education-aid source approved to be read summed, and a manifest for it,
+    whose trace serves two StatVars."""
     approved = stat_var_reading(_recorded_role_open_source(), StatVarReading.SUM)
     refs = [
         "Amount_FinancialFlow_Gross_Disbursement_CRSPurposeCode11110_Nominal",
@@ -3143,8 +3137,6 @@ def _summed_donor_family() -> tuple[SelectedSource, Manifest]:
                 {"ref": f"dcid:{ref}", "roles": ["financingProvider", "financingRecipient"]}
                 for ref in refs
             ],
-            "family_member_digest": approved.shape_member_digest,
-            "family_member_count": approved.shape_member_count,
         },
         citation={"text": "OECD CRS", "sources": []},
     )
@@ -3210,171 +3202,7 @@ def test_a_summed_retrieval_that_dropped_its_donors_is_an_error(
     assert [issue.code for issue in errors(issues)] == [EvidenceIssueCode.OPEN_AXIS_UNRESOLVED]
 
 
-# --- Resolved binding membership: approved versus executed -----------------------
-
-
-_SCHEMA_IDENTITY = {"identity_version": 2, "shape": {"measure": "amount"}}
-_POPULATION_FAMILY = ["Count_Person", "Count_Person_Female", "Count_Person_Male"]
-
-
-def _membership(
-    requirement: RequirementFactory,
-    approved: SelectedSource,
-    *served: str,
-    family: Sequence[str] | None = None,
-) -> list[EvidenceIssue]:
-    """The `STAT_VAR_MEMBERSHIP_DRIFT` and `STAT_VAR_FAMILY_MOVED` findings for a retrieval
-    serving `served`, whose trace states the digest of `family`, or no family digest when
-    `family` is `None`."""
-    trace: dict[str, object] = _trace(*served)
-    if family is not None:
-        trace |= _family_trace(family)
-    manifest = _manifest(
-        definition={"schema_version": 1, "spec_id": SPEC, "identity": approved.identity},
-        trace=trace,
-    )
-    issues = check_evidence(
-        requirement(),
-        evidence_from_manifest(manifest, series_stats=_series_stats(*map(_stat, served))),
-        approved=approved,
-    )
-    return [i for i in issues if i.code in _MEMBERSHIP_CODES]
-
-
-_MEMBERSHIP_CODES = (
-    EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT,
-    EvidenceIssueCode.STAT_VAR_FAMILY_MOVED,
-)
-
-
-def _family_source(source: SourceFactory, **overrides: object) -> SelectedSource:
-    """A described source `search` approved as the population family, stating its digest."""
-    fields: dict[str, object] = {
-        "identity": _SCHEMA_IDENTITY,
-        "served_count": None,
-        "shape_member_count": len(_POPULATION_FAMILY),
-        "shape_member_digest": member_digest(_POPULATION_FAMILY),
-    }
-    return source(**(fields | overrides))
-
-
-def test_a_family_whose_trace_states_the_approved_digest_has_no_membership_finding(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    """The mint serves the family reduced to its root; the trace's family digest is
-    the approved one, so the reduction is no drift."""
-    approved = _family_source(source)
-
-    assert _membership(requirement, approved, "Count_Person", family=_POPULATION_FAMILY) == []
-
-
-@pytest.mark.parametrize(
-    "family",
-    [
-        ["Count_Person", "Count_Person_Female"],
-        ["Count_Person", "Count_Person_Female", "Count_Person_Urban"],
-        [*_POPULATION_FAMILY, "Count_Person_Urban"],
-    ],
-    ids=["lost-a-member", "swapped-a-member", "gained-a-member"],
-)
-def test_a_family_whose_trace_states_another_digest_is_drift(
-    requirement: RequirementFactory, source: SourceFactory, family: list[str]
-) -> None:
-    approved = _family_source(source)
-
-    (drift,) = _membership(requirement, approved, "Count_Person", family=family)
-
-    assert (drift.code, drift.severity) == (EvidenceIssueCode.STAT_VAR_FAMILY_MOVED, Severity.ERROR)
-    assert drift.found == {"member_count": len(family), "member_digest": member_digest(family)}
-    assert drift.required == {
-        "member_count": 3,
-        "member_digest": member_digest(_POPULATION_FAMILY),
-    }
-
-
-@pytest.mark.parametrize(
-    ("approved_digest", "family"),
-    [(False, _POPULATION_FAMILY), (True, None)],
-    ids=["no-approved-digest", "no-trace-digest"],
-)
-def test_a_side_stating_no_digest_leaves_membership_unverified(
-    requirement: RequirementFactory,
-    source: SourceFactory,
-    approved_digest: bool,
-    family: list[str] | None,
-) -> None:
-    """`search` states no digest for a walk it could not finish, and the mint none for
-    a family it could not state whole: membership is unverified, never confirmed."""
-    approved = _family_source(source, **({} if approved_digest else {"shape_member_digest": None}))
-
-    (drift,) = _membership(requirement, approved, "Count_Person", family=family)
-
-    assert drift.severity is Severity.WARNING
-
-
-@pytest.mark.parametrize(
-    ("served", "found"),
-    [
-        (("DebtServicePaid",), []),
-        (("DebtServiceReceived",), [EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT]),
-    ],
-    ids=["its-own-dcid", "another-dcid"],
-)
-def test_a_pinned_identity_is_held_to_the_dcid_it_names(
-    requirement: RequirementFactory,
-    source: SourceFactory,
-    served: tuple[str, ...],
-    found: list[EvidenceIssueCode],
-) -> None:
-    """A pinned identity names its one dcid, so no digest is needed to check it."""
-    approved = source(
-        identity={"identity_version": 2, "shape": {"variable": "dcid:DebtServicePaid"}},
-        shape_member_digest=None,
-    )
-
-    issues = _membership(requirement, approved, *served)
-
-    assert [issue.code for issue in issues if issue.severity is Severity.ERROR] == found
-
-
-@pytest.mark.parametrize(
-    ("served", "drift"),
-    [(("Count_Person",), False), (tuple(_POPULATION_FAMILY), True)],
-    ids=["one-served", "three-served"],
-)
-def test_a_source_approved_as_one_series_is_held_to_one_served_stat_var(
-    requirement: RequirementFactory, source: SourceFactory, served: tuple[str, ...], drift: bool
-) -> None:
-    """`served_count` of one made the plan read the source as one series, so a
-    retrieval serving more is drift whatever the family's digest says."""
-    approved = _family_source(source, served_count=1)
-
-    issues = _membership(requirement, approved, *served, family=_POPULATION_FAMILY)
-
-    assert [issue.found for issue in issues] == ([len(served)] if drift else [])
-
-
-def test_an_unapproved_identity_still_gets_the_membership_check(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    """An unknown identity is the case with the least protection, so it must not
-    also get the least checking: a family that moved is still drift."""
-    approved = _family_source(source, identity=None)
-    manifest = _manifest(
-        definition={"schema_version": 1, "spec_id": SPEC, "identity": {"stat_var": "X"}},
-        trace=_trace("Count_Person") | _family_trace(["Count_Person_Urban"]),
-    )
-
-    issues = check_evidence(
-        requirement(),
-        evidence_from_manifest(manifest, series_stats=_series_stats(_stat("Count_Person"))),
-        approved=approved,
-    )
-
-    codes = [i.code for i in issues]
-    assert EvidenceIssueCode.IDENTITY_UNVERIFIED in codes
-    (drift,) = [i for i in errors(issues) if i.code is EvidenceIssueCode.STAT_VAR_FAMILY_MOVED]
-    assert drift.severity is Severity.ERROR
+# --- Member digests and drift ------------------------------------------------------
 
 
 _FIXTURES = Path(__file__).parent.parent.parent / "fixtures"
@@ -3395,24 +3223,6 @@ def test_member_digest_matches_the_digest_dfo_apis_computed() -> None:
     assert trace["spec_id"] == block["spec_id"]
     assert stated == "7f6018987b665147990da0af3bd8a7b41b77d5acbd0c67d06cc81fcddf26ff83"
     assert member_digest(e["ref"].removeprefix("dcid:") for e in entries) == stated
-
-
-def test_a_trace_family_digest_is_read_off_the_manifest() -> None:
-    manifest = _manifest(trace=_trace("Count_Person") | _family_trace(_POPULATION_FAMILY))
-    stated = evidence_from_manifest(manifest, series_stats=_default_series_stats())
-    silent = evidence_from_manifest(
-        _manifest(
-            trace=_trace("Count_Person")
-            | {"family_member_digest": None, "family_member_count": None},
-        ),
-        series_stats=_default_series_stats(),
-    )
-
-    assert (stated.family_member_digest, stated.family_member_count) == (
-        member_digest(_POPULATION_FAMILY),
-        3,
-    )
-    assert (silent.family_member_digest, silent.family_member_count) == (None, None)
 
 
 def test_the_code_of_a_substituted_retrieval_still_loads() -> None:
@@ -3458,33 +3268,25 @@ def test_a_version_result_gives_its_dataset_sources_and_column_axes_as_evidence(
         "years": None,
     }
     assert evidence.stat_vars == ("DebtServicePaid",)
-    # A `/v2` dataset id names its definition, and a version states no StatVar binding.
-    assert (evidence.identity, evidence.resolved_stat_vars, evidence.family_member_digest) == (
-        None,
-        None,
-        None,
-    )
+    # A `/v2` dataset id names its definition, so the version states no identity.
+    assert evidence.identity is None
 
 
-def test_a_version_of_another_dataset_than_the_approved_one_is_drift(
-    requirement: RequirementFactory, source: SourceFactory
+@pytest.mark.parametrize(
+    ("dataset", "found"),
+    [(SPEC, []), ("spec_" + "e" * 32, [EvidenceIssueCode.SOURCE_DRIFT])],
+    ids=["the-approved-dataset", "another-dataset"],
+)
+def test_the_versions_dataset_decides_drift_and_membership(
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    dataset: str,
+    found: list[EvidenceIssueCode],
 ) -> None:
-    retrieved = Retrieved.model_validate(version_result(RECORDED_VERSION))
-
-    issues = check_evidence(
-        requirement(),
-        evidence_from_retrieved(retrieved, series_stats=_default_series_stats()),
-        approved=source(),
-    )
-
-    assert EvidenceIssueCode.SOURCE_DRIFT in [i.code for i in errors(issues)]
-
-
-def test_a_version_of_the_approved_dataset_leaves_its_membership_unverified(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    """The version states no StatVar binding, so membership is a WARNING, not drift."""
-    facts = version_facts(dataset=SPEC, version="cv_" + "1" * 32)
+    """A `/v2` dataset id is minted from its definition, which states the StatVars it
+    binds: the version's dataset equal to the approved one proves its membership, and any
+    other dataset is drift. No membership finding is reported either way."""
+    facts = version_facts(dataset=dataset, version="cv_" + "1" * 32)
     retrieved = Retrieved.model_validate(version_result(facts))
 
     issues = check_evidence(
@@ -3493,38 +3295,23 @@ def test_a_version_of_the_approved_dataset_leaves_its_membership_unverified(
         approved=source(),
     )
 
-    assert EvidenceIssueCode.SOURCE_DRIFT not in [i.code for i in issues]
-    (membership,) = [i for i in issues if i.code is EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT]
-    assert membership.severity is Severity.WARNING
+    assert [i.code for i in issues if i.code in _DRIFT_CODES] == found
 
 
-def test_a_manifest_whose_trace_states_no_resolved_stat_vars_warns(
-    requirement: RequirementFactory, source: SourceFactory
-) -> None:
-    # A manifest minted before the field existed, or any other trace that
-    # simply carries no `resolved_stat_vars` key: membership must not fall
-    # back to comparing against `statistics`, the coverage-derived set, so
-    # it reports the binding as unverifiable instead.
-    manifest = _manifest(trace={})
-
-    issues = check_evidence(
-        requirement(),
-        evidence_from_manifest(manifest, series_stats=_default_series_stats()),
-        approved=source(),
-    )
-
-    (issue,) = [i for i in issues if i.code is EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT]
-    assert issue.severity is Severity.WARNING
+_DRIFT_CODES = (
+    EvidenceIssueCode.SOURCE_DRIFT,
+    EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT,
+    EvidenceIssueCode.STAT_VAR_FAMILY_MOVED,
+)
 
 
 def test_a_manifest_missing_statistics_but_with_an_intact_binding_reports_no_membership_finding(
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
     # Missing statistics is a coverage gap (`STATISTICS_UNAVAILABLE`,
-    # `series_issues`'s own concern) and says nothing about the binding,
-    # which `trace.resolved_stat_vars` -- `_manifest`'s default -- still
-    # states intact here. `series_stats` defaults to `None`, matching a
-    # manifest whose `series_count` is itself `None` or whose fetch failed.
+    # `series_issues`'s own concern) and says nothing about the binding.
+    # `series_stats` defaults to `None`, matching a retrieval whose
+    # statistics could not be read.
     manifest = _manifest()
 
     issues = check_evidence(

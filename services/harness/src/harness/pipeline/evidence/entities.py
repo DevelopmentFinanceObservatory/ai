@@ -65,21 +65,7 @@ class RetrievalEvidence(StrictModel):
     its rows, so only discovery leaves `has_data` unknown.
 
     `stat_vars` is coverage: the dcids of the series the fetched statistics
-    actually carried observations for, used only by `series_issues`. `resolved_stat_vars`
-    is the definition's binding at execution -- every stat_var the manifest's
-    `trace` says the spec resolved to, whether or not that stat_var's series
-    holds any observations -- and is what `STAT_VAR_MEMBERSHIP_DRIFT` compares
-    against the binding recorded at approval. It is `None` at discovery
-    origin, where there is no execution trace yet, and `None` at manifest
-    origin when the trace carries no `resolved_stat_vars` at all; either way
-    membership treats that as unverified, never as an empty binding.
-
-    `family_member_digest` and `family_member_count` are the manifest
-    `trace`'s account of the family the mint admitted before it reduced it
-    to `resolved_stat_vars`: the digest `search` states as
-    `resolved.shape.member_digest`, over the same population. Both are
-    `None` when the trace states none, as an apis service that predates the
-    fields does and as one that cannot state the whole family does.
+    actually carried observations for, used only by `series_issues`.
 
     `series` is the manifest's statistics artifact itself, in
     `data_mcp.frames.series_statistics.SERIES_STATISTICS_ARROW_SCHEMA` plus a
@@ -135,9 +121,6 @@ class RetrievalEvidence(StrictModel):
     spec_id: SpecId
     has_data: bool | None
     stat_vars: tuple[str, ...] = ()
-    resolved_stat_vars: tuple[str, ...] | None = None
-    family_member_digest: str | None = None
-    family_member_count: int | None = None
     entities: tuple[ResolvedEntity, ...] = ()
     open_entity_axes: tuple[OpenEntityAxis, ...] | None = None
     groups: tuple[ResolvedGroup, ...] = ()

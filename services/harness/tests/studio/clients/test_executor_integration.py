@@ -108,7 +108,6 @@ from harness.turn.slots.frames import frame_id_for, register_frames
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from testkit.env import clean_env
 
-from ...support.pipeline.version_results import stub_frame_series_statistics
 from ...support.replay_support import FakeApis, data_mcp_client
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import result_table
@@ -141,11 +140,6 @@ _NEEDS_A_DERIVED_DATASET = pytest.mark.xfail(
     reason="derived datasets (route 5 derive): analysis over a /v2 version pair, or a "
     "sum or breakdown of one, is refused by dfo-apis' v1 analysis and mint doors",
 )
-_NEEDS_FRAME_STATISTICS = pytest.mark.xfail(
-    strict=True,
-    reason="the evidence check reads a version's per-series statistics from its frame "
-    "(harness.pipeline.execution.statistics.frame_series_statistics), which reads none yet",
-)
 _NEEDS_A_VERSION_WINDOW = pytest.mark.xfail(
     strict=True,
     reason="a chart counting back reads its frame's fetched years from the frame's mint "
@@ -169,32 +163,9 @@ async def _reset_data_mcp_client() -> AsyncIterator[None]:
     client_holder.set_client(None)
 
 
-_StatsRegistry = dict[tuple[str, str], list[dict[str, Any]]]
-
-
-@pytest.fixture
-def _stats_registry() -> _StatsRegistry:
-    return {}
-
-
-@pytest.fixture(autouse=True)
-def _stub_fetch_series_statistics(
-    monkeypatch: pytest.MonkeyPatch, _stats_registry: _StatsRegistry
-) -> None:
-    """Read per-series statistics from `_stats_registry` (`_register_statistics` populates
-    it) where the harness's evidence check reads a retrieval's from its frame
-    (`stub_frame_series_statistics`). This suite proves the executor's evidence-check wiring
-    across the real child servers, not how the statistics are read.
-    """
-
-    stub_frame_series_statistics(monkeypatch, _stats_registry)
-
-
-def _register_statistics(registry: _StatsRegistry, response: dict[str, Any]) -> dict[str, Any]:
-    """Add a `series_count` and a statistics-artifact reference to `response`, and register
-    its own `statistics` rows into `registry` under `(spec_id, content_version)` for
-    `_stub_fetch_series_statistics` to read back -- the real wire shape, minus the real
-    Parquet round trip. Mutates and returns `response`.
+def _with_statistics_artifact(response: dict[str, Any]) -> dict[str, Any]:
+    """`response`, a mint response, with a `series_count` for its own `statistics` rows and
+    a statistics-artifact reference, as a mint states them. Mutates and returns `response`.
     """
     statistics = response["statistics"]
     response["series_count"] = len(statistics)
@@ -210,8 +181,6 @@ def _register_statistics(registry: _StatsRegistry, response: dict[str, Any]) -> 
             "url": "/links/should-not-be-fetched",
         },
     ]
-    key = (response["definition"]["spec_id"], response["content_version"])
-    registry[key] = statistics
     return response
 
 
@@ -330,7 +299,6 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
     derived_requirement: Callable[..., AggregateRequirement],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
@@ -339,7 +307,7 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
 
     serve_canonical_frames(monkeypatch, fake_fetch)
 
-    mint_response = _register_statistics(_stats_registry, _mint_response())
+    mint_response = _with_statistics_artifact(_mint_response())
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=SPEC_ID, frame_file=_parquet_bytes(), citation=("World Bank",))
 
@@ -371,12 +339,9 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     assert evidence.requirement_id == "annual_debt_service"
     assert evidence.stat_vars == ("DebtServicePaid",)
     assert evidence.window == Period(start=2015, end=2024)
-    # A version states no StatVar binding, so membership is unconfirmed, and the
+    # The version's dataset is the approved one, which proves its membership, and the
     # source's unit states a currency and no price basis.
-    assert [gap.code.value for gap in evidence.gaps] == [
-        "stat_var_membership_drift",
-        "unit_price_basis_unverified",
-    ]
+    assert [gap.code.value for gap in evidence.gaps] == ["unit_price_basis_unverified"]
     assert evidence.citation.startswith("World Bank")
 
 
@@ -385,14 +350,13 @@ async def test_an_approved_retrieval_reads_its_stored_version_through_the_in_pro
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
     """A plan that only retrieves: data-mcp reads the dataset's latest version through
     the `/v2` version routes and registers its frame, and the executor reads the version
     result as the step's frame, its evidence and its citation."""
-    _register_statistics(_stats_registry, _mint_response())
+    _with_statistics_artifact(_mint_response())
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=SPEC_ID, frame_file=_parquet_bytes(), citation=("World Bank",))
 
@@ -686,12 +650,10 @@ def _share_approved_plan(decision: Callable[..., Decision], schemas: dict[str, A
     )
 
 
-@_NEEDS_FRAME_STATISTICS
 async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
@@ -717,8 +679,7 @@ async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_serv
             raise AssertionError(f"unexpected call to {request.url.path}")
         spec_id = json.loads(request.content)["input"]["spec_id"]
         values = HEALTH_VALUES if spec_id == HEALTH_SPEC else TOTAL_VALUES
-        response = _register_statistics(
-            _stats_registry,
+        response = _with_statistics_artifact(
             _donor_mint_response(spec_id=spec_id, values=values),
         )
         return httpx2.Response(200, json=response)
@@ -954,7 +915,6 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
@@ -972,7 +932,7 @@ async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_service
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=RANK_SPEC, frame_file=_rank_parquet_bytes())
 
-    rank_response = _register_statistics(_stats_registry, _rank_mint_response())
+    rank_response = _with_statistics_artifact(_rank_mint_response())
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
@@ -1158,7 +1118,6 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
@@ -1173,7 +1132,7 @@ async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=TOP_DONOR_SPEC, frame_file=_top_donor_parquet_bytes())
 
-    mint_response = _register_statistics(_stats_registry, _top_donor_mint_response())
+    mint_response = _with_statistics_artifact(_top_donor_mint_response())
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
@@ -1350,7 +1309,6 @@ async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_rang
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     runner: Any,
     pg_database_url: str,
 ) -> None:
@@ -1365,7 +1323,7 @@ async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_rang
     serve_canonical_frames(monkeypatch, fake_fetch)
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=APART_SPEC, frame_file=_apart_parquet_bytes())
-    mint_response = _register_statistics(_stats_registry, _apart_mint_response())
+    mint_response = _with_statistics_artifact(_apart_mint_response())
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
@@ -1586,7 +1544,6 @@ def run_rolling_plan(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     pg_database_url: str,
 ) -> Callable[..., Any]:
     """Return a coroutine function running the rolling plan twice over one version of its data.
@@ -1607,7 +1564,7 @@ def run_rolling_plan(
         serve_canonical_frames(monkeypatch, fake_fetch)
         versions = stored_versions(monkeypatch)
         versions.add(spec_id=ROLLING_SPEC, frame_file=_rolling_parquet_bytes(last_years))
-        mint_response = _register_statistics(_stats_registry, _rolling_mint_response(last_years))
+        mint_response = _with_statistics_artifact(_rolling_mint_response(last_years))
 
         def mint_handler(request: httpx2.Request) -> httpx2.Response:
             if request.url.path == "/api/datasets":
@@ -1815,7 +1772,6 @@ async def studio(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     runner: Any,
     pg_database_url: str,
 ) -> AsyncIterator[_Studio]:
@@ -1834,7 +1790,7 @@ async def studio(
     serve_canonical_frames(monkeypatch, fake_fetch)
     versions = stored_versions(monkeypatch)
     versions.add(spec_id=ROLLING_SPEC, frame_file=_rolling_parquet_bytes(last_years))
-    mint_response = _register_statistics(_stats_registry, _rolling_mint_response(last_years))
+    mint_response = _with_statistics_artifact(_rolling_mint_response(last_years))
 
     closed_end: list[int] = []
 
@@ -2331,7 +2287,6 @@ async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     pg_database_url: str,
 ) -> None:
@@ -2345,7 +2300,7 @@ async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     serve_canonical_frames(monkeypatch, fake_fetch)
     versions = _stored_gdp(monkeypatch)
 
-    mint_response = _register_statistics(_stats_registry, _gdp_mint_response())
+    mint_response = _with_statistics_artifact(_gdp_mint_response())
     options: list[dict[str, Any]] = []
 
     def mint_handler(request: httpx2.Request) -> httpx2.Response:
@@ -2783,17 +2738,11 @@ def _converted_sum_plan(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="executor_reads_version_result_as_manifest: the sum compiles, and the "
-    "executor refuses it after reading each side's /v2 version",
-)
 @pytest.mark.parametrize("right_spec", [CRS_SPEC, IDS_SPEC], ids=["donor-donor", "donor-recipient"])
 async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_two(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     decision: Callable[..., Decision],
-    _stats_registry: _StatsRegistry,
     publisher: ResultPublisher,
     right_spec: str,
     pg_database_url: str,
@@ -2816,7 +2765,7 @@ async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_t
         if request.url.path != "/api/datasets":
             raise AssertionError(f"unexpected call to {request.url.path}")
         spec_id = json.loads(request.content)["input"]["spec_id"]
-        response = _register_statistics(_stats_registry, _converted_mint_response(spec_id))
+        response = _with_statistics_artifact(_converted_mint_response(spec_id))
         return httpx2.Response(200, json=response)
 
     client_holder.set_client(data_mcp_client(versions.around(mint_handler)))

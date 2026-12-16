@@ -248,6 +248,7 @@ ignore_imports = [
     "harness.** -> data_mcp.definitions.identity",
     "harness.** -> data_mcp.definitions.protocol",
     "harness.** -> data_mcp.definitions.writes",
+    "harness.** -> data_mcp.frames.frame_statistics",
     "harness.** -> data_mcp.frames.parse",
     "harness.** -> data_mcp.frames.register",
     "harness.** -> data_mcp.frames.series_statistics",

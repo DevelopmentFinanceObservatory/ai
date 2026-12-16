@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-
 import pyarrow as pa
-from common.apis.dcid import bare_dcid
 from data_mcp.frames.series_statistics import (
     continuing_method,
     series_index,
@@ -15,7 +12,6 @@ from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
 from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.evidence.series import evidence_from_retrieved
 from harness.pipeline.surface.retrieved import Retrieved
-from harness.plan.search.families import member_digest
 
 from ..agents.planner_translation import SPEC_KENYA as SPEC
 
@@ -23,12 +19,6 @@ from ..agents.planner_translation import SPEC_KENYA as SPEC
 def _trace(*refs: str) -> dict[str, object]:
     """A manifest `trace` binding the spec to `refs`, in the shape `trace.resolved_stat_vars` sends."""
     return {"resolved_stat_vars": [{"ref": f"dcid:{ref}", "roles": ["recipient"]} for ref in refs]}
-
-
-def _family_trace(family: Iterable[str]) -> dict[str, object]:
-    """The trace fields stating the family the mint admitted before reducing it."""
-    members = list(family)
-    return {"family_member_digest": member_digest(members), "family_member_count": len(members)}
 
 
 def _stat(stat_var: str, **overrides: object) -> dict[str, object]:
@@ -77,7 +67,7 @@ def _manifest(**overrides: object) -> Manifest:
         "content_version": "cv_" + "1" * 32,
         "coverage": {"rows": 10, "dimensions": []},
         "citation": {"text": "World Bank", "sources": []},
-        "trace": _trace("DebtServicePaid") | _family_trace(["DebtServicePaid"]),
+        "trace": _trace("DebtServicePaid"),
         "warnings": [],
         "artifacts": [],
     }
@@ -114,32 +104,17 @@ def _retrieved_of(manifest: Manifest) -> Retrieved:
 def evidence_from_manifest(
     manifest: Manifest, *, series_stats: pa.Table | None = None
 ) -> RetrievalEvidence:
-    """The run-time evidence of a retrieval `manifest` describes, with the identity and
-    the StatVar binding it states, for tests of the checks that read them.
+    """The run-time evidence of a retrieval `manifest` describes, with the identity it
+    states, for tests of the checks that read it.
 
-    A version result states neither: `evidence_from_retrieved` reads the version, and
-    the identity, `trace.resolved_stat_vars`, the family digest and the series the
-    estimates continue (`trace.continuations`) are added from `manifest`, so a check
-    of drift, scope, membership or a continued series has what it reads.
+    A version result states no identity: `evidence_from_retrieved` reads the version, and
+    the identity and the series the estimates continue (`trace.continuations`) are added
+    from `manifest`, so a check of drift, scope or a continued series has what it reads.
     """
     evidence = evidence_from_retrieved(_retrieved_of(manifest), series_stats=series_stats)
-    trace = manifest.trace
-    listed = trace.get("resolved_stat_vars")
-    count = trace.get("family_member_count")
     return evidence.model_copy(
         update={
             "identity": dict(manifest.definition.identity) or None,
-            "resolved_stat_vars": (
-                tuple(
-                    bare_dcid(str(entry["ref"]))
-                    for entry in listed
-                    if isinstance(entry, dict) and entry.get("ref") is not None
-                )
-                if isinstance(listed, list)
-                else None
-            ),
-            "family_member_digest": trace.get("family_member_digest") or None,
-            "family_member_count": count if isinstance(count, int) else None,
             "series": None
             if series_stats is None
             else series_stats.append_column(

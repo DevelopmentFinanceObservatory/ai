@@ -138,9 +138,7 @@ def evidence_from_retrieved(
     identity, and none is compared. Provenance is the version's sources
     (`version.trace.sources`), their node ids joined with `"; "`, labelled by the
     sources its citation names. `axis_by_column` comes from `version.dimensions`, each
-    name with its flow axis. A version states no StatVar binding and no family digest,
-    so `resolved_stat_vars`, `family_member_digest` and `family_member_count` are
-    unknown, and membership reads as unverified.
+    name with its flow axis.
     """
     version = retrieved.version
     read = _series_units(series_stats) if series_stats is not None else _SeriesUnits()
