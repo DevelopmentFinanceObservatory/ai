@@ -493,6 +493,80 @@ async def test_an_id_only_the_definition_store_holds_mints_through_v1(
     assert result.structured_content["frame_ref"]["spec_id"] == stored.spec_id
 
 
+_QUEUED = httpx2.Response(202, json={"id": _JOB, "status": "queued"})
+_SUCCEEDED = httpx2.Response(
+    200,
+    json={"id": _JOB, "status": "succeeded", "dataset": _DATASET, "result": {"version": _CV}},
+    headers={"Preference-Applied": "wait=1"},
+)
+
+
+@pytest.mark.parametrize(
+    ("answers", "code"),
+    [
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [_QUEUED],
+                ("GET", f"/v2/jobs/{_JOB}"): [_problem(404, "not_found", "stop")],
+            },
+            "not_found",
+            id="job_route",
+        ),
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [_QUEUED],
+                ("GET", f"/v2/jobs/{_JOB}"): [
+                    httpx2.Response(
+                        200,
+                        json={
+                            "id": _JOB,
+                            "status": "failed",
+                            "problem": {"code": "dataset_unknown", "action": "fix", "status": 404},
+                        },
+                        headers={"Preference-Applied": "wait=1"},
+                    )
+                ],
+            },
+            "dataset_unknown",
+            id="failed_job",
+        ),
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [_QUEUED],
+                ("GET", f"/v2/jobs/{_JOB}"): [_SUCCEEDED],
+                ("GET", f"{_VERSIONS}/{_CV}"): [_problem(404, "not_found", "stop")],
+            },
+            "not_found",
+            id="version_route",
+        ),
+        pytest.param(
+            {
+                ("POST", _VERSIONS): [httpx2.Response(200, json=_facts())],
+                ("GET", _ROWS): [_problem(404, "not_found", "stop")],
+            },
+            "not_found",
+            id="rows_route",
+        ),
+    ],
+)
+async def test_a_not_held_code_after_the_version_request_refuses_with_its_own_code(
+    answers: dict[tuple[str, str], list[httpx2.Response]], code: str
+) -> None:
+    """Only the version request's answer says dfo-apis holds no dataset under the id. The
+    same code from the job, version or rows route, an unmounted job route among them,
+    refuses with that code and mints nothing through `/api/datasets`."""
+    apis = _apis({**answers, ("POST", "/api/datasets"): [httpx2.Response(500)]})
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is True
+    refusal = result.structured_content
+    assert refusal is not None
+    assert refusal["code"] == "upstream_error", refusal
+    assert refusal["upstream_code"] == code
+    assert "POST /api/datasets" not in apis.routes()
+
+
 async def test_a_second_read_of_a_held_version_requests_no_file(
     monkeypatch: pytest.MonkeyPatch, frame_store: InMemoryMaterialisationStore
 ) -> None:

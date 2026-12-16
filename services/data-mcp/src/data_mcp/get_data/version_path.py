@@ -16,11 +16,13 @@ operation does. A succeeded job names the version, whose facts the version read
 (route 10) gives. A dataset id of identity version 1 that dfo-apis maps answers 308 to
 the same route on its identity version 2 dataset, which this module follows once.
 
-A problem whose code says dfo-apis holds no dataset under the id (`_NOT_HELD_CODES`)
-ends the read with `NotServed`, and `get_data` goes on to its v1 mint, which sends the
+A problem from the version request (route 8, after its one 308 too) whose code says
+dfo-apis holds no dataset under the id (`_NOT_HELD_CODES`) ends the read with
+`NotServed`, and `get_data` goes on to its v1 mint, which sends the
 identity ai's definition store holds as the mint's `definition` sidecar, so an id only
-that store holds is registered again. Every other problem maps by its `action` onto the
-refusals `get_data` already gives (`refusal_for_problem`).
+that store holds is registered again. Every other problem, those codes from any later
+route among them, maps by its `action` onto the refusals `get_data` already gives
+(`refusal_for_problem`).
 
 The Parquet file is the version's canonical frame. It registers through
 `data_mcp.frames.register.register_canonical`, the registration a v1 mint of the
@@ -70,8 +72,9 @@ _DATASETS_PATH = "/v2/datasets/"
 # The longest `Prefer: wait` the version request and the job read take (RFC 7240 `wait`).
 _MAX_WAIT_S = 60
 
-# The problem codes that say dfo-apis holds no dataset under the id, which end the
-# version read with `NotServed` so `get_data` mints through `/api/datasets`.
+# The problem codes that say dfo-apis holds no dataset under the id when the version
+# request answers them, which end the version read with `NotServed` so `get_data`
+# mints through `/api/datasets`.
 _NOT_HELD_CODES = frozenset({"dataset_unknown", "not_found", "dataset_not_carried_over"})
 
 # A `/v2` problem's `action`: retry the same request, fix it, or stop.
@@ -90,8 +93,8 @@ sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 @dataclass(frozen=True, kw_only=True)
 class NotServed:
     """A version read that dfo-apis cannot answer, so `get_data` mints through its v1
-    path instead: `reason` is the problem code that said dfo-apis holds no dataset under
-    the id (`_NOT_HELD_CODES`)."""
+    path instead: `reason` is the problem code the version request answered, which said
+    dfo-apis holds no dataset under the id (`_NOT_HELD_CODES`)."""
 
     reason: str
 
@@ -186,11 +189,8 @@ def _problem_of(exc: UpstreamError) -> Mapping[str, Any] | None:
     return problem if problem.get("action") in _ACTIONS else None
 
 
-def _ended(problem: Mapping[str, Any], *, status: int | None) -> _Refused | _NotHeld:
-    """What ends the version read on `problem`: `_NotHeld` for a code that says dfo-apis
-    holds no dataset under the id, else the refusal `refusal_for_problem` gives."""
-    if problem["code"] in _NOT_HELD_CODES:
-        return _NotHeld(problem["code"])
+def _ended(problem: Mapping[str, Any], *, status: int | None) -> _Refused:
+    """The refusal `refusal_for_problem` gives for `problem`."""
     retry_after = problem.get("retry_after")
     trace_id = problem.get("trace_id")
     detail = problem.get("detail")
@@ -206,7 +206,7 @@ def _ended(problem: Mapping[str, Any], *, status: int | None) -> _Refused | _Not
     )
 
 
-def _ended_by_error(exc: UpstreamError) -> _Refused | _NotHeld:
+def _ended_by_error(exc: UpstreamError) -> _Refused:
     """`_ended` of a problem dfo-apis answered, or `from_upstream_error`'s refusal of a
     call no `/v2` problem answered."""
     problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
@@ -254,19 +254,27 @@ async def _request_version(
     client: UpstreamClient, dataset_id: str, *, deadline: CallDeadline
 ) -> dict[str, Any]:
     """The facts of the dataset's latest version: the version request's own when it
-    answers 200 or 201, else those of the version its job built. Follows one 308."""
+    answers 200 or 201, else those of the version its job built. Follows one 308. A
+    problem the version request answers with a code in `_NOT_HELD_CODES` raises
+    `_NotHeld`."""
     path = VERSIONS_ROUTE.format(id=dataset_id)
     for _ in range(2):
-        response = await client.request(
-            "POST",
-            path,
-            route=VERSIONS_ROUTE,
-            json={},
-            headers={"Prefer": f"wait={_wait_s(deadline)}"},
-            retry=False,
-            deadline=deadline,
-            redirects=True,
-        )
+        try:
+            response = await client.request(
+                "POST",
+                path,
+                route=VERSIONS_ROUTE,
+                json={},
+                headers={"Prefer": f"wait={_wait_s(deadline)}"},
+                retry=False,
+                deadline=deadline,
+                redirects=True,
+            )
+        except UpstreamError as exc:
+            problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
+            if problem is not None and problem["code"] in _NOT_HELD_CODES:
+                raise _NotHeld(problem["code"]) from exc
+            raise
         if response.status_code == 308:
             path = _api_path(_location(response, what="version request"), what="version request")
             continue
@@ -669,10 +677,7 @@ async def read_stored_version(
     except _Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
-        ended = _ended_by_error(exc)
-        if isinstance(ended, _NotHeld):
-            return NotServed(reason=ended.code)
-        return to_tool_result(ended.refusal)
+        return to_tool_result(_ended_by_error(exc).refusal)
     pair = ref.model_dump(mode="json")
     return ToolResult(
         content=[TextContent(type="text", text=_digest(facts, ref=ref))],
