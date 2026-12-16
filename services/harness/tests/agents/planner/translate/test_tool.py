@@ -146,12 +146,13 @@ from ....support.agents.planner_translation import (
 from ....support.agents.route5_wholes import (
     block_open_axes,
     compiled_answer,
-    described,
+    described_v1,
     held_part,
     through_route5,
 )
 from ....support.pipeline.unreachable_surface import unreachable_surface
 from ....support.plan.split_plan import SPEC_DEBT_HISTORY, split_draft
+from ....support.search_requests import RECORDED_SEARCH_PARTS
 
 DraftFactory = Callable[..., Plan]
 RequirementFactory = Callable[..., DatasetRequirement]
@@ -181,13 +182,14 @@ class _UnreadableSurface(FixtureSurface):
 
 def _grouped(block: dict[str, Any]) -> dict[str, Any]:
     """`block`, a spec block, keeping the `/v2` part route 4 describes its dataset with
-    (`described`) under `ANSWER_ENTRY_KEY`, with the member count of each entity axis it
+    (`described_v1`, stating the axes its family varies along) under
+    `ANSWER_ENTRY_KEY`, with the member count of each entity axis it
     leaves open (`block_open_axes`), and naming each set `block` reads as dfo-apis does:
     the set's node (its `ref`, else its registry id), asked for on its column under the
     node's name (`_NODE_NAMES`, else the set's label), the name of the set's published
     total stating `total_of` that node, and each other name on the set's column
     `member_of` it."""
-    part = described(block)
+    part = described_v1(block)
     resolved = block.get("resolved") or {}
     part["entity_axes"] = part["entity_axes"] or [
         {"role": _PUBLIC_ROLES.get(axis.column, axis.column), "members": axis.member_count}
@@ -1421,14 +1423,20 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     assert context.state[PLAN_STATE_KEY] == translated
 
 
-# Discovery reads no rows off a `/v2` answer, so no words a search bound name a set:
-# `harness.plan.search.answer.source_of_answer` sets no `bound_refs` on the sources
-# `outcome_from_answer` reads, which the discovery log records, and the rows
-# `harness.plan.search.part_reads.asked_rows` reads off a part for the planner's own
-# search digest name each set by its node and label, never by the words sent.
-_SEARCH_ROWS_UNREAD = pytest.mark.xfail(
+# The surface answers a search again with the part recorded for other words, so the
+# set that part asks for binds whatever words the requirement sends
+# (`harness.plan.search.answer.bound_rows` pairs a sole asked set with the sole row
+# sent) and the requirement is named; these cases assert Search leaves the words unbound.
+_RESEARCH_ANSWERS_OTHER_WORDS = pytest.mark.xfail(
     strict=True,
-    reason="search_rows_unread: a /v2 answer keeps no row binding the words a search sent",
+    reason="research_answers_other_words: the search-again fixture answers the requirement's "
+    "words with a part recorded for other words, whose asked set the rows now pair with them",
+)
+_PIN_COMPILE_SOURCES_UNREAD = pytest.mark.xfail(
+    strict=True,
+    reason="pin_compile_sources_unread: discover_source's resolve-pin read takes the source "
+    "mentions of the pin a compile was made from off definition_on_record, and a /v2 "
+    "definition (answer_definition) holds no resolved_sources, so a confirmed source is lost",
 )
 
 
@@ -1442,9 +1450,11 @@ _NAMED_SETS = json.loads(
 def _searched(task: str) -> DiscoveryOutcome:
     """What discovery reads of dev Search's answer to `task`'s search: the `/v2` part
     describing the dataset it found (`_described`), read as discovery reads it
-    (`outcome_from_answer`)."""
+    (`outcome_from_answer`) with the part the search sent."""
     answer = _described(_NAMED_SETS["searches"][task]["spec"], {})
-    return outcome_from_answer((answer.meta or {})[SEARCH_ANSWER_META_KEY])
+    return outcome_from_answer(
+        (answer.meta or {})[SEARCH_ANSWER_META_KEY], request=RECORDED_SEARCH_PARTS[task]
+    )
 
 
 @pytest.mark.parametrize(
@@ -1458,7 +1468,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-read-as-members",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1468,6 +1477,7 @@ def _searched(task: str) -> DiscoveryOutcome:
             None,
             True,
             id="dac-searched-again-by-the-label-of-a-reading-the-row-did-not-bind",
+            marks=_RESEARCH_ANSWERS_OTHER_WORDS,
         ),
         pytest.param(
             "dac-members",
@@ -1477,6 +1487,7 @@ def _searched(task: str) -> DiscoveryOutcome:
             None,
             True,
             id="dac-searched-again-by-words-search-never-read",
+            marks=_RESEARCH_ANSWERS_OTHER_WORDS,
         ),
         pytest.param(
             "dac-members",
@@ -1486,7 +1497,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-rows-a-search-for-this-draft-bound",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1496,7 +1506,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-rows-an-earlier-draft-bound-before-this-draft-searched-again",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1506,7 +1515,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-no-rows-an-earlier-draft-bound",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1516,7 +1524,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-read-past-a-later-pin-with-no-rows",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1526,7 +1533,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-a-resolve-with-no-refs-over-rows-this-draft-bound",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1536,7 +1542,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-rows-binding-other-parties",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1546,7 +1551,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-rows-binding-it-past-later-rows-binding-other-parties",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1556,7 +1560,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-block-a-wordless-read-found",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1566,7 +1569,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-block-a-wordless-read-found-beside-a-search-for-this-draft",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1576,7 +1578,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-block-a-wordless-read-found-kept-past-a-search-for-this-draft",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1586,7 +1587,6 @@ def _searched(task: str) -> DiscoveryOutcome:
             {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-the-block-a-search-for-this-draft-found",
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "africa-node",
@@ -1605,6 +1605,7 @@ def _searched(task: str) -> DiscoveryOutcome:
             None,
             True,
             id="africa-node-searched-again-by-the-label-of-its-dac-total",
+            marks=_RESEARCH_ANSWERS_OTHER_WORDS,
         ),
         pytest.param(
             "africa-total-windowed",
@@ -1823,7 +1824,6 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     } == named
 
 
-@_SEARCH_ROWS_UNREAD
 async def test_translate_names_a_set_by_a_wordless_found_block_again_for_the_same_draft(
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
@@ -1889,8 +1889,11 @@ def _net_compile(spec: dict[str, Any]) -> dict[str, Any]:
     return compiled
 
 
-@_SEARCH_ROWS_UNREAD
-@pytest.mark.parametrize("source", [None, "the CRS"], ids=["no-source", "source-stated"])
+@pytest.mark.parametrize(
+    "source",
+    [None, pytest.param("the CRS", marks=_PIN_COMPILE_SOURCES_UNREAD)],
+    ids=["no-source", "source-stated"],
+)
 async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched_origin(
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
@@ -1911,6 +1914,8 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     search."""
     searched = _NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]
     origin = _held(searched["spec"]).block
+    # The rows the origin's search bound for "DAC countries", as its block holds them.
+    origin["_bound_refs"] = _searched("rank-dac-humanitarian-2023").blocks[0]["_bound_refs"]
     net = _net_compile(searched["spec"])
     if source is not None:
         origin["_resolved_sources"] = [{"text": source, "ref": _CRS}]
@@ -1977,7 +1982,6 @@ _DAC_2023 = ("rank-dac-humanitarian-2023", Period(start=2023, end=2023))
             _DAC_2023,
             Entity(name="DAC countries", role="donor", members=True),
             True,
-            marks=_SEARCH_ROWS_UNREAD,
         ),
         (_DAC_2023, Entity(name="US", role="donor"), False),
         (

@@ -43,6 +43,7 @@ from harness.plan.search.groups import (
     strings,
     text,
 )
+from harness.plan.terms.parties import flow_side
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
     AmbiguousSourceReading,
@@ -53,6 +54,7 @@ from harness.plan.terms.records import (
     SourceNameCandidate,
 )
 from harness.plan.terms.workflow import (
+    BoundEntity,
     ElectedMeasure,
     MeasureAlternative,
     OpenAxis,
@@ -137,18 +139,48 @@ def offered_entries(part: Mapping[str, object]) -> list[Mapping[str, Any]]:
     return [entry for entry in offered if dataset_id(entry)]
 
 
-def source_mentions(part: Mapping[str, object]) -> list[dict[str, str]]:
+def source_mentions(
+    part: Mapping[str, object], *, sent: Sequence[Mapping[str, object]] = ()
+) -> list[dict[str, str]]:
     """The sources `part`'s names say it was asked for or asked to leave out, each as a
-    `ResolvedSourceMention` row: its label as `text`, its node as `ref`, and its
-    polarity."""
+    `ResolvedSourceMention` row: the words the search sent for it as `text`
+    (`_sent_source`), else its label, its node as `ref`, and its polarity.
+
+    `sent` are the source rows the part was asked with (`text`, and `ref` and
+    `exclude` where stated), so a source the user called "DAC" keeps "DAC" where the
+    answer labels it "OECD DAC2a"."""
     mentions = []
     for name in sequence(part.get("names")):
         polarity = _ASKED_SOURCE_ROLES.get(str(name.get("role")))
         if name.get("kind") != "source" or polarity is None:
             continue
-        mention = {"text": text(name.get("label")), "ref": text(name.get("node"))}
+        label, node = text(name.get("label")), text(name.get("node"))
+        mention = {"text": _sent_source(polarity, node, label, sent) or label, "ref": node}
         mentions.append({**{k: v for k, v in mention.items() if v}, "polarity": polarity})
     return mentions
+
+
+def _sent_source(
+    polarity: str, node: str | None, label: str | None, sent: Sequence[Mapping[str, object]]
+) -> str | None:
+    """The words of the row of `sent` a source name of `polarity` was asked as: the one
+    row of that polarity stating its `node` as `ref`, else the one row of that polarity,
+    else the one whose words are its `label`, case-folded. `None` when no row or several
+    fit, since the answer's names come in no order and state no row."""
+    rows = [
+        row
+        for row in sent
+        if text(row.get("text"))
+        and ("exclude" if row.get("exclude") is True else "include") == polarity
+    ]
+    for fitting in (
+        [row for row in rows if node is not None and text(row.get("ref")) == node],
+        rows,
+        [row for row in rows if label and str(row.get("text")).casefold() == label.casefold()],
+    ):
+        if len(fitting) == 1:
+            return text(fitting[0].get("text"))
+    return None
 
 
 def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
@@ -173,6 +205,99 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
     return entities
 
 
+def bound_rows(
+    part: Mapping[str, object], *, sent: Sequence[Mapping[str, object]] = ()
+) -> tuple[BoundEntity, ...]:
+    """The parties and places the question's words named that `part` bound, one
+    `BoundEntity` per name of role `asked` stating a node, in the part's order, its
+    refs the node followed, for a set the part reads as its members, by each name whose
+    `member_of` is that node. A name of a kind that is no party or place, and every
+    name the answer assumed, served or the question left out, is no row.
+
+    `sent` are the entity rows the part was asked with, in row order, each as a search
+    request states it: `text`, and `name`, `role` and the node it pins (`node`, or
+    `dcid` as data-mcp's `search` takes it) where stated. A name paired with a row
+    (`_sent_row`) takes the row's words as its text and the row's role: "G7" for the
+    set the answer names "Group of Seven". Its identity is the `name` the row states,
+    else the name's node. A name no row is paired with takes the words of the
+    sentence's first token holding its node, and a name no token holds takes its label:
+    the contract gives a token to each node the sentence states, and none to what it
+    leaves out, such as a name the answer adds beside the sentence or any name of a
+    part whose answer states no sentence plan. A part asked with no entity rows, as an
+    answer to an identity or an edit is, states no words of the asker's and binds no
+    rows, so a block compiled from another keeps that block's rows
+    (`harness.plan.search.envelope.with_origin_showing_keys`).
+    """
+    if not sent:
+        return ()
+    names = sequence(part.get("names"))
+    spoken: dict[str, str] = {}
+    for token in sequence(part.get("tokens")):
+        if (node := text(token.get("node"))) and (words := text(token.get("text"))):
+            spoken.setdefault(node, words)
+    rows = []
+    for name in names:
+        node = text(name.get("node"))
+        kind = text(name.get("kind"))
+        if name.get("role") != "asked" or kind not in _ENTITY_KINDS or node is None:
+            continue
+        members = (
+            member
+            for other in names
+            if text(other.get("member_of")) == node and (member := text(other.get("node")))
+        )
+        words = spoken.get(node) or text(name.get("label")) or node
+        row = _sent_row(kind, node, (words, text(name.get("label"))), sent)
+        rows.append(
+            BoundEntity(
+                identity=(text(row.get("name")) if row else None) or node,
+                text=(text(row.get("text")) if row else None) or words,
+                role=text(row.get("role")) if row else None,
+                refs=tuple(dict.fromkeys((node, *members))),
+            )
+        )
+    return tuple(rows)
+
+
+def _sent_row(
+    kind: str, node: str, words: Sequence[str | None], sent: Sequence[Mapping[str, object]]
+) -> Mapping[str, object] | None:
+    """The row of `sent` a name of `kind` at `node`, stated in `words`, was asked as:
+    the one row pinning `node`, else the one row whose role fits `kind` (`_role_fits`),
+    else the one row, of those or of all, whose text or name is one of `words`,
+    case-folded. `None` when no row or several fit, since the answer's names come in no
+    order and state no row."""
+    rows = [row for row in sent if text(row.get("text"))]
+    fitting = [row for row in rows if _role_fits(text(row.get("role")), kind)]
+    stated = {word.casefold() for word in words if word}
+
+    def said(row: Mapping[str, object]) -> bool:
+        return any(
+            (value := text(row.get(key))) is not None and value.casefold() in stated
+            for key in ("text", "name")
+        )
+
+    for candidates in (
+        [row for row in rows if node in (text(row.get("node")), text(row.get("dcid")))],
+        fitting,
+        [row for row in fitting if said(row)],
+        [row for row in rows if said(row)],
+    ):
+        if len(candidates) == 1:
+            return candidates[0]
+    return None
+
+
+def _role_fits(role: str | None, kind: str) -> bool:
+    """Whether an entity row sent with `role`, `None` when unstated, can be a name of
+    `kind`: an unstated role fits every kind, and a stated one fits its own kind and a
+    kind on its side of the flow (`flow_side`)."""
+    if role is None or role.casefold() == kind:
+        return True
+    side = flow_side(role)
+    return side is not None and side == flow_side(kind)
+
+
 def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
     """The `ref` and `label` of the first name of `kind` in `part` that names a node
     the part was not asked to leave out."""
@@ -189,6 +314,8 @@ def source_of_answer(
     *,
     part: Mapping[str, object],
     definition: Mapping[str, Any] | None = None,
+    sent: Sequence[Mapping[str, object]] = (),
+    sent_sources: Sequence[Mapping[str, object]] = (),
 ) -> SelectedSource:
     """`entry`, a `/v2` part or one entry it offers, as the source a plan selects, read
     from the answer's own members.
@@ -200,7 +327,10 @@ def source_of_answer(
     its names, the publisher codes it is exactly
     (`answer_exact_codes`), the sources it was asked for or to leave out, and the
     measure it serves with the other measures it offers (`elected_measure`), and the
-    label of the provider option its scope alternatives hold active (`provider_counted`). A
+    label of the provider option its scope alternatives hold active (`provider_counted`).
+    Its `measure_label` is the label of its measure name (`measure_label`), and its
+    `concept_label` the concept an active scope option states it was settled for, the
+    one place a part states a concept (health), `None` elsewhere. A
     candidate or alternative states only its dataset and sentence. Its warnings say
     where the mint sums or splices the series' components (`sums_components`,
     `splices_components`). The answer states no definition: `definition`, the one
@@ -208,6 +338,10 @@ def source_of_answer(
     (`harness.plan.search.dataset_definition.read_dataset_definition`), is the source's
     `identity` when given, and the roles it asks for member by member are the part's
     open entity axes, each with the members the part counts on it (`entity_axes`).
+    `sent` are the entity rows the part was asked with, in row order; the part's
+    `bound_refs` are the rows it bound for them (`bound_rows`). A part asked with no
+    words, as an answer to an identity is, binds none. `sent_sources` are the source
+    rows it was asked with, whose words its source mentions keep (`source_mentions`).
 
     Raises:
         ValueError: If `entry` names no dataset id a source takes.
@@ -215,7 +349,8 @@ def source_of_answer(
     spec_id = dataset_id(entry)
     fields: dict[str, Any] = {"spec_id": spec_id, "sentence": entry_sentence(entry) or ""}
     if entry is part:
-        fields.update(_own_source_fields(part))
+        fields.update(_own_source_fields(part, sent_sources=sent_sources))
+        fields["bound_refs"] = bound_rows(part, sent=sent)
     if definition is not None:
         fields["identity"] = dict(definition)
     if entry is part and definition is not None:
@@ -228,7 +363,9 @@ def source_of_answer(
         raise ValueError(f"the /v2 entry is not usable as a source: {exc}") from exc
 
 
-def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
+def _own_source_fields(
+    part: Mapping[str, object], *, sent_sources: Sequence[Mapping[str, object]] = ()
+) -> dict[str, Any]:
     """What a `/v2` part states of its own dataset, as `SelectedSource` fields."""
     coverage = mapping(part.get("coverage"))
     members = mapping(part.get("members"))
@@ -263,7 +400,19 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
         "provenance_label": provenance["label"] if provenance else None,
         "exact_codes": answer_exact_codes(part),
         "resolved_sources": tuple(
-            ResolvedSourceMention.model_validate(mention) for mention in source_mentions(part)
+            ResolvedSourceMention.model_validate(mention)
+            for mention in source_mentions(part, sent=sent_sources)
+        ),
+        "measure_label": measure_label(part),
+        "concept_label": next(
+            (
+                concept
+                for alternative in sequence(part.get("alternatives"))
+                if alternative.get("relation") == "scope"
+                and alternative.get("active") is True
+                and (concept := text(alternative.get("concept")))
+            ),
+            None,
         ),
         "elected_measure": elected_measure_of(part),
         "provider_counted": next(
@@ -332,7 +481,7 @@ def block_source(
     part = block.get(ANSWER_ENTRY_KEY)
     if not isinstance(part, Mapping) or part.get("status") is None:
         return source_from_spec_block(block)
-    return source_of_answer(part, part=part, definition=definition)
+    return source_from_spec_block(block, definition=definition)
 
 
 def answer_exact_codes(part: Mapping[str, object]) -> tuple[str, ...]:
@@ -452,7 +601,10 @@ def part_warnings(
 
 
 def outcome_from_answer(
-    answer: Mapping[str, object], *, entities: Sequence[EntityKey] = ()
+    answer: Mapping[str, object],
+    *,
+    entities: Sequence[EntityKey] = (),
+    request: Mapping[str, object] | None = None,
 ) -> DiscoveryOutcome:
     """Read a single-part `/v2` answer into a `DiscoveryOutcome`.
 
@@ -466,6 +618,11 @@ def outcome_from_answer(
     (`ambiguous_entity_readings`, each about the one of `entities`, the entity rows the
     part was asked with in row order, at its row), and one refused `source_ambiguous`
     or `source_code_ambiguous` as `ambiguous_sources` (`ambiguous_source_readings`).
+    `request` is the search part the answer answers, where the caller sent one: a
+    `definite` source binds the rows its part bound for the request's `entities`
+    (`bound_rows`), and its source mentions keep the words of the request's `sources`
+    (`source_mentions`); its block holds both, under `_bound_refs` and
+    `_resolved_sources`.
 
     Raises:
         ValueError: If the answer does not carry exactly one part, the part's status is
@@ -494,14 +651,26 @@ def outcome_from_answer(
         entries: Sequence[Mapping[str, Any]] = [part]
     else:
         entries = offered_entries(part)
-    blocks = tuple(spec_block_view(entry, part=part) for entry in entries)
-    sources = tuple(source_of_answer(entry, part=part) for entry in entries)
+    asked = request or {}
+    read = tuple(
+        source_of_answer(
+            entry,
+            part=part,
+            sent=sequence(asked.get("entities")),
+            sent_sources=sequence(asked.get("sources")),
+        )
+        for entry in entries
+    )
+    blocks = tuple(
+        _with_asked(spec_block_view(entry, part=part), source)
+        for entry, source in zip(entries, read, strict=True)
+    )
     refusal = mapping(part.get("refusal"))
     code = text(refusal.get("code"))
     no_data = status is DiscoveryStatus.NO_DATA
     return DiscoveryOutcome(
         status=status,
-        sources=sources,
+        sources=read,
         blocks=blocks,
         detail=text(refusal.get("detail")) or code,
         reason=code if no_data else None,
@@ -515,6 +684,21 @@ def outcome_from_answer(
             else ()
         ),
     )
+
+
+def _with_asked(block: dict[str, Any], source: SelectedSource) -> dict[str, Any]:
+    """`block` holding what `source`, read from the same entry, kept of the words sent:
+    its rows under `_bound_refs` and its source mentions under `_resolved_sources`, as
+    `harness.plan.search.envelope.source_from_spec_block` reads them; a key `source`
+    holds none of is left as it is."""
+    if source.bound_refs:
+        block["_bound_refs"] = [row.model_dump(mode="json") for row in source.bound_refs]
+    if source.resolved_sources:
+        block["_resolved_sources"] = [
+            mention.model_dump(mode="json", exclude_none=True)
+            for mention in source.resolved_sources
+        ]
+    return block
 
 
 # The refusal codes of a part whose source wording, or publisher code, several sources

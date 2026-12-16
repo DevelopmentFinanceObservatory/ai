@@ -25,11 +25,12 @@ A block keeping no part reads as stating none of these.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
 from harness.plan.search.alternatives import UnitAlternative, answered_part, unit_alternatives
 from harness.plan.search.answer import (
+    bound_rows,
     dataset_id,
     measure_alternatives,
     measure_label,
@@ -40,7 +41,7 @@ from harness.plan.search.answer import (
     whole,
 )
 from harness.plan.search.dataset_definition import CurrencyOption, HeldCurrencies
-from harness.plan.search.groups import mapping, sequence, text
+from harness.plan.search.groups import mapping, sequence
 from harness.plan.terms.workflow import BoundEntity, MeasureAlternative, ResolvedEntity
 
 
@@ -143,10 +144,6 @@ def prices_bound(block: Mapping[str, Any] | None) -> bool:
     )
 
 
-# The `/v2` name kinds that name a party or a place.
-_PLACE_KINDS = frozenset({"provider", "recipient", "place", "creditor", "debtor"})
-
-
 def served_places(block: Mapping[str, Any] | None) -> tuple[ResolvedEntity, ...]:
     """The parties and places the part `block` keeps says it serves, each by the
     column it fills, its node and its label, in the part's order, as
@@ -169,32 +166,12 @@ def served_span(block: Mapping[str, Any] | None) -> tuple[int, int] | None:
     return served_years(part) if part is not None else None
 
 
-def asked_rows(block: Mapping[str, Any] | None) -> tuple[BoundEntity, ...]:
+def asked_rows(
+    block: Mapping[str, Any] | None, *, sent: Sequence[Mapping[str, object]] = ()
+) -> tuple[BoundEntity, ...]:
     """The parties and places the question's words named that the part `block` keeps
-    bound, one `BoundEntity` per name of role `asked` stating a node, in the part's
-    order: its node as its identity, its label as its text, and its node as its ref,
-    followed, for a set the part reads as its members, by each name whose
-    `member_of` is that node. A name of a kind that is no party or place, and every
-    name the answer assumed or the question left out, is no row."""
+    bound (`bound_rows`), each row's text the words `sent`, the entity rows the part was
+    asked with, gave its name, else the sentence's words for it, else its label. A
+    block keeping no part, or asked with no entity rows, binds none."""
     part = answered_part(block)
-    if part is None:
-        return ()
-    names = sequence(part.get("names"))
-    rows = []
-    for name in names:
-        node = text(name.get("node"))
-        if name.get("role") != "asked" or name.get("kind") not in _PLACE_KINDS or node is None:
-            continue
-        members = (
-            member
-            for other in names
-            if text(other.get("member_of")) == node and (member := text(other.get("node")))
-        )
-        rows.append(
-            BoundEntity(
-                identity=node,
-                text=text(name.get("label")) or node,
-                refs=tuple(dict.fromkeys((node, *members))),
-            )
-        )
-    return tuple(rows)
+    return bound_rows(part, sent=sent) if part is not None else ()

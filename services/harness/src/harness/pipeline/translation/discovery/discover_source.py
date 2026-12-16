@@ -1733,12 +1733,16 @@ async def _with_definitions(outcome: DiscoveryOutcome) -> DiscoveryOutcome:
 
 
 async def _searched_outcome(
-    meta: Mapping[str, object], *, entities: Sequence[EntityKey]
+    meta: Mapping[str, object],
+    *,
+    entities: Sequence[EntityKey],
+    request: Mapping[str, object] | None = None,
 ) -> DiscoveryOutcome:
     """What discovery's `search` answered, from the result's `_meta`: the `/v2` answer
     under `SEARCH_ANSWER_META_KEY` (`outcome_from_answer`, its ambiguous rows read as
-    `entities`, the requirement's entity rows in the order the part sent them), each
-    `definite` source with its dataset's stored definition (`_with_definitions`).
+    `entities`, the requirement's entity rows in the order the part sent them, and its
+    rows and source mentions as `request`, the part sent), each `definite` source with
+    its dataset's stored definition (`_with_definitions`).
 
     Raises:
         ValueError: If the result carries no answer, or the answer is not readable as an
@@ -1750,7 +1754,9 @@ async def _searched_outcome(
             f"the search result carries no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
         )
     return await _with_definitions(
-        outcome_from_answer(cast("Mapping[str, object]", answer), entities=entities)
+        outcome_from_answer(
+            cast("Mapping[str, object]", answer), entities=entities, request=request
+        )
     )
 
 
@@ -1943,6 +1949,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
                 entities=[
                     EntityKey(name=entity.name, role=entity.role) for entity in requirement.entities
                 ],
+                request=part,
             )
             # Read off the search's own blocks: a block resolved again over the
             # licensed window answers a resubmit, which reads no words, so it states
