@@ -15,8 +15,9 @@ a model or an upstream would answer:
   which discovers through the case's canned `translator_search` results and
   compiles against the real servers' tool schemas, so the graph's approval,
   execution and hand-back nodes run on the plan the planner compiled;
-- search answers from the case's canned envelopes, run through the digest the
-  served resolver builds (`harness.pipeline.contracts.resolver_digest`);
+- search answers from the case's canned results, each as dfo-apis' route 4 answer,
+  run through the digest the served resolver builds
+  (`harness.pipeline.answer_digest.answer_digest`);
 - the tool surface and executor are `testkit.harness.scripted`'s, wrapped to log
   every call and to refuse a retrieval the case names;
 - the release presentation-mcp admits at startup is the one it recorded from
@@ -43,6 +44,8 @@ from typing import Any
 import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.models import StatedScopeEntry, StatedScopeReading
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
+from data_mcp.search.answer_route import structured_answer
 from data_mcp.server import mcp as data_mcp
 from fastapi import FastAPI
 from google.genai import types
@@ -56,7 +59,8 @@ from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.graph.workflow import studio_graph
-from harness.pipeline.contracts import ResolverError, resolver_digest
+from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.contracts import ResolverError
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.statistics import no_label_refs
 from harness.pipeline.stated_scope import StatedScopeReader, TextReading
@@ -80,6 +84,7 @@ from harness.wiring import handing_back_planner_failures
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.contract import AdmittedRelease, ChartLimits
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, serving_apis
 from testkit.harness.scripted import (
     ModelRequest,
     ScriptedExecutor,
@@ -184,84 +189,112 @@ class PlannerScript:
         return types.Part.from_text(text=_EXHAUSTED_TEXT)
 
 
-def search_envelope(result: Mapping[str, Any]) -> dict[str, Any]:
-    """A data-mcp search envelope for a case's canned search result.
+def search_answer(result: Mapping[str, Any]) -> dict[str, Any]:
+    """dfo-apis' route 4 answer for a case's canned search result.
 
-    `result["parts"]` holds one entry per part: `variable`, `status`
-    (`definite`, `candidates`, `no_data` or `unsupported`), `warnings`
-    (`[{"code", "message"}]`), and for a definite part its `spec_id`,
-    `sentence`, `coverage` (`[first_year, last_year]`) and `entities` (labels,
-    Kenya when unset). A candidates part lists its `candidates`, each shaped
-    as a definite part.
+    `result["parts"]` holds one entry per part: `variable`, `status` (`definite` or
+    `candidates`), `warnings` (`[{"code", "message"}]`), and for a definite part its
+    `spec_id`, the dataset it describes, `sentence`, `coverage`
+    (`[first_year, last_year]`) and `entities` (country labels, Kenya when unset), each
+    named as asked. A candidates part lists its `candidates`, each shaped as a definite
+    part.
+
+    Raises:
+        ValueError: A part states another status.
     """
     parts = []
-    for part in result["parts"]:
-        built: dict[str, Any] = {
-            "status": part["status"],
-            "variable_text": part["variable"],
-            "warnings": [
-                {"severity": "warning", **warning} for warning in part.get("warnings") or []
-            ],
-        }
+    for index, part in enumerate(result["parts"]):
+        built: dict[str, Any] = {"index": index, "status": part["status"]}
         if part["status"] == "definite":
-            built["spec"] = _spec_block(part)
+            built |= _offered(part) | _served(part)
         elif part["status"] == "candidates":
-            built["candidates"] = {
-                "specs": [_spec_block(candidate) for candidate in part["candidates"]],
-                "truncated": False,
+            built |= {
+                "candidates": [_offered(candidate) for candidate in part["candidates"]],
+                "names": [],
             }
+        else:
+            raise ValueError(f"a canned search part is definite or candidates: {part['status']}")
+        built["warnings"] = [
+            {"code": warning["code"], "severity": "warn", "detail": warning["message"]}
+            for warning in part.get("warnings") or []
+        ]
         parts.append(built)
-    return {"schema_version": 1, "kind": "resolution", "status": parts[0]["status"], "parts": parts}
+    return {"status": parts[0]["status"], "release": "b" * 64, "parts": parts}
 
 
-def _spec_block(part: Mapping[str, Any]) -> dict[str, Any]:
+def _offered(part: Mapping[str, Any]) -> dict[str, Any]:
+    """The dataset `part` names and its sentence, as a route 4 part or candidate states
+    them."""
+    spec_id = part["spec_id"]
+    return {
+        "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        "sentence": part["sentence"],
+    }
+
+
+def _served(part: Mapping[str, Any]) -> dict[str, Any]:
+    """What a definite route 4 part states of the dataset it describes: its coverage
+    over `part`'s years, one member, and each of its countries named as asked."""
     first, last = part.get("coverage", [2010, 2024])
     return {
-        "spec_id": part["spec_id"],
-        "resolved": {
-            "rendered_sentence": part["sentence"],
-            "confidence": "high",
-            "coverage": {
-                "kind": "exact",
-                "has_data": True,
-                "window": {"start_year": first, "end_year": last},
-            },
-            "stat_vars": {
-                "member_count": 1,
-                "member_count_exact": True,
-                "served_count": 1,
-                "data_date_range": {"start": str(first), "end": str(last)},
-            },
-            "entities": [
-                {"role": "observationAbout", "label": label, "ref": f"country/{label[:3].upper()}"}
-                for label in part.get("entities", ["Kenya"])
-            ],
-            "facets": {},
-        },
-        "definition": {
-            "schema_version": 1,
-            "spec_id": part["spec_id"],
-            "identity": {"stat_var": "LifeExpectancy_Person"},
-        },
+        "coverage": {"kind": "exact", "from": first, "to": last, "rows": last - first + 1},
+        "members": {"count": 1, "exact": True, "served": 1},
+        "names": [
+            {
+                "about": "where:",
+                "kind": "place",
+                "label": label,
+                "node": f"country/{label[:3].upper()}",
+                "role": "asked",
+            }
+            for label in part.get("entities", ["Kenya"])
+        ],
+        "alternatives": [],
     }
+
+
+def stored_datasets(scenario: Mapping[str, Any]) -> tuple[StubDataset, ...]:
+    """dfo-apis' datasets for every definite part `scenario`'s searches and translator
+    searches answer: each part as route 4 describes it, beside the definition route 6
+    stores for it, over the part's years."""
+    parts = {
+        part["spec_id"]: part
+        for result in [*(scenario.get("search") or ()), *(scenario.get("translator_search") or ())]
+        for part in result["parts"]
+        if part["status"] == "definite"
+    }
+    return tuple(
+        StubDataset(
+            part=search_answer({"parts": [part]})["parts"][0],
+            definition={
+                "identity_version": 2,
+                "family": "provenance/ScriptedCase@LifeExpectancy_Person",
+                "shape": {"measure": "LifeExpectancy_Person"},
+                "window": {"kind": "range", "from": first, "to": last},
+            },
+        )
+        for part in parts.values()
+        for first, last in [part.get("coverage", [2010, 2024])]
+    )
 
 
 class CannedResolver:
     """`harness.tools.search.Resolver` answering from the case's search results, in order.
 
-    Builds the digest from each envelope with `resolver_digest`, as
-    `harness.studio.clients.resolver.McpResolver` does.
+    Digests each result's route 4 answer (`search_answer`) with `answer_digest`, as
+    `harness.studio.clients.resolver.McpResolver` does, with no stored definition read.
     """
 
     def __init__(self, results: list[Mapping[str, Any]]) -> None:
         self._results = list(results)
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
-        del kwargs
         if not self._results:
             raise ResolverError("the case scripted no further search result")
         result = self._results.pop(0)
-        return resolver_digest(search_envelope(result))
+        return answer_digest(
+            search_answer(result), skill_descriptions={}, request_parts=kwargs.get("parts")
+        )
 
 
 class LoggingExecutor(ScriptedExecutor):
@@ -332,9 +365,9 @@ class CannedDataSurface(ScriptedSurface):
     `list_tools` answers the real data-mcp and analysis-mcp schemas, which the
     capability table is pinned to, as the case's `LoggingSurface` does, so
     the compiled workflow runs on the scripted executor.
-    A `search` raises `ScriptedSearchUnservedError`: the case's `translator_search`
-    results are version 1 envelopes (`search_envelope`), and discovery reads only a
-    `/v2` answer. `describe` refuses, which leaves a source undescribed. Everything
+    `search` answers the case's `translator_search` results in order, each as dfo-apis'
+    route 4 answer (`search_answer`) in `_meta`, as data-mcp's `search` does, and logged
+    as a `discovery` call. `describe` refuses, which leaves a source undescribed. Everything
     else is `ScriptedSurface`'s.
     """
 
@@ -357,14 +390,22 @@ class CannedDataSurface(ScriptedSurface):
             raise ToolSurfaceUnavailableError(
                 "the case scripted no further translator search", retryable=False
             )
-        raise ScriptedSearchUnservedError(
-            "the case scripts its translator search as a version 1 envelope, and "
-            "discovery reads only a /v2 answer"
+        answer = search_answer(self._searches.pop(0))
+        self._log.entries.append(
+            {
+                "kind": "call",
+                "layer": "discovery",
+                "tool": "search",
+                "arguments": copy.deepcopy(dict(arguments)),
+                "outcome": "ok",
+                "code": None,
+            }
         )
-
-
-class ScriptedSearchUnservedError(RuntimeError):
-    """A scripted translator search the case states in a form discovery cannot read."""
+        return ToolCallResult(
+            is_error=False,
+            structured_content=structured_answer(answer),
+            meta={SEARCH_ANSWER_META_KEY: answer},
+        )
 
 
 # Search's answers to the stated-scope route for the texts the cases put to it.
@@ -574,21 +615,22 @@ async def orchestrator_client(
     before = holder.held()
     holder.restore((None, _recorded_release()))
     try:
-        app = build_studio(scenario, log=log, engine=engine)
-        token = app.state.settings.studio_api_token or _TOKEN
-        transport = httpx2.ASGITransport(app=app)
-        async with httpx2.AsyncClient(
-            transport=transport,
-            base_url="http://studio-eval.local",
-            timeout=30.0,
-            headers={"Authorization": f"Bearer {token}"},
-        ) as client:
-            try:
-                yield client, log
-            finally:
-                await app.state.stated_scope.aclose()
+        async with serving_apis(SearchStub(stored_datasets(scenario))):
+            app = build_studio(scenario, log=log, engine=engine)
+            token = app.state.settings.studio_api_token or _TOKEN
+            transport = httpx2.ASGITransport(app=app)
+            async with httpx2.AsyncClient(
+                transport=transport,
+                base_url="http://studio-eval.local",
+                timeout=30.0,
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client:
+                try:
+                    yield client, log
+                finally:
+                    await app.state.stated_scope.aclose()
     finally:
         holder.restore(before)
 
 
-__all__ = ["CannedStatedScope", "Log", "build_studio", "orchestrator_client", "search_envelope"]
+__all__ = ["CannedStatedScope", "Log", "build_studio", "orchestrator_client", "search_answer"]

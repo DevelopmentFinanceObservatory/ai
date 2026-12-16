@@ -3,12 +3,12 @@
 A task (`task.json` in its case folder, `recordings.CASES_DIR`) states a user's
 question, the searches the orchestrator ran for it, and the brief and asks its `plan`
 tool handed over. Its recording (`recording.json` beside it) holds what data-mcp
-answered: each search's envelope, and the answers to each skill a planner may load,
+answered: each search's route 4 answer, and the answers to each skill a planner may load,
 stored in the case's `answers/`, and under `translation` every call the translation of
 each of the task's payloads makes. An entry replays them through production code:
 
 - the orchestrator's own `search` tool (`harness.tools`) reads each
-  recorded envelope through `resolver_digest` and stores the readings, spec blocks and
+  recorded answer through `answer_digest` and stores the readings, spec blocks and
   warnings as a served turn does (`harness.turn.slots.searches.store_search`), and its `plan`
   tool checks the asks and records the hand-off (`orchestrator_state`);
 - the planner's tool calls read the recording through `RecordedSurface`, and
@@ -55,7 +55,6 @@ from harness.agents.planner.reads.source_reads import read_full_history
 from harness.agents.planner.submit.chain import first_year_reads
 from harness.agents.planner.translate.tool import build_translate
 from harness.pipeline.answer_digest import answer_digest
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import (
@@ -318,7 +317,8 @@ class RecordedResolver:
 
     A call whose arguments differ from the recorded call's is refused
     (`RecordingMismatchError`), so a task edited after recording cannot replay stale
-    answers. A search is compared by its parts and context.
+    answers, as is a call recorded as a version 1 search envelope, which no reader
+    digests. A search is compared by its parts and context.
     """
 
     def __init__(self, calls: Sequence[Mapping[str, Any]]) -> None:
@@ -341,13 +341,15 @@ class RecordedResolver:
         recorded = {key: call.get(key) for key in asked}
         if asked != recorded:
             raise RecordingMismatchError(f"search {asked} was recorded as {recorded}")
-        if "answer" in call:
-            return answer_digest(
-                call["answer"],
-                skill_descriptions=call.get("skill_descriptions") or {},
-                request_parts=parts,
+        if "answer" not in call:
+            raise RecordingMismatchError(
+                f"search {asked} was recorded as a version 1 envelope; record it again"
             )
-        return resolver_digest(call["envelope"])
+        return answer_digest(
+            call["answer"],
+            skill_descriptions=call.get("skill_descriptions") or {},
+            request_parts=parts,
+        )
 
     def left(self) -> int:
         return len(self._calls)
@@ -638,7 +640,7 @@ def with_translation(run: EntryRun, translated: Translated, *, misses: Sequence[
 
 def inputs_digest(task: Task, recording: Mapping[str, Any]) -> str:
     """A digest of what a run of `task` shows the planner: the question, the searches,
-    the brief and asks, and the recorded search envelopes and tool answers. Runs pair
+    the brief and asks, and the recorded search answers and tool answers. Runs pair
     only where their digests agree. An ask not marked `across_years` digests without
     that field, and the searches digest as `Search` models, so a baseline stored with an
     older shape of either pairs only where the digests agree."""
