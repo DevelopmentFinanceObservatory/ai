@@ -32,7 +32,7 @@ import contextlib
 import hashlib
 import json
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Literal
@@ -78,9 +78,11 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "CANONICAL_FRAME_RENDERING",
     "DegradedReason",
+    "LoadBytes",
     "MaterialisationOutcome",
     "materialise_and_register",
     "recorded_stamp",
+    "register_canonical",
 ]
 
 # The mint option that asks apis to add the enrichment the version's own role columns take
@@ -91,7 +93,7 @@ ENRICHMENT = "enrichment"
 DEFAULT_ENRICHMENT = "default"
 
 # Seconds of a caller's deadline the fetch leaves unspent, for the digest check,
-# parse and store write in `verify_parse_and_register` after it.
+# parse and store write after it.
 _STORE_WRITE_RESERVE_S = 10.0
 
 # The least fetch budget worth starting a fetch with. The store read must end with
@@ -209,10 +211,9 @@ async def materialise_and_register(
     `options` is the mint request's `options`. The frame registers under the
     reference `frame_ref_for` gives the manifest's pair, `options.columns`,
     `options.groupby` and `options.without_party_totals`. With none of them, that is
-    the manifest's own pair, and the bytes
-    are the version's canonical frame, found on the snapshot route
-    (`_locate_canonical_frame`) and checked against the pair's `content_version`
-    before the write (`_parse_and_register`). Otherwise the bytes are the artifact
+    the manifest's own pair, and the bytes are the version's canonical frame, found on
+    the snapshot route (`_locate_canonical_frame`) and registered through
+    `register_canonical` once its rows mint the pair's `content_version`. Otherwise the bytes are the artifact
     of the manifest whose `rendering`, or whose incomplete twin's complete rendering,
     equals `options` (`select_requested_artifact`),
     and its `artifact_digest` names the reference too, so a frame held from a file apis
@@ -276,6 +277,32 @@ async def materialise_and_register(
     if isinstance(ref, MaterialisationOutcome):
         return ref
     kinds_asked = kinds_asked or requests_kinds(options.get("columns") or ())
+    # The pair `_ref_or_refusal` has already checked against `FrameRef`'s shape.
+    dataset = FrameRef(
+        spec_id=manifest.definition.spec_id, content_version=manifest.content_version
+    )
+    record = MintRecord(
+        frame=ref,
+        dataset=dataset,
+        options=dict(options),
+        scope=dict(scope or {}),
+        enrichment_stamp=stamp,
+        artifact_digest=_named_digest(manifest, options=options, ref=ref),
+    )
+    if ref == dataset:
+        return await register_canonical(
+            ref,
+            load_bytes=_canonical_frame_loader(ref, transport=transport),
+            verify=_mints_content_version(ref),
+            trace=lambda _rows_sha256: _mint_trace(
+                manifest, options=options, stamp=stamp, ref=ref, rendered_content_version=None
+            ),
+            record=record,
+            settings=settings,
+            writer=writer,
+            deadline=deadline,
+            kinds_asked=kinds_asked,
+        )
     outcome = await _register(
         ref,
         manifest=manifest,
@@ -287,6 +314,120 @@ async def materialise_and_register(
         deadline=deadline,
         kinds_asked=kinds_asked,
     )
+    return await _recorded(outcome, ref=ref, record=record, kinds_asked=kinds_asked)
+
+
+# Reads the canonical frame's bytes on a store miss, given the seconds the fetch may take
+# and the reason a failed fetch degrades with: the bytes, checked against whatever names
+# them, or the outcome that ends the call.
+type LoadBytes = Callable[[float, DegradedReason], Awaitable[bytes | MaterialisationOutcome]]
+
+
+async def register_canonical(
+    ref: FrameRef,
+    *,
+    load_bytes: LoadBytes,
+    verify: Callable[[str], ToolRefusal | None],
+    trace: Callable[[str], MaterialisationTrace],
+    record: MintRecord,
+    settings: Settings,
+    writer: str,
+    deadline: CallDeadline | None,
+    kinds_asked: bool = False,
+    on_frame: Callable[[Frame], None] | None = None,
+) -> MaterialisationOutcome:
+    """Register the canonical frame held under `ref`, or report why it could not.
+
+    The one registration of a version's canonical frame, whichever route names it: a v1
+    mint of the default options (`materialise_and_register`) and a `/v2` version read
+    (`data_mcp.get_data.version_path`). The store is read first (`_check_store`), and a
+    held pair passing every check that read makes is a no-op, so repeated reads of one
+    frame fetch it once. On a miss `load_bytes` is called with the fetch budget (as
+    `materialise_and_register` bounds it) and the reason a failed fetch degrades with.
+    The bytes are bounded by their footer, claimed from the row budget, decoded in the
+    canonical layout, and hashed (`frame_sha256`). `verify` takes that hash and answers
+    the refusal of a frame that is not the one `ref` names, or `None`; `trace` takes it
+    and answers the trace the frame is stored with. An exception `load_bytes` raises
+    propagates.
+
+    Every outcome but a refusal writes `record`, with the frame's distinct StatVar count
+    when this call read one, at the end of the call (`_write_mint_record`).
+    `kinds_asked` checks the party kind columns as `materialise_and_register` does.
+    `on_frame` is called with the frame whenever this call reads the held one or parses
+    the fetched one, while its rows are still claimed.
+    """
+    store = get_store()
+    checked = await _check_store(
+        store,
+        ref,
+        max_frame_rows=settings.max_frame_rows,
+        deadline=deadline,
+        on_frame=on_frame,
+    )
+    if isinstance(checked, MaterialisationOutcome):
+        outcome = _held_kinds_checked(checked, spec_id=ref.spec_id, kinds_asked=kinds_asked)
+    else:
+        outcome = await _load_and_put(
+            ref,
+            load_bytes=load_bytes,
+            verify=verify,
+            trace=trace,
+            failure_reason=checked,
+            settings=settings,
+            writer=writer,
+            store=store,
+            deadline=deadline,
+            kinds_asked=kinds_asked,
+            on_frame=on_frame,
+        )
+    return await _recorded(outcome, ref=ref, record=record, kinds_asked=kinds_asked)
+
+
+async def _load_and_put(
+    ref: FrameRef,
+    *,
+    load_bytes: LoadBytes,
+    verify: Callable[[str], ToolRefusal | None],
+    trace: Callable[[str], MaterialisationTrace],
+    failure_reason: DegradedReason,
+    settings: Settings,
+    writer: str,
+    store: MaterialisationStore,
+    deadline: CallDeadline | None,
+    kinds_asked: bool,
+    on_frame: Callable[[Frame], None] | None,
+) -> MaterialisationOutcome:
+    """`register_canonical` after a store miss: load, bound, claim, decode, verify, put."""
+    budget_s = _fetch_budget(settings, ref=ref, deadline=deadline)
+    if budget_s is None:
+        return MaterialisationOutcome(status="degraded", attempts=0, degraded_reason=failure_reason)
+    loaded = await load_bytes(budget_s, failure_reason)
+    if isinstance(loaded, MaterialisationOutcome):
+        return loaded
+    claim = _claimed_rows(loaded, ref=ref, settings=settings, kinds_asked=kinds_asked)
+    if isinstance(claim, MaterialisationOutcome):
+        return claim
+    with claim:
+        return await _put_canonical(
+            loaded,
+            ref=ref,
+            verify=verify,
+            trace=trace,
+            writer=writer,
+            store=store,
+            claim=claim,
+            write_deadline=_write_deadline(deadline),
+            on_frame=on_frame,
+        )
+
+
+async def _recorded(
+    outcome: MaterialisationOutcome, *, ref: FrameRef, record: MintRecord, kinds_asked: bool
+) -> MaterialisationOutcome:
+    """`outcome` with `ref` set once `record` is written, or the refusal it ends in.
+
+    A call that asked for the kinds refuses `service_unavailable` with a wait when the
+    frame's columns were never read (a `"fetch"` or `"store_unchecked"` degrade)."""
     if outcome.status == "refused":
         return outcome
     if kinds_asked and outcome.status == "degraded" and outcome.role_keys is None:
@@ -301,21 +442,97 @@ async def materialise_and_register(
                 retry_after_s=DEADLINE_RETRY_AFTER_S,
             ),
         )
-    await _write_mint_record(
-        MintRecord(
-            frame=ref,
-            # The pair `_ref_or_refusal` has already checked against `FrameRef`'s shape.
-            dataset=FrameRef(
-                spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-            ),
-            options=dict(options),
-            scope=dict(scope or {}),
-            stat_var_count=outcome.stat_var_count,
-            enrichment_stamp=stamp,
-            artifact_digest=_named_digest(manifest, options=options, ref=ref),
-        ),
-    )
+    await _write_mint_record(record.model_copy(update={"stat_var_count": outcome.stat_var_count}))
     return replace(outcome, frame_ref=ref)
+
+
+def _fetch_budget(
+    settings: Settings, *, ref: FrameRef, deadline: CallDeadline | None
+) -> float | None:
+    """The seconds a fetch may take: `settings.artifact_fetch_budget_s`, cut to what
+    `deadline` leaves once `_STORE_WRITE_RESERVE_S` is held back, or `None` when that is
+    under `_MIN_FETCH_BUDGET_S` and the fetch is not started."""
+    budget_s = settings.artifact_fetch_budget_s
+    if deadline is None:
+        return budget_s
+    budget_s = min(budget_s, deadline.remaining() - _STORE_WRITE_RESERVE_S)
+    if budget_s >= _MIN_FETCH_BUDGET_S:
+        return budget_s
+    logger.warning(
+        "materialise_and_register: only %.1fs of deadline left to fetch %s/%s; "
+        "not starting the fetch",
+        budget_s,
+        ref.spec_id,
+        ref.content_version,
+    )
+    return None
+
+
+def _write_deadline(deadline: CallDeadline | None) -> CallDeadline | None:
+    """The deadline a frame write ends by, leaving the record write and the caller theirs."""
+    if deadline is None:
+        return None
+    return deadline.reserving(_RECORD_WRITE_S + _AFTER_WRITE_RESERVE_S)
+
+
+def _canonical_frame_loader(
+    ref: FrameRef, *, transport: httpx2.AsyncBaseTransport | None
+) -> LoadBytes:
+    """The `load_bytes` of a v1 mint's canonical frame: its link and digest read off the
+    snapshot route (`_locate_canonical_frame`), its bytes fetched within what is left of
+    the budget and checked against that digest (`_digest_refusal`)."""
+
+    async def load(
+        budget_s: float, failure_reason: DegradedReason
+    ) -> bytes | MaterialisationOutcome:
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        located = await _locate_canonical_frame(
+            ref, budget_s=budget_s, fetch_failure_reason=failure_reason
+        )
+        if isinstance(located, MaterialisationOutcome):
+            return located
+        artifact_digest, link = located
+        progress = FetchProgress()
+        fetched = await fetch_artifact_bytes(
+            subject_id=ref.spec_id,
+            content_version=ref.content_version,
+            artifact_digest=artifact_digest,
+            link=link,
+            transport=transport,
+            budget_s=budget_s - (loop.time() - started),
+            progress=progress,
+        )
+        if fetched is None:
+            return MaterialisationOutcome(
+                status="degraded", attempts=progress.attempts, degraded_reason=failure_reason
+            )
+        refused = _digest_refusal(fetched, artifact_digest=artifact_digest, ref=ref)
+        return fetched if refused is None else refused
+
+    return load
+
+
+def _mints_content_version(ref: FrameRef) -> Callable[[str], ToolRefusal | None]:
+    """The `verify` of a v1 canonical frame: its rows must mint `ref.content_version`, so
+    the frame held under an apis service pair is the one its token names."""
+
+    def verify(rows_sha256: str) -> ToolRefusal | None:
+        minted = mint_content_version(frame_sha256=rows_sha256)
+        if minted == ref.content_version:
+            return None
+        logger.warning(
+            "materialise_and_register: the canonical frame of %s/%s re-mints %s",
+            ref.spec_id,
+            ref.content_version,
+            minted,
+        )
+        return ToolRefusal.upstream_response_unusable(
+            detail=f"the canonical frame of {ref.spec_id} hashes to {minted!r}, "
+            f"not to its content_version {ref.content_version!r}"
+        )
+
+    return verify
 
 
 async def _write_mint_record(record: MintRecord) -> None:
@@ -361,17 +578,13 @@ async def _register(
     deadline: CallDeadline | None,
     kinds_asked: bool,
 ) -> MaterialisationOutcome:
-    """`materialise_and_register` for the frame held under `ref`, named under `stamp`
-    (`_named_stamp`) and the requested artifact's digest (`_requested_digest`)."""
-    # `frame_ref_for` keeps the mint's own pair exactly for the version's canonical
-    # frame, and names every other rendering by its options and its artifact's digest. A
-    # manifest without the requested rendering names no frame a held one could be, so it
-    # refuses before the store is read, whatever deadline is left.
-    canonical = ref == FrameRef(
-        spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-    )
-    requested = None if canonical else select_requested_artifact(manifest, options=options)
-    if not canonical and requested is None:
+    """`materialise_and_register` for a rendering, the frame held under `ref`, named under
+    `stamp` (`_named_stamp`) and the requested artifact's digest (`_requested_digest`).
+    The version's canonical frame registers through `register_canonical`."""
+    # A manifest without the requested rendering names no frame a held one could be, so
+    # it refuses before the store is read, whatever deadline is left.
+    requested = select_requested_artifact(manifest, options=options)
+    if requested is None:
         return _no_artifact_refusal(listed_by="the mint's manifest", rendering=options)
 
     store = get_store()
@@ -383,55 +596,30 @@ async def _register(
     )
     if isinstance(checked, MaterialisationOutcome):
         return _held_kinds_checked(checked, spec_id=ref.spec_id, kinds_asked=kinds_asked)
-    fetch_failure_reason = checked
+    budget_s = _fetch_budget(settings, ref=ref, deadline=deadline)
+    if budget_s is None:
+        return MaterialisationOutcome(status="degraded", attempts=0, degraded_reason=checked)
 
-    budget_s = settings.artifact_fetch_budget_s
-    if deadline is not None:
-        budget_s = min(budget_s, deadline.remaining() - _STORE_WRITE_RESERVE_S)
-        if budget_s < _MIN_FETCH_BUDGET_S:
-            logger.warning(
-                "materialise_and_register: only %.1fs of deadline left to fetch %s/%s; "
-                "not starting the fetch",
-                budget_s,
-                ref.spec_id,
-                ref.content_version,
-            )
-            return MaterialisationOutcome(
-                status="degraded", attempts=0, degraded_reason=fetch_failure_reason
-            )
-
-    if canonical:
-        started = asyncio.get_running_loop().time()
-        located = await _locate_canonical_frame(
-            ref, budget_s=budget_s, fetch_failure_reason=fetch_failure_reason
-        )
-        if isinstance(located, MaterialisationOutcome):
-            return located
-        artifact_digest, link = located
-        budget_s -= asyncio.get_running_loop().time() - started
-    else:
-        assert requested is not None  # refused above
-        artifact_digest, link = requested.artifact_digest, None
     progress = FetchProgress()
     fetched = await fetch_artifact_bytes(
         subject_id=ref.spec_id,
         # The artifact sits under apis' own pair, whatever the rendering.
         content_version=manifest.content_version,
-        artifact_digest=artifact_digest,
-        link=link,
+        artifact_digest=requested.artifact_digest,
+        link=None,
         transport=transport,
         budget_s=budget_s,
         progress=progress,
     )
     if fetched is None:
         return MaterialisationOutcome(
-            status="degraded", attempts=progress.attempts, degraded_reason=fetch_failure_reason
+            status="degraded", attempts=progress.attempts, degraded_reason=checked
         )
 
     return await verify_parse_and_register(
         fetched=fetched,
-        artifact_digest=artifact_digest,
-        canonical=canonical,
+        artifact_digest=requested.artifact_digest,
+        canonical=False,
         ref=ref,
         manifest=manifest,
         options=options,
@@ -440,11 +628,7 @@ async def _register(
         writer=writer,
         store=store,
         kinds_asked=kinds_asked,
-        write_deadline=(
-            deadline.reserving(_RECORD_WRITE_S + _AFTER_WRITE_RESERVE_S)
-            if deadline is not None
-            else None
-        ),
+        write_deadline=_write_deadline(deadline),
     )
 
 
@@ -520,6 +704,7 @@ async def _check_store(
     *,
     max_frame_rows: int,
     deadline: CallDeadline | None,
+    on_frame: Callable[[Frame], None] | None = None,
 ) -> MaterialisationOutcome | DegradedReason:
     """The outcome the store read settles on its own, or the reason a failed fetch
     after it reports.
@@ -531,6 +716,7 @@ async def _check_store(
     since the pair may be held. A held pair's rows are claimed
     before it is read (`_read_held`), a claim that does not fit refuses
     `service_unavailable`, and a pair over `max_frame_rows` refuses `over_ceiling`.
+    `on_frame` is called with a held frame while its rows are claimed.
     """
     read_deadline = (
         deadline.reserving(_STORE_WRITE_RESERVE_S + _MIN_FETCH_BUDGET_S)
@@ -539,7 +725,7 @@ async def _check_store(
     )
     try:
         async with asyncio.timeout(_seconds_left(read_deadline)):
-            held = await _read_held(store, ref, max_frame_rows=max_frame_rows)
+            held = await _read_held(store, ref, max_frame_rows=max_frame_rows, on_frame=on_frame)
     except TimeoutError:
         logger.warning(
             "materialise_and_register: the store read for %s/%s ran out of deadline; "
@@ -583,7 +769,11 @@ async def _check_store(
 
 
 async def _read_held(
-    store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int
+    store: MaterialisationStore,
+    ref: FrameRef,
+    *,
+    max_frame_rows: int,
+    on_frame: Callable[[Frame], None] | None = None,
 ) -> MaterialisationOutcome | None:
     """The no-op outcome of the frame the store holds under `ref` (`_read_outcome`), or
     `None` when the store does not hold `ref`. The frame is read in full under a claim on
@@ -610,6 +800,8 @@ async def _read_held(
     rows = max_frame_rows if held.num_rows is None else held.num_rows
     with row_budget().claim(rows) as claim:
         frame, _trace = await claim.hold_through(held.read(max_rows=rows))
+        if on_frame is not None:
+            on_frame(frame)
         return _read_outcome(frame, ref=ref, attempts=0)
 
 
@@ -635,8 +827,9 @@ async def verify_parse_and_register(
 ) -> MaterialisationOutcome:
     """Verify `fetched` against `artifact_digest`, bound and parse it into a
     `Frame`, and register the result under `ref` before `write_deadline` -- or the
-    outcome for whichever step failed. Split out of `materialise_and_register` to keep
-    that function's own return-statement count within this repo's lint bound.
+    outcome for whichever step failed. A `canonical` artifact is decoded in the canonical
+    layout and registered only when its rows mint `ref.content_version`
+    (`_put_canonical`), any other is validated cell by cell (`_parse_and_register`).
 
     The artifact's rows are claimed from the process's frame row budget
     (`common.service.row_budget`) once its footer gives their count, and held through the parse
@@ -646,26 +839,72 @@ async def verify_parse_and_register(
     role's kind column (`data_mcp.frames.fetch.kind_columns_refusal`), so no such frame is stored
     or recorded.
     """
-    computed_digest = f"sha256:{hashlib.sha256(fetched).hexdigest()}"
-    if computed_digest != artifact_digest:
-        logger.warning(
-            "materialise_and_register: fetched bytes for %s/%s do not hash to the "
-            "advertised artifact_digest (advertised %s, computed %s)",
-            ref.spec_id,
-            ref.content_version,
-            artifact_digest,
-            computed_digest,
-        )
-        return MaterialisationOutcome(
-            status="refused",
-            attempts=1,
-            refusal=ToolRefusal.upstream_response_unusable(
-                detail="the fetched artifact bytes do not hash to the manifest's "
-                f"advertised artifact_digest {artifact_digest!r}; "
-                f"computed {computed_digest!r}"
-            ),
+    refused = _digest_refusal(fetched, artifact_digest=artifact_digest, ref=ref)
+    if refused is not None:
+        return refused
+    claim = _claimed_rows(fetched, ref=ref, settings=settings, kinds_asked=kinds_asked)
+    if isinstance(claim, MaterialisationOutcome):
+        return claim
+    with claim:
+        if canonical:
+            return await _put_canonical(
+                fetched,
+                ref=ref,
+                verify=_mints_content_version(ref),
+                trace=lambda _rows_sha256: _mint_trace(
+                    manifest, options=options, stamp=stamp, ref=ref, rendered_content_version=None
+                ),
+                writer=writer,
+                store=store,
+                claim=claim,
+                write_deadline=write_deadline,
+            )
+        return await _parse_and_register(
+            fetched=fetched,
+            record_rendered=settings.frame_store_verify_content_version,
+            ref=ref,
+            manifest=manifest,
+            options=options,
+            stamp=stamp,
+            writer=writer,
+            store=store,
+            claim=claim,
+            write_deadline=write_deadline,
         )
 
+
+def _digest_refusal(
+    fetched: bytes, *, artifact_digest: str, ref: FrameRef
+) -> MaterialisationOutcome | None:
+    """The refusal of `fetched` when it does not hash to `artifact_digest`, else `None`."""
+    computed_digest = f"sha256:{hashlib.sha256(fetched).hexdigest()}"
+    if computed_digest == artifact_digest:
+        return None
+    logger.warning(
+        "materialise_and_register: fetched bytes for %s/%s do not hash to the "
+        "advertised artifact_digest (advertised %s, computed %s)",
+        ref.spec_id,
+        ref.content_version,
+        artifact_digest,
+        computed_digest,
+    )
+    return MaterialisationOutcome(
+        status="refused",
+        attempts=1,
+        refusal=ToolRefusal.upstream_response_unusable(
+            detail="the fetched artifact bytes do not hash to the manifest's "
+            f"advertised artifact_digest {artifact_digest!r}; "
+            f"computed {computed_digest!r}"
+        ),
+    )
+
+
+def _claimed_rows(
+    fetched: bytes, *, ref: FrameRef, settings: Settings, kinds_asked: bool
+) -> RowClaim | MaterialisationOutcome:
+    """A claim on the rows `fetched` holds, read off its Parquet footer, or the refusal of
+    a file that does not parse, holds more than `settings.max_frame_rows`, lacks a party
+    kind column a `kinds_asked` call needs, or does not fit the row budget."""
     try:
         row_count, columns = parquet_footer(fetched)
     except pa.ArrowException as exc:
@@ -684,7 +923,7 @@ async def verify_parse_and_register(
     ):
         return MaterialisationOutcome(status="refused", attempts=1, refusal=refusal)
     try:
-        claim = row_budget().claim(row_count)
+        return row_budget().claim(row_count)
     except RowBudgetExhausted as exc:
         return MaterialisationOutcome(
             status="refused",
@@ -692,20 +931,6 @@ async def verify_parse_and_register(
             refusal=ToolRefusal.row_budget_full(
                 requested=exc.requested, free=exc.free, max_rows=exc.max_rows
             ),
-        )
-    with claim:
-        return await _parse_and_register(
-            fetched=fetched,
-            canonical=canonical,
-            record_rendered=settings.frame_store_verify_content_version,
-            ref=ref,
-            manifest=manifest,
-            options=options,
-            stamp=stamp,
-            writer=writer,
-            store=store,
-            claim=claim,
-            write_deadline=write_deadline,
         )
 
 
@@ -720,10 +945,72 @@ def _unparseable(exc: Exception) -> MaterialisationOutcome:
     )
 
 
+def _mint_trace(
+    manifest: Manifest,
+    *,
+    options: Mapping[str, Any],
+    stamp: str | None,
+    ref: FrameRef,
+    rendered_content_version: str | None,
+) -> MaterialisationTrace:
+    """The trace a v1 mint's frame is stored with. It keeps the mint's `options`,
+    `stamp`, the digest `ref` is named by (`_named_digest`) and the manifest's
+    `content_version`, which together name `ref` (`frame_ref_for_options`)."""
+    return MaterialisationTrace(
+        upstream_trace=manifest.trace,
+        spec_id=ref.spec_id,
+        content_version=ref.content_version,
+        options=dict(options),
+        enrichment_stamp=stamp,
+        artifact_digest=_named_digest(manifest, options=options, ref=ref),
+        dataset_content_version=manifest.content_version,
+        rendered_content_version=rendered_content_version,
+    )
+
+
+async def _put_canonical(
+    fetched: bytes,
+    *,
+    ref: FrameRef,
+    verify: Callable[[str], ToolRefusal | None],
+    trace: Callable[[str], MaterialisationTrace],
+    writer: str,
+    store: MaterialisationStore,
+    claim: RowClaim,
+    write_deadline: CallDeadline | None,
+    on_frame: Callable[[Frame], None] | None = None,
+) -> MaterialisationOutcome:
+    """Decode `fetched` as a canonical frame, hash its rows, and store it under `ref` with
+    `trace(hash)` once `verify(hash)` answers no refusal (`register_canonical`).
+
+    The trusting decoder (`frame_from_verified_parquet_bytes`) refuses any other schema
+    and checks no row order, so a frame's rows out of order or twice over refuse here when
+    its hash streams them (`row_key_not_increasing`). A `pyarrow.ArrowException` or a
+    `KeyError` for a missing column refuses as a `FrameError` does.
+    """
+    try:
+        frame = frame_from_verified_parquet_bytes(fetched)
+        rows_sha256 = frame_sha256(frame)
+    except (FrameError, pa.ArrowException, KeyError) as exc:
+        return _unparseable(exc)
+    refusal = verify(rows_sha256)
+    if refusal is not None:
+        return MaterialisationOutcome(status="refused", attempts=1, refusal=refusal)
+    return await _put(
+        frame,
+        ref=ref,
+        trace=trace(rows_sha256),
+        writer=writer,
+        store=store,
+        claim=claim,
+        write_deadline=write_deadline,
+        on_frame=on_frame,
+    )
+
+
 async def _parse_and_register(
     *,
     fetched: bytes,
-    canonical: bool,
     record_rendered: bool,
     ref: FrameRef,
     manifest: Manifest,
@@ -734,71 +1021,46 @@ async def _parse_and_register(
     claim: RowClaim,
     write_deadline: CallDeadline | None,
 ) -> MaterialisationOutcome:
-    """Parse `fetched` into a `Frame` and register it under `ref` before
-    `write_deadline`, or the outcome for whichever step failed. `claim` holds the
-    frame's rows until the store write ends, even when it outlives
-    `write_deadline`.
+    """Parse the rendering `fetched` into a `Frame`, validated cell by cell
+    (`frame_from_parquet_bytes`), and register it under its derived pair `ref`, unchecked,
+    before `write_deadline`, or the outcome for whichever step failed. `claim` holds the
+    frame's rows until the store write ends, even when it outlives `write_deadline`.
 
-    A `canonical` artifact is the version's canonical frame: it is read in the
-    canonical layout (`frame_from_verified_parquet_bytes`, which refuses any other
-    schema and trusts the cells), and registered only when its `frame_sha256` mints
-    `ref.content_version`, so the frame held under an apis service pair is the one its
-    token names. A mismatch refuses `upstream_response_unusable`. Any other artifact
-    is a rendering, validated cell by cell (`frame_from_parquet_bytes`) and
-    registered under its derived pair unchecked.
-
-    The frame's trace keeps the mint's `options`, `stamp`, the stamp `ref` is named
-    under, the digest `ref` is named by (`_named_digest`) and the manifest's
-    `content_version`, which together name `ref` (`frame_ref_for_options`). With
-    `record_rendered`, set while the frame store checks content versions on read, a
-    rendering's trace also keeps the frame's own `content_version`, the one value its
-    rows can be checked against, since its pair hashes none of them.
+    With `record_rendered`, set while the frame store checks content versions on read, the
+    trace also keeps the frame's own `content_version`, the one value its rows can be
+    checked against, since its pair hashes none of them.
     """
-    # `pyarrow.ArrowException` (a 2xx response whose body isn't a valid/complete Parquet
-    # file) and `KeyError` (a Parquet file missing its `time_period` or `value` column,
-    # raised while decoding it) are neither one a `FrameError`, but a genuinely unusable
-    # artifact either way -- all three are refused as a `FrameError` is. The trusting
-    # decoder checks no row order, so a canonical frame's rows out of order or twice
-    # over refuse here too, when its hash streams them (`row_key_not_increasing`).
     try:
-        frame = (
-            frame_from_verified_parquet_bytes(fetched)
-            if canonical
-            else frame_from_parquet_bytes(fetched)
-        )
-        minted = (
-            mint_content_version(frame_sha256=frame_sha256(frame))
-            if canonical or record_rendered
-            else None
-        )
+        frame = frame_from_parquet_bytes(fetched)
+        minted = mint_content_version(frame_sha256=frame_sha256(frame)) if record_rendered else None
     except (FrameError, pa.ArrowException, KeyError) as exc:
         return _unparseable(exc)
-    if canonical and minted != ref.content_version:
-        logger.warning(
-            "materialise_and_register: the canonical frame of %s/%s re-mints %s",
-            ref.spec_id,
-            ref.content_version,
-            minted,
-        )
-        return MaterialisationOutcome(
-            status="refused",
-            attempts=1,
-            refusal=ToolRefusal.upstream_response_unusable(
-                detail=f"the canonical frame of {ref.spec_id} hashes to {minted!r}, "
-                f"not to its content_version {ref.content_version!r}"
-            ),
-        )
-
-    trace = MaterialisationTrace(
-        upstream_trace=manifest.trace,
-        spec_id=ref.spec_id,
-        content_version=ref.content_version,
-        options=dict(options),
-        enrichment_stamp=stamp,
-        artifact_digest=_named_digest(manifest, options=options, ref=ref),
-        dataset_content_version=manifest.content_version,
-        rendered_content_version=None if canonical else minted,
+    return await _put(
+        frame,
+        ref=ref,
+        trace=_mint_trace(
+            manifest, options=options, stamp=stamp, ref=ref, rendered_content_version=minted
+        ),
+        writer=writer,
+        store=store,
+        claim=claim,
+        write_deadline=write_deadline,
     )
+
+
+async def _put(
+    frame: Frame,
+    *,
+    ref: FrameRef,
+    trace: MaterialisationTrace,
+    writer: str,
+    store: MaterialisationStore,
+    claim: RowClaim,
+    write_deadline: CallDeadline | None,
+    on_frame: Callable[[Frame], None] | None = None,
+) -> MaterialisationOutcome:
+    """Store `frame` under `ref` before `write_deadline`, and the outcome of the write.
+    `on_frame` is called with the frame once the write ends or runs out."""
     try:
         async with asyncio.timeout(_seconds_left(write_deadline)):
             await claim.hold_through(store.put(ref, frame=frame, trace=trace, writer=writer))
@@ -811,21 +1073,24 @@ async def _parse_and_register(
             ref.spec_id,
             ref.content_version,
         )
-        return _read_outcome(frame, ref=ref, attempts=1, degraded_reason="store_write")
+        degraded_reason: DegradedReason | None = "store_write"
     except FrameTooLarge as exc:
-        # `verify_parse_and_register`'s row_count check bounds against this
-        # service's own `settings.max_frame_rows`; the store's own `_max_frame_rows`
-        # is a second, independently-owned constant (see `common.materialisation.stores.gcs`'s own
-        # module docstring for why the two are never coupled), so a frame
-        # that passed that check can still be refused here if that
-        # constant is ever set lower. No object landed, so there is nothing
-        # to register -- a refusal, not a raise.
+        # `_claimed_rows` bounds against this service's own `settings.max_frame_rows`;
+        # the store's own `_max_frame_rows` is a second, independently-owned constant
+        # (see `common.materialisation.stores.gcs`'s own module docstring for why the two
+        # are never coupled), so a frame that passed that check can still be refused here
+        # if that constant is ever set lower. No object landed, so there is nothing to
+        # register -- a refusal, not a raise.
         return MaterialisationOutcome(
             status="refused",
             attempts=1,
             refusal=ToolRefusal.over_ceiling(detail=exc.reason, ceiling_kind="rows"),
         )
-    return _read_outcome(frame, ref=ref, attempts=1)
+    else:
+        degraded_reason = None
+    if on_frame is not None:
+        on_frame(frame)
+    return _read_outcome(frame, ref=ref, attempts=1, degraded_reason=degraded_reason)
 
 
 def _read_outcome(

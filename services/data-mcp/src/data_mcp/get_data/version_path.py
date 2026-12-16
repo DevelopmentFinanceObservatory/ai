@@ -16,10 +16,17 @@ operation does. A succeeded job names the version, whose facts the version read
 (route 10) gives. A dataset id of identity version 1 that dfo-apis maps answers 308 to
 the same route on its identity version 2 dataset, which this module follows once.
 
-A problem maps by its `action` onto the refusals `get_data` already gives
-(`refusal_for_problem`). The Parquet file is the version's canonical frame, which is
-registered in the materialisation store under `{dataset, cv}` after its rows hash to
-the facts' `rows_sha256`.
+A problem whose code says dfo-apis holds no dataset under the id (`_NOT_HELD_CODES`)
+ends the read with `NotServed`, and `get_data` goes on to its v1 mint, which sends the
+identity ai's definition store holds as the mint's `definition` sidecar, so an id only
+that store holds is registered again. Every other problem maps by its `action` onto the
+refusals `get_data` already gives (`refusal_for_problem`).
+
+The Parquet file is the version's canonical frame. It registers through
+`data_mcp.frames.register.register_canonical`, the registration a v1 mint of the
+canonical frame uses, under `{dataset, cv}`: a pair the store already holds is read
+back with no file request, a fetched file registers once its rows hash to the facts'
+`rows_sha256`, and each read writes the pair's mint record.
 """
 
 from __future__ import annotations
@@ -29,31 +36,23 @@ import hashlib
 import json
 import math
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import httpx2
-import pyarrow as pa
-from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.stores.holder import get_store
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.service.call_limit import CallDeadline
-from common.service.row_budget import RowBudgetExhausted, row_budget
-from dfo_frame_grammar import (
-    TIME_PERIOD_COLUMN,
-    Frame,
-    FrameError,
-    frame_sha256,
-    mint_content_version,
-)
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame, mint_content_version
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from pydantic import ValidationError
 
-from data_mcp.frames.fetch import parquet_footer
 from data_mcp.frames.parse import observed_shape
+from data_mcp.frames.register import DegradedReason, register_canonical
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
@@ -71,8 +70,8 @@ _DATASETS_PATH = "/v2/datasets/"
 # The longest `Prefer: wait` the version request and the job read take (RFC 7240 `wait`).
 _MAX_WAIT_S = 60
 
-# The problem codes that say dfo-apis holds no dataset under the id, which `get_data`
-# refuses `definition_not_held` as it refuses an id neither store holds.
+# The problem codes that say dfo-apis holds no dataset under the id, which end the
+# version read with `NotServed` so `get_data` mints through `/api/datasets`.
 _NOT_HELD_CODES = frozenset({"dataset_unknown", "not_found", "dataset_not_carried_over"})
 
 # A `/v2` problem's `action`: retry the same request, fix it, or stop.
@@ -81,14 +80,26 @@ _ACTIONS = frozenset({"retry", "fix", "stop"})
 # Seconds the storage GET may take at most, within what the call's deadline leaves.
 _STORAGE_GET_TIMEOUT_S = 30.0
 
-# Seconds of the call's deadline the store write leaves for rendering the result.
-_AFTER_WRITE_RESERVE_S = 1.0
-
 # The transport of the signed storage URL's GET, `None` for the network. Tests replace it.
 storage_transport: httpx2.AsyncBaseTransport | None = None
 
 # The wait between job reads when dfo-apis did not apply `Prefer: wait`. Tests replace it.
 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+
+
+@dataclass(frozen=True, kw_only=True)
+class NotServed:
+    """A version read that dfo-apis cannot answer, so `get_data` mints through its v1
+    path instead: `reason` is the problem code that said dfo-apis holds no dataset under
+    the id (`_NOT_HELD_CODES`)."""
+
+    reason: str
+
+
+class _NotHeld(Exception):  # noqa: N818 -- ends the read with `NotServed`, not an error
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class _Refused(Exception):  # noqa: N818 -- carries a refusal, not an error of this module
@@ -131,7 +142,6 @@ def serves(
 
 def refusal_for_problem(
     *,
-    dataset_id: str,
     code: str | None,
     action: object,
     status: int | None,
@@ -141,14 +151,11 @@ def refusal_for_problem(
 ) -> ToolRefusal:
     """The `get_data` refusal of a `/v2` problem, by its `action`.
 
-    A code that says dfo-apis holds no such dataset refuses `definition_not_held`.
     `retry` refuses `service_unavailable` with the problem's wait, or
     `DEADLINE_RETRY_AFTER_S` when it names none. `fix` and `stop` refuse
     `upstream_error` with no wait, marked a service failure for a 5xx as a v1 failure
     is (`from_upstream_error`).
     """
-    if code in _NOT_HELD_CODES:
-        return ToolRefusal.definition_not_held(definition_id=dataset_id, trace_id=trace_id)
     if action == "retry":
         return ToolRefusal.service_unavailable(
             service="dfo-apis",
@@ -179,30 +186,33 @@ def _problem_of(exc: UpstreamError) -> Mapping[str, Any] | None:
     return problem if problem.get("action") in _ACTIONS else None
 
 
-def _refusal_from(
-    problem: Mapping[str, Any], *, dataset_id: str, status: int | None
-) -> ToolRefusal:
+def _ended(problem: Mapping[str, Any], *, status: int | None) -> _Refused | _NotHeld:
+    """What ends the version read on `problem`: `_NotHeld` for a code that says dfo-apis
+    holds no dataset under the id, else the refusal `refusal_for_problem` gives."""
+    if problem["code"] in _NOT_HELD_CODES:
+        return _NotHeld(problem["code"])
     retry_after = problem.get("retry_after")
     trace_id = problem.get("trace_id")
     detail = problem.get("detail")
-    return refusal_for_problem(
-        dataset_id=dataset_id,
-        code=problem["code"],
-        action=problem["action"],
-        status=status,
-        detail=detail if isinstance(detail, str) else None,
-        retry_after_s=float(retry_after) if type(retry_after) is int else None,
-        trace_id=trace_id if isinstance(trace_id, str) else None,
+    return _Refused(
+        refusal_for_problem(
+            code=problem["code"],
+            action=problem["action"],
+            status=status,
+            detail=detail if isinstance(detail, str) else None,
+            retry_after_s=float(retry_after) if type(retry_after) is int else None,
+            trace_id=trace_id if isinstance(trace_id, str) else None,
+        )
     )
 
 
-def _refusal_for_error(exc: UpstreamError, *, dataset_id: str) -> ToolRefusal:
-    """`refusal_for_problem` of a problem dfo-apis answered, or `from_upstream_error`'s
-    refusal of a call no `/v2` problem answered."""
+def _ended_by_error(exc: UpstreamError) -> _Refused | _NotHeld:
+    """`_ended` of a problem dfo-apis answered, or `from_upstream_error`'s refusal of a
+    call no `/v2` problem answered."""
     problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
     if problem is None:
-        return from_upstream_error(exc, tool="get_data")
-    return _refusal_from(problem, dataset_id=dataset_id, status=exc.status)
+        return _Refused(from_upstream_error(exc, tool="get_data"))
+    return _ended(problem, status=exc.status)
 
 
 def _unusable(detail: str) -> _Refused:
@@ -295,13 +305,7 @@ async def _follow_job(
             if not isinstance(problem, Mapping) or not isinstance(problem.get("code"), str):
                 raise _unusable(f"the failed job {job_id} names no problem")
             status_code = problem.get("status")
-            raise _Refused(
-                _refusal_from(
-                    problem,
-                    dataset_id=dataset_id,
-                    status=status_code if type(status_code) is int else None,
-                )
-            )
+            raise _ended(problem, status=status_code if type(status_code) is int else None)
         if status not in ("queued", "running"):
             raise _unusable(f"the job {job_id} reports status {status!r}")
         wait = _wait_s(deadline)
@@ -327,7 +331,7 @@ async def _follow_job(
         except UpstreamError as exc:
             problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
             if problem is not None and problem["action"] != "retry":
-                raise _Refused(_refusal_for_error(exc, dataset_id=dataset_id)) from exc
+                raise _ended_by_error(exc) from exc
             last_error = problem["code"] if problem is not None else "a transport error"
             await _pause(deadline)
             continue
@@ -364,9 +368,11 @@ def _parquet_link(facts: Mapping[str, Any], *, dataset: str, cv: str) -> str:
     return f"{ROWS_ROUTE.format(id=dataset, cv=cv)}?format=parquet"
 
 
-async def _fetch_file(client: UpstreamClient, link: str, *, deadline: CallDeadline) -> bytes:
+async def _fetch_file(
+    client: UpstreamClient, link: str, *, deadline: CallDeadline, budget_s: float
+) -> bytes:
     """The Parquet file's bytes: the rows route answers 302 to a signed storage URL,
-    which is read with no dfo-apis credential."""
+    which is read with no dfo-apis credential within `budget_s`."""
     response = await client.request(
         "GET", link, route=ROWS_ROUTE, retry=False, deadline=deadline, redirects=True
     )
@@ -375,7 +381,7 @@ async def _fetch_file(client: UpstreamClient, link: str, *, deadline: CallDeadli
     url = httpx2.URL(_location(response, what="rows route"))
     if url.scheme not in ("http", "https") or not url.host:
         raise _unusable(f"the rows route redirected to {str(url)!r}, not a storage URL")
-    timeout = min(_STORAGE_GET_TIMEOUT_S, max(deadline.remaining(), 0.0))
+    timeout = min(_STORAGE_GET_TIMEOUT_S, budget_s, max(deadline.remaining(), 0.0))
     try:
         async with httpx2.AsyncClient(
             transport=storage_transport, timeout=httpx2.Timeout(timeout)
@@ -408,48 +414,48 @@ def _checked_against_facts(data: bytes, facts: Mapping[str, Any]) -> None:
         raise _unusable("the Parquet file does not hash to the sha256 its version names")
 
 
+@dataclass(kw_only=True)
+class _Read:
+    """What the manifest reads off the frame `register_canonical` read or parsed."""
+
+    rows: int
+    dimensions: list[dict[str, Any]]
+
+
 async def _register(
-    data: bytes,
+    client: UpstreamClient,
     *,
     ref: FrameRef,
     facts: Mapping[str, Any],
     settings: Settings,
     writer: str,
     deadline: CallDeadline,
-) -> tuple[tuple[str, ...], int, int, list[dict[str, Any]]]:
-    """Register the canonical frame `data` holds under `ref` once its rows hash to the
-    facts' `rows_sha256`, and return its role keys, distinct StatVar count, row count and
-    coverage dimensions (`_dimensions`)."""
-    try:
-        row_count, _ = parquet_footer(data)
-    except pa.ArrowException as exc:
-        raise _unusable(f"the Parquet file did not parse: {exc}") from exc
-    if row_count > settings.max_frame_rows:
-        raise _Refused(
-            ToolRefusal.over_ceiling(
-                detail=f"the data holds {row_count:,} rows, over the "
-                f"{settings.max_frame_rows:,} this service reads"
-            )
+) -> tuple[tuple[str, ...], int, _Read]:
+    """Register the version's canonical frame under `ref` through `register_canonical`,
+    and return its role keys, distinct StatVar count, and row count and coverage
+    dimensions (`_dimensions`).
+
+    A pair the store holds is read back with no file request. Otherwise the Parquet file
+    is fetched (`_fetch_file`), checked against the facts' `sha256`, and registered once
+    its rows hash to their `rows_sha256`. The mint record names the pair as both frame
+    and dataset, with the options of a v1 mint of the canonical frame. A refusal, or a
+    degrade that leaves no registered frame, refuses the call."""
+    link = _parquet_link(facts, dataset=ref.spec_id, cv=ref.content_version)
+
+    async def load(budget_s: float, _failure_reason: DegradedReason) -> bytes:
+        data = await _fetch_file(client, link, deadline=deadline, budget_s=budget_s)
+        _checked_against_facts(data, facts)
+        return data
+
+    def verify(rows_sha256: str) -> ToolRefusal | None:
+        if facts.get("rows_sha256") == rows_sha256:
+            return None
+        return ToolRefusal.upstream_response_unusable(
+            detail=f"the frame's rows hash to {rows_sha256!r}, not to the version's rows_sha256"
         )
-    try:
-        claim = row_budget().claim(row_count)
-    except RowBudgetExhausted as exc:
-        raise _Refused(
-            ToolRefusal.row_budget_full(
-                requested=exc.requested, free=exc.free, max_rows=exc.max_rows
-            )
-        ) from exc
-    with claim:
-        try:
-            frame = frame_from_verified_parquet_bytes(data)
-            rows_sha256 = frame_sha256(frame)
-        except (FrameError, pa.ArrowException, KeyError) as exc:
-            raise _unusable(f"the Parquet file did not parse into a valid frame: {exc}") from exc
-        if facts.get("rows_sha256") != rows_sha256:
-            raise _unusable(
-                f"the frame's rows hash to {rows_sha256!r}, not to the version's rows_sha256"
-            )
-        trace = MaterialisationTrace(
+
+    def trace(rows_sha256: str) -> MaterialisationTrace:
+        return MaterialisationTrace(
             upstream_trace=dict(facts.get("trace") or {}),
             spec_id=ref.spec_id,
             content_version=ref.content_version,
@@ -459,23 +465,37 @@ async def _register(
             # frame-grammar cv_ is recorded for the store's content-version check.
             rendered_content_version=mint_content_version(frame_sha256=rows_sha256),
         )
-        try:
-            async with asyncio.timeout(
-                max(deadline.reserving(_AFTER_WRITE_RESERVE_S).remaining(), 0.0)
-            ):
-                await claim.hold_through(
-                    get_store().put(ref, frame=frame, trace=trace, writer=writer)
-                )
-        except TimeoutError as exc:
-            raise _Refused(
-                ToolRefusal.service_unavailable(
-                    service="the frame store",
-                    detail=f"the frame of {ref.spec_id} was not stored inside this call's deadline",
-                    retry_after_s=DEADLINE_RETRY_AFTER_S,
-                )
-            ) from exc
-        role_keys, stat_var_count = observed_shape(frame)
-        return role_keys, stat_var_count, row_count, _dimensions(frame, role_keys)
+
+    read: list[_Read] = []
+
+    def on_frame(frame: Frame) -> None:
+        role_keys, _ = observed_shape(frame)
+        read.append(_Read(rows=frame.num_rows, dimensions=_dimensions(frame, role_keys)))
+
+    outcome = await register_canonical(
+        ref,
+        load_bytes=load,
+        verify=verify,
+        trace=trace,
+        record=MintRecord(frame=ref, dataset=ref, options=dict(DEFAULT_MINT_OPTIONS)),
+        settings=settings,
+        writer=writer,
+        deadline=deadline,
+        on_frame=on_frame,
+    )
+    if outcome.refusal is not None:
+        raise _Refused(outcome.refusal)
+    if outcome.status != "registered" or not read:
+        raise _Refused(
+            ToolRefusal.service_unavailable(
+                service="the frame store",
+                detail=f"the frame of {ref.spec_id} was not stored inside this call's deadline",
+                retry_after_s=DEADLINE_RETRY_AFTER_S,
+            )
+        )
+    assert outcome.role_keys is not None  # a registered outcome read the frame
+    assert outcome.stat_var_count is not None
+    return outcome.role_keys, outcome.stat_var_count, read[-1]
 
 
 def _dimensions(frame: Frame, role_keys: tuple[str, ...]) -> list[dict[str, Any]]:
@@ -613,9 +633,10 @@ async def read_stored_version(
     settings: Settings,
     writer: str,
     deadline: CallDeadline,
-) -> ToolResult:
+) -> ToolResult | NotServed:
     """`get_data`'s result for the latest version of `dataset_id`, read through the
-    `/v2` version routes, or its refusal.
+    `/v2` version routes, its refusal, or `NotServed` when dfo-apis holds no dataset
+    under the id, which `get_data` then mints through its v1 path.
 
     The version request and the job read wait until the call's post-mint reserve
     (`CallBudget.post_mint_reserve_s`), which the version read, the file read, the
@@ -634,22 +655,24 @@ async def read_stored_version(
             )
         except ValidationError as exc:
             raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
-        link = _parquet_link(facts, dataset=ref.spec_id, cv=ref.content_version)
-        data = await _fetch_file(client, link, deadline=deadline)
-        _checked_against_facts(data, facts)
-        role_keys, stat_var_count, frame_rows, dimensions = await _register(
-            data, ref=ref, facts=facts, settings=settings, writer=writer, deadline=deadline
+        role_keys, stat_var_count, read = await _register(
+            client, ref=ref, facts=facts, settings=settings, writer=writer, deadline=deadline
         )
         try:
             manifest = manifest_from_facts(
-                facts, ref=ref, frame_rows=frame_rows, dimensions=dimensions
+                facts, ref=ref, frame_rows=read.rows, dimensions=read.dimensions
             )
         except ValidationError as exc:
             raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
+    except _NotHeld as not_held:
+        return NotServed(reason=not_held.code)
     except _Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
-        return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
+        ended = _ended_by_error(exc)
+        if isinstance(ended, _NotHeld):
+            return NotServed(reason=ended.code)
+        return to_tool_result(ended.refusal)
     pair = ref.model_dump(mode="json")
     return ToolResult(
         content=[TextContent(type="text", text=_digest(facts, ref=ref))],

@@ -16,11 +16,13 @@ from common.materialisation.frame_codec import (
     frame_to_parquet_bytes,
 )
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from data_mcp.definitions.holder import set_store
+from data_mcp.frames.register import MaterialisationOutcome
+from data_mcp.get_data import mint, version_path
 from data_mcp.get_data import tool as get_data_tool
-from data_mcp.get_data import version_path
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
@@ -29,8 +31,14 @@ from fastmcp import Client
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.get_data_tool import _call_get_data, _StubStore
-from ..support.upstream_client import _client, text_of
+from ..support.get_data_tool import (
+    _call_get_data,
+    _manifest_response,
+    _stored_definition,
+    _StubStore,
+    mint_pair,
+)
+from ..support.upstream_client import _client, _problem_body, text_of
 
 _DATASET = "spec_" + "a" * 32
 _OLD_ID = "spec_" + "b" * 32
@@ -366,13 +374,6 @@ _FAILED_JOB = {
             id="retry",
         ),
         pytest.param(
-            {("POST", _VERSIONS): [_problem(404, "dataset_unknown", "fix")]},
-            "definition_not_held",
-            "correct_and_retry",
-            {"definition_id": _DATASET},
-            id="dataset_unknown",
-        ),
-        pytest.param(
             {("POST", _VERSIONS): [_problem(422, "too_many_rows", "fix")]},
             "upstream_error",
             "do_not_retry",
@@ -431,3 +432,108 @@ async def test_a_file_whose_rows_differ_from_the_version_is_refused(
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
     assert await frame_store.get(FrameRef(spec_id=_DATASET, content_version=_CV)) is None
+
+
+@pytest.mark.parametrize(
+    ("code", "held"),
+    [
+        ("dataset_unknown", True),
+        ("not_found", True),
+        ("dataset_not_carried_over", True),
+        ("dataset_unknown", False),
+    ],
+    ids=["dataset_unknown", "not_found", "dataset_not_carried_over", "empty_store"],
+)
+async def test_an_id_only_the_definition_store_holds_mints_through_v1(
+    monkeypatch: pytest.MonkeyPatch, code: str, held: bool
+) -> None:
+    """dfo-apis holds no dataset under an id ai's definition store holds, so the version
+    read gives way to the v1 mint, which sends the stored identity as the `definition`
+    sidecar and dfo-apis registers it again. With the store empty too, the mint's
+    `spec_not_found` refuses `definition_not_held`."""
+
+    async def registered(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
+        return MaterialisationOutcome(
+            status="registered", attempts=0, frame_ref=mint_pair(manifest)
+        )
+
+    async def no_description(**_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(mint, "materialise_and_register", registered)
+    monkeypatch.setattr(mint, "fetch_version_description", no_description)
+    stored = _stored_definition()
+    minted: list[dict[str, Any]] = []
+
+    def apis(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == f"/v2/datasets/{stored.spec_id}/versions":
+            return _problem(404, code, "fix")
+        if request.url.path == "/api/datasets":
+            minted.append(json.loads(request.content))
+            if not held:
+                return httpx2.Response(
+                    404, content=_problem_body(code="spec_not_found", retryable=False)
+                )
+            return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
+        raise AssertionError(f"unexpected call {request.method} {request.url}")
+
+    result = await _call_get_data(
+        apis, _StubStore(stored if held else None), {"spec_id": stored.spec_id}
+    )
+
+    assert len(minted) == 1
+    assert result.structured_content is not None
+    if not held:
+        assert result.is_error is True
+        assert result.structured_content["code"] == "definition_not_held"
+        assert "definition" not in minted[0]["input"]
+        return
+    assert result.is_error is False, result.structured_content
+    assert minted[0]["input"]["definition"]["identity"] == json.loads(stored.canonical_bytes)
+    assert result.structured_content["frame_ref"]["spec_id"] == stored.spec_id
+
+
+async def test_a_second_read_of_a_held_version_requests_no_file(
+    monkeypatch: pytest.MonkeyPatch, frame_store: InMemoryMaterialisationStore
+) -> None:
+    """The second read of a version whose frame is held asks dfo-apis for the version
+    again, which names the latest, and requests no file: neither the rows route nor the
+    storage GET. Its result is the first read's."""
+    stored_gets: list[httpx2.Request] = []
+
+    def storage(request: httpx2.Request) -> httpx2.Response:
+        stored_gets.append(request)
+        return httpx2.Response(200, content=_PARQUET)
+
+    monkeypatch.setattr(version_path, "storage_transport", httpx2.MockTransport(storage))
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    # One session: the server's lifespan closes the frame store when it ends.
+    async with _client(apis) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp) as client:
+            set_store(_StubStore(None))
+            first, second = [
+                await client.call_tool("get_data", {"spec_id": _DATASET}, raise_on_error=False)
+                for _ in range(2)
+            ]
+
+    assert first.is_error is False, first.structured_content
+    assert second.is_error is False, second.structured_content
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}", f"POST {_VERSIONS}"]
+    assert len(stored_gets) == 1
+    assert second.structured_content == first.structured_content
+
+
+async def test_a_version_read_writes_its_mint_record(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    result = await _call_get_data(apis, _StubStore(None), {"spec_id": _DATASET})
+
+    assert result.is_error is False, result.structured_content
+    pair = FrameRef(spec_id=_DATASET, content_version=_CV)
+    assert await frame_store.get_mint_record(pair) == MintRecord(
+        frame=pair, dataset=pair, options=dict(DEFAULT_MINT_OPTIONS), stat_var_count=1
+    )

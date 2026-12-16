@@ -504,13 +504,17 @@ async def get_data(
         without_party_totals=without_party_totals,
         background=admission is not None,
     ):
-        return await version_path.read_stored_version(
+        # A version dfo-apis does not hold is `NotServed`, and the call goes on to the
+        # mint below, which sends the identity the definition store holds.
+        read = await version_path.read_stored_version(
             client=get_client(),
             dataset_id=spec_id,
             settings=config,
             writer=current_writer(),
             deadline=deadline,
         )
+        if not isinstance(read, version_path.NotServed):
+            return read
     if breakdown is not None and stat_vars == "sum":
         return to_tool_result(
             ToolRefusal.request_invalid(
