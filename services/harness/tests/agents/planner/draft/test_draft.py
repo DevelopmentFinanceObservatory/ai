@@ -55,7 +55,7 @@ from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
 from harness.cards.records.text import SearchReading
-from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption
 from harness.plan.checks.references import AnswerMode
@@ -75,6 +75,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from harness.turn.slots.searches import conversation_readings, store_search
+from harness.turn.slots.units import definitions_on_record
 from pydantic import TypeAdapter
 
 from ....support.agents.planner_entry import _LEGACY_VIEWS, LEGACY_PLANS, TASKS
@@ -2187,21 +2188,93 @@ def test_a_share_of_a_read_that_did_not_lower_adds_no_problem_of_its_own() -> No
     assert [p.code for p in raised.value.problems] == ["unknown_spec"]
 
 
-def _searched(
-    fixture: str,
-    question: str,
-    *,
-    places: list[dict[str, str]] | None = None,
-    uncounted: bool = False,
-) -> Readings:
-    """The readings a turn holds once the orchestrator stored a recorded dev Search answer,
-    the place scope Search defaulted listing `places` where given, or stating no list
-    with `uncounted`."""
-    envelope = json.loads((_FIXTURES / fixture).read_text())
-    if places is not None or uncounted:
-        for part in envelope["parts"]:
-            part["spec"]["resolved"]["scope"]["members"] = None if uncounted else places
-    digest = resolver_digest(envelope)
+# The source and unit dev Search names for World Development Indicators GDP, as a `/v2`
+# part names them.
+_WDI = {
+    "about": "source:",
+    "kind": "source",
+    "label": "World Development Indicators",
+    "node": "dc/base/WorldDevelopmentIndicators",
+    "role": "provider_reported",
+}
+_CURRENT_USD = {
+    "about": "unit:",
+    "kind": "unit",
+    "label": "Current US dollars",
+    "node": "USDollar",
+    "role": "assumed",
+}
+_GDP_EVERY_PLACE = "spec_ac6bd09630143829a98233b29828bb76"
+_GUATEMALA_GDP = "spec_b56fab9f3fca626986577032d132d2a6"
+_GUATEMALA_POPULATION = "spec_b8920eb7ee283cdcfea0744515e4b194"
+
+type Searched = tuple[dict[str, Any], dict[str, dict[str, Any]]]
+
+
+def _gdp_every_place(*, places: int | None = 210) -> Searched:
+    """Dev Search's "GDP across 210 places in 2022", asked with no place, as a `/v2`
+    answer and the definition dfo-apis stores for its dataset: the place role left open,
+    the part counting `places` members on it, or none with `None`."""
+    part: dict[str, Any] = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": _GDP_EVERY_PLACE, "href": f"/v2/datasets/{_GDP_EVERY_PLACE}"},
+        "sentence": "GDP across 210 places in 2022.",
+        "coverage": {"kind": "exact", "from": 2022, "to": 2022, "rows": 210},
+        "members": {"count": 1, "exact": False, "served": 1},
+        "names": [_CURRENT_USD, _WDI],
+        "alternatives": [],
+    }
+    if places is not None:
+        part["entity_axes"] = [{"role": "place", "members": places}]
+    definition = {
+        "identity_version": 2,
+        "open_roles": ["observationAbout"],
+        "window": {"kind": "range", "from": 2022, "to": 2022},
+    }
+    answer = {"status": "definite", "release": "b" * 64, "parts": [part]}
+    return answer, {_GDP_EVERY_PLACE: definition}
+
+
+def _guatemala_latest() -> Searched:
+    """Dev Search's Guatemala GDP and total population, each in the latest year with
+    data, 2025, as a `/v2` answer and the definitions dfo-apis stores for its datasets,
+    each asking for the latest year."""
+    guatemala = {
+        "about": "where:",
+        "kind": "place",
+        "label": "Guatemala",
+        "node": "country/GTM",
+        "role": "asked",
+    }
+    parts = [
+        {
+            "index": index,
+            "status": "definite",
+            "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+            "sentence": sentence,
+            "coverage": {"kind": "exact", "from": 2025, "to": 2025, "rows": 1},
+            "members": {"count": 1, "exact": False, "served": 1},
+            "names": [guatemala, *names],
+            "alternatives": [],
+        }
+        for index, (spec_id, sentence, names) in enumerate(
+            [
+                (_GUATEMALA_GDP, "Guatemala's GDP in 2025.", [_CURRENT_USD, _WDI]),
+                (_GUATEMALA_POPULATION, "Guatemala's total population in 2025.", [_WDI]),
+            ]
+        )
+    ]
+    latest = {"identity_version": 2, "window": {"kind": "latest"}}
+    answer = {"status": "definite", "release": "b" * 64, "parts": parts}
+    return answer, {_GUATEMALA_GDP: latest, _GUATEMALA_POPULATION: latest}
+
+
+def _searched(searched: Searched, question: str) -> Readings:
+    """The readings a turn holds once the orchestrator stored `searched`, a `/v2` answer
+    with the definitions dfo-apis stores for its datasets."""
+    answer, definitions = searched
+    digest = answer_digest(answer, skill_descriptions={}, definitions=definitions)
     state: dict[str, Any] = {ORCHESTRATOR_BRIEF_KEY: question}
     unasked = [[] for _ in digest["part_digests"]]
     store_search(state, digest, asked=unasked, held_open=unasked)
@@ -2235,7 +2308,7 @@ def test_a_reading_of_every_place_ranks_its_countries() -> None:
     and holds its place axis open: the read covers every country, through the
     place-level filter, which the rank reads, so no region or World total ranks."""
     question = "Which countries had the largest GDP in 2022?"
-    readings = _searched("agents/search_gdp_every_place_2022.json", question)
+    readings = _searched(_gdp_every_place(), question)
     [(spec, reading)] = readings.readings.items()
     draft = Draft(
         steps=(
@@ -2275,7 +2348,7 @@ def test_a_plan_over_every_place_converts_only_as_lowering_writes_it(
     entities nor `across` is no requirement (`DatasetRequirement`), so no plan was
     stored with one."""
     question = "Which countries had the largest GDP in 2022?"
-    readings = _searched("agents/search_gdp_every_place_2022.json", question)
+    readings = _searched(_gdp_every_place(), question)
     [spec] = readings.readings
     draft = Draft(
         steps=(
@@ -2295,17 +2368,12 @@ def test_a_plan_over_every_place_converts_only_as_lowering_writes_it(
     assert project(stored, readings) == draft
 
 
-_WORLD = {"entity_type": "Place", "label": "World", "ref": "Earth", "role": "observationAbout"}
-
-
 def test_a_reading_whose_open_place_axis_holds_one_place_reads_no_countries() -> None:
-    """A place scope Search defaulted to one place, the worldwide total `Earth`,
-    is that place alone: the read covers no countries and keeps no place level.
-    The dev answer is "GDP across 210 places in 2022" with its defaulted scope
-    cut to `Earth`; no recorded dev answer defaults to one place."""
-    readings = _searched(
-        "agents/search_gdp_every_place_2022.json", "What was GDP in 2022?", places=[_WORLD]
-    )
+    """A place axis Search left open holding one place, such as the worldwide total
+    `Earth`, is that place alone: the read covers no countries and keeps no place level.
+    The dev answer is "GDP across 210 places in 2022" with its open place axis cut to
+    one member; no recorded dev answer leaves one place open."""
+    readings = _searched(_gdp_every_place(places=1), "What was GDP in 2022?")
     [spec] = readings.readings
     draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,)),))
 
@@ -2316,10 +2384,10 @@ def test_a_reading_whose_open_place_axis_holds_one_place_reads_no_countries() ->
 
 
 def test_a_reading_whose_open_place_axis_is_uncounted_is_refused_by_name() -> None:
-    """A place scope Search states no member list for reads every country, and the
-    compiler refuses it by name: the source cannot show it holds every country."""
+    """A place axis Search left open and counts no members on reads every country, and
+    the compiler refuses it by name: the source cannot show it holds every country."""
     question = "What was GDP in 2022?"
-    readings = _searched("agents/search_gdp_every_place_2022.json", question, uncounted=True)
+    readings = _searched(_gdp_every_place(places=None), question)
     [(spec, reading)] = readings.readings.items()
     draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,)),))
 
@@ -2339,7 +2407,7 @@ def test_a_latest_reading_with_no_headline_lowers_on_its_one_year() -> None:
     no headline: the year each mint writes is their window, so GDP per person
     lowers on it."""
     question = "What is Guatemala's latest GDP per person?"
-    readings = _searched("agents/search_gdp_population_guatemala_latest.json", question)
+    readings = _searched(_guatemala_latest(), question)
     gdp, population = readings.readings
     draft = Draft(
         steps=(
@@ -2619,7 +2687,9 @@ def _per_lookup(
     conversation: ConversationState, state: dict[str, Any]
 ) -> tuple[dict[str, Reading], dict[str, PinSource]]:
     """The readings and pin sources of `state` as each was resolved one spec_id at a
-    time: the newest settling reading of a spec_id found by a scan from the newest,
+    time, each reading with the definition on record for its dataset
+    (`definitions_on_record`): the newest settling reading of a spec_id found by a scan
+    from the newest,
     an earlier turn's block by a scan of the turns from the newest, the block the
     turn of the newest reading naming the spec_id stored unless that reading asks
     for the latest year."""
@@ -2651,12 +2721,14 @@ def _per_lookup(
             asked_roles=tuple(newest.asked_roles) if newest else (),
         )
 
+    definitions = definitions_on_record(state)
     readings = {
         r.spec_id: draft_module._reading(
             r,
             _earlier_block_alone(conversation, r.spec_id)
             if r.spec_id in earlier
             else blocks.get(r.spec_id),
+            definitions(r.spec_id),
         )
         for r in parsed
         if r.spec_id is not None

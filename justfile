@@ -542,10 +542,6 @@ graph-schema url=DFO_APIS_URL: (_check-apis url)
     curl -fsS "{{url}}/api/graph/json-schema" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_schema.json
     curl -fsS "{{url}}/api/graph/capabilities" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_capabilities.json
 
-# Re-measure the digest corpus and rewrite the committed baseline
-digest-baseline:
-    DIGEST_BASELINE_UPDATE=1 uv run pytest services/data-mcp/tests/search/test_digest_budget.py -q
-
 # Re-measure analysis-mcp's aggregate digest corpus and rewrite its committed baseline
 analysis-digest-baseline:
     DIGEST_BASELINE_UPDATE=1 uv run pytest services/analysis-mcp/tests/digest/test_digest_budget.py -q

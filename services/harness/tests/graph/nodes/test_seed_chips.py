@@ -21,6 +21,7 @@ from harness.graph.nodes.seed import chip_fetch
 from harness.graph.nodes.switch import SCOPE_CHOICE_NOT_APPLIED
 from harness.pipeline.contracts import HarnessCode, reading_facts
 from harness.pipeline.surface.tool_surface import ProgressCallback
+from harness.plan.search.answer import spec_block_view
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import (
@@ -98,14 +99,15 @@ async def _chip_turn(
 ) -> tuple[dict[str, Any], ScriptedGenai, _RecordingExecutor, dict[str, Any]]:
     """A turn applying a chip that moves the US health aid answer's
     `option_id` axis to `option_id`, offered on the reading `spec_id`, by
-    default the answer's own, its reading stored by an earlier turn, edited
-    through `search`.
+    default the answer's own, its reading stored by an earlier turn from the part
+    `search` holds for the answer's dataset, edited through `search`.
     Its model tries to search, then answers. Returns the turn's state as its
     nodes read it, the turn's spec blocks among it, the agent's model, the
     executor and the scope."""
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
-    block = {"spec_id": pin, "resolved": {"scope_choices": scope}}
+    part = search.datasets[pin].part
+    block = spec_block_view(part, part=part)
     reading = SearchReading.from_part(
         {"variable": "health aid", "status": "definite", "spec_id": pin, **reading_facts(block)}
     ).model_dump(mode="json")
@@ -129,7 +131,7 @@ async def _chip_turn(
             state={
                 "surface": "studio",
                 APPLY_CHOICE_STATE_KEY: {
-                    "choice_id": f"{scope['id']}:{axis}",
+                    "choice_id": f"{pin}:{axis}",
                     "option_id": option_id,
                     "spec_id": spec_id or pin,
                 },
@@ -170,7 +172,7 @@ async def test_a_chip_compiles_through_search_fetches_what_it_compiled_and_never
     assert (stored.text, stored.spec_id) == ("health aid", new_pin)
     assert stored.fetch is not None and stored.fetch.refusal_code is None
     assert state[ORCHESTRATOR_APPLIED_KEY] == {
-        "choice_id": f"{scope['id']}:sector",
+        "choice_id": f"{pin}:sector",
         "option_id": "sector:120+130",
         "from_option_id": "sector:120",
         "spec_id": new_pin,

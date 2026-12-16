@@ -10,8 +10,9 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
 - presentation-mcp's recorded `describe_component` result, taken with
   `include_projection` left at `auto`, whose projection is the one a chart's write
   carries to a host that draws views: as a chart's answer;
-- data-mcp's recorded Search answers (`resolve_*.json`, and `search_climate_finance_weak.json`
-  here), as `search`'s digest on `/mcp` (`data_mcp.search.digest.render_digest` with
+- data-mcp's route 4 answers to the recorded searches (each valid row of
+  `fixtures-v2/manifest.json`), as `search`'s digest on `/mcp`
+  (`data_mcp.search.tool.render_answer_digest` with
   `harness.public_mcp.server.middleware.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
 - the recorded mint manifests (data-mcp's `mint_composite_kenya_education.json` and
   `mint_crs_health_every_party.json`, and `mint_manifest_*.json` here), as `get_data`'s
@@ -46,7 +47,7 @@ from data_mcp.export.tool import _refusal as export_refusal
 from data_mcp.get_data.manifest import strip_manifest
 from data_mcp.get_data.statistics_digest import compose_get_data_digest
 from data_mcp.refusals.refusal import from_upstream_error, to_tool_result
-from data_mcp.search.digest import render_digest
+from data_mcp.search.tool import render_answer_digest
 from data_mcp.settings import Settings
 from data_mcp.upstream.client import UpstreamClient
 from fastmcp.tools.base import ToolResult
@@ -72,6 +73,7 @@ from ..support.public_mcp.public_mcp_server import envelope_of
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures"
 _DATA_FIXTURES = Path(__file__).resolve().parents[3] / "data-mcp/tests/fixtures"
+_SEARCH_ANSWERS = Path(__file__).resolve().parents[3] / "data-mcp/tests/fixtures-v2"
 _PRESENTATION_FIXTURES = Path(__file__).resolve().parents[3] / "presentation-mcp/tests/fixtures"
 
 # What a caller of `/mcp` can call: its tools, and the ops of a `run_steps` step.
@@ -133,6 +135,12 @@ def _text_result(text: str) -> ToolResult:
     return ToolResult(content=[TextContent(type="text", text=text)])
 
 
+def _search_answer_names() -> list[str]:
+    """The route 4 answer of each recorded search data-mcp's manifest marks valid."""
+    manifest = json.loads((_SEARCH_ANSWERS / "manifest.json").read_text())
+    return sorted(row["v2"] for row in manifest["rows"] if row["status"] == "valid")
+
+
 def _corpus() -> Iterator[tuple[str, ToolResult]]:
     chart_replies = json.loads(
         (_FIXTURES / "public_mcp" / "public_mcp_chart_replies.json").read_text()
@@ -153,11 +161,14 @@ def _corpus() -> Iterator[tuple[str, ToolResult]]:
         ),
     )
     yield "describe_component_result as chart", _as_chart(written)
-    searches = sorted(_DATA_FIXTURES.glob("definitions/resolve_*.json"))
-    searches.append(_FIXTURES / "public_mcp" / "search_climate_finance_weak.json")
-    for path in searches:
-        digest = render_digest(json.loads(path.read_text()), sources_pointer=PUBLIC_SOURCES_POINTER)
-        yield f"{path.name} as search", _text_result(digest)
+    for name in _search_answer_names():
+        digest = render_answer_digest(
+            json.loads((_SEARCH_ANSWERS / name).read_text()),
+            skill_descriptions=None,
+            years_asked=None,
+            sources_pointer=PUBLIC_SOURCES_POINTER,
+        )
+        yield f"{name} as search", _text_result(digest)
     for name, manifest in _mint_manifests():
         digest = compose_get_data_digest(
             manifest=manifest,
