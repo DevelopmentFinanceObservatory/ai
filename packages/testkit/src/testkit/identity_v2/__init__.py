@@ -6,9 +6,11 @@ a version 2 identity from a vector (`vector`) and edits it through `edited`, whi
 refuses an edit the schema does not admit, so a version 2 identity in a test is one
 apis could have issued.
 
-`engine.json` pairs each definition vector with the engine form dfo-apis'
-`dfo_apis.stores.specs.definition.engine_definition` expands it to at `SOURCE_REV`, written
-by running that function over the vectors (`engine_form`).
+`engine.json` pairs each definition vector, and five further definitions it states
+itself (stat_var shapes, `set` and `exact` bindings, the `place` role, a
+`national_currency` facet, qualifier and denominator), with the engine form dfo-apis'
+`dfo_apis.stores.specs.definition.engine_definition` expands it to at `SOURCE_REV`,
+written by running that function over them (`engine_definition_of`, `engine_form`).
 """
 
 from __future__ import annotations
@@ -77,17 +79,28 @@ def edited(name: str, **members: Any) -> dict[str, Any]:
 
 
 @cache
-def _engine_forms() -> dict[str, dict[str, Any]]:
+def _engine_pairs() -> dict[str, dict[str, Any]]:
     stored = json.loads((_HERE / "engine.json").read_text())
     assert stored["source_rev"] == SOURCE_REV
-    return {pair["name"]: pair["engine"] for pair in stored["pairs"]}
+    return {pair["name"]: pair for pair in stored["pairs"]}
+
+
+def _engine_forms() -> dict[str, dict[str, Any]]:
+    return {name: pair["engine"] for name, pair in _engine_pairs().items()}
 
 
 def engine_names() -> tuple[str, ...]:
-    """The names of the vectors `engine.json` pairs with an engine form."""
-    return tuple(_engine_forms())
+    """The names of the definitions `engine.json` pairs with an engine form."""
+    return tuple(_engine_pairs())
+
+
+def engine_definition_of(name: str) -> dict[str, Any]:
+    """A fresh copy of the definition `name` of `engine.json`: the vector of that
+    name, or the definition the pair states itself."""
+    pair = _engine_pairs()[name]
+    return copy.deepcopy(pair["definition"]) if "definition" in pair else vector(name)
 
 
 def engine_form(name: str) -> dict[str, Any]:
-    """A fresh copy of the engine form dfo-apis expands the vector `name` to."""
+    """A fresh copy of the engine form dfo-apis expands the definition `name` to."""
     return copy.deepcopy(_engine_forms()[name])

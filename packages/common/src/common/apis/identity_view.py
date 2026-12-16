@@ -9,12 +9,18 @@ states the public form: `shape {measure | variable, ..., slots}`, `roles` keyed 
 role (`provider`, `recipient`, `place`), `window {kind, from, to, include}` and a top-level
 `unit`.
 
-`engine_view` is the one reader, and `dataset_view` the view less the years and the
-version, to compare datasets by: a version 1 identity as it stands, a version 2 one as
+`engine_view` is the one reader: a version 1 identity as it stands, a version 2 one as
 dfo-apis expands it (`dfo_apis.stores.specs.definition.engine_definition`), so a reader
-takes the engine members of either. It is a view for reading. An identity posted to
-Search or hashed is the one stated, never its view. The view reads what it can and keeps
-no member it cannot read, where dfo-apis refuses a malformed document.
+takes the engine members of either. `dataset_view` is the version 1 identity of the
+dataset less its years: a version 1 identity byte for byte as it states itself, a
+version 2 one as its engine view under the version 1 marker, so keys hashed from it
+(`harness.cards.units.price_decisions.part_key`) stay as they were for version 1 and
+match across versions. An identity posted to Search is the one stated, never a view.
+
+The view never raises. On a document dfo-apis refuses, it leaves out each slot or facet
+binding and each open role it cannot read, and keeps every other member as written: an
+unknown role, facet axis or window member, a `variable` beside `slots`, or both a
+top-level `unit` and `facets.unit`, where the top-level `unit` wins.
 
 The window functions read the years through the view: `identity_window` in the engine
 form, `same_window` to compare, and `with_window` and `without_window` to write and drop
@@ -29,6 +35,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+
+# The version marker a version 1 identity states (`data_mcp.definitions.identity`).
+V1_VERSION = "spec1"
 
 # The member each version states its years under.
 V1_WINDOW_KEY = "requested_window"
@@ -130,7 +139,7 @@ def _engine_view(doc: Mapping[str, Any]) -> dict[str, Any]:
         "open_roles": [
             _ENGINE_ROLES[role]
             for role in (opened if isinstance(opened, list) else ())
-            if role in _PARTIES
+            if isinstance(role, str) and role in _PARTIES
         ],
         V1_WINDOW_KEY: {
             _YEARS.get(key, key): value
@@ -158,13 +167,13 @@ def engine_view(identity: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def dataset_view(identity: Mapping[str, Any]) -> dict[str, Any]:
-    """`identity`'s engine view less its years and its version: what one dataset states
-    over every window and in either identity version, to compare datasets by."""
-    return {
-        key: value
-        for key, value in engine_view(identity).items()
-        if key not in (V1_WINDOW_KEY, "identity_version")
-    }
+    """The version 1 identity of the dataset `identity` states, less its years: what one
+    dataset states over every window and in either identity version. A version 1
+    identity keeps every other member as stated, its version included."""
+    if not is_version_2(identity):
+        return without_window(identity)
+    view = {key: value for key, value in engine_view(identity).items() if key != V1_WINDOW_KEY}
+    return {**view, "identity_version": V1_VERSION}
 
 
 def _canonical_include(window: dict[str, Any]) -> dict[str, Any]:
