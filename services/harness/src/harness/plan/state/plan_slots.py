@@ -523,7 +523,8 @@ class MintedWindow(StrictModel):
     `origin` to `window` (`dataset_window`), and its `party_totals` where it is set:
     the copy it stored (`windowed`), or, where dfo-apis refused the edit or its describe
     or definition could not be read, no copy and the `reason`. A dataset with no copy
-    keeps its own window, as a pin with no identity on record does
+    over a window alone keeps its own window, as a pin with no identity on record
+    does, and a plan wanting one without its party totals is refused
     (`harness.agents.planner.submit.chain._window_pins`)."""
 
     origin: SpecId

@@ -225,6 +225,10 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "A read covers other years than its dataset. Read a listed reading over the "
         "years it covers."
     ),
+    ProblemCode.PARTY_TOTALS_KEPT: (
+        "A rank or total reads a reading that holds group totals among its parties. "
+        "Read another reading, or drop the rank or total."
+    ),
     ProblemCode.SHARE_WHOLE_UNDERIVABLE: (
         "The whole of a share_of_total cannot be counted from the read's source. Read "
         "the whole yourself and use share_of with how=share."

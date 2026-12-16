@@ -331,6 +331,10 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
     ProblemCode.SHARE_OF_ITSELF: (
         "A share{at} would divide a figure by itself, so nothing was recorded."
     ),
+    ProblemCode.PARTY_TOTALS_KEPT: (
+        "A rank or total{at} would count the data's group totals as parties, so nothing "
+        "was recorded."
+    ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "The data the plan reads{at} cannot count the providers' spending the question asks "
         "for, so nothing was recorded."
@@ -413,6 +417,9 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
         "{lead}the figures the plan combines count different providers' spending"
     ),
     ProblemCode.SHARE_OF_ITSELF: "{lead}a share would divide a figure by itself",
+    ProblemCode.PARTY_TOTALS_KEPT: (
+        "{lead}a rank or total would count the data's group totals as parties"
+    ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "{lead}the data the plan reads cannot count the providers' spending the question asks for"
     ),
@@ -873,6 +880,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.STATED_PROVIDER_DROPPED,
             ProblemCode.STATED_SCOPE_UNATTRIBUTED,
             ProblemCode.SHARE_OF_ITSELF,
+            ProblemCode.PARTY_TOTALS_KEPT,
         }
     ),
     FailureClass.SOURCE_GONE: frozenset(

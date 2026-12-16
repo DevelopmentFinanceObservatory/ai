@@ -285,6 +285,17 @@ from harness.turn.slots.units import compiled_counts, definitions_on_record
 logger = logging.getLogger(__name__)
 
 
+class PartyTotalsKept(Exception):  # noqa: N818 -- a refusal of the plan, not a fault
+    """Raised by `_window_pins` where a rank or an aggregate reads a pin whose
+    definition keeps the group totals of its open party roles, and dfo-apis holds no
+    copy that leaves them out: `kept` names each such copy, with why it has none."""
+
+    def __init__(self, kept: Sequence[MintedWindow], requirement_ids: Sequence[str]) -> None:
+        super().__init__(kept, requirement_ids)
+        self.kept = tuple(kept)
+        self.requirement_ids = tuple(requirement_ids)
+
+
 @dataclass(frozen=True)
 class Proposal:
     """What one proposal states, as `propose_plan` takes its arguments.
@@ -872,6 +883,8 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         verdicts = _verdicts_on_final_pins(verdicts, plan)
     except WindowsUnminted as exc:
         return windows_unminted(exc.wanted, proposer)
+    except PartyTotalsKept as exc:
+        return _party_totals_kept(exc, proposer)
     except (ValidationError, ValueError) as exc:
         if (fixed := pins_checked()) is not None:
             return fixed
@@ -1200,6 +1213,39 @@ def _rolling_refused(exc: RollingPlanError) -> dict[str, object]:
         f"Invalid plan data: {exc}",
         outcome=Outcome.INVALID_INPUT,
         detail=detail,
+    )
+
+
+def _party_totals_kept(exc: PartyTotalsKept, proposer: Proposer) -> dict[str, object]:
+    """Return the `PARTY_TOTALS_KEPT` problem for the pins `_window_pins` refused.
+
+    `detail.requirement_id` names the first requirement for the refusal's sentence
+    (`harness.cards.plan_card.sentences`), and `detail.kept` each pin, the requirement
+    pinning it, and why dfo-apis holds no copy of it without the group totals.
+    """
+    named = "; ".join(
+        f"{requirement_id!r} pins {held.origin}: {held.reason or 'no copy was stored'}"
+        for requirement_id, held in zip(exc.requirement_ids, exc.kept, strict=True)
+    )
+    return problem(
+        ProblemCode.PARTY_TOTALS_KEPT,
+        "A rank or an aggregate reads these datasets, which hold group totals beside "
+        "the parties they total, and no copy without those totals could be made: "
+        f"{named}. Pin each to another dataset a search answered, or drop the rank or "
+        "aggregate that reads it.",
+        outcome=Outcome.REFUSED,
+        action=proposer.action(needs=("evidence_requirements",)),
+        detail={
+            "requirement_id": exc.requirement_ids[0],
+            "kept": [
+                {
+                    "requirement_id": requirement_id,
+                    "spec_id": held.origin,
+                    "reason": held.reason,
+                }
+                for requirement_id, held in zip(exc.requirement_ids, exc.kept, strict=True)
+            ],
+        },
     )
 
 
@@ -2028,7 +2074,9 @@ def _window_pins(
     even when the pin is over the requirement's period already, so the approved
     plan names a dataset whose versions hold no group totals. A pin that keeps
     them and that no rank or aggregate reads keeps them, and one that leaves them
-    out, dfo-apis' default, needs no edit for them.
+    out, dfo-apis' default, needs no edit for them. Where dfo-apis refused such a
+    copy, or its answer could not be read, the plan is refused (`PartyTotalsKept`):
+    the pin's own versions would put each group total among the parties.
 
     The pin of a requirement in `narrowed` answers a narrower question than
     the one asked (`_pin_verdicts`) and keeps its own window, since the
@@ -2070,14 +2118,17 @@ def _window_pins(
     since the translator reads a requirement's pin and ignores its
     decision's (`harness.pipeline.translation.discovery`).
 
-    A copy dfo-apis refused leaves the pin its own window, as a pin with no
-    definition on record keeps it.
+    A copy over a window alone that dfo-apis refused leaves the pin its own window,
+    as a pin with no definition on record keeps it.
 
     Raises:
         RollingPlanError: If a pinned requirement stating `period_end_open`
             has no identity on record, or dfo-apis refused its copy.
         WindowsUnminted: If a pin needs a copy over a window `minted` holds no
             answer for, naming every such copy.
+        PartyTotalsKept: If `minted` holds no copy, only a refusal, of a pin a rank
+            or an aggregate reads without the group totals its definition keeps,
+            naming every such pin. A copy still to mint is asked for first.
     """
     whole_history = split_of(plan).whole_history
     collapsed = _ranked_or_aggregated(plan.evidence_requirements)
@@ -2085,6 +2136,7 @@ def _window_pins(
     pinning: dict[str, str] = {}
     retrieved: dict[str, str] = {}
     minted_copies: dict[str, WindowedPin] = {}
+    kept: dict[str, MintedWindow] = {}
     for requirement in plan.evidence_requirements:
         if not isinstance(requirement, DatasetRequirement):
             continue
@@ -2134,6 +2186,10 @@ def _window_pins(
             wanted.setdefault(copy_wanted.key, copy_wanted)
             continue
         if held.windowed is None:
+            if totals is not None:
+                # Its own versions would rank or sum each group total as a party.
+                kept[requirement.id] = held
+                continue
             if requirement.period_end_open:
                 raise _no_source_on_record(requirement.id, pin, cause=held.reason)
             logger.debug(
@@ -2147,6 +2203,8 @@ def _window_pins(
             minted_copies.setdefault(held.windowed.spec_id, held.windowed)
     if wanted:
         raise WindowsUnminted(tuple(wanted.values()))
+    if kept:
+        raise PartyTotalsKept(tuple(kept.values()), tuple(kept))
     targets: dict[str, set[str]] = {}
     for requirement in plan.evidence_requirements:
         if requirement.id not in retrieved:

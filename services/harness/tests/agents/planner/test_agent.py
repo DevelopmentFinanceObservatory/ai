@@ -3478,6 +3478,78 @@ def test_a_version_2_pin_keeping_party_totals_is_copied_without_them_where_a_ste
         current_recorded_identity.reset(token)
 
 
+@pytest.mark.parametrize(
+    ("reader", "refused"),
+    [("aggregate", True), ("rank", True), ("series", False)],
+    ids=["summed", "ranked", "series"],
+)
+def test_a_refused_copy_without_party_totals_refuses_the_plan_where_a_step_collapses_it(
+    pinning_decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    derived_requirement: DerivedRequirementFactory,
+    reader: str,
+    refused: bool,
+) -> None:
+    """Where route 5 refuses the copy of a pin keeping party totals that a rank or an
+    aggregate reads, the plan is refused with `PARTY_TOTALS_KEPT`, naming the pin: its
+    own versions would count each group total as a party. A refused copy over the
+    requirement's window alone, which no step collapses, leaves the pin as stated."""
+    identity: dict[str, Any] = {
+        "identity_version": 2,
+        "open_roles": ["donor"],
+        "party_totals": "kept",
+        "window": {"kind": "all"},
+    }
+    recorded = {_FLOWS_V2_SPEC: RecordedIdentity(identity=identity)}
+    token = current_recorded_identity.set(recorded.get)
+    try:
+        tools = planner_tools(mints_windows=False)
+        ctx = _FakeToolContext()
+        decision = pinning_decision(_FLOWS_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)
+        dataset = requirement(source_spec_id=_FLOWS_V2_SPEC)
+        steps: list[EvidenceRequirement] = [dataset]
+        mode = AnswerMode.COMPUTED
+        if reader == "aggregate":
+            steps.append(derived_requirement(reduction=Reduction.SUM))
+        elif reader == "rank":
+            steps.append(
+                RankRequirement(
+                    id="ranked",
+                    decision_ids=["measure"],
+                    input_id=dataset.id,
+                    direction=RankDirection.HIGHEST_FIRST,
+                    among=RankAmong.POPULATION,
+                    window_start=2024,
+                    window_end=2024,
+                )
+            )
+        else:
+            mode = AnswerMode.SERIES
+
+        def propose() -> dict[str, object]:
+            return _propose_one(tools, ctx, decision, steps, answer_mode=mode)
+
+        (wanted,) = _windows_wanted(propose())
+        assert wanted.party_totals == ("left_out" if refused else None)
+        _hold_window(ctx, wanted, None)
+        result = propose()
+        if not refused:
+            assert result["outcome"] == Outcome.OK.value, result
+            assert _source_pin(load_plan(ctx.state)) == _FLOWS_V2_SPEC
+            return
+        assert result["outcome"] == Outcome.REFUSED.value, result
+        assert result["code"] == ProblemCode.PARTY_TOTALS_KEPT.value, result
+        assert result["detail"]["kept"] == [
+            {
+                "requirement_id": dataset.id,
+                "spec_id": _FLOWS_V2_SPEC,
+                "reason": "route 5 refused the window",
+            }
+        ]
+    finally:
+        current_recorded_identity.reset(token)
+
+
 @pytest.mark.usefixtures("aid_v2_on_record")
 def test_a_version_2_pin_of_a_period_with_no_end_year_route_5_refuses_has_no_identity(
     pinning_decision: Callable[..., Decision],
