@@ -144,7 +144,7 @@ async def close_stopped_turn(
     `None` once the turn is closed. The caller holds the conversation lock
     throughout and decides when to release it."""
     studio.store.drop_draft(principal, conversation_id)
-    await studio.store.load(principal, conversation_id)
+    await studio.store.load(principal, conversation_id, convert=False)
     return await _act_on_stop(studio, principal, conversation_id)
 
 

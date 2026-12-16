@@ -530,7 +530,9 @@ class StudioStore:
                 cursor = await cursor_at(conn, row.id, row.turn_index) if disagrees else None
         return row, flat, cursor, status
 
-    async def load(self, principal: str, conversation_id: str) -> ConversationState | None:
+    async def load(
+        self, principal: str, conversation_id: str, *, convert: bool = True
+    ) -> ConversationState | None:
         """Reload `conversation_id`'s durable fields. `None` when the store
         does not hold the conversation. An open turn's spec blocks are left
         empty: its cursor holds them (`harness.turn.store.TurnStore.specs`),
@@ -552,14 +554,16 @@ class StudioStore:
         between them and is then overwritten by the row as read before it.
 
         A conversation stored before Studio read `/v2` datasets is converted first
-        (`_convert`), and one that could not be is served to no request.
+        (`_convert`), and one that could not be is served to no request. A Stop
+        loads with `convert` false: closing a turn reads and writes no dataset, so it
+        runs on the conversation as stored, which stays unconverted for the next load.
 
         Raises:
             ConversionPendingError: If the conversation could not be converted.
         """
         entry = self._entry(principal, conversation_id)
         async with entry.write_lock:
-            return await self._load(entry, principal, conversation_id)
+            return await self._load(entry, principal, conversation_id, convert=convert)
 
     async def peek(self, principal: str, conversation_id: str) -> StoredConversation | None:
         """`conversation_id` as its row stands, for a read that changes
@@ -607,14 +611,14 @@ class StudioStore:
         )
 
     async def _load(
-        self, entry: _RuntimeEntry, principal: str, conversation_id: str
+        self, entry: _RuntimeEntry, principal: str, conversation_id: str, *, convert: bool
     ) -> ConversationState | None:
         """`load`'s read and copy. The caller holds the write lock."""
         stamp = self._clock()
         stored = await self._read(principal, conversation_id)
         if stored is None:
             return None
-        if stored[1].get(KEY_CONVERTED) is not True:
+        if convert and stored[1].get(KEY_CONVERTED) is not True:
             await self._convert(stored[0].id)
             stored = await self._read(principal, conversation_id)
             if stored is None:

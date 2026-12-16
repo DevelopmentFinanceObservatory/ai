@@ -103,6 +103,43 @@ async def test_a_conversation_whose_conversion_failed_is_refused_503_retryable(
     assert KEY_CONVERTED not in turn_state
 
 
+async def test_a_stop_closes_a_paused_turn_of_an_unconverted_conversation_with_no_conversion(
+    pg_engine: AsyncEngine,
+) -> None:
+    """A Stop closes the open turn of a conversation stored before Studio read `/v2`
+    datasets, paused on a question, without converting it: no dfo-apis client is
+    installed, so a conversion would fail, and the conversation stays unconverted for
+    its next load."""
+    await _store(
+        pg_engine,
+        {"turn_index": 1},
+        {"user": "Aid to Kenya?", "assistant": "Here.", "specs": {_V1: _DAC2A}},
+    )
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO turn_cursors (conversation, turn_index, node, status, round, "
+                "pause_kind, interrupt_id, pause_payload, inputs, state) "
+                "SELECT id, 1, 'ask', 'paused', 1, 'ask', 'int_1', "
+                "CAST('{\"question\": \"which donor?\"}' AS json), CAST('{}' AS json), "
+                "CAST('{}' AS json) FROM conversations"
+            )
+        )
+    async with app_client(build_app(engine=pg_engine)) as client:
+        response = await client.post(
+            "/api/studio/cancel",
+            json={"kind": "turn.cancel", "schema_version": 1, "conversation_id": _CONVERSATION},
+            headers=AUTH,
+        )
+
+    assert response.status_code == 204, response.text
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+        status = (await conn.execute(text("SELECT status FROM turn_cursors"))).scalar_one()
+    assert status == "cancelled"
+    assert KEY_CONVERTED not in turn_state
+
+
 @pytest.mark.parametrize("imports", [True, False], ids=["converted", "converting"])
 async def test_a_state_read_converts_an_unconverted_conversation_or_refuses_503(
     pg_engine: AsyncEngine, imports: bool
