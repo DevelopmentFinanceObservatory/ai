@@ -62,7 +62,7 @@ from typing import Any
 
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
-from common.apis.identity_view import identity_window, with_window
+from common.apis.identity_view import engine_view, identity_window, is_version_2, with_window
 from common.materialisation.frame_ref import FrameRef
 from common.reading.periods import period_year
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -478,7 +478,7 @@ def bound_facets(card: UnitCard, block: Mapping[str, Any] | None) -> dict[str, A
     (`strayed_facets`). `None` when nothing is bound."""
     identity = ((block or {}).get("definition") or {}).get("identity") or {}
     own: dict[str, str] = {}
-    for axis, binding in (identity.get("facets") or {}).items():
+    for axis, binding in (engine_view(identity).get("facets") or {}).items():
         ref = binding.get("ref") if isinstance(binding, Mapping) else None
         if not isinstance(ref, str) or set(binding) - {"state", "ref"}:
             return None
@@ -1065,6 +1065,10 @@ def _scope_over(base: Any, served: Any, *, bound: Mapping[str, str]) -> dict[str
     block. Slots compare in any order."""
     if not isinstance(base, Mapping) or not isinstance(served, Mapping):
         return None
+    if is_version_2(base) or is_version_2(served):
+        # The scope surgery this models is a version 1 edit; a version 2 identity's
+        # scope only Search states.
+        return None
     scope: dict[str, Any] = {}
     expected = dict(base)
     entities = served.get("entities")
@@ -1173,7 +1177,7 @@ def chosen_places(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[st
             for role, names in scoped.items()
         }
     identity = (block.get("definition") or {}).get("identity") or {}
-    entities = identity.get("entities") or {}
+    entities = engine_view(identity).get("entities") or {}
     return {str(role): [str(ref) for ref in refs] for role, refs in entities.items()}
 
 

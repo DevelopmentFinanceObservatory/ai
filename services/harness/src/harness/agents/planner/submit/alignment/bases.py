@@ -11,7 +11,7 @@ from itertools import chain
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
 import rfc8785
-from common.apis.identity_view import identity_window
+from common.apis.identity_view import dataset_view, engine_view, identity_window
 from data_mcp.search.scope import ChoiceOrigin
 from pydantic import JsonValue
 
@@ -77,7 +77,6 @@ from harness.plan.state.plan_slots import (
     PinSource,
     PinVerdict,
     WindowedPin,
-    dataset_of,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import Breakdown, StatVarReading
@@ -456,13 +455,13 @@ def _part_rank(identity: Mapping[str, Any]) -> int:
     (`NARROWING_SLOTS`), 1 when it binds a recipient, 0 for a donor-only total."""
     bound = {
         slot.get("property")
-        for slot in identity.get("slots") or ()
+        for slot in engine_view(identity).get("slots") or ()
         if isinstance(slot, Mapping)
         and (slot.get("binding") or {}).get("state") in ("value", "set")
     }
     if bound & NARROWING_SLOTS:
         return 2
-    return 1 if (identity.get("entities") or {}).get("destination") else 0
+    return 1 if (engine_view(identity).get("entities") or {}).get("destination") else 0
 
 
 @dataclass(frozen=True)
@@ -510,7 +509,8 @@ class _Origin:
 @dataclass(frozen=True)
 class Series:
     """The series a pin compiles to: `core`, every field of its compiled identity
-    (`CompiledScope.identity`) but the facets and the years (`dataset_of`), as
+    (`CompiledScope.identity`) read as a dataset in either version but the facets
+    (`common.apis.identity_view.dataset_view`, which leaves out the years), as
     canonical JSON, and `facets`, the value of each facet its read takes, by axis.
     A pin's years are those of the search that found it, which alignment runs
     before re-windowing (`_window_pins`), so the years read are compared apart
@@ -532,25 +532,25 @@ class Series:
     @classmethod
     def of(cls, scope: PartScope, block: Mapping[str, Any] | None) -> Series:
         """The series of the part `scope` records, `block` its spec block."""
-        identity = scope.compiled.identity
+        dataset = dataset_view(scope.compiled.identity)
         slots = [
             {**slot, "binding": {**binding, "refs": sorted(binding["refs"])}}
             if isinstance(binding := slot.get("binding"), Mapping)
             and isinstance(binding.get("refs"), list)
             else slot
-            for slot in identity.get("slots") or ()
+            for slot in dataset.get("slots") or ()
         ]
         core = {
-            **{key: value for key, value in dataset_of(identity).items() if key != "facets"},
+            **{key: value for key, value in dataset.items() if key != "facets"},
             "slots": sorted(slots, key=rfc8785.dumps),
             "entities": {
-                role: sorted(refs) for role, refs in (identity.get("entities") or {}).items()
+                role: sorted(refs) for role, refs in (dataset.get("entities") or {}).items()
             },
         }
         read = ((block or {}).get("resolved") or {}).get("facets") or {}
         facets = {
             axis: facet.get("ref")
-            for axis, facet in {**(identity.get("facets") or {}), **read}.items()
+            for axis, facet in {**(dataset.get("facets") or {}), **read}.items()
             if isinstance(facet, Mapping)
         }
         return cls(core=rfc8785.dumps(core), facets=frozenset(facets.items()))
@@ -1402,7 +1402,7 @@ def bound_parties(scope: PartScope, column: str) -> tuple[str, ...]:
     of the identity its active options compile to (`PartScope.compiled`), so a party
     a choice's option adds there (`EntitiesBinding`), as a region option adds its
     donors, counts as the base identity's own do."""
-    return tuple((scope.compiled.identity.get("entities") or {}).get(column) or ())
+    return tuple((engine_view(scope.compiled.identity).get("entities") or {}).get(column) or ())
 
 
 # The causes of a `SHARE_WHOLE_UNDERIVABLE` the harness states: before Search is

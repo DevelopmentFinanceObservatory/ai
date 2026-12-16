@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import StrEnum
 
+from common.apis.identity_view import engine_view
 from common.canonical import canonical_digest
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 
@@ -222,7 +223,7 @@ def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
     no identity name none. These are the codes the question named, before
     the code index widened them to their descendants (`slot_codes`).
     """
-    slots = (source.identity or {}).get("slots")
+    slots = engine_view(source.identity or {}).get("slots")
     for slot in slots if isinstance(slots, list) else ():
         if not isinstance(slot, Mapping) or slot.get("property") != prop:
             continue
@@ -240,7 +241,7 @@ def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
 
 def _listed_properties(source: SelectedSource) -> set[object] | None:
     """The properties `source`'s identity lists a slot for, or `None` when it lists none."""
-    slots = (source.identity or {}).get("slots")
+    slots = engine_view(source.identity or {}).get("slots")
     if not isinstance(slots, list):
         return None
     return {slot.get("property") for slot in slots if isinstance(slot, Mapping)}
@@ -276,7 +277,7 @@ def _states_apart(left: object, right: object) -> bool:
 
 def _described_shape(source: SelectedSource) -> Mapping[str, object] | None:
     """`source`'s identity `shape` when it describes a family by schema; `None` otherwise."""
-    shape = mapping((source.identity or {}).get("shape"))
+    shape = mapping(engine_view(source.identity or {}).get("shape"))
     return shape if shape.get("kind") == DESCRIBED_SHAPE_KIND else None
 
 
@@ -299,7 +300,7 @@ def pinned_stat_var(identity: Mapping[str, object] | None) -> str | None:
     A described identity (`statvar_schema`) names its members by schema and
     slots, so no dcid can be read from it.
     """
-    shape = (identity or {}).get("shape")
+    shape = engine_view(identity or {}).get("shape")
     if not isinstance(shape, Mapping) or shape.get("kind") != "stat_var":
         return None
     dcid = shape.get("id")

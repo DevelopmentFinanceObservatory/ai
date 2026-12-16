@@ -17,7 +17,7 @@ from enum import StrEnum
 from typing import Any
 
 from common.apis.held_back import HeldBack
-from common.apis.identity_view import identity_window
+from common.apis.identity_view import engine_view, identity_window
 from common.mcp.refusal import RetryMode
 from common.mcp.skills import ordered_skill_ids
 from common.reading.held_note import held_fact_line, pertinent, reached_runs
@@ -239,13 +239,13 @@ def _identity(spec: dict[str, Any]) -> Mapping[str, Any]:
 
 
 def _identity_shape_kind(spec: dict[str, Any]) -> str | None:
-    return (_identity(spec).get("shape") or {}).get("kind")
+    return (engine_view(_identity(spec)).get("shape") or {}).get("kind")
 
 
 def _entity_roles(spec: dict[str, Any]) -> list[str]:
     """The identity's own bound entity roles, sorted (`observationAbout`,
     or a role-bearing shape's `origin`/`destination`)."""
-    return sorted((_identity(spec).get("entities") or {}).keys())
+    return sorted((engine_view(_identity(spec)).get("entities") or {}).keys())
 
 
 def _year(value: Any) -> int | None:

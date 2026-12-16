@@ -7,7 +7,7 @@ import logging
 from enum import StrEnum
 from typing import Annotated, Any, Literal, cast, get_args
 
-from common.apis.identity_view import identity_window, window_key
+from common.apis.identity_view import engine_view, identity_window, window_key
 from dfo_analysis_engine.vocabulary.place_type import PartyClass
 from pydantic import (
     BaseModel,
@@ -113,7 +113,7 @@ class SeedDefinition(WireModel):
             if year is not None and (isinstance(year, bool) or not isinstance(year, int)):
                 raise ValueError(f"{at}.{key} is not a year")
             _seed_count(f"{at}.{key}", year)
-        roles = _seed_mapping(self.identity.get("entities"))
+        roles = _seed_mapping(engine_view(self.identity).get("entities"))
         if len(roles) > MAX_SEED_ROLES:
             raise ValueError(
                 f"definition.identity.entities names {len(roles):,} roles, "
@@ -121,7 +121,7 @@ class SeedDefinition(WireModel):
             )
         for role in roles:
             _seed_text("definition.identity.entities", role)
-        shape = _seed_mapping(self.identity.get("shape"))
+        shape = _seed_mapping(engine_view(self.identity).get("shape"))
         _seed_text("definition.identity.shape.kind", shape.get("kind"))
         return self
 
@@ -355,7 +355,7 @@ class SeedSpec(BaseModel):
         )
         definition = data.get("definition")
         identity = definition.get("identity") if isinstance(definition, dict) else None
-        entities = identity.get("entities") if isinstance(identity, dict) else None
+        entities = engine_view(identity).get("entities") if isinstance(identity, dict) else None
         bound = set(entities) if isinstance(entities, dict) else set()
         groups: dict[str, SeedEntityGroup] = {}
         for role, group in (raw if isinstance(raw, dict) else {}).items():

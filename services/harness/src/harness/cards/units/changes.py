@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from common.apis.identity_view import identity_window, with_window
+from common.apis.identity_view import engine_view, identity_window, with_window
 
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
@@ -156,7 +156,7 @@ def scope_needs_years(card: UnitCard, block: Mapping[str, Any]) -> dict[str, lis
     identity = (block.get("definition") or {}).get("identity") or {}
     own = {
         str(role): [str(ref) for ref in refs]
-        for role, refs in (identity.get("entities") or {}).items()
+        for role, refs in (engine_view(identity).get("entities") or {}).items()
         if isinstance(refs, list)
     }
     if scoped is None or {r: sorted(v) for r, v in scoped.items()} == {

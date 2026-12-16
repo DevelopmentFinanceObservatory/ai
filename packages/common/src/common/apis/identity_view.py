@@ -9,7 +9,8 @@ states the public form: `shape {measure | variable, ..., slots}`, `roles` keyed 
 role (`provider`, `recipient`, `place`), `window {kind, from, to, include}` and a top-level
 `unit`.
 
-`engine_view` is the one reader: a version 1 identity as it stands, a version 2 one as
+`engine_view` is the one reader, and `dataset_view` the view less the years and the
+version, to compare datasets by: a version 1 identity as it stands, a version 2 one as
 dfo-apis expands it (`dfo_apis.stores.specs.definition.engine_definition`), so a reader
 takes the engine members of either. It is a view for reading. An identity posted to
 Search or hashed is the one stated, never its view. The view reads what it can and keeps
@@ -154,6 +155,16 @@ def engine_view(identity: Mapping[str, Any]) -> Mapping[str, Any]:
     """`identity` in the engine form: itself for version 1, the expansion dfo-apis
     reads a version 2 identity as (`engine_definition`) otherwise. A view for reading."""
     return _engine_view(identity) if is_version_2(identity) else identity
+
+
+def dataset_view(identity: Mapping[str, Any]) -> dict[str, Any]:
+    """`identity`'s engine view less its years and its version: what one dataset states
+    over every window and in either identity version, to compare datasets by."""
+    return {
+        key: value
+        for key, value in engine_view(identity).items()
+        if key not in (V1_WINDOW_KEY, "identity_version")
+    }
 
 
 def _canonical_include(window: dict[str, Any]) -> dict[str, Any]:

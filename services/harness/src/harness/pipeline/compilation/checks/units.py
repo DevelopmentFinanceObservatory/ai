@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
+from common.apis.identity_view import engine_view
 from dfo_analysis_engine.vocabulary.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from pydantic import JsonValue, ValidationError
 
@@ -635,7 +636,7 @@ def _denoted_unit(source: SelectedSource, unit: JsonValue) -> Unit | None:
     reading = read_unit_dcid(unit)
     prices, base_year = reading.prices, reading.base_year
     if prices is None:
-        shape = (source.identity or {}).get("shape")
+        shape = engine_view(source.identity or {}).get("shape")
         qualifier = shape.get("measurement_qualifier") if isinstance(shape, dict) else None
         prices = "current" if qualifier == "Nominal" else None
     if reading.currency is None or prices is None:

@@ -51,6 +51,7 @@ from enum import StrEnum
 from itertools import chain
 from typing import Annotated, Any, NamedTuple, cast
 
+from common.apis.identity_view import engine_view
 from common.reading.lists import joined
 from data_mcp.definitions.writes import (
     Copy,
@@ -3597,7 +3598,7 @@ def block_parties(
     if scope is not None:
         return bound_parties(scope, column)
     identity = ((block or {}).get("definition") or {}).get("identity") or {}
-    return tuple((identity.get("entities") or {}).get(column) or ())
+    return tuple((engine_view(identity).get("entities") or {}).get(column) or ())
 
 
 def derived_whole(pin: AlignedPin) -> DerivedWhole | None:

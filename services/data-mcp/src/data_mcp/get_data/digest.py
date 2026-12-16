@@ -42,7 +42,7 @@ from typing import Any, NamedTuple, cast
 from common.apis.composite import ManifestComponent, manifest_components, year_spans, years_of
 from common.apis.dcid import ENTITY_DCID_MARKER
 from common.apis.held_back import served_window
-from common.apis.identity_view import identity_window
+from common.apis.identity_view import engine_view, identity_window
 from common.reading.breakdown_labels import BREAKDOWN_COLUMN_PREFIX
 from common.reading.figures import SERIES_LINE_CAP
 from common.reading.held_note import held_sentence, pertinent, reached_runs
@@ -323,7 +323,7 @@ def _bound_entities(
     and any other role's after "for", in that order ("from France to Kenya"). Each role's
     members read by label when it binds at most `_NAMED_ENTITY_CAP`, else as their count
     and noun ("54 places"), so no role is named by a sample of its members."""
-    entities = manifest.definition.identity.get("entities")
+    entities = engine_view(manifest.definition.identity).get("entities")
     if not isinstance(entities, Mapping):
         return None
     by_preposition: dict[str, list[str]] = {preposition: [] for preposition in _PREPOSITIONS}
@@ -375,7 +375,7 @@ def member_nouns(coverage: CoverageModel, role: str) -> tuple[str, str]:
 
 def _bound_roles(identity: Mapping[str, Any]) -> set[str]:
     """The roles, by flow axis or column, the identity binds to entities."""
-    entities = identity.get("entities")
+    entities = engine_view(identity).get("entities")
     if not isinstance(entities, Mapping):
         return set()
     return {role for role, dcids in entities.items() if isinstance(dcids, list) and dcids}

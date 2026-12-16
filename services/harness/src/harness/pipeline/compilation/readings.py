@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, NamedTuple
 
+from common.apis.identity_view import engine_view
 from pydantic import JsonValue, ValidationError
 
 from harness.pipeline.compilation.shapes import ResolvedRole
@@ -142,7 +143,7 @@ def frame_unit(source: SelectedSource) -> FrameUnit:
     once sliced. Any other definition serves its source's own unit ref, `None`
     when the source declares no unit.
     """
-    facets = (source.identity or {}).get("facets")
+    facets = engine_view(source.identity or {}).get("facets")
     unit = facets.get("unit") if isinstance(facets, dict) else None
     if not isinstance(unit, dict) or "request" not in unit:
         return _PerRowUnit.PER_ROW if source.unit_per_series else source.unit_ref

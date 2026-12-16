@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from common.apis.identity_view import identity_window
+from common.apis.identity_view import engine_view, identity_window
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.entities import RetrievalEvidence, coverage_severity, named_members
@@ -111,7 +111,7 @@ def scope_issues(
     if not evidence.identity:
         return []
     issues: list[EvidenceIssue] = []
-    bound = _identity_entities(evidence.identity.get("entities"))
+    bound = _identity_entities(engine_view(evidence.identity).get("entities"))
     if bound is not None:
         named = _named_axes(requirement, evidence)
         for axis in sorted(named.keys() & bound.keys()):

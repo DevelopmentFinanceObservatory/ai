@@ -28,7 +28,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from common.apis.identity_view import identity_window, with_window
+from common.apis.identity_view import engine_view, identity_window, with_window
 from data_mcp.definitions.writes import (
     Copy,
     EditNeedsServer,
@@ -170,7 +170,7 @@ def _bound(identity: Mapping[str, Any], facets: Mapping[str, str]) -> dict[str, 
     return {
         **identity,
         "facets": {
-            **(identity.get("facets") or {}),
+            **(engine_view(identity).get("facets") or {}),
             **{axis: {"state": "value", "ref": ref} for axis, ref in facets.items()},
         },
     }

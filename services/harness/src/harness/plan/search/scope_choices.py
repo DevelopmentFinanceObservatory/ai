@@ -35,6 +35,7 @@ from collections.abc import Collection, Iterable, Mapping
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from common.apis.composite import manifest_components, year_spans, years_of
+from common.apis.identity_view import engine_view
 from data_mcp.search.scope import (
     REASON_COPY,
     ChoiceOrigin,
@@ -771,7 +772,7 @@ class ServedScope(StrictModel):
             if isinstance(option.binding, EntitiesBinding)
             for ref in option.binding.add
         }
-        compiled = scope.compiled.identity.get("entities") or {}
+        compiled = engine_view(scope.compiled.identity).get("entities") or {}
         roles = []
         for role, refs in facts["entities"].items():
             residuals = tuple(ref for ref in refs if ref in residual_refs)
@@ -855,11 +856,11 @@ def served_facts(manifest: Mapping[str, Any]) -> dict[str, Any] | None:
     if not isinstance(spec_id, str):
         return None
     identity = definition.get("identity") or {}
-    shape = identity.get("shape") or {}
+    shape = engine_view(identity).get("shape") or {}
     netting = next(
         (
             binding.get("ref")
-            for slot in identity.get("slots") or ()
+            for slot in engine_view(identity).get("slots") or ()
             if slot.get("property") == _NETTING_SLOT
             and (binding := slot.get("binding") or {}).get("state") in ("value", "exact")
         ),
@@ -882,7 +883,7 @@ def served_facts(manifest: Mapping[str, Any]) -> dict[str, Any] | None:
         "spec_id": spec_id,
         "entities": {
             str(role): [str(ref) for ref in refs]
-            for role, refs in (identity.get("entities") or {}).items()
+            for role, refs in (engine_view(identity).get("entities") or {}).items()
         },
         "measured_property": measured if isinstance(measured, str) else None,
         "netting_basis": netting if isinstance(netting, str) else None,

@@ -27,6 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from common.apis.identity_view import engine_view
 from data_mcp.definitions.writes import EditNeedsServer, edited_spec_id, unit_identity
 from data_mcp.refusals.codes import ToolErrorCode
 
@@ -203,7 +204,7 @@ async def resolve_series(
     stated: UnitChoice | Mapping[str, Any] = unit
     if sibling is not None:
         identity = sibling_identity(part_block, sibling)
-        stated = ((identity or {}).get("facets") or {}).get("unit") or {}
+        stated = (engine_view(identity or {}).get("facets") or {}).get("unit") or {}
     groups = readable_wire_groups(part_block)
     if not isinstance(identity, Mapping) or not stated or groups is None:
         return Refused("Search's record of the part could not be read.", retryable=False)

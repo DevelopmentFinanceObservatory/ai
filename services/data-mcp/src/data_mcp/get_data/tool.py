@@ -23,6 +23,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any
 
+from common.apis.identity_view import engine_view
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.moves.rules import GOAL_DESCRIPTION
 from common.service.call_limit import CallDeadline, Clock
@@ -566,7 +567,7 @@ async def get_data(
             # empty there rather than guessed at. An open role binds no
             # entity and is not reported dropped. apis closes one the scope
             # binds and keeps every other open.
-            base_roles = set((identity.get("entities") or {}).keys())
+            base_roles = set((engine_view(identity).get("entities") or {}).keys())
             dropped_roles = sorted(base_roles - set(scope.entities.keys()))
 
     if scope is not None and scope.window is not None:

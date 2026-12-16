@@ -21,7 +21,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast
 
-from common.apis.identity_view import identity_window, with_window
+from common.apis.identity_view import engine_view, identity_window, with_window
 from common.mcp.refusal import RetryMode
 from data_mcp.definitions.writes import Copy, Same, WindowEditNeedsServer, window_edit
 from pydantic import ValidationError
@@ -1190,7 +1190,7 @@ def _repinned(plan: Plan, pins: Mapping[str, str]) -> Plan:
 def _by_request(source: SelectedSource) -> bool:
     """Whether `source` states its unit by request, the form its frame's
     `unit` cells take (`harness.pipeline.compilation.readings.frame_unit`), rather than by ref."""
-    facets = (source.identity or {}).get("facets")
+    facets = engine_view(source.identity or {}).get("facets")
     unit = facets.get("unit") if isinstance(facets, Mapping) else None
     return isinstance(unit, Mapping) and unit.get("request") is not None
 
