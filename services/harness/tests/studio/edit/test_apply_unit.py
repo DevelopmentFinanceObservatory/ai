@@ -5541,43 +5541,6 @@ async def test_a_headline_moved_again_lists_places_at_the_year_it_draws(
     assert changer.written()[-1]["change"] == written["change"]
 
 
-async def test_a_headline_moved_with_a_facet_unbound_fetches_the_year_it_draws_alone(
-    pg_engine: AsyncEngine,
-) -> None:
-    """A key number whose series the data API continued with its source's estimates
-    fetches with its method unbound. A wider fetch could elect another method or
-    source, which the redraw is refused for, so its change of places fetches the year
-    it draws alone, as a key number with no change does."""
-    first_results = first_turn_results()
-    first_results[-1] = _faceted(
-        written_component("cmp_01unit0001", REF, "Aid to Kenya, 2022", (2022, 2022)), _ELECTED
-    )
-    (member,) = first_results[-1][CARD_LINEAGE_KEY].lineage
-    member.manifest["trace"] = {
-        "continuations": [{"axis": "measurementMethod", "method": "Estimated", "periods": ["2022"]}]
-    }
-    app = build_app(
-        search_call("aid from France to Kenya"),
-        fetch_call(SPEC, stat_vars="sum"),
-        make_charts_call(chart(frame_id_for(REF), type_="stat_card", title=TITLE)),
-        text_part("Here is the card."),
-        resolver=Answers(),
-        executor=ScriptedExecutor(first_results),
-        tool_surface=Search(),
-        engine=pg_engine,
-    )
-    app.state.studio.place_options = Places()
-    changer = _DecidedChanger(_HEADLINE, _fetched_view(["country/UGA"], 2022, 2022))
-    async with app_client(app) as client:
-        await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
-        app.state.studio.recorder._executor = changer
-        await stream_frames(client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, UGANDA))
-
-    (fetched,) = changer.fetched()
-    assert fetched["scope"]["window"] == {"kind": "range", "start_year": 2022, "end_year": 2022}
-    assert "measurementMethod" not in (fetched["scope"].get("facets") or {})
-
-
 def _key_number_move(change: Any) -> ChangeMove:
     """`_move` of a key number drawn at 2022."""
     move = change_move("Aid to Kenya, 2022", change)

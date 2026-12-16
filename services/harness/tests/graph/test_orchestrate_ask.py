@@ -154,7 +154,9 @@ async def test_ask_pauses_with_generated_option_ids_and_hands_the_choice_back_in
     assert resumed_run.outcome is Outcome.DONE
 
 
-_GROSS, _NET = "spec_" + "a" * 32, "spec_" + "c" * 32
+# The gross count of aid from France to Kenya, and the net count its part offers as
+# another measure.
+_GROSS, _NET = FK_GROSS, FK_NET
 
 
 @pytest.mark.parametrize(
@@ -202,15 +204,7 @@ _GROSS, _NET = "spec_" + "a" * 32, "spec_" + "c" * 32
 async def test_several_questions_pause_together_and_each_answer_is_handed_back(
     pg_engine: AsyncEngine, answer: dict[str, Any], expected: list[str]
 ) -> None:
-    block = {
-        "spec_id": _GROSS,
-        "resolved": {
-            "measure_label": "gross disbursements",
-            "alternative_measures": [
-                {"label": "net disbursements", "axis": "what", "definition": {"spec_id": _NET}}
-            ],
-        },
-    }
+    searched = UnitSearch().searched(_GROSS)
     driver, paused, models = await _turn(
         pg_engine,
         "Aid from France to Kenya?",
@@ -234,7 +228,8 @@ async def test_several_questions_pause_together_and_each_answer_is_handed_back(
             ]
         ),
         text_part("Done."),
-        specs={_GROSS: block},
+        specs=searched.pop(ORCHESTRATOR_SPECS_KEY),
+        state=searched,
     )
 
     pause = paused.pause

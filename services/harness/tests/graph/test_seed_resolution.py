@@ -306,14 +306,15 @@ async def test_a_seed_is_dfo_apis_description_of_its_dataset_id(
     pg_engine: AsyncEngine,
 ) -> None:
     """The describe posts the dataset id alone, and the stored block and the part the
-    agent reads are dfo-apis' description of the dataset, which names Kenya."""
+    agent reads are dfo-apis' description of the dataset, which names Kenya as the
+    recipient."""
     surface = DataMcpDefinitions(served=[KENYA])
 
     turn = await _run(pg_engine, seeds([KENYA]), surface)
 
     assert turn.steps["seeds"]["outcome"] == "ok"
     stored = turn.state[ORCHESTRATOR_SPECS_KEY][KENYA.id]
-    assert ("where", "Kenya") in {
+    assert ("destination", "Kenya") in {
         (entity.role, entity.label) for entity in block_source(stored).entities
     }
     (part,) = turn.parts
