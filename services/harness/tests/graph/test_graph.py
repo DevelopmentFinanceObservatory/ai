@@ -39,7 +39,6 @@ from harness.cards.charts.binding import (
     series_bound,
 )
 from harness.cards.plan_card.display import decision_option_id
-from harness.cards.plan_card.sentence_tables import FAILURE_SENTENCES, FailureClass
 from harness.cards.plan_card.sentences import failure_cause
 from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
@@ -125,7 +124,6 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
-from harness.studio.translate.fatal import failure_detail
 from harness.turn.events import NodeDone, Paused, TurnEvent
 from harness.turn.node import Next
 from harness.turn.slots.frames import frame_id_for, frame_store_ref
@@ -1943,13 +1941,13 @@ def test_a_report_names_an_added_sum_by_the_whole_it_sums(
 async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
     pg_engine: AsyncEngine, real_schemas: list[ToolSchema], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`execute` hands `plan_done` the sentences `_stat_var_totals` writes,
+    """`execute` hands `plan_done` the notes `answer_notes` writes,
     and `plan_done` gives each to the agent under `totals`."""
     sentence = (
         'By default, the figures for "OECD Creditor Reporting System (CRS)" are the '
         "sum of 74 indicators."
     )
-    monkeypatch.setattr(answer_module, "_stat_var_totals", lambda *a, **k: [sentence])
+    monkeypatch.setattr(answer_module, "_group_reading_sentences", lambda *a, **k: [sentence])
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     runner, model = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
@@ -2329,7 +2327,6 @@ async def test_an_over_ceiling_rows_refusal_still_replans(
     assert planner.calls[-1]["refusal"]["code"] == "over_ceiling"
 
 
-_MOVED = (EvidenceIssueCode.STAT_VAR_FAMILY_MOVED, Severity.ERROR)
 _REBOUND = (EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT, Severity.ERROR)
 _UNCONFIRMED = (EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT, Severity.WARNING)
 _SHORT = (EvidenceIssueCode.COVERAGE_GAPS, Severity.ERROR)
@@ -2374,26 +2371,18 @@ def _stop(revision: str, step_id: str, spec: _StopSpec) -> Refused:
 
 
 @pytest.mark.parametrize(
-    ("primary", "also", "closed_on"),
+    ("primary", "also", "closed_on", "wave_remedy"),
     [
-        ((_MOVED,), (), "stat_var_family_moved"),
-        ((_REBOUND,), (), "stat_var_membership_drift"),
-        ((_MOVED, _UNCONFIRMED), (), "stat_var_family_moved"),
-        ((_MOVED, _REBOUND), (), "stat_var_family_moved"),
-        ((_MOVED, _SHORT), (), "stat_var_family_moved"),
-        ((_MOVED,), ((_SHORT,),), "stat_var_family_moved"),
-        (None, ((_SHORT,),), None),
-        (None, ((_MOVED,), None), "stat_var_family_moved"),
+        ((_REBOUND,), (), "stat_var_membership_drift", "user"),
+        ((_REBOUND, _UNCONFIRMED), ((_SHORT,),), "stat_var_membership_drift", "user"),
+        (None, ((_SHORT,),), None, None),
+        (None, (None,), "spec_not_exportable", "replan"),
     ],
     ids=[
-        "family-moved",
         "binding-rebound",
-        "family-moved-beside-a-caveat",
-        "family-grown-past-one-series",
-        "family-moved-and-coverage-short",
-        "family-moved-beside-a-replannable-stop",
+        "binding-rebound-beside-a-replannable-stop",
         "tool-stop-beside-a-replannable-stop",
-        "tool-stop-beside-dead-ends",
+        "tool-stops",
     ],
 )
 async def test_a_wave_of_dead_ends_closes_the_turn(
@@ -2403,18 +2392,14 @@ async def test_a_wave_of_dead_ends_closes_the_turn(
     primary: _StopSpec,
     also: tuple[_StopSpec, ...],
     closed_on: str | None,
+    wave_remedy: str | None,
 ) -> None:
     """A wave whose every stop is a dead end, or whose remedy is the user's,
     closes the turn on the stop that decides its remedy, the first of the
-    most severe, with no replan. An evidence stop is a dead end when the
-    StatVar family's digest moved since Search approved it and that move
-    explains every error, a family grown past the one series approved
-    included: a replan in the same turn approves the digest the turn already
-    holds, so the turn closes on the source-gone sentence, which asks the user
-    to ask again. A tool's `STOP` refusal is another. A moved family is the
-    user's however the rest of its wave fails, and so is a binding that fails
-    the same way for every search. A wave of stops a new plan gets past
-    (`closed_on` None) replans."""
+    most severe, with no replan. A tool's `STOP` refusal is a dead end: a wave
+    of them closes with its own remedy. A binding that fails the same way for
+    every search is the user's however the rest of its wave fails. A wave of
+    stops a new plan gets past (`closed_on` None) replans."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
 
@@ -2436,13 +2421,8 @@ async def test_a_wave_of_dead_ends_closes_the_turn(
         return
     assert _pending_interrupt(events) is None
     failed = output_of(events, "execute")["failed_step"]
-    # Another spec avoids `spec_not_exportable`, and the user has to accept a
-    # moved family, so the family decides the wave wherever it stands.
     assert failed["code"] == closed_on
-    assert failed["wave_remedy"] == "user"
-    if closed_on == "stat_var_family_moved":
-        gone = FAILURE_SENTENCES[FailureClass.SOURCE_GONE]
-        assert failure_detail(failed) == f"{gone.cause}, {gone.advice}."
+    assert failed["wave_remedy"] == wave_remedy
 
 
 @pytest.mark.parametrize(

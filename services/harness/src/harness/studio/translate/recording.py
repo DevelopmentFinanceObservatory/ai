@@ -610,7 +610,6 @@ class RecordingSurface:
         evidence_frame_refs: Sequence[Mapping[str, str | None]],
         stat_var_count: int | None,
         carried_frame_refs: Sequence[Mapping[str, str | None]],
-        summed_frame_refs: Sequence[Sequence[Mapping[str, str | None]]] = (),
         summed_reads: Sequence[Mapping[str, Any]] = (),
         warnings: Sequence[Mapping[str, Any]] = (),
     ) -> None:
@@ -625,12 +624,9 @@ class RecordingSurface:
         the lineage written under `frame_ref` holds them all
         (`ProvenanceStore.alias`), beside `stat_var_count`, the distinct
         StatVars the terminal step declared its frame carries (`None` for a
-        retrieval whose `get_data` call did not read the frame), counting a
-        summed family ref from a retrieval in `carried_frame_refs` as the
-        StatVars it sums, and each ref a `sum_of`, `quotient_of` or
-        `share_of` wrote for its own result that the frame carries as the
-        distinct StatVars of its entry in `summed_frame_refs`, the
-        retrievals under that verb's sides. `summed_reads` names each
+        retrieval whose `get_data` call did not read the frame), with
+        `carried_frame_refs` the retrievals whose StatVars the frame carries.
+        `summed_reads` names each
         retrieval in `carried_frame_refs`, by its frame pair, that reaches the
         frame only through an analysis call that added up its StatVars, with
         how many it added (`harness.graph.answer._carried_parts`), and counts
@@ -660,10 +656,6 @@ class RecordingSurface:
             stat_var_count=stat_var_count,
             carried=[
                 (ref.get("spec_id"), ref.get("content_version")) for ref in carried_frame_refs
-            ],
-            summed=[
-                [(ref.get("spec_id"), ref.get("content_version")) for ref in under]
-                for under in summed_frame_refs
             ],
             summed_reads={
                 (read["spec_id"], read["content_version"]): read["count"] for read in summed_reads

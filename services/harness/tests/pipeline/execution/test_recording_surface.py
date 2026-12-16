@@ -26,7 +26,7 @@ from typing import Any
 
 import pytest
 from common.materialisation.frame_name import frame_ref_for
-from harness.cards.frames.provenance import ProvenanceInput, ProvenanceStore
+from harness.cards.frames.provenance import ProvenanceInput, ProvenanceStore, merged_manifest
 from harness.graph import answer as answer_module
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
 from harness.pipeline.compilation.compile import compile_plan
@@ -875,7 +875,6 @@ async def test_the_linked_retrievals_follow_workflow_order_whatever_the_set_iter
             "evidence_frame_refs": [_DEBT_FRAME, _GDP_FRAME],
             "stat_var_count": _TERMINAL_FRAMES["join"]["stat_var_count"],
             "carried_frame_refs": [_DEBT_FRAME, _GDP_FRAME],
-            "summed_frame_refs": [],
             "summed_reads": [],
             "warnings": [],
         }
@@ -1204,14 +1203,21 @@ async def test_a_calls_progress_reaches_the_callback_through_the_recording_surfa
     assert reports == [report]
 
 
-def _held_member(spec_id: str, content_version: str, stated: dict[str, Any]) -> ProvenanceInput:
+def _held_member(
+    spec_id: str,
+    content_version: str,
+    stated: dict[str, Any],
+    *,
+    coverage: dict[str, Any] | None = None,
+) -> ProvenanceInput:
     """A retrieval held under `spec_id` and `content_version`, read as a version of a
-    dataset of its own, whose version result also states `stated`: the citation,
-    window and held-back runs the wire provenance below reads off a member's
-    manifest."""
+    dataset of its own whose `coverage` states its years and the runs it holds back,
+    and whose result also states `stated`, such as the citation the wire provenance
+    below reads."""
     facts = version_facts(
         dataset="spec_" + hashlib.md5(spec_id.encode()).hexdigest(),
         version="cv_" + hashlib.md5(content_version.encode()).hexdigest(),
+        **({"coverage": {"rows": 10, **coverage}} if coverage is not None else {}),
     )
     return ProvenanceInput(spec_id, content_version, {**version_result(facts), **stated})
 
@@ -1275,267 +1281,149 @@ def test_the_wire_freshness_states_the_partial_period_the_card_states(
     assert provenance["freshness"]["partial_period"] is partial
 
 
-_HELD_MANIFEST_BASE: dict[str, Any] = {
+_CRS_CITATION: dict[str, Any] = {
     "citation": {"text": "T", "sources": [{"ref": "dfo/crs", "label": "CRS"}]},
 }
 
 
-def _served_run(kind: str, start: int, end: int, **extra: Any) -> dict[str, Any]:
-    """A CRS `held_back` run the read served."""
+def _run(start: int, end: int, *, partial: bool, served: bool, source: str) -> dict[str, Any]:
+    """A run of years `start` to `end` a version's `coverage.held_back_runs` states:
+    partly reported where `partial`, projected otherwise, served or left out."""
     return {
-        "kind": kind,
-        "served": True,
-        "source": "dfo/crs",
-        "source_name": "CRS",
         "start_year": start,
         "end_year": end,
-        **extra,
+        "partial": partial,
+        "served": served,
+        "source": source,
     }
 
 
-def _freshness_of(manifest: dict[str, Any], *, partial_period: bool = False) -> Freshness:
-    lineage = (_held_member("spec_a", "v1", manifest),)
+def _crs_run(kind: str, start: int, end: int) -> dict[str, Any]:
+    """A CRS run of `kind` the read served."""
+    return _run(start, end, partial=kind == "partial", served=True, source="dfo/crs")
+
+
+def _freshness_of(
+    coverage: dict[str, Any], *, partial_period: bool = False, drawn: dict[str, str] | None = None
+) -> Freshness:
+    """The wire freshness of a card over one retrieval whose version states `coverage`."""
+    lineage = (_held_member("spec_a", "v1", _CRS_CITATION, coverage=coverage),)
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
-        manifest=manifest,
+        manifest=merged_manifest(lineage),
         platform_facts={},
         partial_period=partial_period,
+        drawn=drawn,
     )
     return Freshness.model_validate(provenance["freshness"])
 
 
-def test_a_served_partial_entry_states_its_share_basis_and_against() -> None:
-    share = {"basis": "value", "share": 0.001, "against": 2024}
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2025},
-            "held_back": [_served_run("partial", 2025, 2025, reported_share=share)],
-        },
-        "incomplete_after": [
-            {
-                "provenance": "dfo/crs",
-                "source": "dfo/crs",
-                "status": "partial",
-                "partial_period": "2025",
-                "reported_share": {"basis": "value", "share": 0.001, "against": 2024},
-            }
-        ],
-    }
+def test_a_served_partial_run_states_a_served_entry() -> None:
+    freshness = _freshness_of(
+        {"from": 2000, "to": 2025, "held_back_runs": [_crs_run("partial", 2025, 2025)]}
+    )
 
-    freshness = _freshness_of(manifest)
-
-    assert freshness.held == [
-        HeldPeriod(
-            status="partial",
-            start="2025",
-            end="2025",
-            served=True,
-            source_name="CRS",
-            share=0.001,
-            basis="value",
-            against="2024",
-        )
-    ]
+    assert freshness.held == [HeldPeriod(status="partial", start="2025", end="2025", served=True)]
     assert freshness.partial_period is True
     assert freshness.data_through == "2025"
 
 
 def test_a_held_back_projected_run_states_a_served_false_entry() -> None:
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2025},
-            "held_back": [
-                {
-                    "kind": "projected",
-                    "source": "wb/ids",
-                    "source_name": "World Bank",
-                    "start_year": 2026,
-                    "end_year": 2030,
-                }
-            ],
-        },
-    }
-
-    freshness = _freshness_of(manifest)
+    freshness = _freshness_of(
+        {
+            "from": 2000,
+            "to": 2025,
+            "held_back_runs": [_run(2026, 2030, partial=False, served=False, source="wb/ids")],
+        }
+    )
 
     assert freshness.held == [
-        HeldPeriod(
-            status="projected", start="2026", end="2030", served=False, source_name="World Bank"
-        )
+        HeldPeriod(status="projected", start="2026", end="2030", served=False)
     ]
     assert freshness.partial_period is False
     assert freshness.data_through == "2025"
 
 
 def test_a_frame_with_projected_rows_reads_data_through_as_the_last_actual_year() -> None:
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2030},
-            "held_back": [_served_run("projected", 2026, 2030)],
-        },
-        "incomplete_after": [
-            {"source": "dfo/crs", "status": "projected", "partial_period": "2026"}
-        ],
-    }
-
-    freshness = _freshness_of(manifest)
+    freshness = _freshness_of(
+        {"from": 2000, "to": 2030, "held_back_runs": [_crs_run("projected", 2026, 2030)]}
+    )
 
     assert freshness.data_through == "2025"
-    assert freshness.held == [
-        HeldPeriod(status="projected", start="2026", end="2030", served=True, source_name="CRS")
-    ]
+    assert freshness.held == [HeldPeriod(status="projected", start="2026", end="2030", served=True)]
     assert freshness.partial_period is False
 
 
 def test_a_manifest_stating_no_held_period_yields_an_empty_held_list() -> None:
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {"window": {"end_year": 2024}},
-        "incomplete_after": [{"status": "unmarked"}],
-    }
-
-    freshness = _freshness_of(manifest)
+    freshness = _freshness_of({"to": 2024})
 
     assert freshness.held == []
     assert freshness.data_through == "2024"
 
 
-def _window_of(lineage: tuple[ProvenanceInput, ...]) -> dict[str, Any]:
-    """The card's folded window for the lineages below, whose members state the runs
-    their frames hold back (`coverage.held_back`) as a v1 manifest does: the earliest
-    window end any member states, as `merged_manifest` folds a version's last year."""
-    ends = [member.manifest["coverage"]["window"]["end_year"] for member in lineage]
-    return {"coverage": {"window": {"end_year": min(ends)}}}
-
-
 def test_a_card_over_two_retrievals_labels_the_held_periods_of_both() -> None:
-    def member(spec_id: str, ref: str, label: str, **extra: Any) -> ProvenanceInput:
+    def member(spec_id: str, ref: str, label: str, run: dict[str, Any]) -> ProvenanceInput:
         return _held_member(
             spec_id,
             "v1",
-            {
-                "citation": {"text": label, "sources": [{"ref": ref, "label": label}]},
-                "coverage": {"window": {"end_year": 2025}, **extra},
-            },
+            {"citation": {"text": label, "sources": [{"ref": ref, "label": label}]}},
+            coverage={"to": 2025, "held_back_runs": [run]},
         )
 
-    served_partial = member(
-        "spec_a",
-        "dfo/crs",
-        "CRS",
-        held_back=[
-            _served_run(
-                "partial",
-                2025,
-                2025,
-                reported_share={"basis": "series", "share": 0.12, "against": 2024},
-            )
-        ],
+    lineage = (
+        member("spec_a", "dfo/crs", "CRS", _crs_run("partial", 2025, 2025)),
+        member(
+            "spec_b",
+            "wb/ids",
+            "World Bank",
+            _run(2026, 2030, partial=False, served=False, source="wb/ids"),
+        ),
     )
-    served_partial.manifest["incomplete_after"] = [
-        {
-            "source": "dfo/crs",
-            "status": "partial",
-            "partial_period": "2025",
-            "reported_share": {"basis": "series", "share": 0.12, "against": 2024},
-        }
-    ]
-    held_projection = member(
-        "spec_b",
-        "wb/ids",
-        "World Bank",
-        held_back=[
-            {
-                "kind": "projected",
-                "source": "wb/ids",
-                "source_name": "World Bank",
-                "start_year": 2026,
-                "end_year": 2030,
-            }
-        ],
-    )
-    lineage = (served_partial, held_projection)
-    manifest = _window_of(lineage)
 
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
-        manifest=manifest,
+        manifest=merged_manifest(lineage),
         platform_facts={},
     )
     freshness = Freshness.model_validate(provenance["freshness"])
 
     assert freshness.held == [
-        HeldPeriod(
-            status="partial",
-            start="2025",
-            end="2025",
-            served=True,
-            source_name="CRS",
-            share=0.12,
-            basis="series",
-            against="2024",
-        ),
-        HeldPeriod(
-            status="projected", start="2026", end="2030", served=False, source_name="World Bank"
-        ),
+        HeldPeriod(status="partial", start="2025", end="2025", served=True),
+        HeldPeriod(status="projected", start="2026", end="2030", served=False),
     ]
     assert freshness.partial_period is True
     assert freshness.data_through == "2025"
 
 
 def test_a_served_projected_run_ends_at_the_newest_projected_year_each_frame_holds() -> None:
-    """A served projected run ends where its retrieval's frame ends it. That is
-    the served `held_back` run apis states, past a window reaching further, and
-    on a card merging a shorter retrieval, past the merged window's end."""
-    projected = {
-        "provenance": "wb/ids",
-        "source": "wb/ids",
-        "status": "projected",
-        "partial_period": "2026",
-    }
+    """A served projected run ends where its retrieval's version ends it. That is
+    the served run apis states, past a window reaching further, and on a card
+    merging a shorter retrieval, past the merged window's end."""
     ids = _held_member(
         "spec_ids",
         "v1",
-        {
-            "citation": {"text": "IDS", "sources": [{"ref": "wb/ids", "label": "World Bank"}]},
-            "coverage": {
-                "window": {"start_year": 2020, "end_year": 2040},
-                "held_back": [
-                    {
-                        "kind": "projected",
-                        "served": True,
-                        "source": "wb/ids",
-                        "source_name": "World Bank",
-                        "start_year": 2026,
-                        "end_year": 2030,
-                    }
-                ],
-            },
-            "incomplete_after": [projected],
+        {"citation": {"text": "IDS", "sources": [{"ref": "wb/ids", "label": "World Bank"}]}},
+        coverage={
+            "from": 2020,
+            "to": 2040,
+            "held_back_runs": [_run(2026, 2030, partial=False, served=True, source="wb/ids")],
         },
     )
     crs = _held_member(
         "spec_crs",
         "v1",
-        {
-            "citation": {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]},
-            "coverage": {"window": {"start_year": 2020, "end_year": 2024}},
-        },
+        {"citation": {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]}},
+        coverage={"from": 2020, "to": 2024},
     )
-    served = HeldPeriod(
-        status="projected", start="2026", end="2030", served=True, source_name="World Bank"
-    )
+    served = HeldPeriod(status="projected", start="2026", end="2030", served=True)
 
     for lineage in ((ids,), (ids, crs)):
         provenance = wire_provenance(
             frame_ref={"spec_id": "spec_ids", "content_version": "v1"},
             lineage=lineage,
-            manifest=_window_of(lineage),
+            manifest=merged_manifest(lineage),
             platform_facts={},
         )
         freshness = Freshness.model_validate(provenance["freshness"])
@@ -1580,30 +1468,17 @@ def test_served_periods_describe_the_periods_the_card_draws(
     years the card draws, and `partial_period` follows the drawn years.
     `data_through` is the latest reported year, 2025, on a card drawing
     projected years only too."""
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2030},
-            "held_back": [
-                _served_run("partial", 2025, 2025),
-                _served_run("projected", 2026, 2030),
+    freshness = _freshness_of(
+        {
+            "from": 2000,
+            "to": 2030,
+            "held_back_runs": [
+                _crs_run("partial", 2025, 2025),
+                _crs_run("projected", 2026, 2030),
             ],
         },
-        "incomplete_after": [
-            {"source": "dfo/crs", "status": "partial", "partial_period": "2025"},
-            {"source": "dfo/crs", "status": "projected", "partial_period": "2026"},
-        ],
-    }
-    lineage = (_held_member("spec_a", "v1", manifest),)
-
-    provenance = wire_provenance(
-        frame_ref={"spec_id": "spec_a", "content_version": "v1"},
-        lineage=lineage,
-        manifest=manifest,
-        platform_facts={},
         drawn=drawn,
     )
-    freshness = Freshness.model_validate(provenance["freshness"])
 
     assert [(entry.status, entry.start, entry.end) for entry in freshness.held] == held
     assert all(entry.served for entry in freshness.held)
@@ -1625,27 +1500,16 @@ def test_a_run_left_out_is_listed_only_where_the_drawn_years_run_on_into_it(
     """apis states a run whatever the read's window, so a card drawn to 2024
     lists no projected run from 2026. Its figures stop short of the newest
     actual year, and the reply has nothing to say of the run."""
-    manifest = {
-        **_HELD_MANIFEST_BASE,
-        "coverage": {
-            "window": {"start_year": 2000, "end_year": 2025},
-            "held_back": [
-                {"kind": "projected", "source": "wb/ids", "start_year": 2026, "end_year": 2030}
-            ],
+    freshness = _freshness_of(
+        {
+            "from": 2000,
+            "to": 2025,
+            "held_back_runs": [_run(2026, 2030, partial=False, served=False, source="wb/ids")],
         },
-    }
-    lineage = (_held_member("spec_a", "v1", manifest),)
-
-    provenance = wire_provenance(
-        frame_ref={"spec_id": "spec_a", "content_version": "v1"},
-        lineage=lineage,
-        manifest=manifest,
-        platform_facts={},
         drawn=drawn,
     )
 
-    held = Freshness.model_validate(provenance["freshness"]).held
-    assert [(entry.start, entry.end, entry.served) for entry in held] == (
+    assert [(entry.start, entry.end, entry.served) for entry in freshness.held] == (
         [("2026", "2030", False)] if listed else []
     )
 
@@ -1653,57 +1517,29 @@ def test_a_run_left_out_is_listed_only_where_the_drawn_years_run_on_into_it(
 def test_a_card_over_two_retrievals_lists_each_held_period_once() -> None:
     """Two retrievals serving CRS's partial 2025 give one row, and one that
     left it out adds none, since a run is one per kind and source."""
-    citation = {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]}
-    drew = _held_member(
-        "spec_a",
-        "v1",
-        {
-            "citation": citation,
-            "coverage": {
-                "window": {"end_year": 2025},
-                "held_back": [_served_run("partial", 2025, 2025)],
+    citation = {"citation": {"text": "CRS", "sources": [{"ref": "dfo/crs", "label": "CRS"}]}}
+    drew = {"to": 2025, "held_back_runs": [_crs_run("partial", 2025, 2025)]}
+    lineage = (
+        _held_member("spec_a", "v1", citation, coverage=drew),
+        _held_member("spec_b", "v1", citation, coverage=drew),
+        _held_member(
+            "spec_c",
+            "v1",
+            citation,
+            coverage={
+                "to": 2024,
+                "held_back_runs": [_run(2025, 2025, partial=True, served=False, source="dfo/crs")],
             },
-            "incomplete_after": [
-                {
-                    "provenance": "dfo/crs",
-                    "stat_vars": ["dcid:A"],
-                    "status": "partial",
-                    "partial_period": "2025",
-                    "reported_share": "unknown",
-                }
-            ],
-        },
+        ),
     )
-    also_drew = _held_member(
-        "spec_b",
-        "v1",
-        {
-            **drew.manifest,
-            "incomplete_after": [{**drew.manifest["incomplete_after"][0], "stat_vars": ["dcid:B"]}],
-        },
-    )
-    left_out = _held_member(
-        "spec_c",
-        "v1",
-        {
-            "citation": citation,
-            "coverage": {
-                "window": {"end_year": 2024},
-                "held_back": [
-                    {"kind": "partial", "source": "dfo/crs", "start_year": 2025, "end_year": 2025}
-                ],
-            },
-        },
-    )
-    lineage = (drew, also_drew, left_out)
 
     provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
-        manifest=_window_of(lineage),
+        manifest=merged_manifest(lineage),
         platform_facts={},
     )
 
     assert Freshness.model_validate(provenance["freshness"]).held == [
-        HeldPeriod(status="partial", start="2025", end="2025", served=True, source_name="CRS")
+        HeldPeriod(status="partial", start="2025", end="2025", served=True)
     ]

@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from common.apis.held_back import held_back_runs_of
 from common.materialisation.frame_ref import FrameRef
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -76,12 +77,15 @@ class RetrievedTrace(_Read):
 
 
 class RetrievedCoverage(_Read):
-    """A version's `coverage`: its rows, series, and first and last calendar years."""
+    """A version's `coverage`: its rows, series, first and last calendar years, and the
+    runs of partial or projected years its sources hold back or served
+    (`held_back_runs`, read with `common.apis.held_back.held_back_runs_of`)."""
 
     rows: int = 0
     series: int | None = None
     start: int | None = Field(default=None, alias="from")
     end: int | None = Field(default=None, alias="to")
+    held_back_runs: tuple[dict[str, Any], ...] = ()
 
 
 class RetrievedVersion(_Read):
@@ -145,3 +149,33 @@ def parse_retrieved(structured_content: Mapping[str, object]) -> Retrieved:
         return Retrieved.model_validate(dict(structured_content))
     except ValidationError as exc:
         raise RetrievedError(f"the result is not a version result: {exc}") from exc
+
+
+def held_coverage(structured_content: Mapping[str, object]) -> dict[str, Any]:
+    """The coverage block `common.reading.held_note` reads, for the version the `get_data`
+    result `structured_content` read: its first and last years as `window` and the runs
+    its `coverage.held_back_runs` states as `held_back`. Empty for a body that is not a
+    version result."""
+    try:
+        coverage = parse_retrieved(structured_content).version.coverage
+    except RetrievedError:
+        return {}
+    window = {
+        key: year
+        for key, year in (("start_year", coverage.start), ("end_year", coverage.end))
+        if year is not None
+    }
+    runs = held_back_runs_of({"held_back_runs": list(coverage.held_back_runs)})
+    return {
+        **({"window": window} if window else {}),
+        **({"held_back": [run.model_dump(mode="json") for run in runs]} if runs else {}),
+    }
+
+
+def is_version_result(structured_content: Mapping[str, object]) -> bool:
+    """Whether `structured_content` is a version result (`parse_retrieved` reads it)."""
+    try:
+        parse_retrieved(structured_content)
+    except RetrievedError:
+        return False
+    return True

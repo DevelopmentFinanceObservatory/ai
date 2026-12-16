@@ -10,11 +10,8 @@ which folds the version results of a lineage into the one dict the wire shapes r
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from datetime import date
-from pathlib import Path
-from typing import Any
 
 import pytest
 from harness.cards.frames.provenance import (
@@ -55,28 +52,13 @@ def test_stat_var_count_is_what_alias_recorded_and_none_for_a_retrieval() -> Non
     )
 
 
-_FRANCE_EDUCATION_GRANTS: dict[str, Any] = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "cards" / "mint_trace_france_education_grants.json"
-    ).read_text()
-)
-
-
-def _traced(refs: dict[str, int | None], *, summed: int | None = None) -> dict[str, object]:
-    """A `get_data` result whose trace lists `refs`, each with its row count
-    (`None` leaves `observation_count` out), summing `summed` StatVars."""
-    entries = [
-        {"ref": ref} if rows is None else {"ref": ref, "observation_count": rows}
-        for ref, rows in refs.items()
-    ]
-    return {"trace": {"resolved_stat_vars": entries}, "summed_stat_var_count": summed}
-
-
 def _carried_count(
     store: ProvenanceStore,
     carried: list[str],
     declared: int | None,
+    *,
     sources: list[str] | None = None,
+    summed_reads: dict[str, int] | None = None,
 ) -> int | None:
     store.alias(
         conversation="c1",
@@ -85,98 +67,44 @@ def _carried_count(
         sources=[(spec_id, "v1") for spec_id in sources or carried],
         stat_var_count=declared,
         carried=[(spec_id, "v1") for spec_id in carried],
+        summed_reads={(spec_id, "v1"): count for spec_id, count in (summed_reads or {}).items()},
     )
     return store.stat_var_count(conversation="c1", spec_id="ops_x", content_version="ocv_x")
 
 
-def test_the_recorded_trace_lists_with_rows_exactly_the_stat_vars_dfo_apis_summed() -> None:
-    """France's education grants, summed on dev apis: the trace lists 183
-    members, the 68 with rows are the 68 the `stat_vars_summed` warning names,
-    and a frame carrying the sum counts them."""
-    entries = _FRANCE_EDUCATION_GRANTS["trace"]["resolved_stat_vars"]
-    (warning,) = _FRANCE_EDUCATION_GRANTS["warnings"]
-    with_rows = [entry for entry in entries if entry["observation_count"] > 0]
-    assert (len(entries), len(with_rows)) == (183, 68)
-    assert "68 StatVars were summed" in warning["message"]
-
+def test_a_retrieval_an_analysis_call_added_up_counts_the_stat_vars_it_added() -> None:
+    """An aggregate added up 74 StatVars of the retrieval into one: the frame's one
+    ref counts as 74. Two such retrievals cannot be shown disjoint, so the larger
+    stands, and a declared count above both keeps its own."""
     store = ProvenanceStore()
-    _put(
-        store, "spec_sum", {"trace": _FRANCE_EDUCATION_GRANTS["trace"], "summed_stat_var_count": 68}
+    _put(store, "spec_sum", _manifest("sum"))
+    _put(store, "spec_two", _manifest("two"))
+
+    assert _carried_count(store, ["spec_sum"], 1, summed_reads={"spec_sum": 74}) == 74
+    assert _carried_count(store, ["spec_sum"], None, summed_reads={"spec_sum": 74}) is None
+    assert (
+        _carried_count(
+            store, ["spec_sum", "spec_two"], 2, summed_reads={"spec_sum": 74, "spec_two": 3}
+        )
+        == 74
     )
-
-    assert _carried_count(store, ["spec_sum"], 1) == 68
-
-
-def test_a_single_summed_family_counts_the_stat_vars_it_sums() -> None:
-    store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": 4, "B": 2, "C": 1, "Z": 0}, summed=3))
-
-    assert _carried_count(store, ["spec_abc"], 1) == 3
-    assert _carried_count(store, ["spec_abc"], None) is None
-
-
-def test_two_summed_families_sharing_members_count_each_stat_var_once() -> None:
-    """A join of the families {A, B, C} and {B, C}: three StatVars, not five."""
-    store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": 4, "B": 2, "C": 1}, summed=3))
-    _put(store, "spec_bc", _traced({"B": 2, "C": 1, "Z": 0}, summed=2))
-
-    assert _carried_count(store, ["spec_abc", "spec_bc"], 2) == 3
-
-
-def test_disjoint_summed_families_add() -> None:
-    store = ProvenanceStore()
-    _put(store, "spec_ab", _traced({"A": 4, "B": 2}, summed=2))
-    _put(store, "spec_cde", _traced({"C": 1, "D": 1, "E": 3}, summed=3))
-
-    assert _carried_count(store, ["spec_ab", "spec_cde"], 2) == 5
-
-
-def test_a_summed_family_beside_a_single_stat_var_counts_the_union() -> None:
-    """Joined with one of its own members the family counts its three; joined
-    with an outside StatVar, four."""
-    store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": 4, "B": 2, "C": 1}, summed=3))
-    _put(store, "spec_b", _traced({"B": 2}))
-    _put(store, "spec_d", _traced({"D": 5}))
-
-    assert _carried_count(store, ["spec_abc", "spec_b"], 2) == 3
-    assert _carried_count(store, ["spec_abc", "spec_d"], 2) == 4
+    assert _carried_count(store, ["spec_two"], 5, summed_reads={"spec_two": 3}) == 5
 
 
 def test_a_summed_retrieval_the_frame_does_not_carry_keeps_the_declared_count() -> None:
     """A retrieval the frame rests on without carrying its StatVars leaves the
     declared count alone."""
     store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": 4, "B": 2, "C": 1}, summed=3))
-    _put(store, "spec_d", _traced({"D": 5}))
+    _put(store, "spec_sum", _manifest("sum"))
+    _put(store, "spec_d", _manifest("d"))
 
-    assert _carried_count(store, ["spec_d"], 1, sources=["spec_d", "spec_abc"]) == 1
+    assert (
+        _carried_count(
+            store, ["spec_d"], 1, sources=["spec_d", "spec_sum"], summed_reads={"spec_sum": 74}
+        )
+        == 1
+    )
     assert _carried_count(store, ["spec_d"], 1) == 1
-
-
-def test_families_whose_contributors_cannot_be_named_add_only_when_disjoint() -> None:
-    """With no row counts in the traces, each family counts as its summed
-    count: disjoint member lists add, shared members give the larger alone."""
-    store = ProvenanceStore()
-    _put(store, "spec_abc", _traced({"A": None, "B": None, "C": None, "Z": None}, summed=3))
-    _put(store, "spec_bc", _traced({"B": None, "C": None}, summed=2))
-    _put(store, "spec_de", _traced({"D": None, "E": None, "Y": None}, summed=2))
-
-    assert _carried_count(store, ["spec_abc"], 1) == 3
-    assert _carried_count(store, ["spec_abc", "spec_bc"], 2) == 3
-    assert _carried_count(store, ["spec_abc", "spec_de"], 2) == 5
-
-
-def test_a_family_with_no_trace_never_adds_to_another_part() -> None:
-    """With no member list, nothing shows two parts are disjoint."""
-    store = ProvenanceStore()
-    _put(store, "spec_sum", {**_manifest("sum"), "summed_stat_var_count": 74})
-    _put(store, "spec_one", _manifest("one"))
-
-    assert _carried_count(store, ["spec_sum"], 1) == 74
-    assert _carried_count(store, ["spec_sum", "spec_one"], 2) == 74
-    assert _carried_count(store, ["spec_one"], 1) == 1
 
 
 def test_get_returns_none_for_a_key_never_written() -> None:

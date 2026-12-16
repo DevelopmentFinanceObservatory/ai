@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, TypeIs
 
-from common.apis.held_back import HeldBack, valid_entries
+from common.apis.held_back import HeldBack, held_back_runs_of
 from pydantic import ValidationError
 
 from harness.plan.search.envelope import (
@@ -868,21 +868,10 @@ def pin_block_held_back(block: Mapping[str, Any] | None) -> tuple[HeldBack, ...]
     or no runs. A run that does not read as one is dropped with a warning."""
     part = (block or {}).get(ANSWER_ENTRY_KEY)
     coverage = part.get("coverage") if isinstance(part, Mapping) else None
-    runs = coverage.get("held_back_runs") if isinstance(coverage, Mapping) else None
-    if not isinstance(runs, list):
-        return ()
     spec_id = (block or {}).get("spec_id")
-    return tuple(
-        valid_entries(
-            HeldBack,
-            (
-                {**run, "kind": "partial" if run.get("partial") else "projected"}
-                for run in runs
-                if isinstance(run, Mapping)
-            ),
-            field="held_back_runs",
-            label=spec_id if isinstance(spec_id, str) else None,
-        )
+    return held_back_runs_of(
+        coverage if isinstance(coverage, Mapping) else {},
+        label=spec_id if isinstance(spec_id, str) else None,
     )
 
 

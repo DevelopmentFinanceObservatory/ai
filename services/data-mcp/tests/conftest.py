@@ -20,7 +20,6 @@ import pytest
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service.logging import JSON_FIELDS
 from data_mcp.definitions.holder import set_store
-from data_mcp.frames.series_statistics import clear_series_statistics_cache
 from data_mcp.upstream import holder as client_holder
 from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
 
@@ -41,13 +40,6 @@ async def _reset_store() -> Any:
 async def _reset_frame_store() -> Any:
     yield
     set_frame_store(None)
-
-
-@pytest.fixture(autouse=True)
-def _no_held_statistics() -> Any:
-    clear_series_statistics_cache()
-    yield
-    clear_series_statistics_cache()
 
 
 @pytest.fixture
