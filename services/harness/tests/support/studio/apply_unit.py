@@ -18,7 +18,9 @@ from harness.cards.frames.provenance import CARD_LINEAGE_KEY, CardLineage, Prove
 from harness.cards.units import card as card_unit
 from harness.cards.units.card import UnitCard
 from harness.cards.units.moves import ChangeMove
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
+from harness.plan.search.answer import spec_block_view
 from harness.turn.slots.frames import frame_id_for
 from harness.wire.units import (
     CardChanges,
@@ -29,6 +31,7 @@ from harness.wire.units import (
 )
 from testkit.harness.data_mcp_definitions import (
     ANSWER_PATH,
+    RELEASE,
     DataMcpDefinitions,
     SearchStub,
     StubDataset,
@@ -39,13 +42,40 @@ from testkit.harness.scripted_genai import text_part
 from testkit.harness.scripted_tools import chart, fetch_call, make_charts_call, search_call
 from testkit.harness.turn_driver import CONVERSATION
 
+from ..graph.orchestrate_ask import FK_DEFINITION
 from ..resolved_revision import resolved_revision
 from .studio_app import COMPONENT, VIEW, france_kenya_converted
 
+# The version 1 search envelope for France's aid to Kenya, which
+# `tests/studio/test_full_history.py` still answers its first turn with.
 ENVELOPE = france_kenya_converted()
 
 
-SPEC = ENVELOPE["parts"][0]["spec"]["spec_id"]
+# The identity data-mcp serves a `get_data` of France's gross disbursements to Kenya
+# for bilateral ODA under, as a mint manifest states it in `definition.identity`
+# (`fixtures/studio/mint_manifest_recent_years.json`).
+SERVED_IDENTITY: dict[str, Any] = {
+    "identity_version": "spec1",
+    "shape": {
+        "kind": "statvar_schema",
+        "population_type": "FinancialFlow",
+        "measured_property": "amount",
+        "stat_type": "measuredValue",
+        "measurement_qualifier": "Nominal",
+    },
+    "slots": [
+        {"property": "dac2aAidType", "binding": {"state": "value", "ref": "DAC2aAidType206"}},
+        {"property": "dacTypeOfFinance", "binding": {"state": "unbound"}},
+        {"property": "financialFlowType", "binding": {"state": "value", "ref": "Disbursement"}},
+        {"property": "nettingBasis", "binding": {"state": "value", "ref": "Gross"}},
+    ],
+    "entities": {"destination": ["country/KEN"], "origin": ["country/FRA"]},
+    "requested_window": {"kind": "all"},
+}
+
+
+# The dataset France's aid to Kenya is: the id of the identity it is served under.
+SPEC = spec_id_for(canonicalize(SERVED_IDENTITY))
 
 
 REF = {"spec_id": SPEC, "content_version": "cv_" + "4" * 32}
@@ -216,11 +246,25 @@ def _edited_identity(identity: Mapping[str, Any], body: Mapping[str, Any]) -> di
     return edited
 
 
-def _part_for(identity: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
-    """The route 4 part describing `dataset_id` as France's aid to Kenya, its places
-    renamed to the ones `identity` binds on each side where it binds one other place,
-    in the unit `identity` requests, else current US dollars, listing each other unit
-    of `_UNITS` with the ready route 5 edit storing `dataset_id` in it."""
+# The years Search serves France's aid to Kenya, `SPEC`, over.
+_SPEC_YEARS = (1978, 2024)
+
+
+# The measure France's aid to Kenya serves, as the part's measure name labels it.
+MEASURE = "Gross disbursements"
+
+
+def _part_for(
+    identity: Mapping[str, Any],
+    dataset_id: str,
+    years: tuple[int, int] = (2010, 2024),
+    measure: str = MEASURE,
+) -> dict[str, Any]:
+    """The route 4 part describing `dataset_id` as France's aid to Kenya over `years`,
+    one row a year, measuring `measure`, its places renamed to the ones `identity`
+    binds on each side where it binds one other place, in the unit `identity` requests,
+    else current US dollars, listing each other unit of `_UNITS` with the ready route 5
+    edit storing `dataset_id` in it."""
     places = {"origin": "country/FRA", "destination": "country/KEN"}
     for key, refs in (identity.get("entities") or {}).items():
         side = IDENTITY_KEY_AXES.get(key) or _COLUMN_SIDES.get(key, key)
@@ -231,22 +275,28 @@ def _part_for(identity: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
     served = dict(request) if isinstance(request, Mapping) else _CURRENT_USD
     unit = _unit_node(served)
     part = described_part(
-        dataset_id, f"Aid from {provider} to {recipient}", rows=15, years=(2010, 2024)
+        dataset_id,
+        f"Aid from {provider} to {recipient}",
+        rows=years[1] - years[0] + 1,
+        years=years,
     )
+    # dfo-apis names the recipient before the provider here, as its answer for
+    # Nigeria's education and health aid does.
     part["names"] = [
-        {
-            "kind": "provider",
-            "label": provider,
-            "node": places["origin"],
-            "role": "asked",
-            "about": "origin:",
-        },
+        {"kind": "measure", "label": measure, "node": "amount", "role": "asked"},
         {
             "kind": "recipient",
             "label": recipient,
             "node": places["destination"],
             "role": "asked",
             "about": "destination:",
+        },
+        {
+            "kind": "provider",
+            "label": provider,
+            "node": places["origin"],
+            "role": "asked",
+            "about": "origin:",
         },
         {"kind": "unit", "label": _unit_label(served), "node": unit, "role": "asked"},
     ]
@@ -370,13 +420,17 @@ class Search:
         self, currencies: Callable[[str], tuple[Mapping[str, Any], ...]] | None = None
     ) -> None:
         self._currencies = currencies
-        self.identities: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(dict(BASE_IDENTITY))}
+        self.identities: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(dict(SERVED_IDENTITY))}
         self.search = _ServingStub(
             edits=self._edit, describe=self.part_for, imports=self._imports()
         )
         self._surface = DataMcpDefinitions(search=self.search)
         self.search.hold(
-            StubDataset(part=self.part_for(BASE_IDENTITY, SPEC), definition={"base": SPEC})
+            StubDataset(
+                part=_part_for(SERVED_IDENTITY, SPEC, _SPEC_YEARS),
+                definition=DEFINITION,
+                currencies=currencies(SPEC) if currencies is not None else (),
+            )
         )
 
     def _imports(self) -> dict[str, StubDataset]:
@@ -384,9 +438,9 @@ class Search:
         answer imports it to (`recorded_import`), standing for the France to Kenya
         identity as `SPEC` does, so route 5 stores its edits too, and listing on route 7
         the currencies `currencies` names for it."""
-        imported = recorded_import(BASE_IDENTITY)
+        imported = recorded_import(SERVED_IDENTITY)
         assert isinstance(imported, StubDataset)
-        self.identities[imported.id] = copy.deepcopy(dict(BASE_IDENTITY))
+        self.identities[imported.id] = copy.deepcopy(dict(SERVED_IDENTITY))
         if self._currencies is not None:
             imported = replace(imported, currencies=self._currencies(imported.id))
         return {SPEC: imported}
@@ -526,7 +580,7 @@ class Changer:
 
     def _identity(self, spec_id: str) -> Mapping[str, Any] | None:
         if spec_id == SPEC:
-            return BASE_IDENTITY
+            return SERVED_IDENTITY
         return self.search.identity(spec_id) if self.search is not None else _SERVED.get(spec_id)
 
     async def __call__(self, *, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
@@ -575,7 +629,7 @@ class Changer:
 
 def change_move(title: str, change: Any) -> ChangeMove:
     """A change of France's aid to Kenya, drawn 2015 to 2023, titled `title`."""
-    block = ENVELOPE["parts"][0]["spec"]
+    block = spec_block()
     shown = {"destination": ["country/KEN"], "origin": ["country/FRA"]}
     card = UnitCard(spec_id=SPEC, args={"stat_vars": "sum"}, roles={"destination": False})
     offer = CardChanges(
@@ -637,9 +691,6 @@ class Places:
 UGANDA = {"kind": "places", "role": "destination", "entities": ["country/UGA"]}
 
 
-BASE_IDENTITY = ENVELOPE["parts"][0]["spec"]["definition"]["identity"]
-
-
 def default_series(facets: Mapping[str, Any] | None = None) -> str:
     """The series a trend fetch of the France to Kenya part over `facets`
     serves it through in constant 2023 US dollars, the default: the dataset route 5
@@ -652,3 +703,83 @@ def default_series(facets: Mapping[str, Any] | None = None) -> str:
             for axis, facet in facets.items()
         }
     return stored_id({"base": SPEC, "set": edit_set})
+
+
+# The definition dfo-apis stores for `SPEC` (route 6): France's gross disbursements to
+# Kenya for bilateral ODA, over every year it holds.
+DEFINITION: dict[str, Any] = {**FK_DEFINITION, "window": {"kind": "all"}}
+
+
+def answer(
+    part: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Route 4's answer to "aid from France to Kenya": one `definite` part, `part`, by
+    default the one describing `SPEC` in current US dollars over the years Search serves
+    it (`_part_for`)."""
+    described = dict(part) if part is not None else _part_for(SERVED_IDENTITY, SPEC, _SPEC_YEARS)
+    return {"status": "definite", "release": RELEASE, "parts": [{**described, "index": 0}]}
+
+
+class Answers:
+    """A resolver answering each search with the next of `answers`, `/v2` answers (by
+    default `answer()`), digested as `harness.studio.clients.resolver.McpResolver`
+    digests one, with the definition route 6 stores for each part's dataset and the
+    currencies route 7 lists for it, as `search` holds them where given, else `SPEC`'s
+    `DEFINITION` and no currencies. `calls` records each call's arguments."""
+
+    def __init__(self, *answers: Mapping[str, Any], search: Search | None = None) -> None:
+        self._answers = [dict(one) for one in answers] or [answer()]
+        self._search = search
+        self.calls: list[dict[str, Any]] = []
+
+    def _records(
+        self, parts: list[Mapping[str, Any]]
+    ) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
+        definitions: dict[str, Any] = {}
+        listed: dict[str, list[dict[str, Any]]] = {}
+        for part in parts:
+            dataset = str(part["dataset"]["id"])
+            held = self._search.search.datasets.get(dataset) if self._search else None
+            if held is None:
+                if dataset == SPEC:
+                    definitions[dataset] = dict(DEFINITION)
+                continue
+            definitions[dataset] = dict(held.definition)
+            if held.currencies:
+                listed[dataset] = [dict(item) for item in held.currencies]
+        return definitions, listed
+
+    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(kwargs)
+        if not self._answers:
+            raise AssertionError("no further search answer was scripted")
+        answered = self._answers.pop(0)
+        definitions, listed = self._records(list(answered["parts"]))
+        return answer_digest(
+            answered, skill_descriptions={}, definitions=definitions, currencies=listed
+        )
+
+
+def spec_part(
+    unit: Mapping[str, Any] | None = None, *, converts: bool = True, measure: str = MEASURE
+) -> dict[str, Any]:
+    """`SPEC`'s route 4 part over the years Search serves it, measuring `measure`, in
+    `unit`, by default current US dollars, listing each other unit of `_UNITS` with its
+    ready route 5 edit where it `converts`, else the unit it is served in alone."""
+    identity: dict[str, Any] = copy.deepcopy(dict(SERVED_IDENTITY))
+    if unit is not None:
+        identity["facets"] = {"unit": {"state": "value", "request": dict(unit)}}
+    part = _part_for(identity, SPEC, _SPEC_YEARS, measure)
+    if not converts:
+        part["alternatives"] = [
+            one for one in part["alternatives"] if one.get("axis") != "unit" or one["active"]
+        ]
+    return part
+
+
+def spec_block(
+    unit: Mapping[str, Any] | None = None, *, converts: bool = True, measure: str = MEASURE
+) -> dict[str, Any]:
+    """`SPEC`'s block as a search keeps it (`spec_block_view`) of its part `spec_part`."""
+    part = spec_part(unit, converts=converts, measure=measure)
+    return spec_block_view(part, part=part)

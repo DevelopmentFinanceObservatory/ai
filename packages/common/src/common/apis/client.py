@@ -684,7 +684,8 @@ class LiveApisClient:
         `identity` (`POST /api/search/options`, `for: {role, scope: peers}`),
         each as `(ref, label)`, in the order Search lists them, and whether
         Search capped the list (`truncated`). Search lists every place with
-        data at any date, so when `identity`'s `requested_window` is a range
+        data at any date, so when the window `identity` asks for is a range (a
+        version 1 identity's `requested_window`, a `/v2` definition's `window`)
         the call asks for each place's coverage (`include_coverage`), which
         Search counts over that range, and a place whose coverage says it
         holds no data there is left out. One listed with no coverage, which
@@ -700,7 +701,7 @@ class LiveApisClient:
             LiveApisError: apis refused the call, or answered a body with no
                 `options.items` list (`response_invalid`).
         """
-        window = identity.get("requested_window")
+        window = identity.get("requested_window") or identity.get("window")
         ranged = isinstance(window, Mapping) and window.get("kind") == "range"
         response = await self._send(
             "POST",

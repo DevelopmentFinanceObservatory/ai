@@ -13,6 +13,7 @@ from harness.cards.units.card import UnitCard, drawn_places
 from harness.cards.units.changes import card_unit_change, place_labels
 from harness.cards.units.moves import ChangeMove, unit_pattern
 from harness.cards.units.offer import served_unit
+from harness.plan.search.part_reads import served_measure
 from harness.wire.units import WindowChange
 
 # The period `harness.tools.charts._card_title` ends a title on: ", 2015 to 2023",
@@ -165,30 +166,14 @@ def _renamed_places(title: str, move: ChangeMove) -> str | None:
 
 
 def _composed_title(block: Mapping[str, Any], card: UnitCard, period: str | None) -> str:
-    """A title from `block`'s facts: what it measures (the words its sentence
-    opens on, its `sentence_plan`'s `what` slot, else `concept_label`, else
-    `measure_label`, else its shape's label), the places `card` shows, and
+    """A title from `block`'s facts: what it measures (the label of the measure the
+    part it keeps serves, `served_measure`), the places `card` shows, and
     `period`, whole and last, in at most `_TITLE_CHARS`. The places give way
     before the subject does: listed as far as they fit, then counted ("12
     places"), then left out, as they are when a place has no name
     (`_places_words`). The subject is cut, at a word, only when it alone
-    leaves no room for the period."""
-    resolved = block.get("resolved") or {}
-    heading = next(
-        (
-            part.get("text")
-            for part in resolved.get("sentence_plan") or ()
-            if isinstance(part, Mapping) and part.get("axis") == "what"
-        ),
-        None,
-    )
-    measure = (
-        (heading if isinstance(heading, str) and heading.strip() else None)
-        or resolved.get("concept_label")
-        or resolved.get("measure_label")
-        or (resolved.get("shape") or {}).get("label")
-    )
-    measure = str(measure) if measure else "The data"
+    leaves no room for the period. A part naming no measure is "The data"."""
+    measure = served_measure(block) or "The data"
     subject = measure[:1].upper() + measure[1:]
     tail = f", {period}" if period else ""
     room = _TITLE_CHARS - len(tail)

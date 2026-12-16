@@ -255,9 +255,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 return
             card = replace(card, facets=kept or None)
         facets = (
-            bound_facets(
-                card, stored_block(conversation.turn.specs, conversation.turns, card.spec_id)
-            )
+            bound_facets(card, conversation.held_definition(card.spec_id))
             if isinstance(move, ChangeMove)
             else None
         )

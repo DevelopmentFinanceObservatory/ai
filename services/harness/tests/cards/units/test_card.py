@@ -31,6 +31,8 @@ from harness.cards.units import card as card_unit
 from harness.cards.units import changes, moves, place_options
 from harness.cards.units.card import unit_card
 from harness.cards.units.moves import retitled
+from harness.plan.search.answer import spec_block_view
+from harness.plan.state.plan_slots import dataset_window
 from harness.studio.routes.reads import _read_card_change
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
@@ -51,6 +53,7 @@ from opentelemetry import trace
 from presentation_mcp.assembler.contract import ChartLimits
 from pydantic import ValidationError
 from testkit.harness.chart_limits import LIMITS, admit
+from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.turn_driver import unconnected_store
 
 _DEFAULT = {"format": "parquet", "bundle": False, "layout": "frame"}
@@ -266,35 +269,65 @@ def test_a_title_names_the_new_unit_where_it_named_the_old(
 
 
 _BASE = "spec_" + "a" * 32
-_BASE_IDENTITY = {
-    "stat_var": "dcid:Aid",
-    "slots": [{"property": "b", "value": 1}, {"property": "a", "value": 2}],
-    "entities": {"destination": ["country/KEN"], "origin": ["country/FRA"]},
-    "requested_window": {"kind": "range", "start_year": 2015, "end_year": 2023},
+
+
+def _asked(kind: str, column: str, node: str, label: str) -> dict[str, str]:
+    """A `/v2` part's name of a place the question asked for, on `column`."""
+    return {"kind": kind, "label": label, "node": node, "role": "asked", "about": f"{column}:"}
+
+
+_KENYA = _asked("recipient", "destination", "country/KEN", "Kenya")
+_FRANCE = _asked("provider", "origin", "country/FRA", "France")
+
+
+def _part_block(
+    spec_id: str, *names: dict[str, str], years: tuple[int, int] = (1978, 2024)
+) -> dict[str, Any]:
+    """The block a search keeps (`spec_block_view`) of the route 4 part describing
+    `spec_id` over `years`, naming `names`."""
+    part = described_part(spec_id, "Aid", rows=years[1] - years[0] + 1, years=years)
+    part["names"] = list(names)
+    return spec_block_view(part, part=part)
+
+
+# The `/v2` definition dfo-apis stores for `_BASE`: France's aid to Kenya, 2015 to 2023.
+_BASE_DEFINITION: dict[str, Any] = {
+    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    "shape": {"measure": "amount", "slots": {"a": "A2", "b": "B1"}},
+    "window": {"kind": "range", "from": 2015, "to": 2023},
 }
 
 
-_KENYA_OPEN_ORIGIN = {
-    **_BASE_IDENTITY,
-    "entities": {"destination": ["country/KEN"]},
-    "open_roles": ["origin"],
+def _blocks(
+    definitions: Mapping[str, Mapping[str, Any]], **blocks: dict[str, Any]
+) -> card_unit.ConversationBlocks:
+    """The conversation's `blocks`, by spec_id, with the `/v2` definitions on record
+    for their datasets, `definitions`, by dataset id."""
+    return card_unit.ConversationBlocks(blocks, [], definitions=definitions.get)
+
+
+_KENYA_OPEN_PROVIDER = {
+    **_BASE_DEFINITION,
+    "roles": {"recipient": ["country/KEN"]},
+    "open_roles": ["provider"],
 }
-_USD = {"unit": {"state": "value", "ref": "dcid:USD"}}
-_IN_USD = {**_BASE_IDENTITY, "facets": _USD}
-_UGANDA = {"destination": ["country/UGA"], "origin": ["country/FRA"]}
+_IN_USD = {**_BASE_DEFINITION, "facets": {"unit": "USD"}}
+_UGANDA = {"provider": ["country/FRA"], "recipient": ["country/UGA"]}
 _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}}
 
 
 @pytest.mark.parametrize(
-    ("base", "served", "spec_id", "scope", "drawn"),
+    ("base", "names", "served", "spec_id", "scope", "drawn"),
     [
         (
-            _BASE_IDENTITY,
+            _BASE_DEFINITION,
+            (_KENYA, _FRANCE),
             {
-                **_BASE_IDENTITY,
-                "slots": [{"property": "a", "value": 2}, {"property": "b", "value": 1}],
-                "entities": _UGANDA,
-                "requested_window": {"kind": "range", "start_year": 2010, "end_year": 2024},
+                **_BASE_DEFINITION,
+                "roles": _UGANDA,
+                "window": {"kind": "range", "from": 2010, "to": 2024},
             },
             _BASE,
             {
@@ -303,71 +336,81 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
             },
             {},
         ),
-        (_BASE_IDENTITY, {**_BASE_IDENTITY, "stat_var": "dcid:Other"}, _SPEC, None, {}),
         (
-            _KENYA_OPEN_ORIGIN,
-            _BASE_IDENTITY,
+            _BASE_DEFINITION,
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "shape": {"measure": "other"}},
+            _SPEC,
+            None,
+            {},
+        ),
+        (
+            _KENYA_OPEN_PROVIDER,
+            (_KENYA,),
+            _BASE_DEFINITION,
             _BASE,
             {"entities": {"destination": ["dcid:country/KEN"], "origin": ["dcid:country/FRA"]}},
             {},
         ),
         (
-            {**_BASE_IDENTITY, "entities": {}, "open_roles": ["origin", "destination"]},
+            {**_BASE_DEFINITION, "roles": {}, "open_roles": ["provider", "recipient"]},
+            (),
             {
-                **_BASE_IDENTITY,
-                "entities": {"origin": ["country/FRA"]},
-                "open_roles": ["destination"],
+                **_BASE_DEFINITION,
+                "roles": {"provider": ["country/FRA"]},
+                "open_roles": ["recipient"],
             },
             _BASE,
             {"entities": {"origin": ["dcid:country/FRA"]}},
             {},
         ),
         (
-            {**_KENYA_OPEN_ORIGIN, "entities": {"debtor": ["country/KEN"]}},
+            _KENYA_OPEN_PROVIDER,
+            (_asked("debtor", "debtor", "country/KEN", "Kenya"),),
             {
-                **_BASE_IDENTITY,
-                "entities": {"debtor": ["country/KEN"], "creditor": ["country/CHN"]},
+                **_BASE_DEFINITION,
+                "roles": {"recipient": ["country/KEN"], "provider": ["country/CHN"]},
             },
             _BASE,
-            {"entities": {"debtor": ["dcid:country/KEN"], "creditor": ["dcid:country/CHN"]}},
+            {"entities": {"debtor": ["dcid:country/KEN"], "origin": ["dcid:country/CHN"]}},
             {},
         ),
         (
-            _KENYA_OPEN_ORIGIN,
-            {**_BASE_IDENTITY, "entities": {"destination": ["country/UGA"]}},
+            _KENYA_OPEN_PROVIDER,
+            (_KENYA,),
+            {**_BASE_DEFINITION, "roles": {"recipient": ["country/UGA"]}},
             _SPEC,
             None,
             {},
         ),
         (
             _IN_USD,
-            {
-                **_BASE_IDENTITY,
-                "entities": _UGANDA,
-                "facets": {**_USD, "provenance": {"state": "value", "ref": "dcid:CRS"}},
-            },
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "roles": _UGANDA, "facets": {"unit": "USD", "provenance": "CRS"}},
             _BASE,
             _DCID_UGANDA,
             {"provenance": "dcid:CRS", "unit": "dcid:USD"},
         ),
         (
             _IN_USD,
-            {
-                **_BASE_IDENTITY,
-                "entities": _UGANDA,
-                "facets": {**_USD, "provenance": {"state": "value", "ref": "dcid:CRS"}},
-            },
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "roles": _UGANDA, "facets": {"unit": "USD", "provenance": "CRS"}},
             _SPEC,
             None,
             {"unit": "dcid:USD"},
         ),
-        (_IN_USD, {**_BASE_IDENTITY, "entities": _UGANDA}, _SPEC, None, {}),
         (
-            _BASE_IDENTITY,
-            {
-                **_BASE_IDENTITY,
-                "facets": {"unit": {"state": "value", "request": {"currency": "EUR"}}},
-            },
+            _IN_USD,
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "roles": _UGANDA},
+            _SPEC,
+            None,
+            {},
+        ),
+        (
+            _BASE_DEFINITION,
+            (_KENYA, _FRANCE),
+            {**_BASE_DEFINITION, "unit": {"currency": "EUR", "prices": "current"}},
             _SPEC,
             None,
             {},
@@ -378,33 +421,35 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
         "another-indicator",
         "places-close-the-open-role",
         "places-close-one-of-two-open-roles",
-        "a-caller-spelled-role-closes-its-axis",
+        "the-blocks-own-role-keys-its-places",
         "an-open-role-the-places-leave-open-is-dropped",
         "facets-bound-by-ref",
         "a-facet-the-drawn-facets-leave-unbound",
         "a-facet-of-the-block-dropped",
-        "a-facet-bound-otherwise",
+        "another-unit-requested",
     ],
 )
 def test_a_card_on_a_scoped_retrieval_reads_its_block_with_the_scope(
     base: dict[str, Any],
+    names: tuple[dict[str, str], ...],
     served: dict[str, Any],
     spec_id: str,
     scope: dict[str, Any] | None,
     drawn: dict[str, str],
 ) -> None:
     """A retrieval served under its own spec reads back as the Search block it
-    scoped, with the places and window it changed, as the datasets API
-    applies a scope: places close the block's open roles on the axes they
-    bind, and a fetch binding the card's drawn facets by ref binds the
-    block's own alike. A facet the served fetch bound beyond the block's
-    that the card's drawn facets (`drawn`, every series' coordinates) do not
-    bind matches no block, since a later fetch would leave it unbound. One
-    that differs from every block elsewhere reads its own spec."""
+    scoped, with the places and window its definition changed from the one on record
+    for the block's dataset, as the datasets API applies a scope: places close the
+    open roles they bind, and are keyed by the role the block names them under, else
+    by their axis; and a fetch binding the card's drawn facets by ref binds the
+    dataset's own alike. A facet the served fetch bound beyond the dataset's that the
+    card's drawn facets (`drawn`, every series' coordinates) do not bind matches no
+    block, since a later fetch would leave it unbound. One that differs from every
+    block elsewhere reads its own spec."""
     lineage = _lineage((_SPEC, _CV))
     (member,) = lineage.lineage
     member.manifest["definition"]["identity"] = served
-    blocks = {_BASE: {"definition": {"spec_id": _BASE, "identity": base}}}
+    blocks = _blocks({_BASE: base}, **{_BASE: _part_block(_BASE, *names)})
 
     component = {**_component(), "fact_summary": {"series": [{"coordinates": drawn}]}}
 
@@ -426,34 +471,34 @@ _OTHER_BASE = "spec_" + "c" * 32
 def test_a_scoped_retrieval_reads_the_spec_it_asked_for(
     requested: str | None, spec_id: str, reversed_blocks: bool
 ) -> None:
-    """Two blocks match the served identity outside its places. The card reads
+    """Two blocks match the served definition outside its places. The card reads
     the one its retrieval asked for, in whatever order the conversation keeps
     them; a retrieval that recorded none reads its own spec and offers no
     change, since either block could be the one."""
     lineage = _lineage((_SPEC, _CV))
     (member,) = lineage.lineage
     member.manifest["definition"]["identity"] = {
-        **_BASE_IDENTITY,
-        "entities": {"destination": ["country/TGO"], "origin": ["country/FRA"]},
+        **_BASE_DEFINITION,
+        "roles": {"provider": ["country/FRA"], "recipient": ["country/TGO"]},
     }
     lineage = CardLineage(
         component_id="cmp_1",
         frame=lineage.frame,
         lineage=(ProvenanceInput(_SPEC, _CV, member.manifest, requested),),
     )
-    blocks = {
-        _BASE: {"definition": {"spec_id": _BASE, "identity": _BASE_IDENTITY}},
-        _OTHER_BASE: {
-            "definition": {
-                "spec_id": _OTHER_BASE,
-                "identity": {**_BASE_IDENTITY, "entities": {"destination": ["country/UGA"]}},
-            }
-        },
+    uganda = _asked("recipient", "destination", "country/UGA", "Uganda")
+    held = {
+        _BASE: _part_block(_BASE, _KENYA, _FRANCE),
+        _OTHER_BASE: _part_block(_OTHER_BASE, uganda),
     }
     if reversed_blocks:
-        blocks = dict(reversed(blocks.items()))
+        held = dict(reversed(held.items()))
+    definitions = {
+        _BASE: _BASE_DEFINITION,
+        _OTHER_BASE: {**_BASE_DEFINITION, "roles": {"recipient": ["country/UGA"]}},
+    }
 
-    card = unit_card(_component(), lineage, blocks)
+    card = unit_card(_component(), lineage, _blocks(definitions, **held))
 
     assert card is not None
     assert card.spec_id == spec_id
@@ -512,17 +557,14 @@ def test_a_card_offers_its_subjects_places_only_where_search_lists_their_peers(
     block states. A place of a type the block does not state is left to
     Search."""
     refs = [f"place/P{n}" for n in range(len(types))]
-    block = {
-        "spec_id": _SPEC,
-        "definition": {"spec_id": _SPEC, "identity": {"entities": {"observationAbout": refs}}},
-        "resolved": {
-            "entities": [
-                {"ref": ref, "label": f"Place {n}", "role": "observationAbout"}
-                | ({"entity_type": kind} if kind is not None else {})
-                for n, (ref, kind) in enumerate(zip(refs, types, strict=True))
-            ]
-        },
-    }
+    block = _part_block(
+        _SPEC,
+        *(_asked("place", "observationAbout", ref, f"Place {n}") for n, ref in enumerate(refs)),
+    )
+    # `peers_listable` reads each place's type off the block's resolve shape.
+    for entity, kind in zip(block["resolved"]["entities"], types, strict=True):
+        if kind is not None:
+            entity["entity_type"] = kind
     card = card_unit.UnitCard(spec_id=_SPEC, args={}, roles={"observationAbout": True})
 
     offer = changes.card_changes(card, block, fact_summary=None, places=True)
@@ -562,7 +604,7 @@ async def test_a_place_read_that_fails_or_misses_its_deadline_is_unavailable(
     with caplog.at_level(logging.WARNING), pytest.raises(place_options.PlacesUnavailableError):
         await place_options.read_role_places(
             door,
-            identity=_BASE_IDENTITY,
+            identity=_BASE_DEFINITION,
             role="destination",
             conversation_id="conv_1",
             component_id="cmp_1",
@@ -574,7 +616,7 @@ async def test_a_place_read_that_fails_or_misses_its_deadline_is_unavailable(
 
 async def test_a_place_read_keeps_the_cap_and_says_it_cut_the_list() -> None:
     read = await place_options.read_role_places(
-        _Door(place_options.PLACE_OPTIONS_CAP + 1), identity=_BASE_IDENTITY, role="destination"
+        _Door(place_options.PLACE_OPTIONS_CAP + 1), identity=_BASE_DEFINITION, role="destination"
     )
 
     assert (len(read.places), read.truncated) == (place_options.PLACE_OPTIONS_CAP, True)
@@ -628,7 +670,7 @@ def _reader(client: _Client, now: list[float]) -> place_options.ApisPlaceOptions
 
 
 async def _read(reader: place_options.ApisPlaceOptions, role: str = "destination") -> object:
-    return await place_options.read_role_places(reader, identity=_BASE_IDENTITY, role=role)
+    return await place_options.read_role_places(reader, identity=_BASE_DEFINITION, role=role)
 
 
 async def test_the_shutdown_ends_the_place_lookups_before_the_client_closes() -> None:
@@ -757,7 +799,7 @@ async def test_a_lookup_reads_join_holds_nothing_of_the_read_that_started_it() -
         use_call_deadline(CallDeadline.after(30.0)),
         trace.get_tracer(__name__).start_as_current_span("turn"),
     ):
-        await reader(identity=_BASE_IDENTITY, role="destination")
+        await reader(identity=_BASE_DEFINITION, role="destination")
 
     assert seen == [(True, None, False)]
 
@@ -769,7 +811,7 @@ def test_a_roles_places_are_read_once_a_minute() -> None:
     reader = _reader(client, now)
 
     async def read(role: str = "destination") -> object:
-        return await reader(identity=_BASE_IDENTITY, role=role)
+        return await reader(identity=_BASE_DEFINITION, role=role)
 
     async def reads() -> None:
         await read()
@@ -796,7 +838,8 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
     reader = _reader(client, [0.0])
 
     reads = [
-        asyncio.create_task(reader(identity=_BASE_IDENTITY, role="destination")) for _ in range(20)
+        asyncio.create_task(reader(identity=_BASE_DEFINITION, role="destination"))
+        for _ in range(20)
     ]
     await asyncio.sleep(0)
     client.held.set()
@@ -806,7 +849,7 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
     if fails:
         assert all(isinstance(a, LiveApisError) for a in answers)
         client.fails = None
-        await reader(identity=_BASE_IDENTITY, role="destination")
+        await reader(identity=_BASE_DEFINITION, role="destination")
         assert client.asked == 2
     else:
         assert answers == [((("country/UGA", "Uganda"),), False)] * 20
@@ -885,13 +928,13 @@ async def test_a_read_arriving_as_a_lookup_fails_starts_a_lookup_of_its_own() ->
     client.held = asyncio.Event()
     client.fails = _NOT_FOUND
     reader = _reader(client, [0.0])
-    first = asyncio.create_task(reader(identity=_BASE_IDENTITY, role="destination"))
+    first = asyncio.create_task(reader(identity=_BASE_DEFINITION, role="destination"))
     await asyncio.sleep(0)
 
     async def late() -> object:
         assert client.held is not None
         await client.held.wait()
-        return await reader(identity=_BASE_IDENTITY, role="destination")
+        return await reader(identity=_BASE_DEFINITION, role="destination")
 
     second = asyncio.create_task(late())
     await asyncio.sleep(0)
@@ -925,17 +968,6 @@ def test_a_roles_noun_is_the_one_its_coverage_states(noun: object, nouns: object
     assert found == ({"debtorCountry": nouns, "destination": nouns} if nouns else None)
     card = card_unit.UnitCard(spec_id="spec_x", args={}, nouns=found)
     assert card_unit.UnitCard.from_json(card.as_json()) == card
-
-
-def test_a_slot_that_is_no_mapping_reads_as_any_other_slot() -> None:
-    base = {**_BASE_IDENTITY, "slots": ["odd", {"property": "a", "value": 2}]}
-    served = {**base, "entities": {"destination": ["country/UGA"], "origin": ["country/FRA"]}}
-
-    scope = card_unit._scope_over(base, served, bound={})
-
-    assert scope == {
-        "entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}
-    }
 
 
 @pytest.mark.parametrize(
@@ -1040,18 +1072,13 @@ def test_a_role_beside_one_drawing_several_series_keeps_one_place(
     assert card_unit.takes_several(intent, ["country/KEN"], others) is several
 
 
-def _france_kenya_block() -> dict[str, Any]:
-    envelope = json.loads(
-        (
-            Path(__file__).parents[4]
-            / "data-mcp"
-            / "tests"
-            / "fixtures"
-            / "definitions"
-            / "resolve_aid_france_kenya.json"
-        ).read_text()
-    )
-    return envelope["parts"][0]["spec"]
+def _france_kenya_block(years: tuple[int, int] = (1978, 2024)) -> dict[str, Any]:
+    """The block of France's aid to Kenya, whose part covers `years`."""
+    return _part_block("spec_85bd3b844a3a080e524ee49dfd344bba", _KENYA, _FRANCE, years=years)
+
+
+# The `/v2` definition dfo-apis stores for France's aid to Kenya: every year it holds.
+_FK_DEFINITION: dict[str, Any] = {**_BASE_DEFINITION, "window": {"kind": "all"}}
 
 
 _FETCHED_2016_2024 = {"window": {"start": "2016", "end": "2024"}}
@@ -1128,25 +1155,21 @@ _PROJECTED = {"kind": "all", "include": ["projected"]}
         "line-chart-reads-the-blocks-window",
     ],
 )
-def test_the_picker_the_years_read_and_a_change_of_places_read_one_scope(
+def test_the_picker_and_a_change_of_places_read_one_scope(
     drawn: dict[str, Any],
     years: tuple[int, int] | None,
     block_window: dict[str, Any] | None,
     scope_window: dict[str, Any] | None,
     window: tuple[int, list[str] | None] | None,
 ) -> None:
-    """The places a card's picker lists, the years read for new places and
-    the fetch a change of places makes all read the card's drawn year, the
-    `include` of the window it reads, and the source and unit it was drawn
-    in. A key number fetches the year it shows even where its data holds
+    """The places a card's picker lists and the fetch a change of places makes both
+    read the card's drawn year, the `include` of the window it reads, and the
+    source and unit it was drawn in, over the `/v2` definition on record for its
+    dataset. A key number fetches the year it shows even where its data holds
     that year alone, so a place's figure for another year never shows under
     its title."""
-    block = _france_kenya_block()
-    if years is not None:
-        block["resolved"]["download"]["window"] = {"start_year": years[0], "end_year": years[1]}
-    if block_window is not None:
-        block["definition"]["identity"]["requested_window"] = block_window
-    own_window = block["definition"]["identity"]["requested_window"]
+    block = _france_kenya_block(years or (1978, 2024))
+    definition = {**_FK_DEFINITION, **({"window": block_window} if block_window else {})}
     card = card_unit.encoded(
         card_unit.UnitCard(
             spec_id=block["spec_id"],
@@ -1163,11 +1186,12 @@ def test_the_picker_the_years_read_and_a_change_of_places_read_one_scope(
     listed = place_options.RolePlaces(places=(("country/UGA", "Uganda"),), truncated=False)
     change = PlacesChange(kind="places", role="destination", entities=["country/UGA"])
 
-    picker = changes.effective_identity(card, block)
-    moved = moves._places_move("cmp_1", "Aid to Kenya", card, block, offer, change, listed)
+    picker = changes.effective_identity(card, definition)
+    moved = moves._places_move(
+        "cmp_1", "Aid to Kenya", card, block, definition, offer, change, listed
+    )
     assert isinstance(moved, moves.ChangeMove)
-    moved_card = replace(card, scope=moved.scope)
-    read = changes.years_identity(moved_card, block)
+    moved_picker = changes.effective_identity(replace(card, scope=moved.scope), definition)
 
     expected = (
         None
@@ -1180,23 +1204,15 @@ def test_the_picker_the_years_read_and_a_change_of_places_read_one_scope(
         }
     )
     assert moved.scope.get("window") == expected
-    assert picker["requested_window"] == (expected or own_window)
-    fetched = {a: {"state": "value", **b} for a, b in card_unit.bound_facets(card, block).items()}
+    assert picker["window"] == (dataset_window(expected) if expected else definition["window"])
+    fetched = {a: b["ref"] for a, b in (card_unit.bound_facets(card, definition) or {}).items()}
     assert (
         picker["facets"]
-        == read["facets"]
+        == moved_picker["facets"]
         == fetched
-        == {
-            "provenance": {"state": "value", "ref": "dcid:CRS"},
-            "unit": {"state": "value", "ref": "dcid:USD"},
-        }
+        == {"provenance": "dcid:CRS", "unit": "dcid:USD"}
     )
-    assert read["entities"]["destination"] == ["country/UGA"]
-    include = {"include": window[1]} if window is not None and window[1] else {}
-    assert read["requested_window"] == {
-        **{k: v for k, v in own_window.items() if k != "include"},
-        **include,
-    }
+    assert moved_picker["roles"] == {"provider": ["country/FRA"], "recipient": ["country/UGA"]}
 
 
 def test_a_single_window_naming_a_range_is_refused_on_the_wire() -> None:
@@ -1400,11 +1416,8 @@ def _drawn_on_a_scoped_retrieval() -> card_unit.UnitCard:
     Search block (`_retrieval_card`)."""
     lineage = _lineage((_SPEC, _CV))
     (member,) = lineage.lineage
-    member.manifest["definition"]["identity"] = {
-        **_BASE_IDENTITY,
-        "entities": {"destination": ["country/UGA"], "origin": ["country/FRA"]},
-    }
-    blocks = {_BASE: {"definition": {"spec_id": _BASE, "identity": _BASE_IDENTITY}}}
+    member.manifest["definition"]["identity"] = {**_BASE_DEFINITION, "roles": _UGANDA}
+    blocks = _blocks({_BASE: _BASE_DEFINITION}, **{_BASE: _part_block(_BASE, _KENYA, _FRANCE)})
     card = unit_card(_component(), lineage, blocks)
     assert card is not None
     assert card.scope
@@ -1541,7 +1554,15 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest_of)
     component = recorded["component"]
     lineage = CardLineage(component_id=component["component_id"], frame=ops, lineage=(member,))
-    block = recorded["search_block"]
+    # The recorded resolve block's dataset, its recipient and the years it holds, as
+    # the block of a route 4 part describing it.
+    recorded_block = recorded["search_block"]
+    held = recorded_block["resolved"]["years_with_data"]
+    block = _part_block(
+        recorded_block["spec_id"],
+        _KENYA,
+        years=(held["start_year"], held["end_year"]),
+    )
     conversation = ConversationState(conversation_id="c1")
     conversation.turn.specs = {block["spec_id"]: block}
     translator = Translator(
@@ -1565,9 +1586,9 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     assert window is not None
     assert (str(window.start_year), str(window.end_year)) == (drawn["start"], drawn["end"])
     (places,) = created.card_changes.places or ()
-    assert [place.id for place in places.chosen] == block["definition"]["identity"]["entities"][
-        "destination"
-    ]
+    assert [place.id for place in places.chosen] == recorded_block["definition"]["identity"][
+        "entities"
+    ]["destination"]
 
 
 async def _no_call(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
@@ -2039,40 +2060,39 @@ _FACETS = {"provenance": "provenance/OECDDAC2A", "measurementMethod": "GrantEqui
 
 
 @pytest.mark.parametrize(
-    ("card", "identity_facets", "held"),
+    ("card", "definition", "held"),
     [
-        pytest.param(card_unit.UnitCard(spec_id="s", args={}), {}, True, id="no-drawn-facets"),
+        pytest.param(card_unit.UnitCard(spec_id="s", args={}), None, True, id="no-drawn-facets"),
         pytest.param(
             card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS),
-            {},
+            _BASE_DEFINITION,
             True,
             id="every-facet-bound",
         ),
         pytest.param(
             card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS, continued=True),
-            {},
+            _BASE_DEFINITION,
             False,
             id="continued",
         ),
         pytest.param(
             card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS, continued=True),
-            {"measurementMethod": {"state": "value", "ref": "GrantEquivalent"}},
+            {**_BASE_DEFINITION, "facets": {"measurementMethod": "GrantEquivalent"}},
             True,
-            id="continued-method-bound-by-its-spec",
+            id="continued-method-bound-by-its-dataset",
         ),
         pytest.param(
             card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS),
-            {"unit": {"state": "request", "request": {"currency": "USD", "prices": "constant"}}},
+            {**_BASE_DEFINITION, "unit": {"currency": "USD", "prices": "constant"}},
             False,
             id="unit-request",
         ),
     ],
 )
 def test_a_fetch_widens_only_where_it_binds_every_drawn_facet(
-    card: card_unit.UnitCard, identity_facets: dict[str, Any], held: bool
+    card: card_unit.UnitCard, definition: dict[str, Any] | None, held: bool
 ) -> None:
     """A fetch over more years than a card draws can elect another source or method
-    unless it binds every facet the card was drawn with."""
-    block = {"definition": {"identity": {"facets": identity_facets}}}
-
-    assert changes.facets_held(card, block) is held
+    unless it binds every facet the card was drawn with, over the `/v2` definition on
+    record for its dataset."""
+    assert changes.facets_held(card, definition) is held

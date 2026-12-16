@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -255,6 +255,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     *,
     reader: PlaceOptionsReader | None,
     listed: RolePlaces | None = None,
+    definitions: Callable[[str], Mapping[str, Any] | None] = lambda _: None,
 ) -> ChangeMove | tuple[str, str]:
     """The change `pick` asks of the conversation `conversation_id` whose
     canvas (`composition`), digest entries (`components`), `turn_specs` and
@@ -267,7 +268,11 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     `reader` (the places door, `None` when off), or takes them from `listed`
     when the route read them already, and is refused
     `place_options_unavailable` when they cannot be read, and
-    `change_not_offered` when Search refuses to list them (a 400 or 422)."""
+    `change_not_offered` when Search refuses to list them (a 400 or 422).
+    `definitions` looks up the `/v2` definition on record for the card's dataset
+    (`harness.turn.conversation.state.ConversationState.held_definition`), which
+    states the window and facets the change keeps and the definition the places
+    are read for."""
     held = changeable(
         composition,
         components,
@@ -281,6 +286,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     if len(held) == 2:
         return held
     card, block, offer, title = held
+    definition = definitions(card.spec_id)
     window = ((components.get(pick.component_id) or {}).get("fact_summary") or {}).get(
         "window"
     ) or {}
@@ -288,7 +294,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     drawn = (first, last) if first is not None and last is not None else None
     change = pick.change
     if isinstance(change, WindowChange):
-        scope, words = _window_move(card, block, offer, change)
+        scope, words = _window_move(card, definition, offer, change)
         if isinstance(scope, str):
             return scope, words
         return ChangeMove(
@@ -302,7 +308,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
         try:
             listed = await read_role_places(
                 reader,
-                identity=effective_identity(card, block),
+                identity=effective_identity(card, definition),
                 role=change.role,
                 conversation_id=conversation_id,
                 component_id=pick.component_id,
@@ -313,12 +319,15 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
             return "change_not_offered", "The places of this card cannot change."
         except PlacesUnavailableError:
             return "place_options_unavailable", PLACES_UNREAD_NOTE
-    moved = _places_move(pick.component_id, title, card, block, offer, change, listed)
+    moved = _places_move(pick.component_id, title, card, block, definition, offer, change, listed)
     return replace(moved, drawn=drawn) if isinstance(moved, ChangeMove) else moved
 
 
 def _window_move(
-    card: UnitCard, block: Mapping[str, Any], offer: CardChanges, change: WindowChange
+    card: UnitCard,
+    definition: Mapping[str, Any] | None,
+    offer: CardChanges,
+    change: WindowChange,
 ) -> tuple[dict[str, Any], str] | tuple[str, str]:
     window = offer.window
     if window is None:
@@ -342,7 +351,7 @@ def _window_move(
             "kind": "range",
             "start_year": start,
             "end_year": end,
-            **window_include(card, block),
+            **window_include(card, definition),
         },
     }
     return scope, f"{start} to {end}"
@@ -370,6 +379,7 @@ def _places_move(
     title: str,
     card: UnitCard,
     block: Mapping[str, Any],
+    definition: Mapping[str, Any] | None,
     offer: CardChanges,
     change: PlacesChange,
     listed: RolePlaces,
@@ -388,7 +398,7 @@ def _places_move(
     # The window the picker listed the places over, so a card showing one
     # value per series fetches the year its title keeps. A place with none
     # there holds no figures.
-    window = drawn_window(card, block)
+    window = drawn_window(card, definition)
     if window is not None:
         scope["window"] = window
     new = tuple(labels[ref] for ref in picked)

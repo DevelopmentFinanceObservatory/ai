@@ -26,10 +26,10 @@ from harness.wire.units import UnitChoice, WindowChange
 
 from ...support.studio.apply_unit import (
     CONSTANT_2023,
-    ENVELOPE,
     SPEC,
     Changer,
     change_move,
+    spec_block,
 )
 from ...support.tools.orchestrator_tools import (
     _CONSTANT_2024,
@@ -188,7 +188,7 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
     its years; an earlier turn holds the user's pick of constant 2023 US
     dollars under the part's spec_id. The change posts route 5 the part's
     dataset with that unit set, and fetches the series route 5 stored."""
-    part = ENVELOPE["parts"][0]["spec"]
+    part = spec_block()
     conversation = ConversationState(conversation_id="c1")
     decision = decided(UnitChoice.model_validate(CONSTANT_2023), source="user")
     conversation.turns = [{"specs": {SPEC: part}, "price_decisions": {SPEC: decision}}]

@@ -77,9 +77,9 @@ from testkit.harness.turn_driver import CONVERSATION, MODEL
 
 from ..support.studio.apply_unit import (
     CONSTANT_2023,
-    ENVELOPE,
     SPEC,
     YEARS,
+    Answers,
     Changer,
     Places,
     Search,
@@ -800,7 +800,7 @@ def _card_change_app(engine: AsyncEngine, body: dict[str, Any]) -> tuple[Any, An
         *calls,
         Reply(chunks=[[answer]], usage=usage_metadata(prompt=9_000, candidates=40)),
         _UGANDA,
-        resolver=CannedSearch(ENVELOPE),
+        resolver=Answers(),
         executor=ScriptedExecutor(first_turn_results()),
         tool_surface=Search(),
         engine=engine,
