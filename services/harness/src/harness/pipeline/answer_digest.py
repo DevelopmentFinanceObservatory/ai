@@ -33,6 +33,8 @@ from harness.pipeline.contracts import (
     measure_choice,
 )
 from harness.plan.search.answer import (
+    SOURCE_AMBIGUITY_CODES,
+    ambiguous_source_readings,
     dataset_id,
     entry_sentence,
     offered_entries,
@@ -250,7 +252,9 @@ def _part_summary(
     `no_data` warning, as the envelope's understood-but-absent part is. A `definite`
     part whose measure Search elected beside other counts carries `counted_as` and
     `alternatives` (`harness.pipeline.contracts.measure_choice`), as the envelope's
-    part does.
+    part does. A `no_data` part refused `source_ambiguous` or `source_code_ambiguous`
+    lists each wording's sources under `ambiguous_sources`
+    (`harness.plan.search.answer.ambiguous_source_readings`).
     """
     status = str(part.get("status") or "unsupported")
     warnings = _wire_warnings(part_warnings(answer, part))
@@ -316,6 +320,9 @@ def _part_summary(
     else:
         summary = _refused_summary(warnings, code=UNSUPPORTED_WARNING, message=message)
     summary["variable"] = text(part.get("question"))
+    if status == "no_data" and reason in SOURCE_AMBIGUITY_CODES:
+        readings = ambiguous_source_readings(refusal)
+        summary["ambiguous_sources"] = [reading.model_dump(mode="json") for reading in readings]
     summary["candidate_blocks"] = {
         str(dataset_id(entry)): _with_rows(spec_block_view(entry, part=part), rows)
         for entry in offered

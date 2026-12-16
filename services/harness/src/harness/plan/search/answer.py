@@ -721,7 +721,7 @@ def outcome_from_answer(
         reason=code if no_data else None,
         warnings=warnings,
         ambiguous_sources=(
-            ambiguous_source_readings(refusal) if no_data and code in _SOURCE_AMBIGUITY else ()
+            ambiguous_source_readings(refusal) if no_data and code in SOURCE_AMBIGUITY_CODES else ()
         ),
         ambiguous_entities=(
             ambiguous_entity_readings(refusal, entities=entities)
@@ -748,7 +748,7 @@ def _with_asked(block: dict[str, Any], source: SelectedSource) -> dict[str, Any]
 
 # The refusal codes of a part whose source wording, or publisher code, several sources
 # answer, and of one whose entity wording several graph nodes answer.
-_SOURCE_AMBIGUITY = frozenset({"source_ambiguous", "source_code_ambiguous"})
+SOURCE_AMBIGUITY_CODES = frozenset({"source_ambiguous", "source_code_ambiguous"})
 _ENTITY_AMBIGUITY = "entity_ambiguous"
 
 

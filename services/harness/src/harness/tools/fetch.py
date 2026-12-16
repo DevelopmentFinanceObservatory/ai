@@ -92,13 +92,21 @@ async def _offered_count_block(call: OrchestratorCall, spec_id: str) -> Mapping[
     """The block of `spec_id` where the newest reading offering it offers it as another
     count of its part (`_offering`): the route 4 part describing the count's dataset
     (`described_count`), the alternative of the offering reading's block naming it
-    (`count_block`) where dfo-apis describes none. `None` when no reading offers
-    `spec_id` as a count, or the offering reading's block names no such count."""
+    (`count_block`) where dfo-apis describes none. The count is described with no
+    words, so its block keeps the sources the offering block says its part was asked
+    for (`_resolved_sources`). `None` when no reading offers `spec_id` as a count, or
+    the offering reading's block names no such count."""
     found = _offering(_newest_first(call.state), spec_id)
     if found is None or found[1] is None:
         return None
-    counted = count_block(_spec_block(call, found[1].spec_id), spec_id)
-    return await described_count(spec_id, counted) if counted is not None else None
+    offering = _spec_block(call, found[1].spec_id)
+    counted = count_block(offering, spec_id)
+    if counted is None:
+        return None
+    block = await described_count(spec_id, counted)
+    if offering is not None and "_resolved_sources" in offering:
+        return {**block, "_resolved_sources": offering["_resolved_sources"]}
+    return block
 
 
 async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[str, Any] | None:
@@ -230,8 +238,8 @@ def _attach_fetch(
 
     A spec_id that no reading of this turn holds as its own, but one offered
     as a candidate or as another count (`SearchReading.alternatives`), first
-    gains a reading of its own, read from its block (`chosen_part`) with the
-    offering reading's text, skills and departures and asked parties and
+    gains a reading of its own, read from its block (`chosen_part`), this turn's or
+    the one an earlier turn stored (`_spec_block`), with the offering reading's text, skills and departures and asked parties and
     its own warnings, else the offering reading's. The offering reading is
     the newest reading offering the spec_id in any of those ways, this
     turn's before the earlier turns' (`ORCHESTRATOR_PRIOR_LEDGER_KEY`), so a
@@ -250,7 +258,7 @@ def _attach_fetch(
         SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
     ]
     newest_first = _newest_first(state)
-    block = ORCHESTRATOR_SPECS_SLOT.read(state).get(spec_id)
+    block = _spec_block(call, spec_id)
     found = _offering(newest_first, spec_id)
     if block and found is not None and all(r.spec_id != spec_id for r in searches):
         offered, link = found
