@@ -9,13 +9,14 @@ from dataclasses import replace
 from typing import Any
 
 from harness.cards.units.card import ConversationBlocks, UnitCard, select_entry, stored_block
+from harness.cards.units.card_edit import card_read
 from harness.cards.units.moves import ChangeMove, UnitMove, retitled
 from harness.cards.units.offer import ref_unit, served_unit, unit_words
 from harness.cards.units.price_decisions import decided, decision_keys, merged_decisions
 from harness.cards.units.series import default_entry, facet_ref
 from harness.cards.units.switch import UnitRefused, resubmit_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.window_copy import read_as_stored
+from harness.pipeline.window_copy import WindowNotCopiedError, read_as_stored, uncopied
 from harness.plan.search.dataset_definition import currency_items, read_currency_offer
 from harness.studio.edit.reads import DefaultedPart, Read, default_of, read_again
 from harness.studio.edit.titles import changed_meta, changed_title, shown_labels, unit_said
@@ -127,9 +128,9 @@ async def gated_fetch(
     change's record writes it (`ConversationState.user_prices`). A change of
     years or places reads the card's own spec, or the part a default's
     series stood for, over the series' facets (`ConversationState.unit_defaults`),
-    and decides nothing. A scope reads route 5's copy of that dataset under it as
-    stored (`harness.pipeline.window_copy.read_as_stored`), as
-    Studio's `fetch` does. Returns the answer with `read`
+    and decides nothing. A scope reads route 5's copy of that dataset under the
+    edit it writes (`harness.cards.units.card_edit.card_read`), as stored
+    (`harness.pipeline.window_copy.read_as_stored`). Returns the answer with `read`
     naming the series that served it, or the sentence the user reads for
     the gate's refusal (`failure_detail`)."""
     blocks = ConversationBlocks(conversation.turn.specs, conversation.turns, None)
@@ -167,11 +168,14 @@ async def gated_fetch(
         return await recorder(tool="get_data", args=sent)
 
     async def get_data(sent: dict[str, Any], _seconds: float | None) -> dict[str, Any]:
-        # A change of years or places reads the dataset's copy under them
+        # A change of years or places reads the dataset's copy under them: the card's
+        # scope written as route 5's edit (`card_read`), read as stored
         # (`read_as_stored`).
-        data, _ = await read_as_stored(
-            sent, stored, definition=conversation.held_definition(str(sent["spec_id"]))
-        )
+        try:
+            edited = await card_read(sent, conversation.held_definition(str(sent["spec_id"])))
+        except WindowNotCopiedError as exc:
+            return uncopied(exc)
+        data, _ = await read_as_stored(edited, stored)
         return data
 
     gated = await serve_part(

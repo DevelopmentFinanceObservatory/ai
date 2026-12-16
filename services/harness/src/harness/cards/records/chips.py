@@ -202,10 +202,9 @@ def scope_chips(
     follows the part's name (`part_name`) when the chips offered span
     several parts. Chips run by axis (`_CHIP_AXES`, the count first), then
     part, then option. A choice whose options bind entities (a region's
-    members) offers none when the fetch named its own places (`entities` in
-    the scope of any of `FetchReading.args`). The chip refetches with those
-    places, which replace every role's entities, so the choice would change
-    nothing.
+    members) offers none when the fetch named its own places (`roles` in
+    the edit of any of `FetchReading.args`). The chip refetches with those
+    places, so the choice would change nothing.
 
     Args:
         readings: The turn's search readings, as `SearchReading` JSON.
@@ -233,7 +232,9 @@ def scope_chips(
                 (0, reading, count_choice_id(reading.spec_id), other.spec_id, other.label)
                 for other in reading.alternatives
             )
-        placed = any("entities" in (args.get("scope") or {}) for args in reading.fetch.args)
+        placed = any(
+            "roles" in ((args.get("edit") or {}).get("set") or {}) for args in reading.fetch.args
+        )
         for choice in reading.held_choices:
             if placed and _binds_places(reading, choice):
                 continue

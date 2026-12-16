@@ -1,4 +1,4 @@
-"""`harness.pipeline.window_copy.read_as_stored`: a `get_data` call's scope read as
+"""`harness.pipeline.window_copy.read_as_stored`: a `get_data` call's edit read as
 route 5's copy of the dataset under it, and refused under the code that says why where
 dfo-apis stores no readable copy."""
 
@@ -22,8 +22,8 @@ _KENYA_DEFINITION = {
     "open_roles": [],
     "window": {"kind": "range", "from": 2010, "to": 2022},
 }
-_WINDOW_SCOPE = {"window": {"kind": "range", "start_year": 2015, "end_year": 2020}}
-_PLACES_SCOPE = {"entities": {"recipient": ["dcid:country/UGA"]}}
+_WINDOW_EDIT = {"set": {"window": {"kind": "range", "from": 2015, "to": 2020}}}
+_PLACES_EDIT = {"set": {"roles": {"recipient": ["country/UGA"]}}}
 _UNAVAILABLE = {"status": 503, "code": "upstream_unavailable", "action": "retry"}
 
 
@@ -67,9 +67,9 @@ class _Apis:
 
 
 async def _read(
-    apis: _Apis | None, scope: dict[str, Any] = _WINDOW_SCOPE
+    apis: _Apis | None, edit: dict[str, Any] = _WINDOW_EDIT
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """`read_as_stored`'s answer to `_SPEC` fetched under `scope` against `apis`, `None`
+    """`read_as_stored`'s answer to `_SPEC` fetched under `edit` against `apis`, `None`
     for no client, and each call it made of `get_data`."""
     reads: list[dict[str, Any]] = []
 
@@ -84,39 +84,37 @@ async def _read(
             )
         )
     try:
-        answer, _ = await read_as_stored(
-            {"spec_id": _SPEC, "scope": scope}, get_data, definition=_KENYA_DEFINITION
-        )
+        answer, _ = await read_as_stored({"spec_id": _SPEC, "edit": edit}, get_data)
     finally:
         await reset_record_lookup()
     return answer, reads
 
 
 @pytest.mark.parametrize(
-    ("apis", "code", "retry_mode", "logged", "scope"),
+    ("apis", "code", "retry_mode", "logged", "edit"),
     [
         (
             _Apis(edit_refused=_UNAVAILABLE),
             "transient_unavailable",
             "retry_after_delay",
             False,
-            _WINDOW_SCOPE,
+            _WINDOW_EDIT,
         ),
         (
             _Apis(definition_refused=_UNAVAILABLE),
             "transient_unavailable",
             "retry_after_delay",
             False,
-            _WINDOW_SCOPE,
+            _WINDOW_EDIT,
         ),
         (
             _Apis(edit_refused={"status": 404, "code": "not_found", "action": "stop"}),
             "tool_not_configured",
             "do_not_retry",
             True,
-            _WINDOW_SCOPE,
+            _WINDOW_EDIT,
         ),
-        (None, "tool_not_configured", "do_not_retry", True, _WINDOW_SCOPE),
+        (None, "tool_not_configured", "do_not_retry", True, _WINDOW_EDIT),
         (
             _Apis(
                 edit_refused={
@@ -129,14 +127,14 @@ async def _read(
             "request_invalid",
             "correct_and_retry",
             False,
-            _WINDOW_SCOPE,
+            _WINDOW_EDIT,
         ),
         (
             _Apis(edit_refused={"status": 404, "code": "dataset_unknown", "action": "stop"}),
             "dataset_unknown",
             "do_not_retry",
             False,
-            _WINDOW_SCOPE,
+            _WINDOW_EDIT,
         ),
         (
             _Apis(
@@ -150,14 +148,14 @@ async def _read(
             "requested_option_unavailable",
             "correct_and_retry",
             False,
-            _PLACES_SCOPE,
+            _PLACES_EDIT,
         ),
         (
             _Apis(definition_refused=_UNAVAILABLE),
             "transient_unavailable",
             "retry_after_delay",
             False,
-            _PLACES_SCOPE,
+            _PLACES_EDIT,
         ),
     ],
     ids=[
@@ -171,12 +169,12 @@ async def _read(
         "places-definition-unavailable",
     ],
 )
-async def test_a_scope_dfo_apis_did_not_copy_is_refused_under_the_code_that_says_why(
+async def test_an_edit_dfo_apis_did_not_copy_is_refused_under_the_code_that_says_why(
     apis: _Apis | None,
     code: str,
     retry_mode: str,
     logged: bool,
-    scope: dict[str, Any],
+    edit: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Health aid to Kenya, stored over 2010 to 2022, fetched over 2015 to 2020 or to
@@ -184,7 +182,7 @@ async def test_a_scope_dfo_apis_did_not_copy_is_refused_under_the_code_that_says
     refusal states a transient fault as retryable, the deployment's fault as
     `tool_not_configured` (logged as an error), and any other refusal under route 5's
     own code."""
-    answer, reads = await _read(apis, scope)
+    answer, reads = await _read(apis, edit)
 
     assert reads == []
     refusal = answer["refusal"]
@@ -194,7 +192,7 @@ async def test_a_scope_dfo_apis_did_not_copy_is_refused_under_the_code_that_says
 
 
 async def test_a_window_dfo_apis_copied_is_read_from_the_copy() -> None:
-    """The control: route 5 stores the copy, and `get_data` reads it with no scope."""
+    """The control: route 5 stores the copy, and `get_data` reads it with no edit."""
     answer, reads = await _read(_Apis())
 
     assert answer == {"outcome": "ok"}
@@ -235,59 +233,18 @@ class _Route5:
         return httpx2.Response(200, json={"release": "r" * 64, "parts": [_PART]})
 
 
-# The arguments of a `get_data` call besides its dataset and scope.
-_UNSCOPED = {"stat_vars": "sum", "place_types": True, "party_totals": "cut"}
+# The arguments of a `get_data` call besides its dataset and edit.
+_UNEDITED = {"stat_vars": "sum", "place_types": True, "party_totals": "cut"}
 
 
-@pytest.mark.parametrize(
-    ("scope", "edit"),
-    [
-        pytest.param(
-            {"entities": {"destination": ["dcid:country/UGA"], "provider": ["dcid:country/FRA"]}},
-            {"set": {"roles": {"recipient": ["country/UGA"], "provider": ["country/FRA"]}}},
-            id="places",
-        ),
-        pytest.param(
-            {"entities": {"recipient": ["dcid:country/UGA"], "sector": ["dcid:S1"]}},
-            {
-                "set": {"roles": {"recipient": ["country/UGA"], "sector": ["S1"]}},
-                "clear": ["roles.provider", "open_roles.sector"],
-            },
-            id="places-replace-whole",
-        ),
-        pytest.param(
-            {"facets": {"provenance": {"ref": "provenance/B"}}},
-            {"set": {"facets": {"provenance": "provenance/B"}}},
-            id="facets",
-        ),
-        pytest.param(
-            {
-                "entities": {"recipient": ["dcid:country/UGA"], "provider": ["dcid:country/FRA"]},
-                "window": {"kind": "range", "start_year": 2010, "end_year": 2024},
-            },
-            {
-                "set": {
-                    "roles": {"recipient": ["country/UGA"], "provider": ["country/FRA"]},
-                    "window": {"kind": "range", "from": 2010, "to": 2024},
-                }
-            },
-            id="places-and-window",
-        ),
-    ],
-)
-async def test_a_scope_reads_route_5s_copy_under_it_with_no_scope_sent(
-    scope: dict[str, Any], edit: dict[str, Any]
-) -> None:
-    """Each scope member replaces that member of the stored definition: route 5 is
-    posted one edit with the roles by their definition nouns, the facets by node and
-    the window as a `/v2` window, clearing what the scope leaves out, and `get_data`
-    reads the copy as stored with every other argument of the call. The copy is held
-    with the definition route 6 stores for it."""
+async def _read_route5(sent: dict[str, Any]) -> tuple[Any, Any, list[Any], _Route5]:
+    """`read_as_stored`'s answer to `sent` against `_Route5`, the copy it read, each
+    `get_data` call it made, and the apis double."""
     apis = _Route5()
-    sent: list[dict[str, Any]] = []
+    calls: list[dict[str, Any]] = []
 
     async def get_data(call: dict[str, Any]) -> dict[str, Any]:
-        sent.append(call)
+        calls.append(call)
         return {"outcome": "ok"}
 
     set_record_lookup(
@@ -296,66 +253,70 @@ async def test_a_scope_reads_route_5s_copy_under_it_with_no_scope_sent(
         )
     )
     try:
-        data, copied = await read_as_stored(
-            {"spec_id": _BASE, "scope": scope, **_UNSCOPED}, get_data, definition=_DEFINITION
-        )
+        data, copied = await read_as_stored(sent, get_data)
     finally:
         await reset_record_lookup()
+    return data, copied, calls, apis
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(
+            {"set": {"roles": {"recipient": ["country/UGA"]}}, "clear": ["open_roles.sector"]},
+            id="places",
+        ),
+        pytest.param({"set": {"facets": {"measurement_method": None}}}, id="facet-unbound"),
+        pytest.param({"clear": ["roles.provider"]}, id="clear-only"),
+    ],
+)
+async def test_an_edit_reads_route_5s_copy_under_it_with_no_edit_sent(
+    edit: dict[str, Any],
+) -> None:
+    """Route 5 is posted the edit as written, its base the call's dataset, and
+    `get_data` reads the copy as stored with every other argument of the call. The
+    copy is held with the definition route 6 stores for it."""
+    data, copied, calls, apis = await _read_route5({"spec_id": _BASE, "edit": edit, **_UNEDITED})
 
     assert copied is not None
-    assert (data, copied.spec_id, sent) == (
+    assert (data, copied.spec_id, calls) == (
         {"outcome": "ok"},
         _COPY,
-        [{"spec_id": _COPY, **_UNSCOPED}],
+        [{"spec_id": _COPY, **_UNEDITED}],
     )
     assert (copied.windowed_from, copied.identity) == (_BASE, _DEFINITION)
     assert apis.requests[0] == ("POST", "/v2/datasets", {"base": _BASE, **edit})
 
 
 @pytest.mark.parametrize(
-    ("scope", "code"),
+    "edit",
     [
-        pytest.param(
-            {"entities": {"recipient": ["Uganda"]}}, "request_invalid", id="place-by-name"
-        ),
-        pytest.param(
-            {
-                "entities": {"recipient": ["dcid:country/KEN"], "provider": ["dcid:country/FRA"]},
-                "facets": {"provenance": {"ref": "provenance/A"}},
-                "window": {"kind": "range", "start_year": 2015, "end_year": 2020},
-            },
-            None,
-            id="scope-restating-the-definition",
-        ),
+        pytest.param({"set": {"facets": {"measurementMethod": "m/1"}}}, id="frame-column-facet"),
+        pytest.param({"set": {"roles": {"destination": ["country/UGA"]}}}, id="axis-for-role"),
+        pytest.param({"entities": {"recipient": ["Uganda"]}}, id="version-1-scope"),
+        pytest.param({}, id="no-change"),
     ],
 )
-async def test_a_scope_route_5_cannot_or_need_not_copy_posts_no_edit(
-    scope: dict[str, Any], code: str | None
+async def test_an_edit_outside_route_5s_contract_is_refused_to_correct_and_posts_nothing(
+    edit: dict[str, Any],
 ) -> None:
-    """A place named by anything but its `dcid:` node is refused `request_invalid`,
-    since route 5 stores any text as a node, and a scope the definition states already
-    reads the dataset itself: neither posts an edit."""
-    apis = _Route5()
-    sent: list[dict[str, Any]] = []
+    """An edit route 5 would refuse is refused where it is built, `request_invalid` to
+    correct and retry, and neither route 5 nor `get_data` is called."""
+    data, copied, calls, apis = await _read_route5({"spec_id": _BASE, "edit": edit})
 
-    async def get_data(call: dict[str, Any]) -> dict[str, Any]:
-        sent.append(call)
-        return {"outcome": "ok"}
-
-    set_record_lookup(
-        LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(apis), max_attempts=1
-        )
+    assert (copied, calls, apis.requests) == (None, [], [])
+    assert (data["refusal"]["code"], data["refusal"]["retry_mode"]) == (
+        "request_invalid",
+        "correct_and_retry",
     )
-    try:
-        data, copied = await read_as_stored(
-            {"spec_id": _BASE, "scope": scope}, get_data, definition=_DEFINITION
-        )
-    finally:
-        await reset_record_lookup()
 
-    assert (copied, apis.requests) == (None, [])
-    if code is None:
-        assert sent == [{"spec_id": _BASE}]
-    else:
-        assert (data["refusal"]["code"], sent) == (code, [])
+
+async def test_a_call_with_no_edit_reads_the_dataset_itself() -> None:
+    data, copied, calls, apis = await _read_route5({"spec_id": _BASE, **_UNEDITED})
+
+    assert (data, copied, calls, apis.requests) == (
+        {"outcome": "ok"},
+        None,
+        [{"spec_id": _BASE, **_UNEDITED}],
+        [],
+    )

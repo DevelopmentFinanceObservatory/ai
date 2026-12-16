@@ -101,6 +101,7 @@ from harness.plan.search.dataset_edit import (
     EditNotAppliedError,
     described_answer,
     edited_answer,
+    ready_edit,
     whole_answer,
 )
 from harness.plan.search.groups import (
@@ -309,7 +310,7 @@ async def _edited_on(
                 ),
             )
         try:
-            answer = await edited_answer(option.edit)
+            answer = await edited_answer(ready_edit(option.edit))
         except EditNotAppliedError as exc:
             code = exc.code if not exc.retryable else _UNANSWERED
             return _Uncompiled(

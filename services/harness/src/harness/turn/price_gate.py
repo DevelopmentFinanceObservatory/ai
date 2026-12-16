@@ -55,6 +55,7 @@ from harness.pipeline.prices import source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.window_copy import EDIT_ARG
 from harness.plan.model.plan import Plan, pins_moved
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.alternatives import answered_part
@@ -310,6 +311,24 @@ def turn_time_left() -> float | None:
     (`harness.turn.budget.TurnBudget.wall_left`), `None` with no budget."""
     budget = current_turn_budget.get()
     return budget.wall_left() if budget is not None else None
+
+
+def gate_scope(args: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What the gate reads of the years and unit `args`, a part's `get_data` arguments,
+    ask for, as a `get_data` scope: the card's `scope`, else, for a fetch's edit of the
+    dataset (`EDIT_ARG`), the window it sets (`requested_window`) and each facet it
+    binds to one node, which a series in another unit binds beside its unit
+    (`harness.cards.units.series.series_args`). `None` when neither states one."""
+    if (scope := args.get("scope")) is not None:
+        return dict(scope)
+    edit_set = (args.get(EDIT_ARG) or {}).get("set") or {}
+    read: dict[str, Any] = {}
+    if (window := requested_window(edit_set.get("window"))) is not None:
+        read["window"] = window
+    facets = edit_set.get("facets") or {}
+    if bound := {axis: {"ref": node} for axis, node in facets.items() if isinstance(node, str)}:
+        read["facets"] = bound
+    return read or None
 
 
 def _without_unit(scope: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -1608,7 +1627,7 @@ async def _serve_series(
     facets (`_held_series`), else the one `resolve_series` answers, linked
     to the part once it serves or replays a read this turn. A refusal naming
     a stale or unheld series (`RESOLVE_AGAIN`) resolves it again, once."""
-    scope = args.get("scope")
+    scope = gate_scope(args)
     failed: _SeriesFailed | None = None
     for _ in range(2):
         served = _held_series(state, part, scope, unit)
@@ -1713,7 +1732,7 @@ async def serve_part(
     A series answer with no observations is the part's answer, with no
     second `get_data`. Every series that serves is linked to the part, its block kept.
     """
-    scope = args.get("scope")
+    scope = gate_scope(args)
     held = part_unit(state, PartRead(part, block=block, scope=scope), surface)
     # The block the part's key and verdict were read by is the one it is read by.
     block = held.part.block

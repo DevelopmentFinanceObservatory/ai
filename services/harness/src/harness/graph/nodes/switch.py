@@ -178,6 +178,7 @@ from harness.plan.search.dataset_edit import (
     EditNotAppliedError,
     described_answer,
     edited_answer,
+    ready_edit,
 )
 from harness.plan.search.scope_choices import (
     mark_planner_axes,
@@ -667,7 +668,7 @@ async def _edited(
             f"Search does not offer {label} for this source.", code=_OPTION_UNAVAILABLE
         )
     try:
-        answer = await edited_answer(option.edit)
+        answer = await edited_answer(ready_edit(option.edit))
     except EditNotAppliedError as exc:
         logger.info("plan switch not applied: pin=%s code=%s: %s", target.pin, exc.code, exc)
         if exc.retryable or exc.code in (APIS_UNAVAILABLE, UPSTREAM_UNAVAILABLE):

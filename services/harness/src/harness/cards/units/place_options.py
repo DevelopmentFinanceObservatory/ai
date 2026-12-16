@@ -9,7 +9,7 @@ when a card is drawn, and nothing is stored.
 
 Route 7 lists the places of a dataset on a role, read for the dataset route 5 stores
 for the card's dataset under the places, years and facets the card shows
-(`harness.pipeline.window_copy.scoped_dataset`)
+(`harness.cards.units.card_edit.card_edit`)
 (`GET /v2/datasets/{id}/options?role=`, read through
 `common.apis.client.LiveApisClient.read_place_options`): for a role the dataset binds,
 the places of the same type with data over the dataset's window, each with its
@@ -20,6 +20,8 @@ dataset's definition names it by (`definition_role`). It reads no model.
 role's places for `PLACE_OPTIONS_TTL_S`, so a picker's read and the change
 applied from it make one call. The change itself reads route 5's copy of the
 dataset under the places picked (`harness.pipeline.window_copy.read_as_stored`).
+A route 5 or route 6 answer of `route_group_absent`, or a process with no dfo-apis
+client, raises `PlacesNotServedError` as route 7's does.
 
 Route 7 refuses a role the dataset does not take with a 400 `request_invalid`, and a
 derived dataset, which lists no options, with a 404 `not_found`; `read_role_places`
@@ -49,8 +51,13 @@ from common.service.caller import shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
 
-from harness.pipeline.window_copy import scoped_dataset
-from harness.plan.search.dataset_definition import definition_role
+from harness.cards.units.card_edit import card_dataset, card_edit
+from harness.plan.search.dataset_definition import (
+    APIS_UNAVAILABLE,
+    DefinitionNotReadError,
+    definition_role,
+    stored_definition,
+)
 from harness.plan.search.dataset_edit import EditNotAppliedError
 
 logger = logging.getLogger(__name__)
@@ -238,31 +245,62 @@ async def read_role_places(
 ) -> RolePlaces:
     """The places role `role` of the dataset `dataset_id`, a card's, can change to under
     `scope` (`harness.cards.units.changes.picker_scope`), over `definition`, the `/v2`
-    definition on record for the dataset: route 7's places of the dataset route 5
-    stores for that scope (`scoped_dataset`), or of `dataset_id` where the scope
-    restates its definition, read under `PLACE_OPTIONS_DEADLINE_S`. A failed read logs
-    the conversation and the card it was read for.
+    definition on record for the dataset, read from route 6 where none is: route 7's
+    places of the dataset route 5 stores for that scope (`card_edit`), or of
+    `dataset_id` where the scope restates its definition, read under
+    `PLACE_OPTIONS_DEADLINE_S`. A failed read logs the conversation and the card it was
+    read for.
 
     Raises:
-        PlacesNotServedError: apis mounts no `/v2` datasets routes (`ApisPlaceOptions`).
-        PlacesRefusedError: route 7 refused the dataset and role for good.
-        PlacesUnavailableError: route 7 failed or missed the deadline, or the reader
+        PlacesNotServedError: apis mounts no `/v2` datasets routes (`ApisPlaceOptions`,
+            or route 5 or 6 answering `route_group_absent`), or the process holds no
+            dfo-apis client.
+        PlacesRefusedError: route 7 or route 5 refused the dataset and role for good,
+            or the card's scope is not one route 5 reads.
+        PlacesUnavailableError: a route failed or missed the deadline, or the reader
             had closed.
     """
     started = time.monotonic()
     try:
         async with asyncio.timeout(PLACE_OPTIONS_DEADLINE_S):
-            dataset = await scoped_dataset(dataset_id, scope or {}, definition)
+            if scope and definition is None:
+                definition = await stored_definition(dataset_id)
+            edit = card_edit(dataset_id, scope, definition or {}) if scope else None
+            dataset = await card_dataset(dataset_id, edit)
             listed, truncated = await reader(dataset_id=dataset, role=role)
-    except (LiveApisError, EditNotAppliedError, OSError, TimeoutError) as exc:
-        if isinstance(exc, LiveApisError) and exc.status in _REFUSED_STATUSES:
-            logger.warning(
-                "places refused: conversation=%s component=%s role=%s status=%s code=%s",
+    except (
+        LiveApisError,
+        EditNotAppliedError,
+        DefinitionNotReadError,
+        ValueError,
+        OSError,
+        TimeoutError,
+    ) as exc:
+        code = (
+            exc.code
+            if isinstance(exc, LiveApisError | EditNotAppliedError | DefinitionNotReadError)
+            else None
+        )
+        if code in (ROUTE_GROUP_ABSENT, APIS_UNAVAILABLE):
+            logger.error(
+                "places not served: conversation=%s component=%s role=%s code=%s",
                 conversation_id,
                 component_id,
                 role,
-                exc.status,
-                exc.code,
+                code,
+            )
+            raise PlacesNotServedError(role) from exc
+        if isinstance(exc, ValueError) or (
+            isinstance(exc, LiveApisError) and exc.status in _REFUSED_STATUSES
+        ):
+            logger.warning(
+                "places refused: conversation=%s component=%s role=%s status=%s code=%s: %s",
+                conversation_id,
+                component_id,
+                role,
+                getattr(exc, "status", None),
+                code,
+                exc,
             )
             raise PlacesRefusedError(role) from exc
         logger.warning(

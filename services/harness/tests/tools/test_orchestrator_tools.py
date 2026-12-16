@@ -213,6 +213,9 @@ from ..support.tools.orchestrator_tools import (
     us_total_part,
     window_edits,
 )
+from ..support.tools.orchestrator_tools import (
+    fetch_edit as _edit,
+)
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
 # pass checked against its row form (`row_binding.checked_pass`).
@@ -511,7 +514,7 @@ async def _search_entity_text_too_long(tools: dict[str, Any], ctx: Any) -> dict[
 
 
 async def _fetch_unknown_scope_key(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
-    return await tools["fetch"](SPEC_LIFE, ctx, scope={"places": ["Kenya"]})
+    return await tools["fetch"](SPEC_LIFE, ctx, edit=_edit({"places": ["Kenya"]}))
 
 
 async def _charts_one_malformed(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
@@ -1348,7 +1351,9 @@ async def test_fetch_reads_a_family_and_a_single_indicator_as_stored(
     aid = await tools["fetch"](SPEC_AID, ctx)
     life = await tools["fetch"](SPEC_LIFE, ctx)
     unknown = await tools["fetch"](
-        _SPEC_OTHER, ctx, scope={"window": {"kind": "range", "start_year": 2015, "end_year": 2020}}
+        _SPEC_OTHER,
+        ctx,
+        edit=_edit({"window": {"kind": "range", "start_year": 2015, "end_year": 2020}}),
     )
 
     # A window reads the dataset's copy over it, as stored.
@@ -1618,8 +1623,8 @@ async def test_fetch_of_the_same_data_twice_in_a_turn_retrieves_it_once(
     }
     _copying(**{spec_id: _DEFINITIONS[spec_id] for spec_id in (SPEC_AID, SPEC_LIFE)})
 
-    first = await tools["fetch"](SPEC_AID, ctx, scope=scope)
-    again = await tools["fetch"](SPEC_LIFE, ctx, scope=scope)
+    first = await tools["fetch"](SPEC_AID, ctx, edit=_edit(scope))
+    again = await tools["fetch"](SPEC_LIFE, ctx, edit=_edit(scope))
 
     assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == calls
     assert again["frames"] == first["frames"]
@@ -1695,8 +1700,8 @@ async def test_two_v2_datasets_whose_definitions_differ_in_the_scoped_window_fet
         }
     )
 
-    first = await tools["fetch"](SPEC_AID, ctx, scope={"window": WINDOW_2023})
-    again = await tools["fetch"](SPEC_LIFE, ctx, scope={"window": WINDOW_2023})
+    first = await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": WINDOW_2023}))
+    again = await tools["fetch"](SPEC_LIFE, ctx, edit=_edit({"window": WINDOW_2023}))
 
     assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
     assert again["frames"] == first["frames"]
@@ -1773,7 +1778,7 @@ async def test_fetch_drops_an_include_the_users_words_do_not_license(
     ).model_dump(mode="json")
     token = current_user_message.set(words)
     try:
-        found = await tools["fetch"](SPEC_AID, ctx, scope=scope)
+        found = await tools["fetch"](SPEC_AID, ctx, edit=_edit(scope))
     finally:
         current_user_message.reset(token)
 
@@ -1915,7 +1920,7 @@ async def test_fetch_keeps_an_include_the_users_words_license(
     search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     token = current_user_message.set(words)
     try:
-        found = await tools["fetch"](SPEC_AID, ctx, scope={"window": window})
+        found = await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": window}))
     finally:
         current_user_message.reset(token)
 
@@ -1940,7 +1945,7 @@ async def test_fetch_with_no_reader_drops_a_model_written_include(on_record: boo
         }
     token = current_user_message.set("Kenya ODA 2015 to 2025")
     try:
-        found = await tools["fetch"](SPEC_AID, ctx, scope={"window": _BOTH_TO_2027})
+        found = await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": _BOTH_TO_2027}))
     finally:
         current_user_message.reset(token)
 
@@ -1977,7 +1982,7 @@ async def test_a_typed_follow_up_keeps_the_licence_an_earlier_turn_set() -> None
     for (words, _), spec_id in zip(readings.items(), (SPEC_AID, SPEC_LIFE), strict=True):
         token = current_user_message.set(words)
         try:
-            found.append(await tools["fetch"](spec_id, ctx, scope={"window": _BOTH_TO_2027}))
+            found.append(await tools["fetch"](spec_id, ctx, edit=_edit({"window": _BOTH_TO_2027})))
         finally:
             current_user_message.reset(token)
 
@@ -2006,7 +2011,7 @@ async def test_a_reader_fault_licenses_nothing_for_the_fetch_and_is_raised_to_th
     search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     token = current_user_message.set("Kenya debt service 2023 to 2027 with projections")
     try:
-        found = await tools["fetch"](SPEC_AID, ctx, scope={"window": _BOTH_TO_2027})
+        found = await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": _BOTH_TO_2027}))
         with pytest.raises(ValueError):
             await read_stated_scope(ctx.state, reader)
     finally:
@@ -2056,7 +2061,7 @@ async def test_a_failed_read_of_the_turns_words_is_retried_once_and_licenses_not
     search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     token = current_user_message.set("Kenya debt service 2023 to 2027 with projections")
     try:
-        found = [await tools["fetch"](SPEC_AID, ctx, scope={"window": w}) for w in windows]
+        found = [await tools["fetch"](SPEC_AID, ctx, edit=_edit({"window": w})) for w in windows]
         refusal = await read_stated_scope(ctx.state, reader)
     finally:
         current_user_message.reset(token)
@@ -2078,7 +2083,7 @@ async def test_fetch_of_one_spec_with_other_arguments_retrieves_again():
 
     await tools["fetch"](SPEC_LIFE, ctx)
     again = await tools["fetch"](SPEC_LIFE, ctx)
-    await tools["fetch"](SPEC_LIFE, ctx, scope={"window": WINDOW_2023})
+    await tools["fetch"](SPEC_LIFE, ctx, edit=_edit({"window": WINDOW_2023}))
     await tools["fetch"]("spec_other", ctx)
 
     # The window reads SPEC_LIFE's copy over 2023.
@@ -2987,7 +2992,7 @@ async def _fetched(tools: dict[str, Any], ctx: Any, executor: FakeExecutor, ref:
     """A fetch over another window, whose `get_data` of the copy over it states `ref`."""
     _copying(**{SPEC_LIFE: US_TOTAL_DEFINITION})
     window = {"kind": "range", "start_year": 2015, "end_year": 2020}
-    await tools["fetch"](SPEC_LIFE, ctx, scope={"window": window})
+    await tools["fetch"](SPEC_LIFE, ctx, edit=_edit({"window": window}))
 
 
 async def _handed_back(tools: dict[str, Any], ctx: Any, executor: FakeExecutor, ref: dict) -> None:
@@ -6496,7 +6501,7 @@ async def test_a_fetch_of_a_count_an_earlier_turn_offered_reads_as_that_offer() 
     tools, earlier, _ = await _searched_us_total(search)
     later = _next_turn(ConversationState(conversation_id="c1"), earlier.state, 2)
 
-    await tools["fetch"](gross, later, scope=_IN_CURRENT_USD)
+    await tools["fetch"](gross, later, edit=_edit(_IN_CURRENT_USD))
 
     (reading,) = (SearchReading.model_validate(r) for r in later.state[ORCHESTRATOR_SEARCHES_KEY])
     assert (reading.spec_id, reading.other_count_of, reading.counted_as) == (
@@ -6516,12 +6521,12 @@ async def test_a_round_trip_through_another_count_reads_the_elected_count_as_ele
     gross = _offering_the_gross_count(search)
     conversation = ConversationState(conversation_id="c1")
     tools, first, _ = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, first, scope=_IN_CURRENT_USD)
+    await tools["fetch"](_US_TOTAL_ID, first, edit=_edit(_IN_CURRENT_USD))
     second = _next_turn(conversation, first.state, 2)
-    await tools["fetch"](gross, second, scope=_IN_CURRENT_USD)
+    await tools["fetch"](gross, second, edit=_edit(_IN_CURRENT_USD))
     third = _next_turn(conversation, second.state, 3)
 
-    await tools["fetch"](_US_TOTAL_ID, third, scope=_IN_CURRENT_USD)
+    await tools["fetch"](_US_TOTAL_ID, third, edit=_edit(_IN_CURRENT_USD))
 
     (counted,) = (SearchReading.model_validate(r) for r in second.state[ORCHESTRATOR_SEARCHES_KEY])
     (again,) = (SearchReading.model_validate(r) for r in third.state[ORCHESTRATOR_SEARCHES_KEY])
@@ -7666,7 +7671,7 @@ async def test_fetching_an_alternative_preserves_recorded_source_confirmation():
     elected = source_from_spec_block(ctx.state["orchestrator:specs"][_US_TOTAL_ID])
     assert [m.model_dump() for m in elected.resolved_sources] == [mention]
 
-    await tools["fetch"](gross, ctx, scope=_IN_CURRENT_USD)
+    await tools["fetch"](gross, ctx, edit=_edit(_IN_CURRENT_USD))
 
     counted = source_from_spec_block(ctx.state["orchestrator:specs"][gross])
     assert counted.resolved_sources == elected.resolved_sources
@@ -8716,7 +8721,7 @@ async def test_a_fetch_of_a_count_a_v2_part_offers_reads_the_count_s_own_part() 
     tools, ctx, executor = await _searched_us_total(search)
     assert gross not in ctx.state["orchestrator:specs"]
 
-    found = await tools["fetch"](gross, ctx, scope=_IN_CURRENT_USD)
+    found = await tools["fetch"](gross, ctx, edit=_edit(_IN_CURRENT_USD))
 
     assert "refusal" not in found, found
     assert gross in search.search.described()
@@ -8754,7 +8759,7 @@ async def test_the_recorded_trend_part_leaves_its_prices_open() -> None:
 
     assert set(open_parts(ctx.state)) == {_US_TOTAL_ID}
     unchanged, _ = _tools(executor=executor)
-    await unchanged["fetch"](_US_TOTAL_ID, ctx_without, scope=_TREND)
+    await unchanged["fetch"](_US_TOTAL_ID, ctx_without, edit=_edit(_TREND))
     assert _fetched_ids(executor, search) == [_US_TOTAL_ID]
 
 
@@ -8801,8 +8806,8 @@ async def test_a_trend_fetch_of_current_money_serves_constant_prices_by_default(
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     (posted,) = _unit_requests(search)
     assert posted == {"base": _US_TOTAL_ID, "set": {"unit": _CONSTANT_2024}}
@@ -8829,7 +8834,7 @@ async def test_a_defaulted_series_draws_a_card_that_offers_current_prices() -> N
     and offers current US dollars (`harness.cards.units.changes.card_unit_change`)."""
     tools, ctx, _ = await _searched_us_total(_UnitSearch())
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     (frame,) = found["frames"]
     fetched = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame["frame"]]["fetch_args"]
@@ -8853,7 +8858,7 @@ async def test_a_defaulted_unit_is_no_reading_and_no_choice_of_the_users() -> No
     unit, and an answer of current prices replaces the default."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     (series,) = stored_copies(search)
 
     readings = [r["spec_id"] for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]]
@@ -8865,7 +8870,7 @@ async def test_a_defaulted_unit_is_no_reading_and_no_choice_of_the_users() -> No
     assert asked[HANDED_OFF] == "ask"
 
     await _answered(ctx.state, search, {"kind": "unit", "currency": "USD", "prices": "current"})
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert (found["spec_id"], _fetched_ids(executor, search)[-1]) == (_US_TOTAL_ID, _US_TOTAL_ID)
     assert "unit_served" not in found
@@ -8896,7 +8901,7 @@ async def test_a_part_searched_in_an_earlier_turn_defaults_to_constant_prices() 
     ]
     second = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
-    found = await tools["fetch"](_US_TOTAL_ID, second, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, second, edit=_edit(_TREND))
 
     (posted,) = _unit_requests(search)
     assert posted == {"base": _US_TOTAL_ID, "set": {"unit": _CONSTANT_2024}}
@@ -8916,8 +8921,8 @@ async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_th
     await _answered(first.state, search, {"kind": "unit", "currency": "USD", "prices": "current"})
     second = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
-    chosen = await tools["fetch"](_US_TOTAL_ID, second, scope=_TREND)
-    other = await tools["fetch"](bilateral, second, scope=_TREND)
+    chosen = await tools["fetch"](_US_TOTAL_ID, second, edit=_edit(_TREND))
+    other = await tools["fetch"](bilateral, second, edit=_edit(_TREND))
 
     assert (chosen["spec_id"], "unit_served" in chosen) == (_US_TOTAL_ID, False)
     (posted,) = _unit_requests(search)
@@ -8974,7 +8979,7 @@ async def _decided_by(
     elif how == "picked-constant":
         await _answered(first.state, search, {"kind": "unit", **_CONSTANT_2024})
     else:
-        found = await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
+        found = await tools["fetch"](_US_TOTAL_ID, first, edit=_edit(_TREND))
         keep_turn_records(conversation, first.state)
         conversation.close_turn(final_text="Here it is.")
         conversation.begin_turn()
@@ -9013,7 +9018,7 @@ async def test_only_a_users_pick_keeps_the_part_out_of_a_later_turns_default(
     fetched = len(_fetched_ids(executor, search))
     later = _next_turn(conversation, {}, 3)
 
-    found = await tools["fetch"](_US_TOTAL_ID, later, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, later, edit=_edit(_TREND))
 
     assert found["spec_id"] == _US_TOTAL_ID
     assert (found.get("unit_served") or {}).get("source") == ("default" if defaults else None)
@@ -9047,8 +9052,8 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     await again["search"](later, [{"variable": "US total ODA"}, {"variable": "US bilateral ODA"}])
     fetched = len(_fetched_ids(executor, search))
 
-    found = await again["fetch"](other, later, scope=_TREND)
-    defaulted = await again["fetch"](bilateral, later, scope=_TREND)
+    found = await again["fetch"](other, later, edit=_edit(_TREND))
+    defaulted = await again["fetch"](bilateral, later, edit=_edit(_TREND))
 
     assert found["spec_id"] == other
     assert "unit_served" not in found
@@ -9076,7 +9081,7 @@ async def test_a_fetch_keeps_current_prices_over_one_year_a_scoped_unit_or_the_u
     if settle is not None:
         await _answered(ctx.state, search, settle)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=scope)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scope))
 
     assert (_unit_requests(search), _fetched_ids(executor, search)) == ([], [_US_TOTAL_ID])
     assert found["spec_id"] == _US_TOTAL_ID
@@ -9094,7 +9099,7 @@ async def test_a_chip_turn_takes_the_default() -> None:
         "spec_id": _US_TOTAL_ID,
     }
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert found["unit_served"]["source"] == "default"
     assert _fetched_ids(executor, search) == [_served_series(ctx.state, found)]
@@ -9237,7 +9242,7 @@ async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
     tools, ctx, executor = await _searched_parts(search, *shown)
     scope = {**_TREND, **({"facets": facets} if facets is not None else {})}
 
-    found = await tools["fetch"](part, ctx, scope=scope)
+    found = await tools["fetch"](part, ctx, edit=_edit(scope))
 
     bound = {axis: facet["ref"] for axis, facet in (facets or {}).items()}
     unit = {"unit": _CONSTANT_2024}
@@ -9297,7 +9302,7 @@ async def test_a_series_whose_mint_refuses_serves_the_part_as_searched(
     executor = _RefusingExecutor(_US_TOTAL_ID, retry_mode=retry_mode, code=code, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     series = stored_copies(search)[0]
     asked = [series, series] if code in _RESOLVE_AGAIN_CODES else [series]
@@ -9311,8 +9316,8 @@ async def test_a_series_whose_mint_refuses_serves_the_part_as_searched(
     )
     assert f"The mint of {_US_TOTAL_ID} failed." in served["reason"]
     assert ORCHESTRATOR_UNAVAILABLE_KEY not in ctx.state
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    third = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    third = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     assert again["unit_served"]["source"] == third["unit_served"]["source"] == "default_refused"
     assert (_fetched_ids(executor, search), len(search.posted)) == (
         [*asked, _US_TOTAL_ID],
@@ -9339,7 +9344,7 @@ async def test_a_series_get_data_that_raises_serves_the_part_as_searched(
     executor = _SeriesExecutor(_US_TOTAL_ID, raises=raised, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert _fetched_ids(executor, search) == [stored_copies(search)[0], _US_TOTAL_ID]
     assert found["frames"]
@@ -9356,7 +9361,7 @@ async def test_a_part_refused_after_its_series_failed_is_the_models_refusal() ->
     )
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert (found["spec_id"], found["code"]) == (_US_TOTAL_ID, "entity_not_found")
     assert found["unit_served"]["source"] == "default_refused"
@@ -9382,7 +9387,7 @@ async def test_a_series_failure_fetches_the_part_within_what_is_left_of_the_turn
     )
     token = current_turn_budget.set(budget)
     try:
-        found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+        found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     finally:
         current_turn_budget.reset(token)
 
@@ -9449,8 +9454,8 @@ async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     executor = _NamingExecutor()
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     conversation = ConversationState(conversation_id="c1")
     keep_turn_records(conversation, ctx.state)
     conversation.close_turn(final_text="Here it is.")
@@ -9481,10 +9486,10 @@ async def test_a_replayed_refusal_names_the_unit_of_the_fetch_replaying_it() -> 
     search = _UnitSearch()
     executor = _SeriesExecutor(_US_TOTAL_ID, empty=True)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     await _answered(ctx.state, search, {"kind": "unit", **_CONSTANT_2024})
 
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert (first["code"], first["unit_served"]["source"]) == ("empty_result", "default")
     assert (again["code"], again["same_data_as"]) == ("empty_result", _US_TOTAL_ID)
@@ -9498,7 +9503,7 @@ async def test_a_resolve_the_turn_has_no_time_for_serves_the_part_as_searched() 
     search = _UnitSearch(raises=NoTimeLeftError("no time left"))
     tools, ctx, executor = await _searched_us_total(search)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert _fetched_ids(executor, search) == [_US_TOTAL_ID]
     assert found["frames"]
@@ -9540,10 +9545,10 @@ async def test_a_series_refused_over_one_scope_keeps_the_part_as_searched_for_th
     search = _UnitSearch()
     executor = _WindowRefusingExecutor(_US_TOTAL_ID, start_year=2010, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
-    refused = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    refused = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     later = {"window": {"kind": "range", "start_year": 2015, "end_year": 2022}}
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=later)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(later))
 
     assert refused["unit_served"]["source"] == "default_refused"
     assert found["unit_served"]["source"] == "default_refused"
@@ -9558,8 +9563,8 @@ async def test_a_trend_fetch_search_cannot_resolve_in_constant_prices_serves_cur
     search = _UnitSearch(refusal={"code": "requested_option_unavailable"})
     tools, ctx, executor = await _searched_us_total(search)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert len(search.posted) == 1
     assert _fetched_ids(executor, search) == [_US_TOTAL_ID]
@@ -9581,12 +9586,12 @@ async def test_a_trend_fetch_search_cannot_resolve_just_now_serves_the_part_for_
     )
     tools, ctx, executor = await _searched_us_total(search)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     search.refusal = None
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     later = _next_turn(ConversationState(conversation_id="c1"), ctx.state, 2)
     await tools["search"](later, [{"variable": "US total ODA"}])
-    next_turn = await tools["fetch"](_US_TOTAL_ID, later, scope=_TREND)
+    next_turn = await tools["fetch"](_US_TOTAL_ID, later, edit=_edit(_TREND))
 
     assert (found["spec_id"], found["unit_served"]["source"]) == (_US_TOTAL_ID, "default_refused")
     assert found["frames"]
@@ -9631,14 +9636,14 @@ async def test_a_part_served_in_constant_prices_is_never_served_as_searched_this
     constant prices: one unit for the part all turn."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     search.refusal = {"code": "requested_option_unavailable"}
 
     other = await tools["fetch"](
-        _US_TOTAL_ID, ctx, scope={**_TREND, "facets": {"provenance": {"ref": "x/OECDDAC1"}}}
+        _US_TOTAL_ID, ctx, edit=_edit({**_TREND, "facets": {"provenance": {"ref": "x/OECDDAC1"}}})
     )
     search.refusal = None
-    later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_LATER_TREND)
+    later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_LATER_TREND))
 
     assert first["unit_served"]["source"] == later["unit_served"]["source"] == "default"
     assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
@@ -9657,9 +9662,9 @@ async def test_a_default_part_fetched_over_a_scope_that_states_its_unit_is_refus
     unit: it is refused, typed, and nothing is fetched as searched."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    other = await tools["fetch"](_US_TOTAL_ID, ctx, scope={**_TREND, "facets": facets})
+    other = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit({**_TREND, "facets": facets}))
 
     assert (other["spec_id"], other["code"]) == (_US_TOTAL_ID, HarnessCode.UNIT_NOT_SERVED.value)
     assert "frames" not in other
@@ -9682,8 +9687,8 @@ async def test_a_value_facet_fetch_of_a_part_is_served_through_its_series() -> N
     tools, ctx, executor = await _searched_us_total(search)
     by_value = {**_TREND, "facets": {"provenance": "provenance/OECDDAC1"}}
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=by_value)
-    later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_PROVENANCE_SCOPE)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(by_value))
+    later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_PROVENANCE_SCOPE))
 
     assert found["unit_served"]["source"] == later["unit_served"]["source"] == "default"
     (posted,) = _unit_requests(search)
@@ -9699,8 +9704,8 @@ async def test_a_first_fetch_naming_its_unit_decides_the_part_for_the_turn() -> 
     tools, ctx, executor = await _searched_us_total(search)
     named = {**_TREND, "facets": {"unit": {"ref": "CurrencyUSD"}}}
 
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=named)
-    later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_LATER_TREND)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(named))
+    later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_LATER_TREND))
 
     assert "unit_served" not in first
     assert later["spec_id"] == _US_TOTAL_ID
@@ -9737,11 +9742,11 @@ async def test_an_empty_narrower_fetch_of_a_default_part_is_its_empty_result() -
     search = _UnitSearch()
     executor = _EmptyFrom(_US_TOTAL_ID, 2022, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     narrow = {"window": {"kind": "range", "start_year": 2022, "end_year": 2023}}
 
-    empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=narrow)
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=narrow)
+    empty = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(narrow))
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(narrow))
 
     assert (empty["code"], again["code"]) == ("empty_result", "empty_result")
     assert empty["unit_served"]["source"] == "default"
@@ -9768,7 +9773,7 @@ async def test_an_empty_default_series_on_a_first_fetch_is_the_part_s_empty_resu
     executor = _EmptyFrom(_US_TOTAL_ID, 2010, search=search)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    empty = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert (empty["code"], empty["unit_served"]["source"]) == ("empty_result", "default")
     assert _fetched_ids(executor, search) == [stored_copies(search)[0]]
@@ -9800,7 +9805,7 @@ async def test_an_empty_series_refusal_names_the_part_never_the_series() -> None
     executor = _EmptyNaming(_US_TOTAL_ID)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    empty = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     series = stored_copies(search)[0]
     assert empty["code"] == "empty_result"
@@ -9820,10 +9825,10 @@ async def test_a_conversation_with_an_old_turn_takes_no_default_but_keeps_a_new_
     tools, ctx, executor = await _searched_us_total(search)
     ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = old.prior_ledger_state()
 
-    trend = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    trend = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     undecided = spec_price_decision(ctx.state, _US_TOTAL_ID)
     await _answered(ctx.state, search, {"kind": "unit", **_CONSTANT_2024})
-    picked = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    picked = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert "unit_served" not in trend
     assert undecided is None
@@ -9995,7 +10000,7 @@ async def test_a_series_refusal_on_a_decided_part_is_its_own_unless_it_names_the
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     user_prices(ctx.state, [_US_TOTAL_ID], _CONSTANT_2024)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     series = stored_copies(search)[0]
     assert _fetched_ids(executor, search) == [series]
@@ -10017,11 +10022,11 @@ async def test_a_unit_picked_mid_turn_reads_a_series_in_it_over_the_same_facets(
     the one held for 2024."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     picked = {"currency": "USD", "prices": "constant", "base_year": 2020}
     user_prices(ctx.state, [_US_TOTAL_ID], picked)
 
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     requested = [posted["set"]["unit"] for posted in _unit_requests(search)]
     assert requested == [_CONSTANT_2024, picked]
@@ -10039,7 +10044,7 @@ async def test_a_default_part_re_searched_with_its_prices_closed_stays_in_its_un
     since the decision holds for every read of the part."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     (usd,) = search.search.datasets[_US_TOTAL_ID].currencies
     closed = {key: value for key, value in usd.items() if key != "constant"}
     ctx.state[ORCHESTRATOR_CURRENCIES_KEY] = {
@@ -10048,7 +10053,7 @@ async def test_a_default_part_re_searched_with_its_prices_closed_stays_in_its_un
     }
     assert _US_TOTAL_ID not in open_parts(ctx.state)
 
-    again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert again["unit_served"]["source"] == "default"
     assert _served_series(ctx.state, again) == _served_series(ctx.state, first)
@@ -10062,11 +10067,11 @@ async def test_a_series_reused_by_its_link_in_a_later_turn_keeps_its_block() -> 
     reads its changes from."""
     search = _UnitSearch()
     tools, first, _ = await _searched_us_total(search)
-    found = await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, first, edit=_edit(_TREND))
     series = _served_series(first.state, found)
     later = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
-    again = await tools["fetch"](_US_TOTAL_ID, later, scope=_TREND)
+    again = await tools["fetch"](_US_TOTAL_ID, later, edit=_edit(_TREND))
 
     assert _served_series(later.state, again) == series
     assert len(_unit_requests(search)) == 1
@@ -10081,8 +10086,8 @@ async def test_two_parts_one_series_serves_are_both_linked_to_it() -> None:
     other = _hold_other_provenance(search)
     tools, ctx, executor = await _searched_parts(search, _US_TOTAL_ID, other)
 
-    first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_PROVENANCE_SCOPE)
-    second = await tools["fetch"](other, ctx, scope=_PROVENANCE_SCOPE)
+    first = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_PROVENANCE_SCOPE))
+    second = await tools["fetch"](other, ctx, edit=_edit(_PROVENANCE_SCOPE))
 
     series = _served_series(ctx.state, first)
     assert other != _US_TOTAL_ID
@@ -10100,8 +10105,8 @@ async def test_a_stale_series_is_resolved_again_in_the_same_fetch(code: str) -> 
     executor = _SeriesSwitch(_US_TOTAL_ID, code=code, stale=1)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
-    later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_LATER_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
+    later = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_LATER_TREND))
 
     series = stored_copies(search)[0]
     assert found["unit_served"]["source"] == later["unit_served"]["source"] == "default"
@@ -10115,9 +10120,9 @@ async def test_a_headline_after_a_constant_trend_is_served_in_constant_prices() 
     nothing more."""
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
-    headline = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_ONE_YEAR)
+    headline = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_ONE_YEAR))
 
     (series,) = stored_copies(search)
     assert headline["unit_served"]["source"] == "default"
@@ -10131,8 +10136,8 @@ async def test_a_first_fetch_of_one_year_keeps_a_later_trend_as_searched() -> No
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
 
-    headline = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_ONE_YEAR)
-    trend = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    headline = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_ONE_YEAR))
+    trend = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert "unit_served" not in headline
     assert trend["unit_served"]["source"] == "default_refused"
@@ -10147,10 +10152,10 @@ async def test_a_constant_default_lasts_the_conversation() -> None:
     fetch of it, over one year, is served in constant prices too."""
     search = _UnitSearch()
     tools, first, executor = await _searched_us_total(search)
-    await tools["fetch"](_US_TOTAL_ID, first, scope=_TREND)
+    await tools["fetch"](_US_TOTAL_ID, first, edit=_edit(_TREND))
     second = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
-    headline = await tools["fetch"](_US_TOTAL_ID, second, scope=_ONE_YEAR)
+    headline = await tools["fetch"](_US_TOTAL_ID, second, edit=_edit(_ONE_YEAR))
 
     assert headline["unit_served"]["source"] == "default"
     assert _US_TOTAL_ID not in _fetched_ids(executor, search)
@@ -10207,9 +10212,9 @@ async def test_two_fetches_of_one_part_at_once_decide_once(first: str) -> None:
     second = "headline" if first == "trend" else "trend"
     gate = search if first == "trend" else executor
 
-    leading = asyncio.create_task(tools["fetch"](_US_TOTAL_ID, ctx, scope=scopes[first]))
+    leading = asyncio.create_task(tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scopes[first])))
     await gate.entered.wait()
-    trailing = asyncio.create_task(tools["fetch"](_US_TOTAL_ID, ctx, scope=scopes[second]))
+    trailing = asyncio.create_task(tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scopes[second])))
     await _settled()
     assert not trailing.done()
     search.release.set()
@@ -10256,7 +10261,7 @@ async def test_each_fetch_path_makes_the_calls_the_design_counts(
     executor = _SeriesSwitch(_US_TOTAL_ID)
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     if path.startswith("later"):
-        await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+        await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
     if path == "later-turn":
         ctx = _next_turn(ConversationState(conversation_id="c1"), ctx.state, 2)
     executor.refusing = path.endswith("fails")
@@ -10265,7 +10270,7 @@ async def test_each_fetch_path_makes_the_calls_the_design_counts(
         path, _PROVENANCE_SCOPE if path == "later-fails" else _TREND
     )
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=scope)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(scope))
 
     assert (len(search.posted) - posted, len(_fetched_ids(executor, search)) - calls) == (
         resolves,
@@ -10295,7 +10300,7 @@ async def test_a_describe_refusal_names_the_part_not_its_series() -> None:
     search = _UnitSearch()
     tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=_UndescribedExecutor())
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_TREND))
 
     assert found["frames_unavailable"] == [f"{_US_TOTAL_ID} not held."]
     assert stored_copies(search)[0] not in json.dumps(found)
@@ -10307,7 +10312,7 @@ async def test_a_fetch_over_another_window_reads_route_5_s_copy_over_it() -> Non
     search = _UnitSearch()
     tools, ctx, executor = await _searched_us_total(search)
 
-    found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_ONE_YEAR)
+    found = await tools["fetch"](_US_TOTAL_ID, ctx, edit=_edit(_ONE_YEAR))
 
     copy, _ = over_window(US_TOTAL_DEFINITION, (2022, 2022))
     windowed = window_edits(search)
@@ -10340,7 +10345,7 @@ async def test_a_fetch_over_the_window_its_dataset_holds_posts_no_copy(
     dataset = search.hold(oda_dataset(minted_id(definition), definition))
     tools, ctx, executor = await _searched_parts(search, dataset)
 
-    await tools["fetch"](dataset, ctx, scope={"window": window})
+    await tools["fetch"](dataset, ctx, edit=_edit({"window": window}))
 
     assert window_edits(search) == []
     reads = [args for tool, args in executor.calls if tool == "get_data"]

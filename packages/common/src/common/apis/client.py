@@ -69,6 +69,7 @@ from typing import Any, Self
 import httpx2
 
 from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.edit import DatasetEdit
 from common.apis.errors import (
     ApisRouteGroupAbsent,
     LiveApisError,
@@ -525,19 +526,19 @@ class LiveApisClient:
             if token is None:
                 return
 
-    async def post_dataset_edit(self, *, edit: Mapping[str, Any]) -> dict[str, Any]:
-        """The dataset `edit` stores, posted as it is to `/v2` route 5
-        (`POST /v2/datasets`), which answers the dataset with its `id`: 201 when stored
-        now, 200 when already stored. `edit` is the ready `edit` a route 4 answer's
-        alternative carries (`{base, options}` or `{base, set, clear}`), sent unchanged.
-        An edit of scope options makes no model call on apis.
+    async def post_dataset_edit(self, *, edit: DatasetEdit) -> dict[str, Any]:
+        """The dataset `edit` stores, posted to `/v2` route 5 (`POST /v2/datasets`) as
+        `DatasetEdit.body` writes it, which answers the dataset with its `id`: 201 when
+        stored now, 200 when already stored. A route 4 answer's ready edit
+        (`{base, options}` or `{base, set, clear}`) is validated into a `DatasetEdit`
+        before it is posted. An edit of scope options makes no model call on apis.
 
         Raises:
             LiveApisError: apis refused the edit, `requested_option_unavailable` or
                 `conflicting_requested_options` for options it cannot apply included,
                 or answered a body outside the contract (`response_invalid`).
         """
-        response = await self._send("POST", _DATASETS_PATH, json=dict(edit))
+        response = await self._send("POST", _DATASETS_PATH, json=edit.body())
         dataset = json_object(response, "dataset")
         if text(dataset.get("id")) is None:
             raise invalid(response, "dataset")
