@@ -55,8 +55,9 @@ from harness.db import engine as engine_module
 from harness.db.commit import transaction_committed
 from harness.pipeline.surface.context import current_conversation_key
 from harness.plan.model.decisions import PlanStatus
+from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.workflow import ElectedMeasure, MeasureAlternative, SelectedSource
 from harness.studio.answers import _answers_refusal, resume_answer
 from harness.studio.edit.decide import record_revision, refresh_block
 from harness.studio.translate.fatal import stream_fatal
@@ -118,6 +119,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testkit.harness.data_mcp_definitions import StubDataset, recorded_import
 
 from ...support import drawn_cards
+from ...support.agents.route5_wholes import described
 from ...support.cards.turn_records import (
     scoped_part,
     top_donors_plan,
@@ -1516,28 +1518,11 @@ _V1_CONVERSATION_BLOCKS = json.loads(
 )
 
 
-@pytest.mark.parametrize("block", [_ONE_STAT_VAR_BLOCK, _FAMILY_BLOCK], ids=["one", "family"])
-def test_a_source_a_turn_only_fetched_keeps_its_identity_and_nothing_else_of_its_block(block):
-    spec_id = block["spec_id"]
-    identity = block["definition"]["identity"]
-    state = ConversationState(conversation_id=CONVERSATION)
-    state.turn.readings = [
-        SearchReading.from_part(
-            {"variable": "x", "status": "definite", "spec_id": spec_id}
-        ).model_dump(mode="json")
-    ]
-    state.turn.specs = {spec_id: block}
-
-    assert state.recorded_identity(spec_id) == RecordedIdentity(identity=identity)
-    state.close_turn(final_text="Done.")
-    state.begin_turn()
-
-    (record,) = state.turns
-    assert "specs" not in record
-    # The bound: the identity, without the block around it.
-    assert record["identities"] == {spec_id: {"identity": identity}}
-    assert state.recorded_identity(spec_id) == RecordedIdentity(identity=identity)
-    assert state.earlier_block(spec_id) is None
+def _v2_block(block: Mapping[str, Any]) -> dict[str, Any]:
+    """The spec block of the `/v2` part route 4 describes the dataset of `block`, a
+    recorded version 1 spec block, with (`described`)."""
+    part = described(block)
+    return spec_block_view(part, part=part)
 
 
 def _plan_json_retrieving(source: SelectedSource) -> dict[str, Any]:
@@ -1571,17 +1556,6 @@ def _gdp_plan_json() -> dict[str, Any]:
     )
 
 
-@pytest.mark.parametrize("block", [_ONE_STAT_VAR_BLOCK, _FAMILY_BLOCK], ids=["one", "family"])
-def test_a_search_block_and_a_plan_source_record_the_same_identity(block):
-    spec_id = block["spec_id"]
-    searched = ConversationState(conversation_id=CONVERSATION)
-    searched.turn.specs = {spec_id: block}
-    planned = ConversationState(conversation_id=CONVERSATION)
-    planned.turn.plans = [_plan_json_retrieving(source_from_spec_block(block))]
-
-    assert searched.recorded_identity(spec_id) == planned.recorded_identity(spec_id) is not None
-
-
 @pytest.mark.parametrize("plan_json", [_PLAN_JSON, _gdp_plan_json()], ids=["family", "gdp"])
 def test_a_source_only_the_translator_found_keeps_its_identity_into_the_next_turn(plan_json):
     (source,) = plan_json["sources"]
@@ -1600,10 +1574,12 @@ def test_a_source_only_the_translator_found_keeps_its_identity_into_the_next_tur
 
 def test_a_closed_turn_keeps_the_block_of_the_source_a_windowed_copy_copies():
     """A plan retrieving a copy of a searched source over another window keeps
-    the searched source's block, so the next turn can pin or fetch it."""
+    the searched source's block, the turn holding its identity, so the next turn can
+    pin or fetch it."""
     origin, copy_spec = _GDP_ALL_YEARS["spec_id"], _GDP_1960_2024["spec_id"]
     origin_block = {"spec_id": origin, "definition": {"identity": _GDP_ALL_YEARS["identity"]}}
     state = ConversationState(conversation_id=CONVERSATION)
+    state.turn.identities = {origin: {"identity": _GDP_ALL_YEARS["identity"]}}
     state.turn.plans = [_gdp_plan_json()]
     state.turn.readings = [
         SearchReading.from_part(
@@ -4985,31 +4961,6 @@ def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
     assert reloaded.turn.choice_baseline == state.turn.choice_baseline
 
 
-def test_a_recorded_identity_keeps_the_set_its_places_were_asked_for_as():
-    """A Spec over Africa's countries is recorded with Africa beside its identity, so
-    a later turn's pin of it asks Search for the set again."""
-    block = json.loads(
-        (
-            Path(__file__).parents[2] / "fixtures" / "turn" / "search_spec_region_members.json"
-        ).read_text()
-    )["spec"]
-    spec_id = block["spec_id"]
-    state = ConversationState(conversation_id=CONVERSATION)
-    state.turn.readings = [
-        SearchReading.from_part(
-            {"variable": "x", "status": "definite", "spec_id": spec_id}
-        ).model_dump(mode="json")
-    ]
-    state.turn.specs = {spec_id: block}
-
-    recorded = state.recorded_identity(spec_id)
-
-    assert recorded is not None
-    assert [(g.role, g.label, g.ref) for g in recorded.groups] == [
-        ("observationAbout", "Africa", "africa")
-    ]
-
-
 def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     """A plan whose source binds Africa's countries keeps Africa on its plan record
     (`PlanSource.groups`) and on the identity a later turn's pin resolves, through
@@ -5020,7 +4971,15 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
         ).read_text()
     )["spec"]
     spec_id = block["spec_id"]
-    plan_json = _plan_json_retrieving(source_from_spec_block(block))
+    part = described(block)
+    for name in part["names"]:
+        if name["kind"] == "place":
+            name["member_of"] = "africa"
+    part["names"].append({"kind": "place", "node": "africa", "label": "Africa", "role": "asked"})
+    source = source_from_spec_block(
+        spec_block_view(part, part=part), definition=block["definition"]["identity"]
+    )
+    plan_json = _plan_json_retrieving(source)
     (source,) = plan_json["sources"]
     assert source["groups"] == [{"role": "observationAbout", "label": "Africa", "ref": "africa"}]
     state = ConversationState(conversation_id=CONVERSATION)
@@ -5036,6 +4995,30 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     ]
 
 
+def _offering_sibling(block: dict[str, Any], *, corrupt: bool) -> SelectedSource:
+    """The source of `block`, a recorded version 1 spec block, recording beside its own
+    measure the definition of the first measure the block offers, emptied when
+    `corrupt`, as a plan records it, and the sources the block confirmed."""
+    sibling = block["resolved"]["alternative_measures"][0]["definition"]
+    view = _v2_block(block)
+    if "_resolved_sources" in block:
+        view["_resolved_sources"] = block["_resolved_sources"]
+    source = source_from_spec_block(view, definition=block["definition"]["identity"])
+    alternative = MeasureAlternative(
+        spec_id=sibling["spec_id"],
+        label="net disbursements",
+        axis="what",
+        identity={} if corrupt else sibling["identity"],
+    )
+    return source.model_copy(
+        update={
+            "elected_measure": ElectedMeasure(
+                label="gross disbursements", alternatives=(alternative,)
+            )
+        }
+    )
+
+
 @pytest.mark.parametrize("corrupt", [False, True], ids=["verified", "hash-mismatch"])
 def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bool):
     block = json.loads(
@@ -5044,11 +5027,12 @@ def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bo
             / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
         ).read_text()
     )["parts"][0]["spec"]
-    if corrupt:
-        block["resolved"]["alternative_measures"][0]["definition"]["identity"] = {}
+    """A plan source recording the definition of a measure it offers beside its own
+    (`MeasureAlternative.identity`) keeps it into the next turn where it hashes to the
+    alternative's spec_id, and drops it where it does not."""
     sibling = block["resolved"]["alternative_measures"][0]["definition"]
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn.plans = [_plan_json_retrieving(source_from_spec_block(block))]
+    state.turn.plans = [_plan_json_retrieving(_offering_sibling(block, corrupt=corrupt))]
 
     assert state.recorded_identity(block["spec_id"]) is not None
     assert (state.recorded_identity(sibling["spec_id"]) is not None) is not corrupt
@@ -5059,8 +5043,7 @@ def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bo
         assert state.recorded_identity(sibling["spec_id"]).identity == sibling["identity"]
 
 
-@pytest.mark.parametrize("origin", ["search", "translator"])
-def test_source_constraints_survive_a_saved_alternative_definition(origin):
+def test_source_constraints_survive_a_saved_alternative_definition():
     block = json.loads(
         (
             Path(__file__).parents[4]
@@ -5068,13 +5051,10 @@ def test_source_constraints_survive_a_saved_alternative_definition(origin):
         ).read_text()
     )["parts"][0]["spec"]
     block["_resolved_sources"] = [{"text": "DAC", "ref": None, "polarity": "include"}]
-    source = source_from_spec_block(block)
+    source = _offering_sibling(block, corrupt=False)
     sibling = block["resolved"]["alternative_measures"][0]["definition"]["spec_id"]
     state = ConversationState(conversation_id=CONVERSATION)
-    if origin == "search":
-        state.turn.specs = {source.spec_id: block}
-    else:
-        state.turn.plans = [_plan_json_retrieving(source)]
+    state.turn.plans = [_plan_json_retrieving(source)]
     assert state.recorded_identity(sibling).resolved_sources == source.resolved_sources
     state.close_turn(final_text="Done.")
     state.begin_turn()

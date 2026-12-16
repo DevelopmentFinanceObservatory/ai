@@ -66,6 +66,7 @@ from testkit.harness.scripted_plan import scripted_plan
 from testkit.harness.translating import translated
 from testkit.harness.turn_driver import unconnected_store
 
+from ...support.cards.v2_units import v2_block
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 
 # The recorders these tests drive run with no Studio work around them (`in_a_segment`).
@@ -151,26 +152,14 @@ async def test_the_closing_message_ends_with_a_note_on_each_loose_match_the_turn
             "text": "climate finance",
             "status": "chosen",
             "spec_id": "spec_c",
+            "sentence": "Climate support worldwide.",
             "departures": [{"code": "closest_match", "text": "This shows the closest."}],
             "asked_roles": ["recipient"],
             "fetch": {"summary": "12 observations"},
         }
     ]
-    conversation.turn.specs = {
-        "spec_c": {
-            "resolved": {
-                "facets": {
-                    "provenance": {
-                        "ref": "provenance/OECDCreditorReportingSystem",
-                        "account": "provider",
-                    }
-                },
-                "sentence_plan": [
-                    {"kind": "slot", "text": "Climate support worldwide.", "segment": "heading"}
-                ],
-            }
-        }
-    }
+    # The `/v2` part Search answered, served in current US dollars.
+    conversation.turn.specs = {"spec_c": v2_block(spec_id="spec_c")}
 
     frames = await _frames(translator, _event(types.Part(text="Climate support grew.")))
     closing = await translator.finish()

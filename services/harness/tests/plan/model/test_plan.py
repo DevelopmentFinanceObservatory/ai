@@ -105,8 +105,6 @@ from harness.plan.shapes.rules import FrameShape, TimeLabel
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
-    FullHistory,
-    full_history,
     period_window,
     retrieves_period,
 )
@@ -5895,61 +5893,6 @@ def test_an_open_period_window_states_its_start_year_alone() -> None:
 
     assert period_window(period) == {"kind": "range", "start_year": 2015, "end_year": 2024}
     assert period_window(period, end_open=True) == {"kind": "range", "start_year": 2015}
-
-
-def _answer(window: dict[str, Any], resolved: dict[str, Any]) -> dict[str, Any]:
-    """A Search spec block over `window` resolving `resolved`."""
-    return {"definition": {"identity": {"requested_window": window}}, "resolved": resolved}
-
-
-_ALL = {"kind": "all"}
-
-
-@pytest.mark.parametrize(
-    ("block", "history"),
-    [
-        (
-            _answer(_ALL, {"download": {"rows": 3120, "window": {"start_year": 1973}}}),
-            FullHistory(first_year=1973, rows=3120),
-        ),
-        # The mint's own window wins over the served members' date range.
-        (
-            _answer(
-                _ALL,
-                {
-                    "download": {"rows": None, "window": {"start_year": 1973, "end_year": 2024}},
-                    "stat_vars": {"data_date_range": {"start": "1990", "end": "2024"}},
-                },
-            ),
-            FullHistory(first_year=1973, rows=None),
-        ),
-        (
-            _answer(_ALL, {"stat_vars": {"data_date_range": {"start": "1990", "end": "2024"}}}),
-            FullHistory(first_year=1990, rows=None),
-        ),
-        (_answer(_ALL, {}), None),
-        # An answer over a window reads the years inside it, not the dataset's first.
-        (
-            _answer(
-                {"kind": "range", "start_year": 2020, "end_year": 2024},
-                {"download": {"rows": 40, "window": {"start_year": 2020, "end_year": 2024}}},
-            ),
-            None,
-        ),
-        (
-            _answer(
-                {"kind": "range", "start_year": 2015},
-                {"download": {"rows": 40, "window": {"start_year": 2015, "end_year": 2024}}},
-            ),
-            None,
-        ),
-        ({"resolved": {"download": {"window": {"start_year": 1973}}}}, None),
-    ],
-)
-def test_only_an_answer_over_no_window_states_a_datasets_first_year(
-    block: dict[str, Any], history: FullHistory | None
-) -> None:
-    assert full_history(block) == history
 
 
 @pytest.mark.parametrize(
