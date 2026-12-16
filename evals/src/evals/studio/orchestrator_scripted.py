@@ -17,7 +17,8 @@ a model or an upstream would answer:
   execution and hand-back nodes run on the plan the planner compiled;
 - search answers from the case's canned results, each as dfo-apis' route 4 answer,
   run through the digest the served resolver builds
-  (`harness.pipeline.answer_digest.answer_digest`);
+  (`harness.pipeline.answer_digest.recorded_answer_digest`), reading the definition
+  route 6 stores for each definite part;
 - the tool surface and executor are `testkit.harness.scripted`'s, wrapped to log
   every call and to refuse a retrieval the case names;
 - the release presentation-mcp admits at startup is the one it recorded from
@@ -59,7 +60,6 @@ from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.graph.workflow import studio_graph
-from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import ResolverError
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.statistics import no_label_refs
@@ -93,6 +93,7 @@ from testkit.harness.scripted import (
     scripted_publish_result,
 )
 from testkit.harness.scripted_plan import scripted_fetch_series_stats
+from testkit.harness.scripted_tools import canned_digest
 
 # What a model says once its script runs out. The run records the exhaustion
 # (`Log.exhausted`) and reports the case as under-scripted, so a turn nothing
@@ -281,8 +282,9 @@ def stored_datasets(scenario: Mapping[str, Any]) -> tuple[StubDataset, ...]:
 class CannedResolver:
     """`harness.tools.search.Resolver` answering from the case's search results, in order.
 
-    Digests each result's route 4 answer (`search_answer`) with `answer_digest`, as
-    `harness.studio.clients.resolver.McpResolver` does, with no stored definition read.
+    Digests each result's route 4 answer (`search_answer`) as
+    `harness.studio.clients.resolver.McpResolver` does (`canned_digest`), with the
+    definition route 6 stores for each definite part's dataset (`stored_datasets`).
     """
 
     def __init__(self, results: list[Mapping[str, Any]]) -> None:
@@ -292,9 +294,7 @@ class CannedResolver:
         if not self._results:
             raise ResolverError("the case scripted no further search result")
         result = self._results.pop(0)
-        return answer_digest(
-            search_answer(result), skill_descriptions={}, request_parts=kwargs.get("parts")
-        )
+        return await canned_digest(search_answer(result), parts=kwargs.get("parts"))
 
 
 class LoggingExecutor(ScriptedExecutor):
