@@ -82,9 +82,6 @@ from evals.planner_entry.validate import Payload, accepted_run, task_payloads
 
 # Where a dated set keeps each task's payloads as re-pinned to its fresh readings.
 PAYLOADS_DIR = "payloads"
-# The key of a set's payload file holding the pins Search compiled on options the
-# task's words state (`house_policy.resolve_pin`), which the entry holds.
-ALIGNED_KEY = "aligned_pins"
 
 
 def planner_surface(live: LiveSurface) -> RecordedSurface:
@@ -120,11 +117,9 @@ async def reference_of(  # noqa: PLR0911 -- one failure per stage a reference ca
     live: LiveSurface,
     recording: Mapping[str, Any],
     texts: Texts,
-    aligned: Sequence[Mapping[str, Any]] = (),
 ) -> Reference:
     """What `payload`, one of `task`'s correct plans, computes on dev through `live`,
-    the orchestrator's searches replayed from `recording`, the entry holding the
-    compiled pins `aligned` names (`validate.accepted_run`). A plan reading a choice
+    the orchestrator's searches replayed from `recording` (`validate.accepted_run`). A plan reading a choice
     that departs from Search's default with no licence in `texts`, the task's words
     as Search reads them, or in its `picks` (`house_policy.departures`) is a failure,
     and is not run."""
@@ -138,7 +133,6 @@ async def reference_of(  # noqa: PLR0911 -- one failure per stage a reference ca
         watch,
         timeout_s=600.0,
         surface=planner_surface(live),
-        aligned=aligned,
     )
     live.watchdog.raise_if_down()
     if run.error is not None:
@@ -185,13 +179,10 @@ async def record_task(
     names, by label, is stored as failed with the reason it gives, and not run."""
     recording = load_recording(task.recording_id, cases_of(root))
     refused = refused or {}
-    aligned = set_aligned(task, root)
     references = [
         Reference(label=payload.label, failure=refused[payload.label])
         if payload.label in refused
-        else await reference_of(
-            task, payload, live=live, recording=recording, texts=texts, aligned=aligned
-        )
+        else await reference_of(task, payload, live=live, recording=recording, texts=texts)
         for payload in task_payloads(task)
     ]
     return ReferenceFile(
@@ -215,15 +206,6 @@ def set_payloads(task: Task, root: Path) -> Task:
             ],
         }
     )
-
-
-def set_aligned(task: Task, root: Path) -> list[dict[str, Any]]:
-    """The compiled pins the dated set at `root` holds for `task` (`ALIGNED_KEY`), none
-    where it holds no payloads for it."""
-    path = root / PAYLOADS_DIR / f"{task.id}.json"
-    if not path.exists():
-        return []
-    return list(json.loads(path.read_text(encoding="utf-8")).get(ALIGNED_KEY) or ())
 
 
 def agreement(stored: ReferenceFile) -> list[str]:

@@ -54,8 +54,9 @@ from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.pipeline.surface.skills import GET_SKILL
-from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
+from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.plan.model.requirements import EvidenceRequirement
+from harness.plan.search.alternatives import SWITCHED
 from harness.plan.search.answer import spec_block_view
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
@@ -1877,7 +1878,7 @@ def _moved(recording: dict[str, Any], *, to: str) -> dict[str, Any]:
     return fresh
 
 
-async def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path) -> None:
+def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path) -> None:
     task = next(t for t in recordings_.load_tasks() if t.id == "growth-uk-oda-kenya")
     held = recordings_.load_recording(task.id)
     fresh = _moved(held, to="spec_elected_today")
@@ -1887,9 +1888,9 @@ async def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path)
     assert stale
     assert not set(stale) & offered
 
-    # The task's words state no basis, so nothing is compiled and no surface is read.
+    # The task's words state no basis, so the pin is the elected part, read `default`.
     unstated = house_policy.Texts(words=(task.question.casefold(), task.brief.casefold()))
-    repinned, entries = await refresh.repin(task, held, fresh, texts=unstated, surface=None)
+    repinned, entries = refresh.repin(task, held, fresh, texts=unstated)
     [found] = entries
     payloads = [repinned.reference_payload, *(a.payload for a in repinned.alternative_payloads)]
 
@@ -2015,78 +2016,22 @@ def test_departures_admit_search_defaults_and_stated_options_only(
     assert [(d.code, d.active) for d in found] == codes
 
 
-def _described(active: str) -> dict[str, Any]:
-    """A route 4 part describing the dataset route 5 stored for the US-Kenya part,
-    counted on `active` on its measure basis and bilateral on its provider."""
-    return {
-        "status": "definite",
-        "dataset": {"id": "ds_us_kenya_edited"},
-        "alternatives": [
-            {"relation": "scope", "axis": axis, "id": option, "label": option, "active": on}
-            for axis, option, on in [
-                ("measure_basis", "measure_basis:gross", active == "measure_basis:gross"),
-                ("measure_basis", "measure_basis:net", active == "measure_basis:net"),
-                ("provider", "provider:bilateral", True),
-            ]
-        ],
-    }
-
-
-class _Describing:
-    """A tool surface answering `resolve_definition` with `part` and keeping each call."""
-
-    def __init__(self, part: dict[str, Any]) -> None:
-        self.part = part
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-
-    async def call_tool(
-        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
-    ) -> ToolCallResult:
-        del on_progress
-        self.calls.append((op, dict(arguments)))
-        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [self.part]}})
-
-
-@pytest.mark.parametrize(
-    ("described", "read"),
-    [
-        pytest.param(
-            "measure_basis:gross", ("ds_us_kenya_edited", "stated", None), id="edited-on-gross"
-        ),
-        pytest.param(
-            "measure_basis:net",
-            (None, "failed", "compile holds another option on ['measure_basis']"),
-            id="stored-off-the-stated-option",
-        ),
-    ],
-)
-async def test_a_stated_option_pins_the_dataset_route_5_stores_for_the_part(
-    described: str, read: tuple[str | None, str, str | None]
-) -> None:
+def test_a_stated_option_pins_the_part_route_4_shows() -> None:
+    # The words state gross; the part counts net by Search's default. Admission compiles
+    # gross from the shown part, so the pin is the shown part, read on gross.
     part = _us_kenya("measure_basis:net")
-    surface = _Describing(_described(described))
     texts = house_policy.Texts(words=("gross oda to kenya",), stated=frozenset({_GROSS}))
 
-    pin = await house_policy.resolve_pin(surface, part, texts, held=part)
+    pin = house_policy.resolve_pin(part, texts, held=part)
 
-    assert surface.calls == [
-        (
-            "resolve_definition",
-            {"spec_id": "spec_us_kenya", "scope_options": ["measure_basis:gross"]},
-        )
+    assert (pin.spec_id, pin.how, pin.failure) == ("spec_us_kenya", "stated", None)
+    assert [
+        (r["axis"], r["old_active"], r["new_active"], r["provenance"], r["stated"])
+        for r in pin.axes
+    ] == [
+        ("measure_basis", "measure_basis:net", "measure_basis:gross", SWITCHED, True),
+        ("provider", "provider:bilateral", "provider:bilateral", "assumed", False),
     ]
-    assert (pin.spec_id, pin.how, pin.failure) == read
-    if pin.how == "stated":
-        assert pin.aligned is not None
-        assert (pin.aligned["origin"], pin.aligned["option_ids"], pin.aligned["spec_id"]) == (
-            "spec_us_kenya",
-            ["measure_basis:gross"],
-            "ds_us_kenya_edited",
-        )
-        assert [(r["axis"], r["old_active"], r["new_active"], r["stated"]) for r in pin.axes] == [
-            ("measure_basis", "measure_basis:net", "measure_basis:gross", True),
-            ("provider", "provider:bilateral", "provider:bilateral", False),
-        ]
 
 
 @pytest.mark.parametrize(
@@ -2125,18 +2070,16 @@ async def test_a_stated_option_pins_the_dataset_route_5_stores_for_the_part(
         ),
     ],
 )
-async def test_a_stated_option_the_part_cannot_take_or_need_not_is_read_without_an_edit(
+def test_a_stated_option_the_part_cannot_take_or_need_not_takes_no_switch(
     part: dict[str, Any],
     claimed: tuple[tuple[str, str], ...],
     read: tuple[str | None, str, str | None],
 ) -> None:
-    surface = _Describing(_described("measure_basis:gross"))
     texts = house_policy.Texts(words=("gross oda to kenya",), stated=frozenset({_GROSS}))
 
-    pin = await house_policy.resolve_pin(surface, part, texts, claimed=claimed)
+    pin = house_policy.resolve_pin(part, texts, claimed=claimed)
 
     assert (pin.spec_id, pin.how, pin.failure) == read
-    assert surface.calls == []
 
 
 def _us_bilateral() -> list[dict[str, Any]]:

@@ -1376,6 +1376,39 @@ def test_a_breakdown_reads_the_level_its_named_sectors_part_at(
     }
 
 
+@pytest.mark.parametrize(
+    ("codes", "expanded", "level"),
+    [
+        (("CRSPurposeCode120", "CRSPurposeCode130"), True, 1),
+        (("CRSPurposeCode120", "CRSPurposeCode130"), False, 1),
+        (("CRSPurposeCode120",), False, 2),
+    ],
+    ids=["health-and-population", "health-and-population-unwidened", "health-alone-as-a-set"],
+)
+def test_a_breakdown_over_a_slot_the_definition_binds_to_a_set_is_served(
+    compile_question: Callable[..., CompileResult],
+    codes: tuple[str, ...],
+    expanded: bool,
+    level: int,
+) -> None:
+    """A `/v2` part lists no open axis on a property its definition binds, so health and
+    population ODA states none on its purpose; its members still differ on it, which
+    the definition's set binding says."""
+    named = _naming_sectors(
+        codes, {code: _PATHS[code] for code in codes}, binding="set", expanded=expanded
+    )
+    source = named.model_copy(
+        update={"open_axes": tuple(a for a in named.open_axes if a.property != "crsPurpose")}
+    )
+
+    result = _compile_top_sectors(compile_question, source)
+
+    assert _step_args(result, "oda_op")["breakdown"] == {
+        "code_system": "crsPurpose",
+        "level": level,
+    }
+
+
 def test_a_breakdown_of_one_leaf_as_search_binds_it_is_unusable(
     compile_question: Callable[..., CompileResult],
 ) -> None:

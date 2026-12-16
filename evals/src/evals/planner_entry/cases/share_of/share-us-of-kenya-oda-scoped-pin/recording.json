@@ -1,10 +1,15 @@
 {
   "answers": [
+    "022b2ebece137ed0",
+    "17b2dc4cd2ae437f",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
+    "43a37ab269eabd21",
     "4a935ad602d6fa26",
     "6ec177f770f2c633",
+    "7cff4b432ddeb0f6",
+    "9da778fde8c48be6",
     "d8b71082287546bc",
     "fd11d8d792c5a251"
   ],
@@ -6289,10 +6294,7 @@
   ],
   "task": "share-us-of-kenya-oda-scoped-pin",
   "translation": {
-    "answers": [
-      "43a37ab269eabd21",
-      "8e45831cea6fb6d8"
-    ],
+    "answers": [],
     "resolved": {}
   }
 }

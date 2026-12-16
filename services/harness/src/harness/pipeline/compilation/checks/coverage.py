@@ -318,7 +318,7 @@ class CoverageChecks(BuildBase):
         if requirement.breakdown is None:
             return
         code_system = BREAKDOWN_CODE_SYSTEMS[requirement.breakdown.dimension]
-        if not any(axis.property == code_system for axis in source.open_axes):
+        if not _varies_along(source, code_system):
             detail = (
                 f"its StatVars do not vary by {requirement.breakdown.dimension.value} "
                 f"({code_system}), so it has no breakdown by it"
@@ -361,3 +361,22 @@ class CoverageChecks(BuildBase):
         for reason in reasons:
             operation_id, _, detail = reason.partition(": ")
             self._issue(CompileIssueCode.INPUT_SHAPE_UNSUPPORTED, detail, operation_id=operation_id)
+
+
+def _varies_along(source: SelectedSource, prop: str) -> bool:
+    """Whether `source`'s member StatVars state more than one value on `prop`.
+
+    A `/v2` part lists an axis among its `open_axes` only where its definition leaves
+    the property unbound. A definition binding it to several codes, or to one its
+    members widen to descendants, also has members that differ on it: a set of nodes,
+    or a node the part's `expanded_to_children` assumption widens
+    (`SelectedSource.slot_codes`). One code admitted alone, a leaf or an `exact`
+    binding, leaves nothing to vary.
+    """
+    if any(axis.property == prop for axis in source.open_axes):
+        return True
+    slot_codes = source.slot_codes or {}
+    if prop not in slot_codes:
+        return False
+    codes = slot_codes[prop]
+    return codes is None or len(codes) > 1
