@@ -248,20 +248,18 @@ async def served_state(
     recording: Mapping[str, Any],
     *,
     surface: PlannerTools | None = None,
-    aligned: Sequence[Mapping[str, Any]] = (),
 ) -> Served:
     """The state the served planner's entry on `task` leaves when its model drafts
     nothing (`minimal_entry.served_run`): the orchestrator's searches and hand-off
     replayed from `recording`, the entry opened, and the datasets its brief shows the
     planner recorded. `surface` answers the planner's tool calls, by default one over
-    the recording's `tools`; `aligned` names the compiled pins the entry holds."""
+    the recording's `tools`."""
     surface = surface if surface is not None else RecordedSurface(recording.get("tools") or {})
     served = await eval_module("minimal_entry").served_run(
         task,
         recording,
         EntrySurface(tools=surface, translation=TranslationCalls({}, schemas=())),
         settings=EntrySettings(client=ScriptedModel().client, timeout_s=60.0),
-        aligned=aligned,
     )
     if served.run.error is not None:
         raise RuntimeError(served.run.error)
@@ -294,7 +292,6 @@ async def accepted_run(
     *,
     timeout_s: float = 60.0,
     surface: RecordedSurface | None = None,
-    aligned: Sequence[Mapping[str, Any]] = (),
 ) -> Admitted:
     """`payload` proposed in the served planner's entry on `task` over `recording`
     (`served_state`), through `harness.agents.planner.tools.propose_and_translate`, the function the
@@ -305,12 +302,11 @@ async def accepted_run(
     `translation`, the recorded plan is translated over those calls; without, the
     proposal is admitted and not translated
     (`harness.agents.planner.tools.propose_reading_sources`). With `surface`, the planner's tool
-    calls go to it, and the entry holds the
-    compiled pins `aligned` names. The proposals are cut after `timeout_s`."""
+    calls go to it. The proposals are cut after `timeout_s`."""
     surface = surface if surface is not None else RecordedSurface(recording.get("tools") or {})
     if payload.asks is not None:
         task = task.model_copy(update={"asks": list(payload.asks)})
-    state = (await served_state(task, recording, surface=surface, aligned=aligned)).state
+    state = (await served_state(task, recording, surface=surface)).state
     translate = (
         None
         if translation is None

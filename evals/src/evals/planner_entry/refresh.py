@@ -20,8 +20,8 @@ come from dev on one day:
    policy (`house_policy`). A pin names a part of the task's own searches: the part
    of the held recording whose own definition it is. The fresh call made with the
    same arguments answers that part again, and the pin becomes the part's dataset,
-   or the dataset route 5 stores for the part edited onto the option the task's words
-   state where they state one the part's default does not hold (`pinned`). Nothing
+   the one route 4 shows, also where the task's words state an option the part's
+   default does not hold, which the plan's admission compiles from it (`pinned`). Nothing
    the held dataset id encodes, such as a netting basis or a source, carries over. The re-pinned
    payloads go to `<set>/payloads/` (the committed tasks are left alone), and
    `<set>/moved.json` lists every pin: where it went, a row per scope axis with the
@@ -83,7 +83,7 @@ from evals.planner_entry.recordings import (
     recording_path,
     save_recording,
 )
-from evals.planner_entry.reference import ALIGNED_KEY, PAYLOADS_DIR, record_on
+from evals.planner_entry.reference import PAYLOADS_DIR, record_on
 from evals.planner_entry.score_result import ReferenceFile, reference_path
 
 SETS_DIR = EVAL_DIR / ".results" / "recordings"
@@ -230,13 +230,12 @@ def _part(recording: Mapping[str, Any], call: int, part: int) -> Mapping[str, An
     return found if found is not None and dataset_id(found) is not None else None
 
 
-async def pinned(
+def pinned(
     pin: str,
     held: Mapping[str, Any],
     fresh: Mapping[str, Any],
     *,
     texts: Texts,
-    surface: Any,
 ) -> dict[str, Any]:
     """Where the house policy pins the part `pin` names (`house_policy.resolve_pin`).
 
@@ -257,8 +256,7 @@ async def pinned(
     part = _part(fresh, calls[old.call], old.part)
     if part is None:
         return {"status": "failed", "reason": f"search {old.call} answers no part {old.part}"}
-    read = await resolve_pin(
-        surface,
+    read = resolve_pin(
         part,
         texts,
         held=_part(held, old.call, old.part),
@@ -274,7 +272,6 @@ async def pinned(
         "axes": read.axes,
         "tags": list(read.tags),
         **({"reason": read.failure} if read.failure else {}),
-        **({"aligned": read.aligned} if read.aligned else {}),
     }
 
 
@@ -298,13 +295,12 @@ def _swapped(payload: Mapping[str, Any], moved: Mapping[str, str]) -> dict[str, 
     return json.loads(text)
 
 
-async def repin(
+def repin(
     task: Task,
     held: Mapping[str, Any],
     fresh: Mapping[str, Any],
     *,
     texts: Texts,
-    surface: Any,
 ) -> tuple[Task, list[dict[str, Any]]]:
     """`task` with its reference payload and alternatives re-pinned where the house
     policy pins each part they pin in `fresh` (`pinned`), and an entry for every
@@ -319,7 +315,7 @@ async def repin(
                 entries[pin] = {
                     "pin": pin,
                     "payloads": [],
-                    **await pinned(pin, held, fresh, texts=texts, surface=surface),
+                    **pinned(pin, held, fresh, texts=texts),
                 }
             entries[pin]["payloads"].append(label)
     moved = {pin: entry["spec_id"] for pin, entry in entries.items() if entry["status"] == "moved"}
@@ -345,13 +341,11 @@ def failed_payloads(entries: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     return failed
 
 
-def save_repinned(task: Task, out: Path, entries: Sequence[Mapping[str, Any]] = ()) -> None:
-    """Write `task`'s re-pinned payloads to `<out>/payloads/<task>.json`, with the
-    compiled pins its `entries` hold (`reference.ALIGNED_KEY`)."""
+def save_repinned(task: Task, out: Path) -> None:
+    """Write `task`'s re-pinned payloads to `<out>/payloads/<task>.json`."""
     directory = out / PAYLOADS_DIR
     directory.mkdir(parents=True, exist_ok=True)
     body = task.model_dump(mode="json", include={"id", "reference_payload", "alternative_payloads"})
-    body[ALIGNED_KEY] = [entry["aligned"] for entry in entries if "aligned" in entry]
     (directory / f"{task.id}.json").write_text(
         json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -452,12 +446,10 @@ async def refresh(
         except (FileNotFoundError, RecordingMismatchError):
             held_recording = {"searches": []}
         texts[task.id] = await read_texts(words_of(listed), base_url=apis_url())
-        repinned, found[task.id] = await repin(
-            task, held_recording, fresh, texts=texts[task.id], surface=live
-        )
+        repinned, found[task.id] = repin(task, held_recording, fresh, texts=texts[task.id])
         live.watchdog.raise_if_down()
         refused[task.id] = failed_payloads(found[task.id])
-        save_repinned(repinned, out, found[task.id])
+        save_repinned(repinned, out)
         referenced.append(repinned)
         for entry in found[task.id]:
             if entry["status"] != "kept":

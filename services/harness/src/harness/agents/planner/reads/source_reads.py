@@ -1006,7 +1006,9 @@ async def _held_answer(
     codes of its warnings and the answer's, and its digest's spec block marking the axes the planner's words
     settled as the planner's (`mark_searched_axes`), and held as
     a `SearchedPin` holding the part and its digest
-    (`harness.pipeline.answer_digest.answer_digest`). A part stating a
+    (`harness.pipeline.answer_digest.answer_digest`), whose block keeps the rows the
+    part bound for the search's entity words (`_bound_refs`), so "DAC" names the DAC
+    countries total it bound. A part stating a
     `stated_choice_not_applied` departure (`stated_drop_answer`) is held under that
     status. Any other answer is held under its part's status, or `unreadable` for an
     answer holding no one part, and settles on nothing.
@@ -1024,7 +1026,7 @@ async def _held_answer(
     if part is None or spec_id is None:
         return lambda into: save_searched_pin(into, searched)
     try:
-        digest = answer_digest(answer, skill_descriptions={})
+        digest = answer_digest(answer, skill_descriptions={}, request_parts=[unpinned.part])
     except ResolverError:
         return lambda into: save_searched_pin(
             into, searched.model_copy(update={"status": "refused"})

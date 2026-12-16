@@ -21,6 +21,7 @@ from harness.agents.planner.submit.alignment.bases import (
 )
 from harness.agents.planner.submit.alignment.pins import ScopeRead, Unpinned, searched_pins
 from harness.agents.planner.submit.chain import measure_choices, scope_choice_decisions
+from harness.pipeline.evidence.entities import bound_refs_of
 from harness.pipeline.prices import answer_measure_key
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.stated_drop import ACCEPTED_DROPS_SLOT, STATED_DROP_STATUS
@@ -38,7 +39,7 @@ from harness.plan.search.alternatives import (
     answered_part,
     part_alternatives,
 )
-from harness.plan.search.answer import dataset_id, offered_block_view, spec_block_view
+from harness.plan.search.answer import block_source, dataset_id, offered_block_view, spec_block_view
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
@@ -127,6 +128,29 @@ async def test_a_definite_answer_is_shown_and_held_as_its_part() -> None:
     assert held.digest is not None
     assert held.digest["spec_id"] == spec_id
     assert stated_drop_held(held, state=state) is None
+
+
+async def test_a_held_search_keeps_the_rows_its_words_bound() -> None:
+    # "G7" names the Group of Seven only through the row Search bound for the word; no
+    # label of the part reads "G7".
+    answer = json.loads(
+        (
+            _FIXTURES
+            / "aggregate--aggregate-cumulative-oda-g7-africa--recording.searches_0_envelope.json"
+        ).read_text()
+    )
+    unpinned = _unpinned().model_copy(
+        update={"part": {"entities": [{"text": "G7", "role": "from"}]}}
+    )
+    read = await source_reads.pin_by_search(cast(Any, _Answering(answer)), unpinned)
+    state: dict[str, Any] = {}
+    assert read is not None
+    read(state)
+
+    (held,) = searched_pins(state)
+    assert held.digest is not None
+    source = block_source(held.digest["spec_block"])
+    assert bound_refs_of(Entity(name="G7", role="donor"), source) == ("GroupOfSeven",)
 
 
 def _scenario_part(name: str, index: int = 0) -> dict[str, Any]:

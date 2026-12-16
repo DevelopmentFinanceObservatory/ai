@@ -12767,8 +12767,6 @@
   "task": "share-uk-of-dac-total-oda-over-time",
   "translation": {
     "answers": [],
-    "resolved": {
-      "DAC": null
-    }
+    "resolved": {}
   }
 }
