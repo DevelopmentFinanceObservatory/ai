@@ -298,7 +298,12 @@ from harness.turn.events import Paused
 from harness.turn.segment import wire_id
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY, ORCHESTRATOR_UNIT_READ_KEY
 from harness.turn.slots.searches import store_search
-from harness.turn.slots.units import record_unit_read, record_unit_served, record_units_reread
+from harness.turn.slots.units import (
+    definitions_on_record,
+    record_unit_read,
+    record_unit_served,
+    record_units_reread,
+)
 from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
 from pydantic import ValidationError
@@ -386,6 +391,8 @@ from ...support.agents.planner_agent import (
     _us_2023,
     _us_block,
     held_window,
+    import_shown,
+    show_edit,
 )
 from ...support.agents.planner_tools import (
     PlannerTool,
@@ -395,7 +402,13 @@ from ...support.agents.planner_tools import (
     serve_planner_tool,
     session_call,
 )
-from ...support.agents.route5_wholes import SETTLED_BY, definition_of, route5_whole, window_copy_id
+from ...support.agents.route5_wholes import (
+    SETTLED_BY,
+    Route5Edits,
+    definition_of,
+    route5_whole,
+    window_copy_id,
+)
 from ...support.agents.session_events import (
     merged,
     model_response,
@@ -12144,28 +12157,30 @@ def test_two_windows_of_one_measure_are_one_part(
     requirement: Callable[..., DatasetRequirement], window_first: bool, window_priced: bool
 ) -> None:
     """Two searches read one measure over two windows, beside a constant
-    series of it. The user priced one of them constant. Whichever was priced
-    and whichever was shown first, the other window is held to that choice
-    and is told to pin the constant series, and the plan pinning it lands
-    with the choice cited on both requirements."""
-    window = "spec_" + "2" * 32
-    later = copy.deepcopy(_FRANCE_KENYA)
-    later["spec_id"] = later["definition"]["spec_id"] = window
-    later["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start": 2015,
-        "end": 2022,
-    }
-    later["resolved"]["alternative_measures"] = []
-    readings = [later, _FRANCE_KENYA] if window_first else [_FRANCE_KENYA, later]
+    series of it: the gross dataset as dfo-apis imports it, and route 5's copy
+    of that dataset over 2015-2022. The user priced one of them constant.
+    Whichever was priced and whichever was shown first, the other window is
+    held to that choice and is told to pin the constant series, and the plan
+    pinning it lands with the choice cited on both requirements."""
     ctx = _FakeToolContext()
-    _show_blocks(ctx, *readings, _constant_block())
-    sources = _shown_readings(ctx)
-    parts = Parts.of_shown(PIN_SOURCES_SLOT.read(ctx.state), sources.get, sources.block)
+    _show_blocks(ctx, _FRANCE_KENYA)
+    edits = Route5Edits()
+    gross = import_shown(ctx, edits)[_GROSS]
+    window = show_edit(ctx, edits, gross, {"window": {"kind": "range", "from": 2015, "to": 2022}})
+    constant_series = show_edit(
+        ctx, edits, gross, {"unit": {"currency": "USD", "prices": "constant", "base_year": 2023}}
+    )
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
+    order = [window, _GROSS] if window_first else [_GROSS, window]
+    shown = {spec_id: shown[spec_id] for spec_id in [*order, constant_series]}
+    sources = SourceReadings.of_shown(shown)
+    parts = Parts.of_shown(
+        shown, sources.get, sources.block, definitions=definitions_on_record(ctx.state)
+    )
     priced, unpriced = (window, _GROSS) if window_priced else (_GROSS, window)
     choices = {priced: PricesChoice("constant", asked=True)}
     constant = Unit(currency="USD", prices="constant", base_year=2023)
-    held = requirement(id="held", source_spec_id=_CONSTANT_GROSS, unit=constant)
+    held = requirement(id="held", source_spec_id=constant_series, unit=constant)
     other = requirement(id="other", source_spec_id=unpriced, unit=None)
 
     refused = prices_decisions(choices, [held, other], [held, other], parts=parts, propose="p")
@@ -12176,10 +12191,10 @@ def test_two_windows_of_one_measure_are_one_part(
     assert (detail["part"], detail["requirement_id"], detail["pin"]) == (
         priced,
         "other",
-        _CONSTANT_GROSS,
+        constant_series,
     )
 
-    moved = other.model_copy(update={"source_spec_id": _CONSTANT_GROSS, "unit": constant})
+    moved = other.model_copy(update={"source_spec_id": constant_series, "unit": constant})
     landed = prices_decisions(choices, [held, moved], [held, moved], parts=parts, propose="p")
 
     assert isinstance(landed, tuple), landed

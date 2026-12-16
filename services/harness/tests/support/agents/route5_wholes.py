@@ -54,6 +54,7 @@ from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.plan_slots import dataset_window, recorded_identity, requested_window
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
+from testkit.harness.data_mcp_definitions import SearchStub, StubDataset
 
 # What a `/v2` part states as settling a scope choice of each v1 provenance.
 SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
@@ -629,3 +630,71 @@ async def through_route5(surface: Any, state: SessionState, answer: Awaitable[An
     wholes served from `surface` (`route5_wholes`)."""
     async with route5_wholes(surface, state):
         return await answer
+
+
+def edited_definition(definition: Mapping[str, Any], edit_set: Mapping[str, Any]) -> dict[str, Any]:
+    """The definition route 5 stores for the edit setting `edit_set` (`{window?, unit?}`)
+    on a dataset whose definition is `definition`, a version 2 definition: each member
+    the edit sets replaces the base's whole."""
+    return {**definition, **{key: dict(value) for key, value in edit_set.items()}}
+
+
+def _unit_node(unit: Mapping[str, Any]) -> tuple[str, str]:
+    """The unit node, and its label, a `/v2` part names for `unit`, a route 5 `set.unit`."""
+    currency = unit["currency"]
+    if unit.get("prices") == "constant":
+        return f"Constant{currency}_{unit['base_year']}", f"Constant {unit['base_year']} {currency}"
+    return f"Currency{currency}", currency
+
+
+def edited_part(
+    part: Mapping[str, Any], dataset: str, edit_set: Mapping[str, Any]
+) -> dict[str, Any]:
+    """`part`, the `/v2` part describing an edit's base, as route 4 describes the dataset
+    `dataset` the edit setting `edit_set` stores: its window's years as its coverage, the
+    unit it sets as its unit name, and no ready edit of the base."""
+    edited = _reidentified(part, dataset)
+    edited["alternatives"] = [
+        alternative for alternative in edited.get("alternatives") or () if "edit" not in alternative
+    ]
+    window = edit_set.get("window")
+    if isinstance(window, Mapping) and window.get("kind") == "range":
+        coverage = dict(edited.get("coverage") or {})
+        coverage["from"] = max(coverage.get("from") or window["from"], window["from"])
+        if window.get("to") is not None:
+            coverage["to"] = min(coverage.get("to") or window["to"], window["to"])
+        edited["coverage"] = coverage
+    unit = edit_set.get("unit")
+    if isinstance(unit, Mapping):
+        node, label = _unit_node(unit)
+        edited["names"] = [
+            *(name for name in edited.get("names") or () if name.get("kind") != "unit"),
+            {"kind": "unit", "node": node, "label": label, "role": "served"},
+        ]
+    return edited
+
+
+class Route5Edits:
+    """Route 5's edits of the datasets a `SearchStub` holds, as its `edits` answer them:
+    the edit setting a window or a unit (`{base, set}`) on a held dataset stores the
+    definition it makes (`edited_definition`) under one id per definition
+    (`minted_id`), described as its base's part over that window or in that unit
+    (`edited_part`). Any other edit is left to the stub, which refuses it."""
+
+    def __init__(self) -> None:
+        self.search: SearchStub = SearchStub(edits=self)
+
+    def __call__(self, body: Mapping[str, Any]) -> StubDataset | None:
+        edit_set = body.get("set")
+        base = self.search.datasets.get(str(body.get("base")))
+        if base is None or not isinstance(edit_set, Mapping) or set(body) != {"base", "set"}:
+            return None
+        if not edit_set or not set(edit_set) <= {"window", "unit"}:
+            return None
+        definition = edited_definition(base.definition, edit_set)
+        dataset = minted_id(definition)
+        return StubDataset(
+            part=edited_part(base.part, dataset, edit_set),
+            definition=definition,
+            made_by=(dict(body),),
+        )

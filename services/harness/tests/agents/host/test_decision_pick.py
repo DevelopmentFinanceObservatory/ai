@@ -16,7 +16,6 @@ records of the user's words, since a pick is none.
 
 from __future__ import annotations
 
-import copy
 import functools
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -63,7 +62,6 @@ from ...support.agents.planner_agent import (
     _EUR_READ,
     _FRANCE_KENYA,
     _GROSS,
-    _GROSS_2020,
     _US_MULTILATERAL,
     _US_TOTAL,
     _constant_block,
@@ -76,8 +74,11 @@ from ...support.agents.planner_agent import (
     _show_block,
     _show_blocks,
     _unit_answered,
+    import_shown,
+    show_edit,
 )
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
+from ...support.agents.route5_wholes import Route5Edits
 from ...support.agents.session_events import response_event, user_answer
 
 DAC_TOTAL = "spec_" + "d" * 32
@@ -1951,9 +1952,6 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
     assert [d for d in plan.decisions if d.slot == priced] == [decided]
 
 
-_CONSTANT_2020 = "spec_" + "4" * 32
-
-
 def _switch_event(choice_id: str, option_id: str) -> AgentRecord:
     """The approval card's answer switching row `choice_id` to option `option_id`."""
     return user_answer("int_approve", {"switch": {"choice_id": choice_id, "option_id": option_id}})
@@ -2069,31 +2067,24 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
 
 def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -> None:
     """The user answered current prices for the gross part, and the card reads
-    it over every year and over 2020-2024, two windows of one measure, both
-    citing the one prices row. The user switched that row to constant prices.
-    The switch holds both windows: a replan leaving the later window in
-    current prices is refused, and one stating both in constant prices lands
+    it over every year and over 2020-2024: the gross dataset as dfo-apis imports
+    it, and route 5's copy of that dataset over 2020-2024, two windows of one
+    measure, both citing the one prices row. The user switched that row to
+    constant prices. The switch holds both windows: a replan leaving the later
+    window in current prices is refused, and one stating both in constant prices,
+    the later window through route 5's copy in constant 2023 US dollars, lands
     with both citing the row."""
     recent_period = Period(start=2020, end=2024)
-
-    def window(block: dict[str, Any], spec_id: str) -> dict[str, Any]:
-        block["spec_id"] = block["definition"]["spec_id"] = spec_id
-        block["definition"]["identity"]["requested_window"] = {
-            "kind": "range",
-            "start_year": 2020,
-            "end_year": 2024,
-        }
-        return block
-
-    constant_recent = window(_constant_block(), _CONSTANT_2020)
-    recent = window(copy.deepcopy(_FRANCE_KENYA), _GROSS_2020)
-    recent["resolved"]["alternative_measures"].append(
-        {
-            "definition": constant_recent["definition"],
-            "label": "constant prices",
-            "axis": "unit",
-            "measure_axis_values": [],
-        }
+    ctx = _FakeToolContext()
+    _show_blocks(ctx, _offering_constant(), _constant_block())
+    edits = Route5Edits()
+    gross = import_shown(ctx, edits)[_GROSS]
+    recent = show_edit(ctx, edits, gross, {"window": {"kind": "range", "from": 2020, "to": 2024}})
+    constant_recent = show_edit(
+        ctx,
+        edits,
+        recent,
+        {"unit": {"currency": "USD", "prices": "constant", "base_year": 2023}},
     )
     current = Unit(currency="USD", prices="current")
     constant = Unit(currency="USD", prices="constant", base_year=2023)
@@ -2109,8 +2100,6 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
             unit=unit,
         ).model_copy(update=update)
 
-    ctx = _FakeToolContext()
-    _show_blocks(ctx, _offering_constant(), _constant_block(), recent, constant_recent)
     ctx.records = _prices_ask_events(pick="o1")
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
@@ -2119,7 +2108,7 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
         decisions=drafts([MEASURE]),
         evidence_requirements=[
             aid("all", _GROSS, current),
-            aid("recent", _GROSS_2020, current, period=recent_period),
+            aid("recent", recent, current, period=recent_period),
         ],
         tool_context=ctx,
     )
@@ -2154,12 +2143,12 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
             tool_context=ctx,
         )
 
-    refused = replan(_GROSS_2020, current)
+    refused = replan(recent, current)
 
     assert refused["code"] == ProblemCode.USER_DECISION_CONTRADICTED.value, refused
     assert refused["detail"]["requirement_id"] == "recent2"
 
-    landed = replan(_CONSTANT_2020, constant)
+    landed = replan(constant_recent, constant)
 
     assert landed["outcome"] == Outcome.OK.value, landed
     switched = load_plan(ctx.state)

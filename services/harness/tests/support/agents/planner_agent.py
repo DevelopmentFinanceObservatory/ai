@@ -4,12 +4,14 @@ events."""
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx2
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
@@ -42,6 +44,7 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     WholeOf,
 )
+from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import (
     PROVIDER_ACCOUNT,
     DiscoveryStatus,
@@ -64,9 +67,15 @@ from harness.plan.terms.workflow import (
     SelectedSource,
 )
 from harness.plan.texts import PLANNER_ASK
-from harness.turn.slots.units import record_unit_read, record_unit_served
+from harness.turn.slots.units import (
+    imported_links,
+    record_imported_definitions,
+    record_unit_read,
+    record_unit_served,
+)
 from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
+from testkit.harness.data_mcp_definitions import StubDataset, serving_apis
 
 from .basis_alignment import (
     dac1_multilateral,
@@ -75,7 +84,7 @@ from .basis_alignment import (
     us_2023_block,
 )
 from .decision_drafts import drafts
-from .route5_wholes import window_copy_id
+from .route5_wholes import Route5Edits, described, window_copy_id
 from .session_events import (
     model_response,
     one_answer,
@@ -950,3 +959,58 @@ _GROSS_2020 = "spec_" + "6" * 32
 def _show_block(ctx: _FakeToolContext, block: dict[str, Any]) -> None:
     """Record `block` as a settled answer the planner was shown this entry."""
     PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: PinSource(block=block, settled=True)})
+
+
+def import_shown(ctx: _FakeToolContext, edits: Route5Edits) -> dict[str, str]:
+    """Route 5's recorded import of each version 1 dataset shown in `ctx`, held as a
+    planner call holds it (`record_imported_definitions`), with `edits` serving dfo-apis:
+    the id of the dataset each is imported to, by its version 1 spec_id. Each imported
+    dataset is held in `edits` described as route 4 describes it, from its block."""
+
+    async def imported() -> None:
+        async with serving_apis(edits.search):
+            await record_imported_definitions(ctx.state)
+
+    asyncio.run(imported())
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
+    datasets: dict[str, str] = {}
+    for spec_id, link in imported_links(ctx.state).items():
+        dataset = link.get("dataset_id")
+        block = shown[spec_id].block if spec_id in shown else None
+        if isinstance(dataset, str) and block is not None:
+            held = edits.search.datasets[dataset]
+            edits.search.hold(
+                StubDataset(
+                    part={**described(block), "dataset": dict(held.part["dataset"])},
+                    definition=held.definition,
+                )
+            )
+            datasets[spec_id] = dataset
+    return datasets
+
+
+def show_edit(
+    ctx: _FakeToolContext, edits: Route5Edits, base: str, edit_set: Mapping[str, Any]
+) -> str:
+    """Post route 5's edit setting `edit_set` on the `/v2` dataset `base` to `edits`, and
+    show the dataset it answers in `ctx` as a settled `/v2` part, held with the
+    definition route 6 stores for it. Returns the dataset's id."""
+    request = httpx2.Request("POST", "/v2/datasets", json={"base": base, "set": dict(edit_set)})
+    response = asyncio.run(edits.search(request))
+    assert response.status_code == 201, response.json()
+    dataset = str(response.json()["id"])
+    stored = edits.search.datasets[dataset]
+    part = dict(stored.part)
+    PIN_SOURCES_SLOT.write(
+        ctx.state,
+        {
+            **PIN_SOURCES_SLOT.read(ctx.state),
+            dataset: PinSource(
+                block=spec_block_view(part, part=part),
+                answer=part,
+                definition=dict(stored.definition),
+                settled=True,
+            ),
+        },
+    )
+    return dataset
