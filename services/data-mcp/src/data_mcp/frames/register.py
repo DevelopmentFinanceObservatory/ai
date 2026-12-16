@@ -398,7 +398,14 @@ async def register_rendering(
     The frame's rows are claimed from the row budget for the write, a claim that does not
     fit refuses `service_unavailable`, and the write ends by the deadline a canonical
     write keeps (`_write_deadline`). No mint record is written: the canonical frame's
-    record is the one `register_canonical` writes."""
+    record is the one `register_canonical` writes.
+
+    `register_canonical` cannot store a rendering: it loads bytes and decodes them in
+    the canonical layout, which refuses a rendering's added columns, and its `verify`
+    and record name the version's canonical pair, whose rows hash differs from a
+    rendering's. A rendering is built in memory from the canonical frame that call
+    read (`data_mcp.get_data.version_path.with_place_types`), so there are no bytes
+    to load."""
     try:
         claim = row_budget().claim(frame.num_rows)
     except RowBudgetExhausted as exc:
