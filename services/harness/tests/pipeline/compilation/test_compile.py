@@ -3612,8 +3612,11 @@ def test_a_sum_that_could_count_a_flow_twice_or_mix_units_is_refused(
 
 
 # The StatVar shape of a nominal series, as a definition's identity states it.
-_NOMINAL = {"shape": {"kind": "statvar_schema", "measurement_qualifier": "Nominal"}}
+_NOMINAL = {"identity_version": 2, "shape": {"measurement_qualifier": "Nominal"}}
 
+
+# A described definition stating no measurement qualifier, so no price basis.
+_NO_QUALIFIER = {"identity_version": 2, "shape": {"population_type": "FinancialFlow"}}
 
 # The unit WHO's domestic health spending is served in: constant US dollars
 # whose base year neither the id nor the label states.
@@ -3669,7 +3672,7 @@ _CURRENT_NO_CURRENCY = {
             id="another-currency-as-a-ref",
         ),
         pytest.param(
-            {"unit_ref": "CurrencyUSD", "identity": {"shape": {"kind": "statvar_schema"}}},
+            {"unit_ref": "CurrencyUSD", "identity": _NO_QUALIFIER},
             {},
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
@@ -3678,7 +3681,7 @@ _CURRENT_NO_CURRENCY = {
             id="a-ref-stating-no-price-basis",
         ),
         pytest.param(
-            {"unit_ref": "CurrencyUSD", "identity": {"shape": {"kind": "statvar_schema"}}},
+            {"unit_ref": "CurrencyUSD", "identity": _NO_QUALIFIER},
             _OWN_UNIT_PINNED,
             _BOUND_BY_REQUEST,
             Code.FRAME_UNITS_DIFFER,
@@ -3786,8 +3789,9 @@ def test_two_sides_whose_frames_state_their_units_differently_are_refused_before
         ] == named
 
 
-# A definition bound by request to constant 2024 US dollars, as `search` binds
-# OECD DAC2a for "constant prices", and a series in current US dollars.
+# A `/v2` definition bound by request to constant 2024 US dollars, as `search` binds
+# OECD DAC2a for "constant prices", and a series in current US dollars. `_pinned`
+# states the variable the definition pins.
 _CONSTANT_2024_BY_REQUEST = {
     "unit_ref": "CurrencyUSD",
     "identity": {
@@ -4238,43 +4242,40 @@ def test_a_total_of_two_sources_over_a_span_sums_the_yearly_series_then_the_year
     }
 
 
-# A described identity of gross ODA disbursements, the `shape` a family's
-# StatVars share.
-_ODA_SHAPE = {
-    "kind": "statvar_schema",
-    "population_type": "FinancialFlow",
-    "measured_property": "amount",
-    "stat_type": "measuredValue",
-}
+# The five-tuple of gross ODA disbursements, the `shape` a family's StatVars
+# share, and the family whose properties the CRS definitions list.
+_ODA_SHAPE = {"population_type": "FinancialFlow", "measure": "amount", "stat_type": "measuredValue"}
+_CRS_FAMILY = "oecd/crs"
 _EDUCATION = ("CRSPurposeCode110", "CRSPurposeCode112", "CRSPurposeCode11220")
 _HEALTH = ("CRSPurposeCode120", "CRSPurposeCode121", "CRSPurposeCode12220")
-
-
-# The properties the education family's identity lists; apis lists the what
-# and how slots alone, so a where-classed constraint such as
-# `comparisonRegion` is in no identity.
-_EDUCATION_SLOTS = ("crsCooperationModality", "crsPurpose", "crsTypeOfFlow")
+# Official development assistance: one flow type, every sector.
+_ODA_SLOTS = {"crsTypeOfFlow": "CRSTypeOfFlow10"}
+_ODA_CODES = {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}
 
 
 def _family(
     digest: str,
     *,
+    slots: dict[str, object],
     slot_codes: dict[str, tuple[str, ...] | None] | None,
-    slots: tuple[str, ...] | None = None,
+    family: str | None = _CRS_FAMILY,
     **shape: object,
 ) -> dict:
-    """A family `search` states by member digest, its membership not served as one StatVar.
-
-    `slots` is the properties its identity lists, bound or not; `None` lists none.
-    """
-    identity: dict[str, object] = {"shape": _ODA_SHAPE | shape}
-    if slots is not None:
-        identity["slots"] = [{"property": prop, "binding": {"state": "unbound"}} for prop in slots]
+    """A family `search` states by member digest, its membership not served as one
+    StatVar, read from its `/v2` definition: the five-tuple, `slots` its `shape.slots`
+    and `family` its `family`. `slot_codes` are the codes each bound slot widens to
+    (`harness.plan.search.families.definition_slot_codes`)."""
+    definition: dict[str, object] = {
+        "identity_version": 2,
+        "shape": _ODA_SHAPE | shape | ({"slots": slots} if slots else {}),
+    }
+    if family is not None:
+        definition["family"] = family
     return {
         "served_count": None,
         "shape_member_digest": digest,
         "shape_member_count": 40,
-        "identity": identity,
+        "identity": definition,
         "slot_codes": slot_codes,
     }
 
@@ -4284,69 +4285,100 @@ def _family(
     [
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES},
             Code.SUM_SIDES_OVERLAP,
             id="all-sectors-holds-education",
         ),
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": _HEALTH}},
+            {
+                "slots": _ODA_SLOTS | {"crsPurpose": {"exact": "CRSPurposeCode110"}},
+                "slot_codes": _ODA_CODES,
+            },
+            Code.SUM_SIDES_OVERLAP,
+            id="education-holds-its-own-code-alone",
+        ),
+        pytest.param(
+            {},
+            {
+                "slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode120"},
+                "slot_codes": _ODA_CODES | {"crsPurpose": _HEALTH},
+            },
             None,
             id="education-and-health-share-no-code",
         ),
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)}, "measured_property": "count"},
+            {
+                "slots": _ODA_SLOTS | {"crsPurpose": {"absent": True}},
+                "slot_codes": _ODA_CODES,
+            },
+            None,
+            id="a-sector-against-no-sector",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "measure": "count"},
             None,
             id="another-measure",
         ),
         pytest.param(
             {},
-            {"slot_codes": {"crsCooperationModality": ("CRSModalityC01",)}},
+            {
+                "slots": {"crsCooperationModality": "CRSModalityC01"},
+                "slot_codes": {"crsCooperationModality": ("CRSModalityC01",)},
+            },
             Code.SUM_OVERLAP_UNDECIDED,
             id="each-binds-a-property-the-other-leaves-open",
         ),
         pytest.param(
             {},
             {
-                "slot_codes": {"crsCooperationModality": ("CRSModalityC01",)},
-                "slots": ("crsCooperationModality", "crsPurpose", "crsTypeOfFlow"),
+                "slots": _ODA_SLOTS | {"crsPurpose": None},
+                "slot_codes": _ODA_CODES,
             },
-            Code.SUM_OVERLAP_UNDECIDED,
-            id="the-other-lists-the-bound-properties-open",
+            Code.SUM_SIDES_OVERLAP,
+            id="an-unbound-slot-admits-every-code",
         ),
-        pytest.param(
-            {"slots": _EDUCATION_SLOTS},
-            {
-                "slot_codes": {"idsCreditorType": ("IDSCreditorTypeBilateral",)},
-                "slots": ("idsCreditorType", "financialFlowType"),
-            },
-            None,
-            id="the-other-lists-no-slot-for-a-bound-property",
-        ),
-        pytest.param(
-            {"slots": _EDUCATION_SLOTS},
-            {
-                "slot_codes": {
-                    "crsTypeOfFlow": ("CRSTypeOfFlow10",),
-                    "comparisonRegion": ("africa",),
-                },
-                "slots": _EDUCATION_SLOTS,
-            },
-            Code.SUM_OVERLAP_UNDECIDED,
-            id="a-bound-where-slot-no-identity-lists",
-        ),
-        pytest.param({}, {"slot_codes": None}, Code.SUM_OVERLAP_UNDECIDED, id="slots-unread"),
         pytest.param(
             {},
-            {"slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": None}},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "family": "oecd/dac2a"},
+            Code.SUM_OVERLAP_UNDECIDED,
+            id="a-slot-left-out-of-another-family",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS, "slot_codes": _ODA_CODES, "family": None},
+            Code.SUM_OVERLAP_UNDECIDED,
+            id="no-family-stated",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode100"}, "slot_codes": None},
+            Code.SUM_OVERLAP_UNDECIDED,
+            id="widened-codes-unstated",
+        ),
+        pytest.param(
+            {},
+            {"slots": _ODA_SLOTS, "slot_codes": None},
+            Code.SUM_SIDES_OVERLAP,
+            id="one-binding-on-both-sides-needs-no-codes",
+        ),
+        pytest.param(
+            {},
+            {
+                "slots": _ODA_SLOTS
+                | {"crsPurpose": {"set": ["CRSPurposeCode110", "CRSPurposeCode120"]}},
+                "slot_codes": _ODA_CODES | {"crsPurpose": None},
+            },
             Code.SUM_OVERLAP_UNDECIDED,
             id="a-set-whose-codes-are-not-stated",
         ),
         pytest.param(
             {"measurement_denominator": {"ref": "Count_Person"}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Household"},
             },
             None,
@@ -4355,7 +4387,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"unresolved": True}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
             Code.SUM_OVERLAP_UNDECIDED,
@@ -4364,7 +4397,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"unresolved": True}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"unresolved": True},
             },
             Code.SUM_OVERLAP_UNDECIDED,
@@ -4373,7 +4407,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"ref": "Count_Person"}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
             Code.SUM_SIDES_OVERLAP,
@@ -4382,7 +4417,8 @@ def _family(
         pytest.param(
             {},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",)},
+                "slots": _ODA_SLOTS,
+                "slot_codes": _ODA_CODES,
                 "measurement_denominator": {"ref": "Count_Person"},
             },
             Code.SUM_OVERLAP_UNDECIDED,
@@ -4391,7 +4427,8 @@ def _family(
         pytest.param(
             {"measurement_denominator": {"unresolved": True}},
             {
-                "slot_codes": {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": _HEALTH},
+                "slots": _ODA_SLOTS | {"crsPurpose": "CRSPurposeCode120"},
+                "slot_codes": _ODA_CODES | {"crsPurpose": _HEALTH},
                 "measurement_denominator": {"unresolved": True},
             },
             None,
@@ -4399,7 +4436,7 @@ def _family(
         ),
     ],
 )
-def test_two_families_listed_by_digest_alone_are_summed_as_their_identities_allow(
+def test_two_families_listed_by_digest_alone_are_summed_as_their_definitions_allow(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
@@ -4408,16 +4445,22 @@ def test_two_families_listed_by_digest_alone_are_summed_as_their_identities_allo
     right_family: dict[str, Any],
     code: CompileIssueCode | None,
 ) -> None:
+    """Education aid, summed with another family of the same five-tuple: a sum of
+    nested families counts the inner one twice, one of disjoint families counts
+    nothing twice, and one the definitions cannot settle is refused undecided."""
     requirements, translation = _summed(requirement)
-    education = {"crsTypeOfFlow": ("CRSTypeOfFlow10",), "crsPurpose": _EDUCATION}
+    education = _family(
+        "d-education",
+        slots=_ODA_SLOTS | {"crsPurpose": "CRSPurposeCode110"},
+        slot_codes=_ODA_CODES | {"crsPurpose": _EDUCATION},
+        **left_shape,
+    )
 
     result = build(
         _draft([decision()], requirements),
         translation,
         discovered={
-            "annual_debt_service": source(
-                **_family("d-education", slot_codes=education, **left_shape)
-            ),
+            "annual_debt_service": source(**education),
             "multilateral": source(spec_id=SPEC_OTHER, **_family("d-other", **right_family)),
         },
     )

@@ -1675,12 +1675,12 @@ def _debt_against_gdp(
         discovered={
             # Two StatVars, so a sum of them counts no value twice.
             "annual_debt_service": source(
-                identity={"shape": {"kind": "stat_var", "id": "DebtServicePaid"}}
+                identity={"identity_version": 2, "shape": {"variable": "DebtServicePaid"}}
             ),
             "annual_gdp": source(
                 spec_id=SPEC_GDP,
                 shape_member_digest=member_digest(["Gdp"]),
-                identity={"shape": {"kind": "stat_var", "id": "Gdp"}},
+                identity={"identity_version": 2, "shape": {"variable": "Gdp"}},
             ),
         },
     )

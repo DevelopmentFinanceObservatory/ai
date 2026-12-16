@@ -165,8 +165,8 @@ def _source(
 
 
 def _pinning(stat_var: str, spec_id: str) -> dict[str, Any]:
-    """An identity pinning `stat_var`, told apart per spec_id."""
-    return {"shape": {"kind": "stat_var", "id": stat_var}, "spec": spec_id}
+    """A `/v2` definition pinning `stat_var`, told apart per spec_id."""
+    return {"identity_version": 2, "shape": {"variable": stat_var}, "spec": spec_id}
 
 
 def _pinned(source: SelectedSource) -> str:

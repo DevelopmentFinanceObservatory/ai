@@ -3210,7 +3210,7 @@ def test_a_summed_retrieval_that_dropped_its_donors_is_an_error(
 # --- Resolved binding membership: approved versus executed -----------------------
 
 
-_SCHEMA_IDENTITY = {"shape": {"kind": "statvar_schema", "measured_property": "amount"}}
+_SCHEMA_IDENTITY = {"identity_version": 2, "shape": {"measure": "amount"}}
 _POPULATION_FAMILY = ["Count_Person", "Count_Person_Female", "Count_Person_Male"]
 
 
@@ -3325,7 +3325,7 @@ def test_a_pinned_identity_is_held_to_the_dcid_it_names(
 ) -> None:
     """A pinned identity names its one dcid, so no digest is needed to check it."""
     approved = source(
-        identity={"shape": {"kind": "stat_var", "id": "dcid:DebtServicePaid"}},
+        identity={"identity_version": 2, "shape": {"variable": "dcid:DebtServicePaid"}},
         shape_member_digest=None,
     )
 
