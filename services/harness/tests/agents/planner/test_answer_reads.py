@@ -469,18 +469,25 @@ def test_a_definite_part_states_its_scope_and_an_entry_it_offers_does_not() -> N
 
 async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     """A share input pinned to a `/v2` candidate, whose part states no scope
-    alternatives: its scope is read by describing the candidate's dataset on route 4,
-    with no other call, and the described part stands in its block, unmarked."""
+    alternatives: its scope is read by one describe of the candidate's dataset on
+    route 4 and one read of its definition on route 6, and the described part stands
+    in its block, unmarked, held with that definition."""
     candidate_id = f"spec_{'c' * 32}"
     entry = {"dataset": {"id": candidate_id, "href": f"/v2/datasets/{candidate_id}"}}
     block = scope_unread(spec_block_view(entry, part={"status": "candidates"}))
     described = json.loads(json.dumps(_definite(stated_drop=False)))
     (part,) = described["parts"]
     part["dataset"] = dict(entry["dataset"])
-    asked: list[tuple[str, Any]] = []
+    definition = {"identity_version": 2, "shape": {"family": "oda"}}
+    asked: list[tuple[str, str, Any]] = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
-        asked.append((request.url.path, json.loads(request.content)))
+        if request.method == "GET":
+            asked.append((request.method, request.url.path, None))
+            return httpx2.Response(
+                200, json={"id": candidate_id, "definition": definition, "status": "ready"}
+            )
+        asked.append((request.method, request.url.path, json.loads(request.content)))
         return httpx2.Response(200, json=described)
 
     state: dict[str, Any] = {}
@@ -501,9 +508,14 @@ async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     finally:
         await reset_record_lookup()
 
-    assert asked == [("/v2/search/resolve", {"base": candidate_id})]
+    assert sorted(asked) == [
+        ("GET", f"/v2/datasets/{candidate_id}", None),
+        ("POST", "/v2/search/resolve", {"base": candidate_id}),
+    ]
     assert read(cast(Any, state)) is None
-    stood = held_sources(cast(Any, state))[candidate_id].spec_block(candidate_id)
+    source = held_sources(cast(Any, state))[candidate_id]
+    stood = source.spec_block(candidate_id)
     assert stood is not None
     assert answered_part(stood) == part
     assert SCOPE_UNREAD_BLOCK_KEY not in stood
+    assert source.definition == definition

@@ -1216,6 +1216,49 @@ def part_readings(
     }
 
 
+class UnreadMeasure(NamedTuple):
+    """A dataset requirement whose pin's measure is unread (`unread_measures`):
+    `requirement_id`, its `pin`, and `slot`, the prices decision it may read."""
+
+    requirement_id: str
+    pin: str
+    slot: str
+
+
+def unread_measures(
+    choices: Mapping[str, PricesChoice],
+    requirements: Sequence[EvidenceRequirement],
+    *,
+    parts: Parts,
+) -> list[UnreadMeasure]:
+    """Each dataset requirement of `requirements` whose pin's measure is unread, in
+    order: no part `choices` prices reads it (`part_readings`), and its pin holds a
+    `/v2` part (`answered_part`) whose dataset has no definition on record
+    (`Parts.measure`). Whether such a pin measures what a priced part measures is
+    unknown until route 6's definition of its dataset is read, so it reads as unread
+    and never as measuring something else, which would drop the user's prices from
+    it. `slot` is the decision of the first part `choices` prices
+    (`decision_slots`). Empty when `choices` prices no part."""
+    if not choices:
+        return []
+    parts = parts.priced_by(choices)
+    read = _Readings.of(choices, requirements, parts=parts)
+    reading = {requirement.id for held in read.by_part.values() for requirement in held}
+    slot = next(iter(decision_slots(choices).values()))
+    unread: dict[str, UnreadMeasure] = {}
+    for requirement in requirements:
+        if not isinstance(requirement, DatasetRequirement) or requirement.id in reading:
+            continue
+        pin = read.pin(requirement)
+        if (
+            pin is not None
+            and parts.measure(pin) is None
+            and answered_part(parts.block_of(pin)) is not None
+        ):
+            unread.setdefault(requirement.id, UnreadMeasure(requirement.id, pin, slot))
+    return list(unread.values())
+
+
 def _row_readers(
     requirements: Sequence[DatasetRequirement],
     choices: Mapping[str, PricesChoice],

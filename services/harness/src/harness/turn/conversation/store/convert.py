@@ -190,7 +190,7 @@ async def _import(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Ref
         return _Refused(code)
     dataset_id = str(link["dataset_id"])
     try:
-        answer = await described_answer(dataset_id)
+        described = await described_answer(dataset_id, definition=link["definition"])
     except EditNotAppliedError as exc:
         logger.warning(
             "dfo-apis did not describe %s, imported from %s: %s", dataset_id, spec_id, exc
@@ -201,7 +201,7 @@ async def _import(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Ref
         if exc.retryable or exc.code == APIS_UNAVAILABLE:
             return _Failed(exc.code)
         return _Refused(exc.code)
-    return _Imported(dataset_id, dict(link["definition"]), dict(answer["parts"][0]))
+    return _Imported(dataset_id, dict(link["definition"]), dict(described.answer["parts"][0]))
 
 
 def _holds_version_1(values: Iterable[object], ids: set[str]) -> bool:
