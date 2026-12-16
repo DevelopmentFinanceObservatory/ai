@@ -17,6 +17,7 @@ from harness.agents.planner.submit.alignment.pins import save_aligned_pin
 from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
 )
+from harness.db import version_1
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.discovery.log import (
     DiscoveryRecord,
@@ -51,6 +52,7 @@ from harness.plan.search.envelope import (
     PROVIDER_ACCOUNT,
     DiscoveryStatus,
 )
+from harness.plan.search.part_reads import asked_rows
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
@@ -1148,21 +1150,58 @@ def show_dataset(ctx: _FakeToolContext, edits: Route5Edits, dataset: str) -> Non
     )
 
 
+# The `/v2` public role of each role column a version 1 block names.
+_PUBLIC_ROLES = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
+
+
 def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
     """The `/v2` part route 4 describes the dataset of `block`, a version 1 spec block,
     with, under its spec_id (`described`), naming each set total it binds as that set's
     published total (`total_of`) labelled by the set, as route 4 names a group total, and
-    a source table of the provider's own flows `provider_reported`. Its measure is named
+    a source table of the provider's own flows `provider_reported`. A scope option the
+    block states unavailable carries its availability code as its `reason`, and the axes
+    its slots leave open are its `open_axes`, the years and rows its download states its
+    coverage where route 4 states none, and each flow side or place it leaves open
+    with a count of its members an `entity_axes` entry, as the version 1 reader reads
+    them (`harness.db.version_1.readable_source`). Its measure is named
     by its label, and each other measure it offers is a `measure` alternative naming
     that measure's dataset."""
     part = described(block)
     resolved = block.get("resolved") or {}
+    read = version_1.readable_source(block)
+    if not part["open_axes"] and read is not None:
+        part["open_axes"] = [
+            {"axis": axis.property, "summable": axis.summable} for axis in read.open_axes
+        ]
+    if not part["entity_axes"] and read is not None:
+        part["entity_axes"] = [
+            {"role": _PUBLIC_ROLES[axis.column], "members": axis.member_count}
+            for axis in read.open_entity_axes or ()
+            if axis.column in _PUBLIC_ROLES and axis.member_count is not None
+        ]
+    download = resolved.get("download") or {}
+    window = download.get("window") or {}
+    coverage = part.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("from") is None and window.get("start_year"):
+        coverage.update(
+            {"from": window["start_year"], "to": window.get("end_year"), "rows": download["rows"]}
+        )
     totals = {
         (role, group["total"]): group.get("label")
         for role, group in (resolved.get("entity_groups") or {}).items()
         if isinstance(group, Mapping) and isinstance(group.get("total"), str)
     }
     provenance = (resolved.get("facets") or {}).get("provenance") or {}
+    reasons = {
+        option["option_id"]: availability["code"]
+        for choice in (resolved.get("scope_choices") or {}).get("choices") or ()
+        for option in choice.get("options") or ()
+        if (availability := option.get("availability") or {}).get("status") == "unavailable"
+        and isinstance(availability.get("code"), str)
+    }
+    for alternative in part["alternatives"]:
+        if alternative.get("relation") == "scope" and alternative.get("id") in reasons:
+            alternative["reason"] = reasons[alternative["id"]]
     for name in part["names"]:
         role, _, node = str(name.get("about") or "").partition(":")
         label = totals.get((role, node))
@@ -1170,6 +1209,7 @@ def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
             name.update(total_of=node, label=label)
         if name["kind"] == "source" and provenance.get("account") == PROVIDER_ACCOUNT:
             name["role"] = "provider_reported"
+    _name_rows(part, block)
     others = [
         {
             "relation": "measure",
@@ -1187,12 +1227,67 @@ def block_part(block: Mapping[str, Any]) -> dict[str, Any]:
     return part
 
 
+def _name_rows(part: dict[str, Any], block: Mapping[str, Any]) -> None:
+    """Name, in `part`, the `/v2` part describing `block`, a version 1 spec block, each
+    party the question's words bound (`_bound_refs`) as route 4 names it: the name of
+    the row's first ref is `asked`, labelled by the words, and each further ref is a
+    member of it (`member_of`). A named set `block` reads as its members, stating no
+    total, is the group each member's name is `member_of`, named by its label where
+    no name states its node."""
+    resolved = block.get("resolved") or {}
+    groups = {
+        column: group
+        for column, group in (resolved.get("entity_groups") or {}).items()
+        if isinstance(group, Mapping) and isinstance(group.get("ref"), str)
+    }
+    columns = {entity["ref"]: entity["role"] for entity in resolved.get("entities") or ()}
+    for column, group in groups.items():
+        for node in (group["ref"], *(group.get("members") or ())):
+            columns.setdefault(node, column)
+    names: list[dict[str, Any]] = part["names"]
+
+    def name_of(node: str, label: str, role: str) -> dict[str, Any]:
+        found = next((n for n in names if n.get("node") == node and n["kind"] != "source"), None)
+        if found is None:
+            column = columns.get(node)
+            found = {
+                "kind": _ENTITY_KINDS.get(column or "", "place"),
+                **({"about": f"{column}:{node}"} if column else {}),
+                "node": node,
+                "label": label,
+                "role": role,
+            }
+            names.append(found)
+        return found
+
+    for row in block.get("_bound_refs") or ():
+        node, *members = row["refs"]
+        name_of(node, row["text"], "asked").update(role="asked", label=row["text"])
+        for member in members:
+            name_of(member, member, "served")["member_of"] = node
+    for group in groups.values():
+        if group.get("total") is not None or not group.get("members"):
+            continue
+        for member in group["members"]:
+            if any(n.get("node") == member for n in names):
+                name_of(member, member, "served")["member_of"] = group["ref"]
+        name_of(group["ref"], group.get("label") or group["ref"], "served")
+
+
+# The `/v2` name kind of a party on each role column a version 1 block names.
+_ENTITY_KINDS = {"origin": "provider", "destination": "recipient"}
+
+
 def held_part(block: Mapping[str, Any], *, settled: bool = True) -> PinSource:
     """`block`, a version 1 spec block, held as the `/v2` part describing its dataset
     under its spec_id (`block_part`), with the definition route 6 stores for it
-    (`held_definition`). The axes `block` marks as the planner's stay marked."""
+    (`held_definition`), its view keeping the rows the question's words bound
+    (`asked_rows`) under `_bound_refs`, as `harness.pipeline.answer_digest` writes
+    them. The axes `block` marks as the planner's stay marked."""
     part = block_part(block)
     view = spec_block_view(part, part=part)
+    if rows := asked_rows(view):
+        view["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
     if PLANNER_AXES_BLOCK_KEY in block:
         view[PLANNER_AXES_BLOCK_KEY] = block[PLANNER_AXES_BLOCK_KEY]
     return PinSource(block=view, answer=part, definition=held_definition(block), settled=settled)

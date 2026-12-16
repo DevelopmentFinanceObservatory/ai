@@ -515,10 +515,12 @@ def definition_open_axes(
 def block_source(
     block: Mapping[str, Any], *, definition: Mapping[str, Any] | None = None
 ) -> SelectedSource:
-    """The source `block`, a held spec block, states: for a block keeping a `/v2` part
-    (`ANSWER_ENTRY_KEY`, an entry stating its `status`), the part read with the
-    definition dfo-apis stores for its dataset (`source_of_answer`); for a block keeping
-    an entry the part offers, its dataset and sentence (`source_from_spec_block`).
+    """The source `block`, a held spec block, states (`source_from_spec_block`): for a
+    block keeping a `/v2` part (`ANSWER_ENTRY_KEY`, an entry stating its `status`), the
+    part read with the definition dfo-apis stores for its dataset, with the rows of the
+    search that carried it (`_bound_refs`, which `harness.pipeline.answer_digest`
+    writes) as its `bound_refs`; for a block keeping an entry the part offers, its
+    dataset and sentence.
 
     Raises:
         ValueError: If the block does not read as a source.

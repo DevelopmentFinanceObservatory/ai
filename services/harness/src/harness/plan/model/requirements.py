@@ -1497,8 +1497,14 @@ def whole_on_source(
 
 
 def _refs_on(source: SelectedSource, side: Party | None) -> set[str]:
-    """The refs of the entities `source` binds on the side of the flow `side`."""
-    return {entity.ref for entity in source.entities if role_party(entity.role) == side}
+    """The refs of the parties `source` binds on the side of the flow `side`: its
+    entities, and the published total of each named set it reads there
+    (`ResolvedGroup.total`), which a `/v2` part names as a total and no entity."""
+    return {entity.ref for entity in source.entities if role_party(entity.role) == side} | {
+        group.total
+        for group in source.groups
+        if group.total is not None and role_party(group.role) == side
+    }
 
 
 def _side_on_source(

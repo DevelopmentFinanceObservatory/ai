@@ -74,7 +74,6 @@ from harness.plan.model.requirements import (
 from harness.plan.search.alternatives import AxisAlternatives, answered_part
 from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
-    MULTILATERAL_REPORTERS,
     PROVIDER_AXIS,
     PROVIDER_STREAMS,
     ProviderMoney,
@@ -160,11 +159,11 @@ def aligned_bases(
     scopes is refused where two of them can count one flow
     (`_Flows.meet`: no donor, recipient, summable slot or year keeps them apart),
     where they count one money (`_shared_money`), since an inclusive figure
-    already holds the bilateral one and the sum would count it twice. A
-    multilateral organisation's own outflows count multilateral money
-    (`_own_flows`), since they spend the core contributions its funders paid
-    it, so every donor's core contributions plus IDA's outflows is refused
-    too. A sum over disjoint donors, such as France's
+    already holds the bilateral one and the sum would count it twice. An
+    organisation's own outflows may count multilateral money
+    (`_Origin.own_flows`), since a multilateral's spend the core contributions its
+    funders paid it, so every donor's core contributions plus IDA's outflows is
+    refused too. A sum over disjoint donors, such as France's
     bilateral aid plus Germany's inclusive aid, over disjoint sectors, such
     as US bilateral health aid plus US inclusive education aid, or over
     inputs sharing no money, such as US bilateral aid plus US core
@@ -1173,8 +1172,7 @@ def _refuse_double_count(
     spending = next(
         (
             f", since the donors of {basis.requirement_id!r} "
-            f"{'are' if basis.held.own_flows == MULTILATERAL_REPORTERS else 'may include'} "
-            "multilateral organisations, whose outflows spend the core contributions "
+            "may include multilateral organisations, whose outflows spend the core contributions "
             "their funders paid them"
             for basis in (first, other)
             if "multilateral" in basis.held.own_flows
