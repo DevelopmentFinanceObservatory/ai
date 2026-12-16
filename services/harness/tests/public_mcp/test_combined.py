@@ -2368,6 +2368,12 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
 # A call limit short enough for a test to reach, in place of `EXTERNAL_CALL_LIMIT_S`.
 LIMIT_S = 0.5
 
+# The limit of a test that sees the upstream request cancelled. The path from the
+# limit's start to the upstream request takes about 10 ms on an idle machine and has
+# taken over 0.5 s on a loaded CI runner, where the limit then stopped a call that had
+# sent nothing; this limit outlasts that path.
+STALL_LIMIT_S = 2.0
+
 # How long a test's client waits on a call the limit should stop, so a server that
 # fails to stop it fails the test instead of hanging it.
 _CLIENT_TIMEOUT_S = 10
@@ -2394,9 +2400,11 @@ class _StalledUpstream:
 
     def __init__(self) -> None:
         self.release = asyncio.Event()
+        self.received: list[str] = []
         self.cancelled: list[str] = []
 
     async def handler(self, request: httpx2.Request) -> httpx2.Response:
+        self.received.append(request.url.path)
         trace = request.extensions.get("trace")
         if trace is not None:
             await trace("http11.send_request_body.complete", {"request": request})
@@ -2472,7 +2480,7 @@ async def test_a_stalled_search_is_stopped_at_the_limit_on_the_combined_server_a
     """`search` runs under the upstream client's own retry budget, which is longer
     than the limit. Through the combined server the call is cancelled at the limit,
     its upstream request with it; through data-mcp directly it runs on."""
-    app = _limited_app()
+    app = _limited_app(call_limit_s=STALL_LIMIT_S)
     arguments = {"parts": [{"variable": "aid to Kenya"}]}
 
     async with running_lifespan(app):
@@ -2483,24 +2491,26 @@ async def test_a_stalled_search_is_stopped_at_the_limit_on_the_combined_server_a
             started = time.monotonic()
             stopped = await client.call_tool("search", arguments, raise_on_error=False)
             stopped_after = time.monotonic() - started
+        received = list(stalled_upstream.received)
         cancelled = list(stalled_upstream.cancelled)
 
         async with Client(data_server.mcp) as client:
             direct = asyncio.create_task(
                 client.call_tool("search", arguments, raise_on_error=False)
             )
-            await asyncio.sleep(3 * LIMIT_S)
+            await asyncio.sleep(STALL_LIMIT_S + LIMIT_S)
             still_running = not direct.done()
             stalled_upstream.release.set()
             answered = await direct
 
     assert stopped.is_error is True
     assert stopped.content[0].text.startswith(
-        f"search did not finish within the {LIMIT_S:g} seconds this server allows a call, so the "
+        f"search did not finish within the {STALL_LIMIT_S:g} seconds this server allows a call, so the "
         "call was stopped. Repeat it unchanged after 5 seconds."
     )
-    assert envelope_of(stopped) == _stopped_envelope("search")
-    assert LIMIT_S <= stopped_after < LIMIT_S + 1.0
+    assert envelope_of(stopped) == _stopped_envelope("search", STALL_LIMIT_S)
+    assert STALL_LIMIT_S <= stopped_after < STALL_LIMIT_S + 1.0
+    assert received == ["/v2/search/resolve"]
     assert cancelled == ["/v2/search/resolve"]
     assert still_running is True
     assert answered.structured_content is not None
@@ -2512,7 +2522,7 @@ async def test_a_stalled_resource_read_is_stopped_at_the_limit(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    app = _limited_app()
+    app = _limited_app(call_limit_s=STALL_LIMIT_S)
 
     async with (
         running_lifespan(app),
@@ -2522,9 +2532,10 @@ async def test_a_stalled_resource_read_is_stopped_at_the_limit(
             await client.read_resource(_ARTIFACT_URI)
 
     assert str(raised.value) == (
-        f"service_unavailable: reading this resource did not finish within the {LIMIT_S:g} seconds "
+        f"service_unavailable: reading this resource did not finish within the {STALL_LIMIT_S:g} seconds "
         "this server allows a request, so it was stopped. Read it again after 5 seconds."
     )
+    assert stalled_upstream.received == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
     assert stalled_upstream.cancelled == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
 
 
