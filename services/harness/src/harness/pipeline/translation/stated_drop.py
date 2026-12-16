@@ -2,8 +2,8 @@
 puts to the user.
 
 Search answers a search in the planner's words with a part stating how it counted it:
-a `/v2` part's alternatives and departures, or a resolve block's scope choices
-(`harness.plan.search.scope_choices.PartScope`). An option those words state that Search
+its `/v2` alternatives and departures
+(`harness.plan.search.alternatives.stated_drops`). An option those words state that Search
 did not apply, where the part counts another option on that axis, changes what the
 part counts (`stated_drop_answer`). Discovery
 (`harness.pipeline.translation.discovery`) and admission

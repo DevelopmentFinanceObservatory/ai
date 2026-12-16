@@ -17,6 +17,20 @@ version 1 id, as a value or a map key, becomes the `/v2` id, but a frame pair's.
 Free text keeps the ids it names. The conversation records `aliases`, each version 1
 id to its `/v2` id, and its stamp (`KEY_CONVERTED`), so a second run changes nothing.
 
+Every version 1 shape a stored record can hold is rewritten here, so no reader after
+the load reads one. A search reading's version 1 scope record (`scope`), on a reading
+or on a plan source's `aligned_basis`, becomes the scope alternatives of the part its
+dataset was imported to (`scope_options`,
+`harness.plan.search.alternatives.settled_alternatives`), which name the `/v2` dataset's own options: each axis the
+record's choices settled by the user's words, a carried choice or a switch stays
+settled that way (`_stored_options`), so a later search carries it
+(`harness.plan.search.alternatives.carried_entries`). The record's wording, its
+dropped entries and its served-figure corrections go with it; a closed turn keeps the
+lines it showed as text (`basis_line`, its chips). A record of a dataset that was not
+imported is dropped. A choice id (`"<dataset>:<axis>"`), as an applied chip's record
+holds one, moves with its dataset, so a chip offered before the conversion, its ids
+moved at ingress (`canonical_id`), applies to the converted reading.
+
 A stored frame or version keeps the pair it was minted as, a `spec_id` with a
 `content_version` beside it, its version 1 id included: dfo-apis' version routes read a
 version by its own row, so the version 1 pair is the one they serve it at. Each card's
@@ -76,6 +90,12 @@ from harness.db.price_key_rewrite import (
     collect,
 )
 from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
+from harness.plan.search.alternatives import (
+    RULE_AXES,
+    SETTLED_AXES_BLOCK_KEY,
+    SWITCHED,
+    settled_alternatives,
+)
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import IMPORTER_REFUSALS, import_definition
 from harness.plan.search.dataset_edit import (
@@ -120,6 +140,20 @@ DESCRIBE_REFUSALS: Final = frozenset({"dataset_unknown", DESCRIBE_NOT_DEFINITE, 
 # turn's state, which the aliases replace.
 _IMPORTED: Final = "imported"
 _TURN_IMPORTED: Final = "turn_imported"
+# The key a search reading and a plan source's `aligned_basis` held a version 1 scope
+# record under, and the key its `/v2` scope alternatives take.
+_V1_SCOPE: Final = "scope"
+_SCOPE_OPTIONS: Final = "scope_options"
+# What settled a version 1 scope choice (its `provenance`), as a `/v2` part states it
+# (`harness.plan.search.alternatives.SettledBy`).
+# The axes a choice id (`"<dataset>:<axis>"`) names: a rule axis, or a count choice's
+# (`harness.cards.records.chips.count_choice_id`).
+_CHOICE_AXES: Final = frozenset({*RULE_AXES, "count"})
+_SETTLED_BY_PROVENANCE: Final[Mapping[str, str]] = {
+    "explicit": "asked",
+    "carried": "carried",
+    "default": "assumed",
+}
 
 
 @dataclass(frozen=True)
@@ -377,7 +411,7 @@ class _Moves:
         keep it. A card keeps it (`history` false), and the client's request naming
         it is refused at ingress (`canonical_id`)."""
         if isinstance(value, str):
-            return self.aliases.get(value, value)
+            return self._alias_id(value)
         if isinstance(value, list):
             moved: list[Any] = []
             # A list naming a dataset by two ids, version 1 ids imported to one
@@ -393,6 +427,8 @@ class _Moves:
             return moved
         if not isinstance(value, Mapping):
             return value
+        if _is_v1_scope(value.get(_V1_SCOPE)):
+            value = self._scope_moved(value)
         spec_id = value.get("spec_id")
         named = spec_id if isinstance(spec_id, str) else owner
         imported = self.imported.get(named) if named is not None else None
@@ -410,7 +446,7 @@ class _Moves:
             if key == "spec_id" and _is_frame_pair(value):
                 out[key] = member
                 continue
-            moved_key = self.aliases.get(key, key)
+            moved_key = self._alias_id(key)
             # The entry the map holds under the `/v2` id, or the first of two version 1
             # ids imported to one dataset, is the one kept.
             if moved_key != key and (moved_key in value or moved_key in out):
@@ -422,6 +458,24 @@ class _Moves:
                 member, key if key in self.imported else None, history=history
             )
         return out
+
+    def _scope_moved(self, holder: Mapping[str, Any]) -> dict[str, Any]:
+        """`holder`, a reading or an aligned basis holding a version 1 scope record,
+        with the record replaced by the scope alternatives of the part its dataset was
+        imported to (`_stored_options`), or dropped where that dataset was not."""
+        scope = holder[_V1_SCOPE]
+        moved = {key: member for key, member in holder.items() if key != _V1_SCOPE}
+        imported = self.imported.get(str(scope.get("id")))
+        options = _stored_options(imported.part, scope) if imported is not None else None
+        if options is not None:
+            moved[_SCOPE_OPTIONS] = options
+        # A reading's choice ids named the record's base (`"<base>:<axis>"`); where that
+        # is another dataset than the reading's own, the reading keeps it as the base
+        # its choice ids name (`SearchReading.choice_base`), aliased as every id is.
+        base = scope.get("id")
+        if "status" in holder and isinstance(base, str) and base != holder.get("spec_id"):
+            moved.setdefault("choice_base", base)
+        return moved
 
     def lineage(self, entry: Mapping[str, Any]) -> Mapping[str, Any] | None:
         """A card's stored lineage (`StoredValues.lineages`) with each version 1 member
@@ -488,6 +542,17 @@ class _Moves:
             ),
         }
 
+    def _alias_id(self, text: str) -> str:
+        """`text` moved: an imported dataset's id becomes its `/v2` id, and so does the
+        dataset a choice id (`"<dataset>:<axis>"`) names, as a chip or an applied
+        choice holds one."""
+        if (moved := self.aliases.get(text)) is not None:
+            return moved
+        head, sep, axis = text.rpartition(":")
+        if sep and axis in _CHOICE_AXES and (dataset := self.aliases.get(head)) is not None:
+            return f"{dataset}:{axis}"
+        return text
+
     def _alias(self, spec_id: object) -> object:
         """`spec_id` moved to its `/v2` dataset where it names an imported one."""
         return self.aliases.get(spec_id, spec_id) if isinstance(spec_id, str) else spec_id
@@ -506,6 +571,32 @@ class _Moves:
         view = spec_block_view(part)
         kept = {key: self.value(block[key]) for key in SHOWING_KEYS if key in block}
         return {**view, **kept}
+
+
+def _is_v1_scope(value: object) -> bool:
+    """Whether `value` is a version 1 scope record a stored reading held: its choices
+    and the identity they compiled to."""
+    return isinstance(value, Mapping) and {"choices", "compiled", "base"} <= value.keys()
+
+
+def _stored_options(part: Mapping[str, Any], scope: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The scope alternatives a reading of `part`, the `/v2` part a dataset was imported
+    to, keeps (`settled_alternatives`), each axis the version 1 record `scope` settled
+    by the user's words or a carried choice settled the same way (`asked`, `carried`)
+    and each axis its ledger switched read as a switch (`SWITCHED`): a described part
+    states every axis `held`, which no later search carries. `None` where the part
+    lists no alternatives."""
+    settled = {
+        str(choice["axis"]): how
+        for choice in scope.get("choices") or ()
+        if isinstance(choice, Mapping)
+        and (how := _SETTLED_BY_PROVENANCE.get(str(choice.get("provenance")))) is not None
+    }
+    for step in scope.get("ledger") or ():
+        if isinstance(step, Mapping) and isinstance(step.get("axis"), str):
+            settled[step["axis"]] = SWITCHED
+    options = settled_alternatives({**spec_block_view(part), SETTLED_AXES_BLOCK_KEY: settled})
+    return options.model_dump(mode="json", exclude_none=True) if options is not None else None
 
 
 class HistoryOnlyError(Exception):

@@ -20,27 +20,24 @@ from data_mcp.search.scope import ScopeAxis
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 from pydantic import Field, model_validator
 
-from harness.cards.plan_card import titles
 from harness.pipeline.contracts import SENTENCE_KEY, reading_facts
 from harness.pipeline.evidence.units import read_unit_currency
 from harness.pipeline.translation.discovery.pins import NARROWING_WARNING_CODES
 from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan
-from harness.plan.model.requirements import DatasetRequirement, FilterRequirement, inputs_of
+from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.model.text import cut_user_text
 from harness.plan.search.alternatives import (
     AxisAlternatives,
     PartAlternatives,
     answered_part,
-    choice_alternatives,
 )
 from harness.plan.search.answer import named_facet
 from harness.plan.search.envelope import warning_code
-from harness.plan.search.scope_choices import PartScope, ScopeChoice, ServedScope, block_dataset
+from harness.plan.search.scope_choices import ServedScope, block_dataset
 from harness.plan.terms.parties import PARTY_ROLES, column_party_roles
 from harness.plan.terms.records import (
     AmbiguousSourceReading,
-    PlaceLevel,
     StatVarReading,
     StrictModel,
 )
@@ -89,9 +86,7 @@ class PlanPeriod(StrictModel):
 class AlignedBasis(StrictModel):
     """How a compile alignment moved inputs onto counts them, for the basis line.
 
-    `scope` is the compile's own scope record (`SearchReading.scope` of its
-    block), and `scope_options` the scope alternatives of a compile holding a
-    `/v2` part (`SearchReading.scope_options`); a compile holds one of the two.
+    `scope_options` are the compile's scope alternatives (`SearchReading.scope_options`).
     `name` is the part's name in a basis line naming several parts
     (`part_name`), read off the compile's block under the words of the
     stated input's reading (`aligned_basis`). `served` is how the plan's
@@ -101,19 +96,10 @@ class AlignedBasis(StrictModel):
     """
 
     name: str
-    scope: PartScope | None = Field(default=None, exclude_if=lambda scope: scope is None)
     scope_options: PartAlternatives | None = Field(
         default=None, exclude_if=lambda options: options is None
     )
     served: ServedScope | None = Field(default=None, exclude_if=lambda served: served is None)
-
-
-class RoleNarrowing(StrictModel):
-    """The level of place a filter keeps on one `role` of a source's rows,
-    in a decision option's words (`harness.cards.plan_card.titles.place_level_words`)."""
-
-    role: str
-    words: str
 
 
 class PlanStep(StrictModel):
@@ -209,8 +195,7 @@ class FetchReading(StrictModel):
 
 
 class HeldChoice(NamedTuple):
-    """One rule axis a reading's part was counted on, read one way for a resolve block's
-    scope record and a `/v2` part's alternatives (`SearchReading.held_choices`): `id` is
+    """One rule axis a reading's part was counted on (`SearchReading.held_choices`): `id` is
     the choice's id (`"<base>:<axis>"`), which a chip names and a switch keeps, and
     `alternatives` the options on the axis, the active one among them."""
 
@@ -257,11 +242,8 @@ class SearchReading(StrictModel):
     none. `sibling_of` names the reading that offered this one's spec_id
     among its `alternatives`, set on the reading a `fetch`
     of such a spec_id gains (`harness.tools.fetch`), whose
-    `counted_as` is then the offered count. `scope` is how search counted
-    the part (`harness.plan.search.scope_choices.PartScope`), its scope choices with
-    their options and the entries that settled them; `None` when the part's
-    block carries none. `scope_options` are the scope alternatives of a `/v2` part,
-    and `choice_base` the dataset their choice ids name (`held_choices`): the one a
+    `counted_as` is then the offered count. `scope_options` are the part's scope
+    alternatives, `None` when its block keeps no `/v2` part, and `choice_base` the dataset their choice ids name (`held_choices`): the one a
     switch moved this reading from, so a choice keeps its id through a switch; `None`
     for a part no switch stored. `planner_axes` are the scope axes the planner's own
     words settled on the part (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`,
@@ -313,7 +295,6 @@ class SearchReading(StrictModel):
     counted_as: str | None = None
     alternatives: tuple[CandidateReading, ...] = ()
     sibling_of: SiblingReading | None = Field(default=None, exclude_if=lambda link: link is None)
-    scope: PartScope | None = Field(default=None, exclude_if=lambda scope: scope is None)
     scope_options: PartAlternatives | None = Field(
         default=None, exclude_if=lambda options: options is None
     )
@@ -373,14 +354,9 @@ class SearchReading(StrictModel):
 
     @property
     def held_choices(self) -> tuple[HeldChoice, ...]:
-        """The part's choices on each rule axis: each of `scope`'s choices under its own
-        id, else each axis of `scope_options` under `"<choice_base>:<axis>"`, the
-        reading's own spec_id standing for an unset `choice_base`. Empty for a reading
-        holding neither."""
-        if self.scope is not None:
-            return tuple(
-                HeldChoice(choice.id, choice_alternatives(choice)) for choice in self.scope.choices
-            )
+        """The part's choices on each rule axis: each axis of `scope_options` under
+        `"<choice_base>:<axis>"`, the reading's own spec_id standing for an unset
+        `choice_base`. Empty for a reading holding none."""
         if self.scope_options is None or self.spec_id is None:
             return ()
         base = self.choice_base or self.spec_id
@@ -409,8 +385,7 @@ class SearchReading(StrictModel):
 
         Besides the keys the summary holds, reads the keys
         `harness.pipeline.contracts.reading_facts` writes and `asked_roles` and
-        `open_roles` (`harness.tools.search`) when present, `scope` and `scope_options`
-        among them, `planner_axes`, `entity_groups`,
+        `open_roles` (`harness.tools.search`) when present, `scope_options` among them, `planner_axes`, `entity_groups`,
         `entity_groups_unreadable` and `held_back` too. A `no_data` part's `reason` is the
         reading's `refusal_code` and its `category` the reading's own, and
         `counted_as` and `alternatives` are
@@ -476,7 +451,6 @@ class SearchReading(StrictModel):
             ),
             counted_as=str_or_none(part.get("counted_as")),
             alternatives=_offers(part.get("alternatives")),
-            scope=part.get("scope"),
             scope_options=part.get("scope_options"),
             choice_base=str_or_none(part.get("choice_base")),
             planner_axes=tuple(part.get("planner_axes") or ()),
@@ -676,18 +650,13 @@ def _measures_money(block: Mapping[str, Any]) -> bool:
 def aligned_basis(block: Mapping[str, Any], *, words: str | None) -> AlignedBasis | None:
     """How the compile `block` counts the inputs alignment moved onto it, as
     a reading of it under `words`, the stated input's, would read: its scope
-    record or, for a compile holding a `/v2` part, its scope alternatives, and
-    its name (`part_name`). `None` when the block carries neither."""
+    alternatives and its name (`part_name`). `None` when the block keeps no `/v2` part."""
     reading = SearchReading.from_part(
         {"variable": words, "status": "definite", **reading_facts(block)}
     )
-    if reading.scope is None and reading.scope_options is None:
+    if reading.scope_options is None:
         return None
-    return AlignedBasis(
-        name=part_name(reading, block),
-        scope=reading.scope,
-        scope_options=reading.scope_options if reading.scope is None else None,
-    )
+    return AlignedBasis(name=part_name(reading, block), scope_options=reading.scope_options)
 
 
 def aligned_bases(
@@ -830,36 +799,11 @@ def _block_name(block: Mapping[str, Any] | None) -> str | None:
 
 def part_name(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
     """The part's name, for a basis line naming several parts and for a
-    sentence naming a requirement that pins it (`harness.agents.host.adapter`).
-
-    The part's own words, quoted, while they describe the pin it was served
-    from. They do not once the pin was compiled again from one of its scope
-    choices, by a switch on the plan card (`harness.graph.nodes.switch`) or onto
-    its calculation's basis (`harness.agents.planner.reads.source_reads.compile_on_basis`), each an
-    explicit entry from a choice (`ChoiceOrigin`): the reading keeps the
-    words written for the pin it replaced. Nor do they when an option they
-    stated is not the one the part's choice on that axis holds. Then the
-    part is named by Search's sentence for the pin.
-
-    A part with no scope choices keeps its own words. A part with no words
-    of its own, or none left to name it by, is named
-    by the title of the dataset it counts from, else "these figures".
-    """
+    sentence naming a requirement that pins it (`harness.agents.host.adapter`):
+    the part's own words, quoted, else Search's sentence for it. A part with
+    neither is named by the title of the dataset it counts from, else "these
+    figures"."""
     words = reading.text or reading.sentence
-    scope = reading.scope
-    if scope is None:
-        return quoted_value(words, cap=False) if words else _unworded_name(block)
-    active = {choice.axis: choice.active for choice in scope.choices}
-    stated = [*scope.entries, *(dropped.entry for dropped in scope.dropped_entries)]
-    repinned = any(
-        entry.provenance == "explicit" and entry.origin.kind == "choice" for entry in scope.entries
-    )
-    contradicted = any(
-        entry.origin.kind == "text" and active.get(entry.axis) != entry.option_id
-        for entry in stated
-    )
-    if repinned or contradicted:
-        return reading.sentence or _unworded_name(block)
     return quoted_value(words, cap=False) if words else _unworded_name(block)
 
 
@@ -867,25 +811,6 @@ def _unworded_name(block: Mapping[str, Any] | None) -> str:
     """A part's name with none of its own words: what `block` counts
     (`_block_name`), else "these figures"."""
     return _block_name(block) or "these figures"
-
-
-def newest_narrowings(
-    plans: Sequence[Mapping[str, Any]],
-) -> dict[str, tuple[RoleNarrowing, ...]]:
-    """What the newest of `plans` keeps by filter on each role of each
-    source's rows (`PlanSource.narrowed`), by the source's spec_id and the
-    spec_id a windowed copy was copied from."""
-    if not plans:
-        return {}
-    narrowed: dict[str, tuple[RoleNarrowing, ...]] = {}
-    for source in plans[-1].get("sources") or ():
-        if not isinstance(source, Mapping) or not source.get("narrowed"):
-            continue
-        kept = tuple(RoleNarrowing.model_validate(n) for n in source["narrowed"])
-        for spec_id in (source.get("spec_id"), source.get("windowed_from")):
-            if spec_id is not None:
-                narrowed[str(spec_id)] = kept
-    return narrowed
 
 
 class RenderedReadings(NamedTuple):
@@ -915,7 +840,7 @@ def render_readings(
     close the text, once each, those in `skills_read` marked `*`.
 
     Levels, tried in order until one fits: everything, then sentences cut to
-    160 characters and candidate and scope option labels to 60, then
+    160 characters and candidate labels to 60, then
     sentences and labels dropped, then the oldest readings folded one at a
     time to their first line and whether a fetch ran, then the oldest
     readings dropped one at a time with a count of how many. The last level's text is cut to `budget`
@@ -924,8 +849,7 @@ def render_readings(
     `spec_ids` holds each reading's own spec_id and, unless the reading is
     folded, each of its candidates', for every reading the text shows.
     `other_counts` holds the spec_id of each other count an unfolded
-    reading names. A folded reading drops its measure choice and its scope
-    choices, each otherwise one line (`_scope_text`).
+    reading names. A folded reading drops its measure choice, otherwise one line.
     """
     rendered = RenderedReadings("", ())
     for detail in range(3):
@@ -1018,8 +942,6 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
         lines.append(f"   {choice}")
     if sibling := _sibling_text(reading):
         lines.append(f"   {sibling}")
-    if reading.scope is not None:
-        lines.extend(f"   {_scope_text(choice, detail=detail)}" for choice in reading.scope.choices)
     if codes:
         lines.append(f"   warnings: {codes}")
     if reading.fetch is not None and not reading.fetch.plan_step:
@@ -1034,30 +956,6 @@ def _measure_choice(reading: SearchReading) -> str:
     if reading.counted_as is None:
         return ""
     return measure_choice_text(reading.counted_as, reading.alternatives)
-
-
-def _scope_text(choice: ScopeChoice, *, detail: int) -> str:
-    """One scope choice: its axis, active option, what settled it and how many
-    other options could be served.
-
-    "scope region: region:members_and_residuals Africa incl. regional buckets
-    (default; 1 of 1 other options available)". The label is cut to 60
-    characters at detail 1 and dropped at detail 2. A partial option, served
-    for some of the years asked, is counted apart.
-    """
-    active = choice.active_option
-    label = (
-        ""
-        if active is None or detail == 2
-        else f" {cut(active.label, _LABEL_CUT if detail else None)}"
-    )
-    others = [
-        option.availability.status for option in choice.options if option.option_id != choice.active
-    ]
-    served = f"{others.count('available')} of {len(others)} other options available"
-    if partial := others.count("partial"):
-        served += f", {partial} partial"
-    return f"scope {choice.axis}: {choice.active}{label} ({choice.provenance}; {served})"
 
 
 def _sibling_text(reading: SearchReading) -> str:
@@ -1150,41 +1048,6 @@ def periods(plan: Plan) -> tuple[PlanPeriod, ...]:
         )
         for (start, end, slot), ids in grouped.items()
     )
-
-
-def narrowed(plan: Plan, spec_id: str) -> tuple[RoleNarrowing, ...]:
-    """The level each filter of compiled `plan` reading the rows retrieved
-    from `spec_id`, directly or through other steps, keeps on a role, the
-    first filter's words for each role. A level keeps a class of party
-    ("only donor countries"), which can stand in for a class the user stated;
-    a list of names (`EntityIn`) applies no class, so it is not one."""
-    assert plan.workflow is not None
-    retrieved = {b.requirement_id for b in plan.workflow.evidence_bindings if b.spec_id == spec_id}
-    kept: dict[str, str] = {}
-    for requirement in plan.evidence_requirements:
-        if not isinstance(requirement, FilterRequirement) or not _reads(
-            requirement, retrieved, plan
-        ):
-            continue
-        for predicate in requirement.predicates:
-            if isinstance(predicate, PlaceLevel) and predicate.role is not None:
-                kept.setdefault(
-                    predicate.role,
-                    titles.place_level_words(predicate.level, role=predicate.role),
-                )
-    return tuple(RoleNarrowing(role=role, words=words) for role, words in kept.items())
-
-
-def _reads(requirement: FilterRequirement, retrieved: Collection[str], plan: Plan) -> bool:
-    """Whether `requirement` reads the result of a requirement in `retrieved`,
-    directly or through the steps between them."""
-    pending = list(inputs_of(requirement))
-    while pending:
-        upstream = pending.pop()
-        if upstream in retrieved:
-            return True
-        pending.extend(inputs_of(plan.requirement(upstream)))
-    return False
 
 
 def period_basis(period: PlanPeriod) -> str:

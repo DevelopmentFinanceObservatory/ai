@@ -1,49 +1,31 @@
-"""How Search counted one part: its scope choices, as the harness stores and carries them.
+"""The scope vocabulary the harness reads a part's scope choices in, and the records it keeps of them.
 
-`PartScope` mirrors a definite Spec block's `resolved.scope_choices`, the
-record dfo-apis writes for each part (`search.models.scope` there): one
-`ScopeChoice` per axis a declared rule or the request settled (sector,
-region, measure basis, provider scope), each with its options and their
-availability, the explicit and carried entries applied
-(`data_mcp.search.scope.ScopeEntry`), and the identity they compile to.
-`harness.cards.records.text.SearchReading.scope` stores it. Identities stay the JSON documents
-Search wrote, since a later resubmit posts them back byte for byte.
-
-`harness.plan.search.alternatives.carried_entries` turns the choices a conversation
-settled into the entries a later search posts as `carried_entries`. Search attaches
-each to a part by axis and concept and reports those it drops in
-`PartScope.dropped_entries`; the harness never matches an entry to a part.
+A `/v2` part states how it was counted on each rule axis as its alternatives
+(`harness.plan.search.alternatives`). This module holds what those readers share: whose
+spending each provider option counts (`PROVIDER_STREAMS`, `scope_money`), the dataset a
+spec block counts from (`block_dataset`), an option id's axis (`option_axis`), an option
+a search's words stated that the part did not apply (`StatedDrop`), and the axes the
+planner's own words settled on a pin (`PLANNER_AXES_BLOCK_KEY`).
 
 `ServedScope` is how the figures a retrieval served were counted, as a stored search
 reading's fetch keeps it from a v1 mint manifest: the entities bound on each role, the
 measure basis and the components. A `/v2` version states none of these, so only a
-stored record holds one. `harness.cards.records.chips.basis_line`
-states the turn's choices in their options' labels, correcting each from
-it where the served figures hold another option, in the words
-`data_mcp.search.scope.REASON_COPY` gives each reason code, as the search digest does.
+stored record holds one. `harness.cards.records.chips.basis_line` reads its components
+(`ServedScope.composite_clause`) in place of the choice they speak for.
 """
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Iterable, Mapping
-from typing import Annotated, Any, Literal, NamedTuple, get_args
+from typing import Any, Literal, NamedTuple, get_args
 
 from common.apis.composite import year_spans, years_of
-from data_mcp.search.scope import (
-    ChoiceProvenance,
-    OptionId,
-    ScopeAxis,
-    ScopeEntry,
-    ScopeReasonCode,
-)
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from data_mcp.search.scope import ScopeAxis
+from pydantic import Field
 
 from harness.plan.search.answer import named_facet
 from harness.plan.search.groups import ANSWER_ENTRY_KEY
-from harness.plan.terms.records import OptionStatus, StrictModel
-
-logger = logging.getLogger(__name__)
+from harness.plan.terms.records import StrictModel
 
 # The scope axis of whose spending a part counts.
 PROVIDER_AXIS = "provider"
@@ -122,8 +104,6 @@ def scope_money(
     )
 
 
-DroppedCode = Literal["carried_choice_not_applied", "stated_choice_not_applied"]
-
 YearSpan = tuple[int, int]
 
 
@@ -155,205 +135,11 @@ def option_axis(option_id: str) -> str:
     return option_id.split(":", 1)[0]
 
 
-# The axes, provider scopes and reason codes this release reads. Search's
-# vocabularies are open: a later release can add to any, and a record holding
-# a value outside them stays readable (`_on_known_axes`, `_readable_choices`,
-# `OptionAvailability.code`, `DroppedEntry.code`).
-_KNOWN_AXES = frozenset(get_args(ScopeAxis))
-_KNOWN_PROVIDER_SCOPES = frozenset(get_args(ProviderScope))
-_KNOWN_REASONS = frozenset(get_args(ScopeReasonCode))
-
-
-def _on_known_axes(items: Any, *path: str) -> Any:
-    """`items`, a raw list from Search, less each item whose axis at `path` this release does not read.
-
-    An item holding no axis string there is kept, so validation refuses it.
-    """
-
-    def known(item: Any) -> bool:
-        for key in path:
-            item = item.get(key) if isinstance(item, Mapping) else None
-        return not isinstance(item, str) or item in _KNOWN_AXES
-
-    return [item for item in items if known(item)] if isinstance(items, list | tuple) else items
-
-
-def _named_provider_scope(option: Any) -> object:
-    """The provider scope a raw option from Search counts: its provider binding's
-    scope, or, for an option binding anything else, the value its id names on the
-    provider axis (`provider:bilateral` binding DAC1 bilateral ODA's code); `None`
-    for an option naming none."""
-    if not isinstance(option, Mapping):
-        return None
-    binding = option.get("binding")
-    if isinstance(binding, Mapping) and binding.get("kind") == "provider":
-        return binding.get("scope")
-    option_id = option.get("option_id")
-    if not isinstance(option_id, str):
-        return None
-    axis, _, value = option_id.partition(":")
-    return value if axis == PROVIDER_AXIS else None
-
-
-def _readable_choices(items: Any) -> Any:
-    """`items`, a scope's raw choices from Search, without each choice on an axis this
-    release does not read (`_on_known_axes`), and each choice without its options of
-    a provider scope it does not read (`_named_provider_scope`). A choice holding
-    such an option active would hold nothing, so it is left out whole, and the
-    part's other choices stay.
-
-    An option holding no scope string is kept, so validation refuses it.
-    """
-    kept = _on_known_axes(items, "axis")
-    if not isinstance(kept, list):
-        return kept
-    readable = []
-    for choice in kept:
-        options = choice.get("options") if isinstance(choice, Mapping) else None
-        if not isinstance(options, list | tuple):
-            readable.append(choice)
-            continue
-        unread = {
-            option.get("option_id")
-            for option in options
-            if isinstance(scope := _named_provider_scope(option), str)
-            and scope not in _KNOWN_PROVIDER_SCOPES
-        }
-        if not unread:
-            readable.append(choice)
-            continue
-        if choice.get("active") in unread:
-            continue
-        readable.append(
-            {
-                **choice,
-                "options": [
-                    option
-                    for option in options
-                    if not isinstance(option, Mapping) or option.get("option_id") not in unread
-                ],
-            }
-        )
-    return readable
-
-
-class SlotBinding(StrictModel):
-    """An option that binds one what/how slot of the identity."""
-
-    kind: Literal["slot"] = "slot"
-    slot: str
-    state: Literal["value", "set"]
-    refs: tuple[str, ...]
-
-
-class EntitiesBinding(StrictModel):
-    """An option that adds entities to one role beside its members."""
-
-    kind: Literal["entities"] = "entities"
-    role: str
-    add: tuple[str, ...]
-
-
-class ShapeBinding(StrictModel):
-    """An option that sets the identity's measure and netting basis."""
-
-    kind: Literal["shape"] = "shape"
-    measured_property: str
-    netting_basis: str | None = None
-
-
-class ProviderBinding(StrictModel):
-    """An option that sets whose spending the answer counts."""
-
-    kind: Literal["provider"] = "provider"
-    scope: ProviderScope
-
-
-class OptionAvailability(StrictModel):
-    """Whether an option can be served: `years` are the years a partial option
-    covers, `code` why it is partial or unavailable, `detail` the code's
-    parameters."""
-
-    status: OptionStatus
-    years: tuple[YearSpan, ...] | None = None
-    code: ScopeReasonCode | None = None
-    detail: dict[str, str] = Field(default_factory=dict)
-
-    @field_validator("code", mode="before")
-    @classmethod
-    def _known_code(cls, code: object) -> object:
-        """A reason code this release does not read, as none: the status still says what holds."""
-        return code if not isinstance(code, str) or code in _KNOWN_REASONS else None
-
-
-class Option(StrictModel):
-    """One value a scope choice can take."""
-
-    option_id: OptionId
-    label: str
-    binding: Annotated[
-        SlotBinding | EntitiesBinding | ShapeBinding | ProviderBinding,
-        Field(discriminator="kind"),
-    ]
-    availability: OptionAvailability
-
-    @property
-    def provider_scope(self) -> ProviderScope | None:
-        """Whose spending this option counts, on the provider axis: its binding's
-        scope, or, for an option binding a slot, the scope its id names, as a
-        published total's sibling row (`provider:bilateral` binding DAC1 bilateral
-        ODA's code under DAC1 total ODA); `None` off the provider axis."""
-        if isinstance(self.binding, ProviderBinding):
-            return self.binding.scope
-        axis, _, value = self.option_id.partition(":")
-        if axis != PROVIDER_AXIS:
-            return None
-        return next((scope for scope in get_args(ProviderScope) if scope == value), None)
-
-
-class ScopeChoice(StrictModel):
-    """How one axis of the part was counted: `id` is `"<PartScope.id>:<axis>"`,
-    `active` the option the compiled identity holds, `provenance` what
-    settled it."""
-
-    id: str
-    axis: ScopeAxis
-    rule: str
-    provenance: ChoiceProvenance
-    active: OptionId
-    options: tuple[Option, ...]
-
-    @property
-    def active_option(self) -> Option | None:
-        """The option `active` names; `None` when the record lists none by that id."""
-        return next((option for option in self.options if option.option_id == self.active), None)
-
-
-class DroppedEntry(StrictModel):
-    """An entry Search left out of this part, with its cause: a carried one
-    (`carried_choice_not_applied`) or an option the user's words asked for
-    that the part cannot serve (`stated_choice_not_applied`)."""
-
-    entry: ScopeEntry
-    code: DroppedCode = "carried_choice_not_applied"
-    cause: str
-
-    @field_validator("code", mode="before")
-    @classmethod
-    def _known_code(cls, code: object, info: ValidationInfo) -> object:
-        """A code this release does not read, as the one the entry's provenance gives."""
-        if not isinstance(code, str) or code in get_args(DroppedCode):
-            return code
-        entry = info.data.get("entry")
-        explicit = isinstance(entry, ScopeEntry) and entry.provenance == "explicit"
-        return "stated_choice_not_applied" if explicit else "carried_choice_not_applied"
-
-
 AXIS_ABSENT = "axis_absent"
 
 
 def dropped_changed_nothing(cause: str, option_id: str, active: str | None) -> bool:
-    """Whether an entry Search dropped (`DroppedEntry.cause`) changed nothing: the
+    """Whether an entry Search dropped (its departure's `cause`) changed nothing: the
     part has no choice on its axis (`axis_absent`), or the option that axis holds
     (`active`, `None` where it has no choice) is the entry's own (`option_id`)."""
     return cause == AXIS_ABSENT or active == option_id
@@ -361,7 +147,7 @@ def dropped_changed_nothing(cause: str, option_id: str, active: str | None) -> b
 
 class StatedDrop(NamedTuple):
     """An entry the words of a search state that Search left out of a part which
-    counts another option on its axis (`measure_changing_drops`).
+    counts another option on its axis (`harness.plan.search.alternatives.stated_drops`).
 
     `requested` is the option the words state, `served` the option the axis holds
     (`None` where the part has no choice on it), `cause` Search's cause for the drop,
@@ -379,143 +165,9 @@ class StatedDrop(NamedTuple):
     available: bool
 
 
-def measure_changing_drops(scope: PartScope) -> tuple[StatedDrop, ...]:
-    """The stated entries Search dropped from `scope` that change what the part counts.
-
-    A stated entry (`stated_choice_not_applied`) changes nothing where the part has
-    no choice on its axis or the axis holds the stated option
-    (`dropped_changed_nothing`). Every other stated drop leaves the part counting
-    another option than the words ask for. A carried entry is the conversation's
-    context, not the words of the search, so it is left out.
-    """
-    choices = {choice.axis: choice for choice in scope.choices}
-    drops: list[StatedDrop] = []
-    for dropped in scope.dropped_entries:
-        if dropped.code != "stated_choice_not_applied":
-            continue
-        entry = dropped.entry
-        choice = choices.get(entry.axis)
-        served = choice.active if choice is not None else None
-        if dropped_changed_nothing(dropped.cause, entry.option_id, served):
-            continue
-        option = next(
-            (o for o in (choice.options if choice else ()) if o.option_id == entry.option_id),
-            None,
-        )
-        availability = option.availability if option is not None else None
-        drops.append(
-            StatedDrop(
-                axis=entry.axis,
-                requested=entry.option_id,
-                served=served,
-                cause=dropped.cause,
-                why=availability.detail.get("why") if availability is not None else None,
-                available=availability is not None and availability.status != "unavailable",
-            )
-        )
-    return tuple(drops)
-
-
-class ScopeDefinition(StrictModel):
-    """The identity a part resolved before its scope compiled, and its spec_id."""
-
-    schema_version: Literal[1] = 1
-    spec_id: str
-    identity: dict[str, Any]
-
-
-class Component(StrictModel):
-    """One series the compiled identity is served from, by its `role` as Search names it."""
-
-    role: str
-    periods: tuple[YearSpan, ...] | None = None
-    provenance: str | None = None
-    content_version: str | None = None
-    identity: dict[str, Any]
-
-
-class CompiledScope(StrictModel):
-    """The identity the active options compile to."""
-
-    spec_id: str
-    identity: dict[str, Any]
-    components: tuple[Component, ...]
-
-
-class LedgerStep(StrictModel):
-    """One switch, kept so it can be undone with its prior provenance."""
-
-    axis: ScopeAxis
-    prior: ScopeEntry | None = None
-    applied: ScopeEntry
-    revision: int
-
-
 # The axes a share's whole can open, as Search's `whole` request names them: whose
 # spending it counts, or the donor or recipient side of the flow.
 WholeAxis = Literal["provider", "donor", "recipient"]
-
-
-class PartScope(StrictModel):
-    """Every scope choice of one part, the entries that settled them and the
-    identity they compile to. `id` is the spec_id of `base`. A whole is route 5's
-    (`harness.plan.state.plan_slots.AlignedPin.whole`), so a stored record's `derived`,
-    the whole a resolve-route answer derived, is dropped on reading (`_stored_derived`)."""
-
-    id: str
-    base: ScopeDefinition
-    rule_version: str
-    entries: tuple[ScopeEntry, ...]
-    dropped_entries: tuple[DroppedEntry, ...] = ()
-    choices: tuple[ScopeChoice, ...]
-    compiled: CompiledScope
-    ledger: tuple[LedgerStep, ...] = ()
-
-    @model_validator(mode="before")
-    @classmethod
-    def _stored_derived(cls, data: object) -> object:
-        """`data` without `derived`, which a stored record holds, `null` or a whole."""
-        if isinstance(data, Mapping) and "derived" in data:
-            return {key: value for key, value in data.items() if key != "derived"}
-        return data
-
-    @field_validator("entries", "ledger", mode="before")
-    @classmethod
-    def _known_axes(cls, items: object) -> object:
-        """Each entry and switch on an axis this release reads; the others are left out."""
-        return _on_known_axes(items, "axis")
-
-    @field_validator("choices", mode="before")
-    @classmethod
-    def _known_choices(cls, items: object) -> object:
-        """Each choice this release reads (`_readable_choices`); the others are left out."""
-        return _readable_choices(items)
-
-    @field_validator("dropped_entries", mode="before")
-    @classmethod
-    def _known_dropped_axes(cls, items: object) -> object:
-        """Each dropped entry on an axis this release reads; the others are left out."""
-        return _on_known_axes(items, "entry", "axis")
-
-    @classmethod
-    def from_search(cls, raw: object) -> PartScope:
-        """Read a part's `resolved.scope_choices` as Search wrote it.
-
-        A field Search added that this mirror does not declare, anywhere in
-        the record, is ignored, so an additive dfo-apis release leaves the
-        part's scope choices readable. The record keeps the declared fields
-        alone, and a stored one is read back with no field ignored. A value
-        Search added to an open vocabulary degrades only what holds it: a
-        choice or entry on an unknown axis is left out, as is an option of an
-        unknown provider scope, or the choice holding one active
-        (`_readable_choices`), an unknown reason
-        code reads as none, a dropped entry's unknown code as the one its
-        provenance gives, and a component keeps whatever role it names.
-
-        Raises:
-            ValidationError: If a declared field is missing or does not fit.
-        """
-        return cls.model_validate(raw, extra="ignore")
 
 
 # The key a spec block carries naming the scope axes whose entries the
@@ -611,23 +263,9 @@ class ServedScope(StrictModel):
             return ("measure_basis", ", ".join(pieces)) if pieces else None
         return None
 
-    def narrowed(self, role: str) -> bool:
-        """Whether the fetch bound fewer of `role`'s members than the part compiles to."""
-        return any(served.role == role and served.narrowed for served in self.roles)
-
-    def residuals(self, role: str) -> frozenset[str]:
-        """The residual buckets served on `role`; empty for a role the frame does not bind."""
-        return frozenset(
-            ref for served in self.roles if served.role == role for ref in served.residuals
-        )
-
 
 def _years_text(years: list[int]) -> str:
     """Sorted, distinct `years` as runs: "2011 to 2024", or "2005, 2011 to 2024"."""
     return ", ".join(
         str(first) if first == last else f"{first} to {last}" for first, last in year_spans(years)
     )
-
-
-# What a basis line says when the served figures match no option of a choice.
-SERVED_OTHERWISE = "the figures served differ from this choice"

@@ -22,6 +22,7 @@ from harness.cards.frames.provenance import (
     merged_manifest,
     retrieval_stat_var_count,
 )
+from harness.cards.records.text import SearchReading, aligned_bases
 from harness.cards.units import card as card_unit
 from harness.db.migrate import _ADVISORY_LOCK_KEY as _MIGRATIONS_LOCK_KEY
 from harness.db.price_key_rewrite import (
@@ -32,6 +33,7 @@ from harness.db.price_key_rewrite import (
 )
 from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
+from harness.studio.answers import _chip_label, canonical_request
 from harness.studio.clients.summaries import retrieval_summary
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store import store as store_module
@@ -46,8 +48,15 @@ from harness.turn.conversation.store.convert import (
     conversation_ids,
     converted,
 )
-from harness.turn.conversation.store.serialize import KEY_ALIASES, KEY_CONVERTED
+from harness.turn.conversation.store.serialize import (
+    KEY_ALIASES,
+    KEY_CONVERTED,
+    TURN_ITEM_PREFIX,
+    apply_delta,
+)
 from harness.turn.conversation.store.store import StudioStore
+from harness.wire.requests import TurnRequest
+from harness.wire.units import ApplyChoice
 from sqlalchemy import exc as sqlalchemy_exc
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -63,6 +72,7 @@ from testkit.harness.data_mcp_definitions import (
 )
 
 from ....support.studio.store_clock import StoreClock
+from ....support.turn.version_1_scope import V1_SCOPED, scope_search, v1_scoped_values
 
 type _Json = dict[str, Any]
 
@@ -174,6 +184,71 @@ async def test_a_version_1_conversation_holds_v2_parts_and_aliases_only() -> Non
     assert again.outcome is ConversionOutcome.STAMPED
     assert again.values == after
     assert search.imported == [_V1]
+
+
+async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives() -> None:
+    """A reading's version 1 scope record, and a plan source's aligned basis holding
+    one, become the scope alternatives of the part the dataset was imported to, which
+    the strict `/v2` models read; an axis the user's words settled stays `asked`, one a
+    default settled `assumed`, where the describe states every axis `held`."""
+    search = scope_search()
+    async with serving_apis(search):
+        conversion = await converted(v1_scoped_values())
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    (record,) = conversion.values.turns
+    (stored,) = record["readings"]
+    assert "scope" not in stored
+    reading = SearchReading.model_validate(stored)
+    assert reading.scope_options is not None
+    assert {
+        axis.axis: (axis.active.id, axis.active.settled_by)
+        for axis in reading.scope_options.axes
+        if axis.active is not None
+    } == {
+        "measure_basis": ("measure_basis:net", "assumed"),
+        "provider": ("provider:inclusive", "asked"),
+    }
+    (source,) = record["plans"][0]["sources"]
+    (basis,) = aligned_bases(record["plans"], read=())
+    assert "scope" not in source["aligned_basis"]
+    assert basis.scope_options == reading.scope_options
+
+
+async def test_a_chip_offered_before_the_conversion_applies_to_the_converted_reading() -> None:
+    """The chip the answer offered before the conversion names the version 1 dataset
+    and its choice; at ingress it names the `/v2` dataset (`canonical_request`), the
+    converted reading holds that choice, and the chip moves it, with no stale note."""
+    async with serving_apis(scope_search()):
+        conversion = await converted(v1_scoped_values())
+    conversation = ConversationState(conversation_id="c")
+    values = conversion.values
+    apply_delta(
+        conversation,
+        {
+            **values.turn_state,
+            **{f"{TURN_ITEM_PREFIX}{i}": record for i, record in enumerate(values.turns)},
+        },
+    )
+    chip = ApplyChoice(
+        choice_id=f"{V1_SCOPED}:provider",
+        option_id="provider:bilateral",
+        turn=1,
+        spec_id=V1_SCOPED,
+    )
+
+    body = TurnRequest.model_validate(
+        {
+            "schema_version": 1,
+            "kind": "turn.request",
+            "conversation_id": "c",
+            "apply_choice": chip.model_dump(mode="json"),
+        }
+    )
+    request = canonical_request(conversation, body)
+
+    assert isinstance(request, TurnRequest) and request.apply_choice is not None
+    assert _chip_label(conversation, request.apply_choice) == "bilateral flows only"
 
 
 async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:

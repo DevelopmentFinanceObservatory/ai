@@ -126,6 +126,7 @@ from harness.turn.conversation.state import (
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store.convert import converted
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.asks import AskQuestion, PendingAsk, PendingPlan, UnitAsk, unit_asks
@@ -161,6 +162,7 @@ from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import ChartLimits, Refusal
 from testkit.harness.chart_limits import LIMITS, admit
+from testkit.harness.data_mcp_definitions import serving_apis
 from testkit.harness.turn_driver import unconnected_store
 
 from ..support import drawn_cards
@@ -213,6 +215,7 @@ from ..support.tools.orchestrator_tools import (
     us_total_part,
     window_edits,
 )
+from ..support.turn.version_1_scope import scope_search, v1_scoped_values
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
 # pass checked against its row form (`row_binding.checked_pass`).
@@ -858,6 +861,40 @@ async def test_a_parsed_search_carries_the_choices_a_route_4_reading_settled():
             "option_id": "sector:12220",
             "provenance": "carried",
             "origin": {"kind": "choice", "choice_id": f"{spec_id}:sector"},
+        }
+    ]
+
+
+async def test_a_search_after_a_conversion_carries_the_scope_choice_the_conversation_stored():
+    """A conversation stored with a version 1 reading whose provider the user's words
+    chose (`provider:inclusive`) and whose measure basis a default settled: once
+    converted, a later search carries the provider choice under the imported
+    dataset's choice id, and not the default."""
+    search = scope_search()
+    async with serving_apis(search):
+        conversion = await converted(v1_scoped_values())
+    (record,) = conversion.values.turns
+    (dataset,) = conversion.aliases.values()
+    resolver = _resolver(_digest())
+    tools, ctx = _tools(resolver)
+    ctx.state["orchestrator:prior_ledger"] = {
+        "readings": record["readings"],
+        "warnings": {},
+        "spec_ids": [],
+    }
+
+    await tools["search"](ctx, [{"variable": "aid to Ghana"}])
+
+    (parsed,) = resolver.calls
+    assert [
+        entry.model_dump(mode="json", exclude_none=True)
+        for entry in parsed["context"].carried_entries
+    ] == [
+        {
+            "axis": "provider",
+            "option_id": "provider:inclusive",
+            "provenance": "carried",
+            "origin": {"kind": "choice", "choice_id": f"{dataset}:provider"},
         }
     ]
 
