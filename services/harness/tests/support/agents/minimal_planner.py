@@ -4,9 +4,11 @@ the programs the minimal planner tests script, and the picks they make on a card
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncIterator, Sequence
+import json
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any
 
+import httpx2
 from evals.planner_entry import recordings
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
@@ -31,7 +33,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS
 
 from .planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, entry, validate
 from .planner_host import node_ctx
-from .route5_wholes import route5_wholes
+from .route5_wholes import Fallback, route5_wholes
 
 # A program that lowers to no plan: a read of a spec no reading holds.
 UNKNOWN_READ = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32, "ask": [0]}]}
@@ -96,7 +98,9 @@ class _Turn:
         identities = current_recorded_identity.set(conversation.recorded_identity)
         blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:
-            async with route5_wholes(self.surface, self.state):
+            async with route5_wholes(
+                self.surface, self.state, fallback=_recorded_exchanges(self.recording)
+            ):
                 yield
         finally:
             current_earlier_blocks.reset(blocks)
@@ -116,6 +120,22 @@ class _Turn:
 
     def brief(self, request: int = 0) -> str:
         return self.model.requests[request].contents[0].parts[0].text
+
+
+def _recorded_exchanges(recording: Mapping[str, Any]) -> Fallback:
+    """The dfo-apis exchanges `recording` holds, such as the route 6 read of each dataset
+    its searches answered, each answered as recorded; `None` for one it lacks."""
+    tools = recording["tools"]
+    recorded = entry.RecordedSurface(tools)
+
+    async def answer(request: httpx2.Request) -> httpx2.Response | None:
+        path = request.url.path + (f"?{request.url.query.decode()}" if request.url.query else "")
+        body = json.loads(request.content) if request.content else None
+        if entry.apis_key(request.method, path, body) not in tools:
+            return None
+        return await recorded.apis_exchange(request)
+
+    return answer
 
 
 def _text_answer(text: str) -> dict[str, Any]:

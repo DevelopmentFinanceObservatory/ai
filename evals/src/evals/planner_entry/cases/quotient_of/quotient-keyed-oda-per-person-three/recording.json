@@ -10,7 +10,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:58:54+00:00",
+  "recorded_at": "2026-12-16T10:06:42+00:00",
   "schema": 2,
   "searches": [
     {
@@ -227,7 +227,7 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Kenya, Tanzania, and Uganda",
+                "label": "Kenya",
                 "node": "country/KEN",
                 "role": "asked"
               },
@@ -236,7 +236,7 @@
                 "kind": "provider",
                 "label": "official donors (DAC)",
                 "node": "DACOfficialDonors",
-                "role": "asked",
+                "role": "assumed",
                 "total_of": "DACOfficialDonors"
               },
               {
@@ -317,7 +317,7 @@
                 "about": "origin:",
                 "kind": "provider",
                 "node": "DACOfficialDonors",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "official donors (DAC)"
               },
@@ -401,24 +401,6 @@
           },
           {
             "alternatives": [
-              {
-                "dataset": {
-                  "href": "/v2/datasets/spec_5c10ae02496def1e58bf9380a20bd56f",
-                  "id": "spec_5c10ae02496def1e58bf9380a20bd56f"
-                },
-                "label": "Rate of Population Growth",
-                "reason": "Demographics",
-                "relation": "related"
-              },
-              {
-                "dataset": {
-                  "href": "/v2/datasets/spec_396d60e0fc5cfb79fc55c1316900c9e8",
-                  "id": "spec_396d60e0fc5cfb79fc55c1316900c9e8"
-                },
-                "label": "Life Expectancy",
-                "reason": "Demographics",
-                "relation": "related"
-              },
               {
                 "active": true,
                 "available": true,
@@ -6504,15 +6486,9 @@
   "task": "quotient-keyed-oda-per-person-three",
   "translation": {
     "answers": [
-      "023e621fea7dbe7d",
-      "47b6c3bf85f722f1"
+      "411133e4b87f10eb",
+      "4a76c24b3b762b7c"
     ],
-    "resolved": {
-      "Kenya": {
-        "dcid": "country/KEN",
-        "entity_type": "country",
-        "name": "Kenya"
-      }
-    }
+    "resolved": {}
   }
 }

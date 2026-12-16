@@ -22,11 +22,9 @@ license an option in three ways:
 
 `departures` checks a plan's sources against that licence. `resolve_pin` turns a
 reference's pin, a part of the task's own searches, into the dataset id the policy
-gives it: the part's own dataset where the words state nothing it does not hold, else
-the dataset dfo-apis stores for the part edited onto the stated options (route 5 with
-the part's dataset id as base and the option ids as `scope_options`, posted through
-`harness.pipeline.translation.discovery.resolution.resolve_definition_at`), as the
-planner compiles a pin on its calculation's options
+gives it: the part's own dataset, the one route 4 shows, where the words state an
+option the part does not hold as well, since the plan's admission compiles that option
+from the shown part, as the planner compiles a pin on its calculation's options
 (`harness.agents.planner.reads.source_reads.compile_on_basis`).
 
 A source this release cannot read fails closed: `departures` names a block keeping no
@@ -48,9 +46,7 @@ from data_mcp.upstream.nodes import NodeOutcome
 from data_mcp.upstream.resolution import ResolutionOutcome
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.discover_source import SEARCH
-from harness.pipeline.translation.discovery.resolution import resolve_definition_at
 from harness.plan.search.alternatives import (
     RULE_AXES,
     SWITCHED,
@@ -59,16 +55,14 @@ from harness.plan.search.alternatives import (
     PartAlternatives,
     answered_part,
     mark_searched_axes,
-    mark_settled_axes,
     part_alternatives,
     part_held,
     settled_after_edit,
 )
 from harness.plan.search.answer import dataset_id, spec_block_view
-from harness.plan.search.dataset_definition import read_dataset_definition
-from harness.plan.search.scope_choices import mark_planner_axes, planner_axes
+from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import WINDOWED_PINS_SLOT, AlignedPin
+from harness.plan.state.plan_slots import WINDOWED_PINS_SLOT
 from harness.plan.state.standing import held_sources
 from pydantic import BaseModel, ConfigDict
 
@@ -408,12 +402,11 @@ def workflow_spec_ids(plan: Mapping[str, Any] | None) -> list[str]:
 
 @dataclass(frozen=True)
 class PinRead:
-    """What the policy pins one part to: `spec_id`, `how` (`default`, the part's own
-    dataset; `stated`, Search's compile of the options the words state; `failed`,
-    none, with `failure` saying why, Search's code where it gave one), a row per
-    axis (`axes`), `tags` naming an open policy question the pin meets, the spec
-    block it reads (`block`), and, for a stated compile, the pin as production holds
-    a compiled one (`harness.plan.state.plan_slots.AlignedPin` as JSON, `aligned`)."""
+    """What the policy pins one part to: `spec_id`, the part's own dataset, and `how`
+    (`default`, the words state no option the part does not hold; `stated`, they
+    state one the plan's admission compiles from the part; `failed`, no pin, with
+    `failure` saying why), a row per axis (`axes`), `tags` naming an open policy
+    question the pin meets, and the spec block it reads (`block`)."""
 
     spec_id: str | None
     how: str
@@ -421,7 +414,6 @@ class PinRead:
     failure: str | None = None
     tags: tuple[str, ...] = ()
     block: Mapping[str, Any] | None = None
-    aligned: dict[str, Any] | None = None
 
 
 def block_spec_id(block: Mapping[str, Any]) -> str | None:
@@ -487,29 +479,30 @@ def claimed_options(recording: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
     )
 
 
-async def resolve_pin(  # noqa: PLR0911 -- one distinct failure per way a pin fails
-    surface: Any,
+def resolve_pin(
     part: Mapping[str, Any],
     texts: Texts,
     *,
     held: Mapping[str, Any] | None = None,
     claimed: Collection[tuple[str, str]] = (),
 ) -> PinRead:
-    """The dataset id the policy pins `part`, a fresh search's `/v2` part, to.
+    """The dataset id the policy pins `part`, a fresh search's `/v2` part, to: the
+    part's own dataset, the one route 4 shows for the task's search.
 
     Where the texts state an option on an axis whose active option Search settled
-    otherwise than by the part's own words, the part is edited onto the stated options
-    on route 5 (the module docstring) through `surface`; an option the part does not
-    offer, or offers as unavailable, or that dfo-apis refuses or stores a dataset off,
-    fails the pin with the code it gave. An axis the part's own words settled (`asked`)
-    is left, and so is an option another part's words already state (`claimed`,
+    otherwise than by the part's own words, the pin is still the shown part, read
+    `stated`: the plan's admission compiles the stated option from it
+    (`harness.agents.planner.reads.source_reads.compile_on_basis`), as production
+    does, and the axis rows give the option the plan holds after that compile. An
+    option the part does not offer, or offers as unavailable, fails the pin, since
+    admission cannot compile it. An axis the part's own words settled (`asked`) is
+    left, and so is an option another part's words already state (`claimed`,
     `claimed_options`): Search's reader reads a text whole, so "total US ODA ... US
     bilateral aid" states bilateral, which the bilateral part's words hold and the
     total's do not. `held` is the `/v2` part the task's held recording answered, for
     the per-axis rows.
     """
     spec_id = dataset_id(part)
-    block = spec_block_view(part)
     alternatives = part_alternatives(part)
     held_scope = part_held(held, None) if held is not None else None
     switches: dict[str, str] = {}
@@ -528,50 +521,16 @@ async def resolve_pin(  # noqa: PLR0911 -- one distinct failure per way a pin fa
         if option.status == "unavailable":
             return PinRead(None, "failed", failure=f"{stated}: {option.reason or 'unavailable'}")
         switches[axis.axis] = stated
-    if not switches:
-        settled = settled_after_edit(alternatives, moved=())
-        return PinRead(
-            spec_id,
-            "default",
-            axis_rows(alternatives, settled=settled, held=held_scope, switched=()),
-            tags=_tags(alternatives, settled),
-            block=block,
-        )
     if spec_id is None:
         return PinRead(None, "failed", failure="the part names no dataset")
-    option_ids = tuple(sorted(switches.values()))
-    try:
-        edited, _ = await resolve_definition_at(surface, spec_id=spec_id, scope_options=option_ids)
-    except DefinitionNotResolvedError as exc:
-        return PinRead(None, "failed", failure=f"compile refused: {exc.code or exc}")
-    compiled_id = dataset_id(edited) if edited.get("status") == "definite" else None
-    if compiled_id is None:
-        return PinRead(None, "failed", failure="compile answered no one dataset")
-    now = part_alternatives(edited)
-    held_now = {axis.axis: axis.active.id for axis in now.axes if axis.active is not None}
-    if missed := [axis for axis, option in switches.items() if held_now.get(axis) != option]:
-        return PinRead(None, "failed", failure=f"compile holds another option on {missed}")
     settled = settled_after_edit(alternatives, moved=switches)
-    definition = await read_dataset_definition(compiled_id)
-    digest = answer_digest(
-        {"parts": [dict(edited)]},
-        skill_descriptions={},
-        definitions={compiled_id: definition} if definition is not None else None,
-    )
-    mark_settled_axes(digest, settled)
-    mark_planner_axes(digest, planner_axes(block) | set(switches))
-    aligned = AlignedPin(
-        origin=spec_id,
-        option_ids=option_ids,
-        spec_id=compiled_id,
-        digest=digest,
-        definition=definition,
-    )
+    rows = axis_rows(alternatives, settled=settled, held=held_scope, switched=switches)
+    for row in rows:
+        row["new_active"] = switches.get(row["axis"], row["new_active"])
     return PinRead(
-        compiled_id,
-        "stated",
-        axis_rows(now, settled=settled, held=held_scope, switched=switches),
-        tags=_tags(now, settled),
-        block=digest.get("spec_block"),
-        aligned=aligned.model_dump(mode="json"),
+        spec_id,
+        "stated" if switches else "default",
+        rows,
+        tags=_tags(alternatives, settled),
+        block=spec_block_view(part),
     )

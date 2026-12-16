@@ -2,9 +2,9 @@
   "answers": [
     "1b41b09bf1c33bf0",
     "2aae5aa2be1d3f80",
-    "5793539ff8c3f925",
     "671e5e10062c0804",
     "6ce242377f48b664",
+    "818ed7706a3af9eb",
     "82995850fc50478d",
     "835ed88c9593b098",
     "9bf2f0adc1039a0f",
@@ -12,7 +12,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:58:32+00:00",
+  "recorded_at": "2026-12-16T10:06:23+00:00",
   "schema": 2,
   "searches": [
     {
@@ -392,6 +392,33 @@
           },
           {
             "alternatives": [
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_b11f953acac30cd4ab117304d9466392",
+                  "id": "spec_b11f953acac30cd4ab117304d9466392"
+                },
+                "label": "Nominal gross domestic product",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_3c0f2341716b2d051824252e685f78ee",
+                  "id": "spec_3c0f2341716b2d051824252e685f78ee"
+                },
+                "label": "Gross domestic product growth rate",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
+              {
+                "dataset": {
+                  "href": "/v2/datasets/spec_7bbe45cbea72a334d2e5a075b14f6087",
+                  "id": "spec_7bbe45cbea72a334d2e5a075b14f6087"
+                },
+                "label": "Production-based CO2 productivity, GDP per unit of energy-related CO2 emissions",
+                "reason": "Economic Activity With Activity Source = Gross Domestic Production",
+                "relation": "related"
+              },
               {
                 "active": true,
                 "available": true,

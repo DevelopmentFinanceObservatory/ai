@@ -415,17 +415,6 @@ async def test_a_turn_paused_on_the_earlier_planners_ask_resumes_on_the_minimal_
     assert steps[:2] == [("call", held["call_id"]), ("answer", held["call_id"])]
 
 
-# The amendment task's stored prior plan pins version 1 datasets,
-# spec_2832e12803d91c91ea673749823cac0c and spec_206855f155f6d786c68119bdd375bde7, which
-# route 6 answers 404 `dataset_unknown`, so the re-draft is refused before the plan is ready.
-_PRIOR_PINS_V1 = pytest.mark.xfail(
-    strict=True,
-    reason="the amendment's prior plan pins version 1 datasets route 6 does not know: "
-    "plan_not_ready",
-)
-
-
-@_PRIOR_PINS_V1
 async def test_an_amendment_on_the_card_drafts_the_plan_again_with_the_change() -> None:
     turn = await _Turn.open(AMENDED)
     amendment = turn.task.amendment
@@ -445,7 +434,6 @@ async def test_an_amendment_on_the_card_drafts_the_plan_again_with_the_change() 
     assert sections[-1] == f"The user's change: {amendment.text}"
 
 
-@_PRIOR_PINS_V1
 async def test_a_removed_ask_on_the_card_leaves_the_plan_without_it() -> None:
     turn = await _Turn.open(AMENDED)
     prior = Plan.model_validate(turn.task.amendment.prior_plan)

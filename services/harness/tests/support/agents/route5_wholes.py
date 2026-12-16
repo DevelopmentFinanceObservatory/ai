@@ -30,7 +30,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import AsyncIterator, Awaitable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Any
@@ -73,6 +73,9 @@ SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
 # The public role of each v1 role column, as a `/v2` part's `entity_axes` names it.
 _PUBLIC_ROLE = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
 
+# Answers a dfo-apis request `Route5Wholes` does not serve itself; `None` where it holds none.
+type Fallback = Callable[[httpx2.Request], Awaitable[httpx2.Response | None]]
+
 # The release the describe of every served whole answers under.
 RELEASE = "a" * 64
 
@@ -88,11 +91,16 @@ class Route5Wholes:
     the surface compiled (`compiled_answer`) from the surface's `definitions`.
 
     `posts` holds each route 5 body as posted, and `wholes` each whole block
-    `surface` answered, by spec_id."""
+    `surface` answered, by spec_id. A request none of these answers goes to `fallback`,
+    such as a recording's own dfo-apis exchanges, and is refused `dataset_unknown`
+    where `fallback` answers `None` or there is none."""
 
-    def __init__(self, surface: Any, state: SessionState) -> None:
+    def __init__(
+        self, surface: Any, state: SessionState, *, fallback: Fallback | None = None
+    ) -> None:
         self.surface = surface
         self.state = state
+        self.fallback = fallback
         self.posts: list[dict[str, Any]] = []
         self.wholes: dict[str, dict[str, Any]] = {}
         self.definitions: dict[str, dict[str, Any]] = {}
@@ -131,6 +139,8 @@ class Route5Wholes:
             definition = self._definition_of(dataset)
             if definition is not None:
                 return httpx2.Response(200, json={"id": dataset, "definition": definition})
+        if self.fallback is not None and (answer := await self.fallback(request)) is not None:
+            return answer
         return _problem(404, "dataset_unknown", "fix")
 
     async def _edited(self, base: str, options: Sequence[str]) -> httpx2.Response:
@@ -811,11 +821,14 @@ def _set_label(block: Mapping[str, Any], column: str) -> str | None:
 
 
 @asynccontextmanager
-async def route5_wholes(surface: Any, state: SessionState) -> AsyncIterator[Route5Wholes]:
+async def route5_wholes(
+    surface: Any, state: SessionState, *, fallback: Fallback | None = None
+) -> AsyncIterator[Route5Wholes]:
     """Install a process dfo-apis client serving route 5 wholes from `surface`
-    (`Route5Wholes`) for the parts `state` holds, removed on exit. A client a test
-    installed itself stands, and serves nothing from `surface`."""
-    served = Route5Wholes(surface, state)
+    (`Route5Wholes`) for the parts `state` holds, and what they do not answer from
+    `fallback`, removed on exit. A client a test installed itself stands, and serves
+    nothing from `surface`."""
+    served = Route5Wholes(surface, state, fallback=fallback)
     if record_lookup_client() is not None:
         yield served
         return

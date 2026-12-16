@@ -7,7 +7,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:51:52+00:00",
+  "recorded_at": "2026-12-16T09:53:34+00:00",
   "schema": 2,
   "searches": [
     {
@@ -224,7 +224,7 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Kenya and Uganda",
+                "label": "Kenya",
                 "node": "country/KEN",
                 "role": "asked"
               },
@@ -233,7 +233,7 @@
                 "kind": "provider",
                 "label": "official donors (DAC)",
                 "node": "DACOfficialDonors",
-                "role": "asked",
+                "role": "assumed",
                 "total_of": "DACOfficialDonors"
               },
               {
@@ -308,7 +308,7 @@
                 "about": "origin:",
                 "kind": "provider",
                 "node": "DACOfficialDonors",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "official donors (DAC)"
               },
@@ -6339,11 +6339,6 @@
   "translation": {
     "answers": [],
     "resolved": {
-      "Kenya": {
-        "dcid": "country/KEN",
-        "entity_type": "country",
-        "name": "Kenya"
-      },
       "official donors (DAC)": {
         "dcid": "DACOfficialDonors",
         "entity_type": "aggregate",

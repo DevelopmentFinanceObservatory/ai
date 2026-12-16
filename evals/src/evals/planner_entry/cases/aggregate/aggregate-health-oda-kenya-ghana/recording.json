@@ -1,14 +1,13 @@
 {
   "answers": [
     "109f8777e471875e",
-    "1384e0b8b710ac14",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
     "fd11d8d792c5a251",
     "fec498a56e819c65"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:52:04+00:00",
+  "recorded_at": "2026-12-16T09:54:00+00:00",
   "schema": 2,
   "searches": [
     {
@@ -405,7 +404,7 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Ghana and Kenya",
+                "label": "Ghana",
                 "node": "country/GHA",
                 "role": "asked"
               },
@@ -6607,9 +6606,7 @@
   ],
   "task": "aggregate-health-oda-kenya-ghana",
   "translation": {
-    "answers": [
-      "0784a4a7a041a54e"
-    ],
+    "answers": [],
     "resolved": {}
   }
 }

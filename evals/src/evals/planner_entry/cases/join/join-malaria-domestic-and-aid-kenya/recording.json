@@ -4,7 +4,6 @@
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
-    "4a465ad3f04a19c2",
     "5ca5faf6e514828f",
     "67b6fad26976e4eb",
     "7d8df1d7e6dbb498",
@@ -13,7 +12,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:56:13+00:00",
+  "recorded_at": "2026-12-16T10:08:24+00:00",
   "schema": 2,
   "searches": [
     {
@@ -13327,9 +13326,7 @@
   ],
   "task": "join-malaria-domestic-and-aid-kenya",
   "translation": {
-    "answers": [
-      "fa4bcd1ee4a461ef"
-    ],
+    "answers": [],
     "resolved": {}
   }
 }

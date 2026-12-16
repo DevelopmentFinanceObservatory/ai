@@ -12,7 +12,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T08:03:00+00:00",
+  "recorded_at": "2026-12-16T10:04:11+00:00",
   "schema": 2,
   "searches": [
     {
@@ -294,7 +294,7 @@
               {
                 "about": "origin:",
                 "kind": "provider",
-                "label": "United Kingdom and United States",
+                "label": "United Kingdom",
                 "node": "country/GBR",
                 "role": "asked"
               },
@@ -711,7 +711,7 @@
                 "kind": "provider",
                 "label": "official donors (DAC)",
                 "node": "DACOfficialDonors",
-                "role": "asked",
+                "role": "assumed",
                 "total_of": "DACOfficialDonors"
               },
               {
@@ -780,7 +780,7 @@
                 "about": "origin:",
                 "kind": "provider",
                 "node": "DACOfficialDonors",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "official donors (DAC)"
               },
@@ -12750,14 +12750,8 @@
       "4d84527353947fba",
       "81c5c61481bd4310",
       "c55531656848fc6d",
-      "ce8183f83542ee36"
+      "fb79b7064a68572c"
     ],
-    "resolved": {
-      "United Kingdom": {
-        "dcid": "country/GBR",
-        "entity_type": "country",
-        "name": "United Kingdom"
-      }
-    }
+    "resolved": {}
   }
 }

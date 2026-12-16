@@ -3,12 +3,11 @@
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
-    "2edc2347005d3675",
     "cc9bedc1264ecc2b",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T08:00:42+00:00",
+  "recorded_at": "2026-12-16T10:02:02+00:00",
   "schema": 2,
   "searches": [
     {
@@ -6538,9 +6537,7 @@
   ],
   "task": "rank-sectors-kenya",
   "translation": {
-    "answers": [
-      "eb6d35c83206cb6f"
-    ],
+    "answers": [],
     "resolved": {}
   }
 }

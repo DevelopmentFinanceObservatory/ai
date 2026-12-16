@@ -48,6 +48,8 @@ class Lowering:
     across: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # The reads lowered with a period that runs to the newest data.
     open_reads: set[str] = field(default_factory=set)
+    # The pinned reads whose unit is the reading's own: no user's pick or row put it there.
+    read_units: set[str] = field(default_factory=set)
     # The place-level filter the server put after each read over every country, by read.
     countries: dict[str, str] = field(default_factory=dict)
     # The requirement that answers a step's asks in its place: the total the server

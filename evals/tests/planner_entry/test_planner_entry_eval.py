@@ -54,33 +54,26 @@ from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.pipeline.surface.skills import GET_SKILL
-from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
+from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.plan.model.requirements import EvidenceRequirement
+from harness.plan.search.alternatives import SWITCHED
 from harness.plan.search.answer import spec_block_view
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
-from mcp.types import TextContent
 from pydantic import ValidationError
 
 # Translation's discovery search answers another dataset than the one the plan pins, the
 # one the orchestrator's search settled on (aggregate-health-oda-kenya-ghana pins
 # spec_3cc208204c984ea87585607fd1f7e9f4), so translation refuses `pinned_source_not_found`
 # for 20 tasks of the /v2 recordings.
-_PIN_NOT_DISCOVERED = pytest.mark.xfail(
+_SUM_OVERLAP_UNDECIDED = pytest.mark.xfail(
     strict=True,
-    reason="translation pinned_source_not_found: discovery's search answers another dataset "
-    "than the pinned one",
-)
-# share-g7-africa-of-g7-total-aid's /v2 recording holds no `resolve_definition` call:
-# `propose_plan` admits its whole through dfo-apis route 5 exchanges, which the test does
-# not leave out.
-_NO_RESOLVE_DEFINITION = pytest.mark.xfail(
-    strict=True,
-    reason="the /v2 recording holds no resolve_definition call; propose_plan reads route 5",
+    reason="sum-net-flows-aid-debt-ghana: sum_overlap_undecided, since /v2 definitions list "
+    "bound slots only and DAC2a aid and IDS debt are not shown disjoint",
 )
 
 
-@_PIN_NOT_DISCOVERED
+@_SUM_OVERLAP_UNDECIDED
 async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
     # Each recorded plan has to compile, so a task dividing by `share_of` fails
     # where the share's denominator shows it does not hold a party its numerator
@@ -164,7 +157,7 @@ def test_an_amendment_names_only_messages_the_task_holds(stated: Any) -> None:
 @pytest.mark.parametrize(
     "broken",
     [
-        pytest.param(False, id="as-stored", marks=_PIN_NOT_DISCOVERED),
+        pytest.param(False, id="as-stored"),
         pytest.param(True, id="answering-nothing"),
     ],
 )
@@ -493,53 +486,46 @@ async def test_a_live_translation_records_each_call_a_replay_reads() -> None:
     assert read == {}
 
 
-@_NO_RESOLVE_DEFINITION
 @pytest.mark.parametrize("refused", [False, True], ids=["answered", "refused-for-now"])
 async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: bool) -> None:
-    # `propose_plan` sends `resolve_definition` to admit the reference plan's `whole_of`.
-    # With that answer left out of the recording, the live client is asked for it.
+    # `propose_plan` admits the reference plan's `whole_of` through the route 5 edit
+    # `compile_whole` posts. With that exchange left out of the recording, dfo-apis is
+    # asked for it.
     entry.quiet_logs()
     task = _task("share-g7-africa-of-g7-total-aid")
     recording = recordings_.load_recording(task.id)
-    proposed = {
+    wholes = {
         key: answer
         for key, answer in recording["tools"].items()
-        if key.startswith("resolve_definition ")
+        if key.startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets ") and '"whole":{' in key
     }
-    assert len(proposed) == 1
-    (recorded,) = proposed.values()
-
-    async def answered() -> Any:
-        return SimpleNamespace(
-            is_error=recorded["is_error"],
-            structured_content=recorded["structured_content"],
-            content=[TextContent(type="text", text=recorded["text"])],
-            meta=recorded["meta"],
-        )
-
-    client = _LiveClient(_refused_for_now if refused else answered)
+    assert len(wholes) == 1
+    ((whole, recorded),) = wholes.items()
     held = {
         **recording,
-        "tools": {key: answer for key, answer in recording["tools"].items() if key not in proposed},
+        "tools": {key: answer for key, answer in recording["tools"].items() if key != whole},
     }
+    asked: list[str] = []
+
+    async def apis(method: str, path: str, body: Any) -> dict[str, Any]:
+        asked.append(key := entry.apis_key(method, path, body))
+        if refused:
+            # Route 5 refusing the whole for now, as an apis that did not answer does.
+            return {"status": 503, "body": {"code": "upstream_unavailable", "action": "retry"}}
+        return recording["tools"][key]
+
+    client = _LiveClient(_refused_for_now)
 
     if refused:
-        # Route 5 refusing the whole for now, as an apis that did not answer does.
-        asked: list[str] = []
-
-        async def busy(method: str, path: str, body: Any) -> dict[str, Any]:
-            asked.append(entry.apis_key(method, path, body))
-            return {"status": 503, "body": {"code": "upstream_unavailable", "action": "retry"}}
-
         with pytest.raises(recorder.ProposalRecordError, match="refused for now"):
-            await recorder._proposal_calls(client, task, held, wall_s=60.0, live_apis=busy)
-        assert asked[0].startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets ")
-        assert '"whole":{"axis":' in asked[0]
+            await recorder._proposal_calls(client, task, held, wall_s=60.0, live_apis=apis)
+        assert set(asked) == {whole}
         return
-    added = await recorder._proposal_calls(client, task, held, wall_s=60.0)
+    added = await recorder._proposal_calls(client, task, held, wall_s=60.0, live_apis=apis)
 
-    assert added == proposed
-    assert client.asked == list(proposed)
+    assert added[whole] == recorded
+    assert asked.count(whole) == 1
+    assert client.asked == []
 
 
 def test_a_task_states_its_period_reduction_in_the_closed_vocabulary() -> None:
@@ -1123,11 +1109,6 @@ async def _matches_when_a_workflow_compiled(task: Any, run: Any) -> Any:
 # Six tasks, each arm sending every task's reference program. Broken, the arm loses
 # every task on both shape-free outcomes, more than the triggers' net margin, which fires
 # them; intact, it loses none.
-@pytest.mark.xfail(
-    strict=True,
-    reason="project raises InexpressibleError: a reference payload's draft lowers to another "
-    "plan (oda's parties differ) over the /v2 readings",
-)
 @pytest.mark.parametrize("broken", [False, True], ids=["intact", "broken"])
 async def test_a_broken_arm_fails_the_shape_free_triggers(
     broken: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1732,7 +1713,6 @@ def test_the_summary_refuses_an_arm_run_under_two_experiments() -> None:
         summarise.build_report(records, [task], arm="arm", baseline="arm")
 
 
-@pytest.mark.xfail(strict=True, reason="the run writes no records.jsonl before scoring raises")
 async def test_an_exception_in_scoring_aborts_the_run_naming_the_task_and_the_arm(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1898,7 +1878,7 @@ def _moved(recording: dict[str, Any], *, to: str) -> dict[str, Any]:
     return fresh
 
 
-async def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path) -> None:
+def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path) -> None:
     task = next(t for t in recordings_.load_tasks() if t.id == "growth-uk-oda-kenya")
     held = recordings_.load_recording(task.id)
     fresh = _moved(held, to="spec_elected_today")
@@ -1908,9 +1888,9 @@ async def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path)
     assert stale
     assert not set(stale) & offered
 
-    # The task's words state no basis, so nothing is compiled and no surface is read.
+    # The task's words state no basis, so the pin is the elected part, read `default`.
     unstated = house_policy.Texts(words=(task.question.casefold(), task.brief.casefold()))
-    repinned, entries = await refresh.repin(task, held, fresh, texts=unstated, surface=None)
+    repinned, entries = refresh.repin(task, held, fresh, texts=unstated)
     [found] = entries
     payloads = [repinned.reference_payload, *(a.payload for a in repinned.alternative_payloads)]
 
@@ -2036,78 +2016,22 @@ def test_departures_admit_search_defaults_and_stated_options_only(
     assert [(d.code, d.active) for d in found] == codes
 
 
-def _described(active: str) -> dict[str, Any]:
-    """A route 4 part describing the dataset route 5 stored for the US-Kenya part,
-    counted on `active` on its measure basis and bilateral on its provider."""
-    return {
-        "status": "definite",
-        "dataset": {"id": "ds_us_kenya_edited"},
-        "alternatives": [
-            {"relation": "scope", "axis": axis, "id": option, "label": option, "active": on}
-            for axis, option, on in [
-                ("measure_basis", "measure_basis:gross", active == "measure_basis:gross"),
-                ("measure_basis", "measure_basis:net", active == "measure_basis:net"),
-                ("provider", "provider:bilateral", True),
-            ]
-        ],
-    }
-
-
-class _Describing:
-    """A tool surface answering `resolve_definition` with `part` and keeping each call."""
-
-    def __init__(self, part: dict[str, Any]) -> None:
-        self.part = part
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-
-    async def call_tool(
-        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
-    ) -> ToolCallResult:
-        del on_progress
-        self.calls.append((op, dict(arguments)))
-        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: {"parts": [self.part]}})
-
-
-@pytest.mark.parametrize(
-    ("described", "read"),
-    [
-        pytest.param(
-            "measure_basis:gross", ("ds_us_kenya_edited", "stated", None), id="edited-on-gross"
-        ),
-        pytest.param(
-            "measure_basis:net",
-            (None, "failed", "compile holds another option on ['measure_basis']"),
-            id="stored-off-the-stated-option",
-        ),
-    ],
-)
-async def test_a_stated_option_pins_the_dataset_route_5_stores_for_the_part(
-    described: str, read: tuple[str | None, str, str | None]
-) -> None:
+def test_a_stated_option_pins_the_part_route_4_shows() -> None:
+    # The words state gross; the part counts net by Search's default. Admission compiles
+    # gross from the shown part, so the pin is the shown part, read on gross.
     part = _us_kenya("measure_basis:net")
-    surface = _Describing(_described(described))
     texts = house_policy.Texts(words=("gross oda to kenya",), stated=frozenset({_GROSS}))
 
-    pin = await house_policy.resolve_pin(surface, part, texts, held=part)
+    pin = house_policy.resolve_pin(part, texts, held=part)
 
-    assert surface.calls == [
-        (
-            "resolve_definition",
-            {"spec_id": "spec_us_kenya", "scope_options": ["measure_basis:gross"]},
-        )
+    assert (pin.spec_id, pin.how, pin.failure) == ("spec_us_kenya", "stated", None)
+    assert [
+        (r["axis"], r["old_active"], r["new_active"], r["provenance"], r["stated"])
+        for r in pin.axes
+    ] == [
+        ("measure_basis", "measure_basis:net", "measure_basis:gross", SWITCHED, True),
+        ("provider", "provider:bilateral", "provider:bilateral", "assumed", False),
     ]
-    assert (pin.spec_id, pin.how, pin.failure) == read
-    if pin.how == "stated":
-        assert pin.aligned is not None
-        assert (pin.aligned["origin"], pin.aligned["option_ids"], pin.aligned["spec_id"]) == (
-            "spec_us_kenya",
-            ["measure_basis:gross"],
-            "ds_us_kenya_edited",
-        )
-        assert [(r["axis"], r["old_active"], r["new_active"], r["stated"]) for r in pin.axes] == [
-            ("measure_basis", "measure_basis:net", "measure_basis:gross", True),
-            ("provider", "provider:bilateral", "provider:bilateral", False),
-        ]
 
 
 @pytest.mark.parametrize(
@@ -2146,18 +2070,16 @@ async def test_a_stated_option_pins_the_dataset_route_5_stores_for_the_part(
         ),
     ],
 )
-async def test_a_stated_option_the_part_cannot_take_or_need_not_is_read_without_an_edit(
+def test_a_stated_option_the_part_cannot_take_or_need_not_takes_no_switch(
     part: dict[str, Any],
     claimed: tuple[tuple[str, str], ...],
     read: tuple[str | None, str, str | None],
 ) -> None:
-    surface = _Describing(_described("measure_basis:gross"))
     texts = house_policy.Texts(words=("gross oda to kenya",), stated=frozenset({_GROSS}))
 
-    pin = await house_policy.resolve_pin(surface, part, texts, claimed=claimed)
+    pin = house_policy.resolve_pin(part, texts, claimed=claimed)
 
     assert (pin.spec_id, pin.how, pin.failure) == read
-    assert surface.calls == []
 
 
 def _us_bilateral() -> list[dict[str, Any]]:
@@ -2187,11 +2109,6 @@ def _realigned_total(option: str = "measure_basis:net", how: str = "switched") -
     return _block(total, _settled_axes={"measure_basis": how})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the /v2 recording states provider:bilateral as an unstated option beside the "
-    "measure basis",
-)
 @pytest.mark.parametrize(
     ("numerator", "total", "codes"),
     [
@@ -2215,7 +2132,12 @@ def test_a_realigned_input_follows_the_source_it_was_aligned_to(
         _counted_on(bilateral, "measure_basis:gross", "asked")
     else:
         _counted_on(bilateral, "measure_basis:net", "assumed")
-    texts = house_policy.Texts(words=("us bilateral aid to kenya",))
+    # Search's reader reads "bilateral" as the provider option the numerator was asked
+    # on, whose /v2 label the words do not hold whole.
+    texts = house_policy.Texts(
+        words=("us bilateral aid to kenya",),
+        stated=frozenset({("provider", "provider:bilateral")}),
+    )
 
     found = house_policy.departures(
         {"spec_bilateral": _block(bilateral), "spec_total": _realigned_total(how=total)}, texts
