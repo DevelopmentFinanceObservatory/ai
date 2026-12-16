@@ -5,7 +5,7 @@ through, but it discovers resources through `resources/list` alone -- the same
 path the harness's MCP client uses (see `export/artifact_resource.py`'s module docstring) -- so it
 cannot prove the templated URI is reachable by anything at all. This
 module drives a raw `mcp.ClientSession` over streamable HTTP instead, the way a
-client that already holds a URI (from a `get_data` result's manifest) would.
+client that already holds an artifact URI would.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import pytest
 from common.service.auth import apply_gate
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
+from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE, artifact_resource_uri
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
 from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
@@ -28,26 +28,21 @@ from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from mcp import ClientSession, MCPError
 from mcp.client.streamable_http import streamable_http_client
-from mcp.types import TextContent
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from .support.get_data_tool import (
-    _WINDOWED,
     NODES_PATH,
     _manifest_response,
     _stored_definition,
     not_held_nodes,
-    stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
 )
 
 _SENTINEL_URL = "/links/only-on-the-raw-session-read"
 _TEST_TOKEN = "test-token"
 
 
-def _routing_handler(*, mint_payload: dict[str, Any], snapshot_payload: dict[str, Any]) -> Any:
+def _routing_handler(*, snapshot_payload: dict[str, Any]) -> Any:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.method == "POST" and request.url.path == "/api/datasets":
-            return httpx2.Response(200, json=mint_payload)
         if request.method == "GET" and request.url.path.startswith("/api/datasets/"):
             return httpx2.Response(200, json=snapshot_payload)
         if request.method == "GET" and request.url.path == "/api/skills":
@@ -95,17 +90,13 @@ async def _raw_session() -> AsyncIterator[ClientSession]:
 
 async def test_raw_client_session_walks_the_whole_artifact_surface() -> None:
     stored = _stored_definition()
-    mint_payload = _manifest_response(spec_id=stored.spec_id)
-    digest = mint_payload["artifacts"][0]["artifact_digest"]
-
     snapshot_payload = _manifest_response(spec_id=stored.spec_id)
+    digest = snapshot_payload["artifacts"][0]["artifact_digest"]
     snapshot_payload["artifacts"][0]["url"] = _SENTINEL_URL
 
     upstream = UpstreamClient(
         settings=Settings(),
-        transport=httpx2.MockTransport(
-            _routing_handler(mint_payload=mint_payload, snapshot_payload=snapshot_payload)
-        ),
+        transport=httpx2.MockTransport(_routing_handler(snapshot_payload=snapshot_payload)),
     )
     client_holder.set_client(upstream)
     set_store(InMemoryDefinitionStore())
@@ -120,15 +111,12 @@ async def test_raw_client_session_walks_the_whole_artifact_surface() -> None:
             SKILL_FILE_TEMPLATE,
         ]
 
-        # A windowed call mints, and the mint's manifest lists its artifacts.
-        tool_result = await session.call_tool(
-            "get_data", {"spec_id": stored.spec_id, "scope": _WINDOWED}
+        uri = artifact_resource_uri(
+            subject_id=stored.spec_id,
+            content_version=snapshot_payload["content_version"],
+            artifact_digest=digest,
         )
-        assert [type(block) for block in tool_result.content] == [TextContent]
-        assert tool_result.structured_content is not None
-        (artifact,) = tool_result.structured_content["artifacts"]
-
-        read_result = await session.read_resource(artifact["resource_uri"])
+        read_result = await session.read_resource(uri)
 
     assert len(read_result.contents) == 1
     content = read_result.contents[0]

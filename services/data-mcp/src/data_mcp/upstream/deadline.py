@@ -106,25 +106,16 @@ DIRECT_CALL_BUDGET = CallBudget(
 # `EXTERNAL_CALL_LIMIT_S`, 45s. The deadline ends `EXTERNAL_CALL_MARGIN_S` before that,
 # at 42s. Worked back from the end of the call:
 #
-# - The last 10s (`post_mint_reserve_s`) hold the frame-store read and write, the
-#   frame fetch and rendering. The statistics fetch runs only with 8s left and ends
-#   with 3s unspent (`data_mcp.get_data.mint._STATISTICS_FLOOR_S` and
-#   `_STATISTICS_RESERVE_S`), so it fits inside them.
-# - The mint POST and the operation poll therefore stop at 32s, and a poll still
-#   waiting then refuses `operation_still_processing` with 10s in hand.
-# - A mint needs at least 15s (`min_mint_timeout_s`) to be worth sending, so
-#   pre-mint work stops at 17s: `pre_mint_reserve_s` is 15 + 10 = 25.
-# - The mint cap is the 32s before the post-mint reserve, so only the deadline
-#   bounds the POST.
+# - The last 10s (`post_mint_reserve_s`) hold the version read, the file reads, the
+#   frame-store write and rendering.
+# - The version request and the job read therefore stop at 32s, and a job still
+#   running then refuses `operation_still_processing` with 10s in hand
+#   (`data_mcp.get_data.version_path`).
+# - `pre_mint_reserve_s` and `min_mint_timeout_s` keep the shares the budget's
+#   fields check: 15 + 10 = 25.
 #
-# A repeat call made after the refusal's 5s wait rejoins the operation and polls
-# for about 30s more, so an operation that takes 125s finishes on the fourth call.
-# A synchronous mint gets at most 32s, under apis' 120s synchronous mint
-# timeout: one that apis admits to its synchronous path and that runs longer
-# refuses `mint_unanswered`, and keeps running upstream. `data_mcp.get_data.ledger`
-# holds its apis slot until the 120s plus its own margin have passed and
-# refuses a repeat until then; a repeat after that runs the mint again from the
-# start.
+# A repeat call made after the refusal's 5s wait reads the same job, which dfo-apis
+# keeps running, for about 30s more.
 _EXTERNAL_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
 _EXTERNAL_POST_MINT_RESERVE_S = 10.0
 EXTERNAL_CALL_BUDGET = CallBudget(

@@ -4,26 +4,23 @@ A recipe (`common.apis.recipe`) is the tree of op-specs that computed a derived 
 down to the mint records of its root datasets. `replay_recipe` computes that tree
 again on the data apis holds now:
 
-1. Every root is minted again with its recorded `options` and `scope`
-   (`data_mcp.get_data.mint.mint_recorded_root`), which registers the current frame
-   of that rendering in the materialisation store. A recipe dfo-apis' recipe
-   migration has not made canonical, one below `schema_version` 2
+1. Every root is read again at the latest stored version of its dataset
+   (`data_mcp.get_data.version_path.read_recorded_root`), which registers the current
+   frame, with the places' types where the root records them, in the materialisation
+   store. A root recorded with a scope, a sum or a cut of party totals needs a derived
+   dataset and refuses `derived_dataset_unavailable` at stage `mint`. A recipe
+   dfo-apis' recipe migration has not made canonical, one below `schema_version` 2
    (`common.apis.recipe.recipe_migration`), refuses `recipe_not_migrated` before any
-   mint, or `recipe_frozen`, which no retry clears, when its body holds the
+   read, or `recipe_frozen`, which no retry clears, when its body holds the
    `frozen` mark dfo-apis' `normalise-recipes --accept` writes on a row the
-   migration cannot settle. The mint sends the recorded options as they are, so
-   the replayed recipe keeps the stored normal form, which names each root's
-   options. apis accepts the options its mint request model declares and refuses
-   any other at stage `mint` under its own code, such as `column_unknown` for a
-   column it does not name. A root recorded with `without_party_totals` comes back as the current
-   frame without the group totals of its open party roles. Every root is minted,
-   moved or not, because a frame older than the store's retention has left it; with
-   replacement populations, only the roots the tree reads, since the period is then
-   taken over those alone (step 3). A caller that minted a root a moment before
-   for this replay passes that mint (`minted`), which stands for this step's, so
-   no root is minted twice. A mint apis queues does not wait: the replay
-   answers `Pending`, and the next call sends the same mint, which apis answers from
-   the operation it already holds.
+   migration cannot settle. Every root is read, moved or not, because a frame older
+   than the store's retention has left it; with replacement populations, only the
+   roots the tree reads, since the period is then taken over those alone (step 3). A
+   caller that read a root a moment before for this replay passes that read
+   (`minted`), which stands for this step's, so no root is read twice. A version
+   dfo-apis is still building does not wait: the replay answers `Pending`, and the
+   next call sends the same request, which dfo-apis answers from the job it already
+   runs.
 2. A recipe with a root dfo-apis' recipe migration marked `rendering_shared` true
    refuses `root_rendering_ambiguous` before any mint, and never replays. Such a
    root was copied from a store mint record whose pair a summed and an unsummed read
@@ -96,10 +93,9 @@ from common.materialisation.store import (
 from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_shared_surface, in_shared_work, shared_work_context
-from data_mcp.get_data.mint import RootMint, mint_recorded_root
+from data_mcp.get_data.version_path import RootRead, VersionPending, read_recorded_root
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
-from data_mcp.upstream.operations import QueuedOperation
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.spec.rolling import (
@@ -176,11 +172,11 @@ class CallTool(Protocol):
 
 
 class MintRoot(Protocol):
-    """Mints a recorded root again. `data_mcp.get_data.mint.mint_recorded_root` is one."""
+    """Reads a recorded root again. `data_mcp.get_data.version_path.read_recorded_root` is one."""
 
     def __call__(
         self, record: MintRecord, *, deadline: CallDeadline
-    ) -> Awaitable[RootMint | QueuedOperation | ToolResult]: ...
+    ) -> Awaitable[RootRead | VersionPending | ToolResult]: ...
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -204,8 +200,8 @@ class Replayed:
 @dataclass(frozen=True, kw_only=True)
 class Pending:
     """The replay has not finished and the same call may be made again after
-    `retry_after_s`. `reason` is `mint_queued` for a root apis is still
-    building, `deadline` for a replay that ran out of time between steps, and
+    `retry_after_s`. `reason` is `mint_queued` for a root whose version dfo-apis is
+    still building, `deadline` for a replay that ran out of time between steps, and
     `busy` for a service that refused with a wait."""
 
     retry_after_s: float
@@ -481,7 +477,7 @@ class _Replay:
         *,
         mint_budget: CallBudget,
         read_only: bool,
-        minted: Sequence[RootMint | None],
+        minted: Sequence[RootRead | None],
     ) -> None:
         """Mint the roots and keep each new frame in `root_frames`, by root index.
         A root the caller already minted for this replay (`minted`) is checked as
@@ -492,11 +488,9 @@ class _Replay:
         so a root only a stored `anchor_roots` names cannot stop the replay.
         Otherwise every root is minted, the anchor's among them.
 
-        The roots are minted one after another: data-mcp admits one mint at a time
-        under a budget that does not wait out apis' synchronous mint
-        (`data_mcp.get_data.ledger`), and would refuse a second sent beside the first.
-        A root that stops the replay does not stop the mints after it, so every
-        queued root is submitted by the first call.
+        The roots are read one after another. A root that stops the replay does not
+        stop the reads after it, so every root still building is requested by the
+        first call.
         """
         read = read_roots(self.tree) if read_only else range(len(self.roots))
         given = minted or [None] * len(self.roots)
@@ -515,11 +509,11 @@ class _Replay:
         self.root_frames = frames
 
     async def _mint(
-        self, record: MintRecord, mint_root: MintRoot, *, given: RootMint | None
+        self, record: MintRecord, mint_root: MintRoot, *, given: RootRead | None
     ) -> _Frame:
         self.check_deadline()
         minted = given if given is not None else await mint_root(record, deadline=self.deadline)
-        if isinstance(minted, QueuedOperation):
+        if isinstance(minted, VersionPending):
             raise _Stopped(Pending(retry_after_s=minted.retry_after_s, reason="mint_queued"))
         if isinstance(minted, ToolResult):
             raise _Stopped(replay_stop(minted.structured_content, stage="mint"))
@@ -850,7 +844,7 @@ async def _replayed(
     populations: Sequence[Mapping[str, Any]] | None,
     mint_root: MintRoot,
     mint_budget: CallBudget,
-    minted: Sequence[RootMint | None],
+    minted: Sequence[RootRead | None],
 ) -> Replayed:
     """`replay_recipe` for a parsed recipe, raising `_Stopped` where it returns
     `Pending` or `Refused`."""
@@ -891,9 +885,9 @@ async def replay_recipe(
     apis: LiveApisClient,
     surface: str,
     populations: Sequence[Mapping[str, Any]] | None = None,
-    mint_root: MintRoot = mint_recorded_root,
+    mint_root: MintRoot = read_recorded_root,
     mint_budget: CallBudget = EXTERNAL_CALL_BUDGET,
-    minted: Sequence[RootMint | None] = (),
+    minted: Sequence[RootRead | None] = (),
 ) -> Replayed | Pending | Refused:
     """Compute `recipe` again on current data on dfo-apis' analysis runner. See the
     module docstring for the steps.
@@ -918,7 +912,7 @@ async def replay_recipe(
         populations: Replaces the populations every rolling op-spec carries, for a
             card whose selection counts other series. The replayed recipe then has
             another `normal_form_hash`. Refused for a recipe with no rolling period.
-        mint_root: Mints one recorded root again.
+        mint_root: Reads one recorded root again.
         mint_budget: Sizes each mint's steps inside `deadline`
             (`data_mcp.upstream.deadline.CallBudget`); its own `deadline_s` is not read.
         minted: One entry for each root, in `roots` order: the root as `mint_root`
@@ -996,17 +990,14 @@ async def retried_on_upstream_change[T](attempt: Callable[[int], Awaitable[T]]) 
     return Pending(retry_after_s=BUSY_RETRY_AFTER_S, reason="busy")
 
 
-def minted_root_refusal(record: MintRecord, minted: RootMint) -> Refused | None:
-    """`root_dataset_changed` when the mint `minted` of the root `record` names
-    another dataset than the record, else `None`."""
+def minted_root_refusal(record: MintRecord, minted: RootRead) -> Refused | None:
+    """`root_dataset_changed` when the read `minted` of the root `record` names
+    another dataset than the record, as a dataset dfo-apis moved on does, else `None`."""
     if minted.dataset.spec_id == record.dataset.spec_id:
         return None
     return Refused(
         code="root_dataset_changed",
-        detail=(
-            f"minting {record.dataset.spec_id} with its recorded scope now "
-            f"names the dataset {minted.dataset.spec_id}"
-        ),
+        detail=(f"reading {record.dataset.spec_id} now names the dataset {minted.dataset.spec_id}"),
         stage="mint",
     )
 

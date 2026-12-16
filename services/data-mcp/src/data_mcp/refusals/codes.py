@@ -90,7 +90,7 @@ if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
 # and the public schema hides it (`server.PUBLIC_SHAPES`).
 TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "search": ("parts",),
-    "get_data": ("spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"),
+    "get_data": ("spec_id", "scope", "stat_vars", "breakdown", "goal"),
     "describe": ("ids",),
     "get_skill": ("skill_id", "path", "offset", "digest"),
     "sources": ("ref",),

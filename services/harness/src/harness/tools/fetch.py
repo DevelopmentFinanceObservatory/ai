@@ -24,12 +24,10 @@ from harness.pipeline.translation.discovery.deadline import DefinitionNotResolve
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.alternatives import answered_part
-from harness.plan.search.answer import block_source
 from harness.plan.search.dataset_definition import read_dataset_definition
 from harness.plan.search.dataset_edit import described_count, described_count_block
-from harness.plan.search.families import default_reading, is_family
 from harness.plan.search.part_reads import count_block
-from harness.plan.state.plan_slots import earlier_block, recorded_identity, requested_window
+from harness.plan.state.plan_slots import earlier_block, recorded_identity
 from harness.plan.state.slot import Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
@@ -50,7 +48,6 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_DEFINITIONS_SLOT,
     ORCHESTRATOR_FRAMES_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
-    ORCHESTRATOR_READINGS_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPEC_WARNINGS_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
@@ -455,14 +452,6 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         args: dict[str, Any] = {"spec_id": spec_id}
         if scope is not None:
             args["scope"] = scope.model_dump(exclude_none=True)
-        # A stated reading wins, and a breakdown reads the family separately.
-        # A spec a plan's step retrieved keeps the plan's reading; one a
-        # search returned is read by the default reading of its family.
-        reading = stat_vars or (
-            "separate"
-            if breakdown is not None
-            else ORCHESTRATOR_READINGS_SLOT.read(call.state).get(spec_id)
-        )
         block = _spec_block(call, spec_id)
         if block is None:
             # A count a reading offers is read off route 4, else a dataset on record.
@@ -478,12 +467,6 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                     call.state,
                     with_blocks(ORCHESTRATOR_SPECS_SLOT.read(call.state), {spec_id: block}),
                 )
-        source = None
-        if block:
-            try:
-                source = block_source(block)
-            except ValueError:
-                logger.warning("fetch: spec block for %s is not readable as a source", spec_id)
         # A `/v2` dataset's identity is the definition dfo-apis stores for it.
         definition = (
             await read_dataset_definition(spec_id)
@@ -494,13 +477,9 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             ORCHESTRATOR_DEFINITIONS_SLOT.write(
                 call.state, {**ORCHESTRATOR_DEFINITIONS_SLOT.read(call.state), spec_id: definition}
             )
-        window = (
-            scope.window
-            if scope is not None and scope.window is not None
-            else requested_window(definition.get("window"))
-            if definition is not None
-            else None
-        )
+        # The stored read sends the definition's window as it stands; only a window
+        # the model wrote is held to the turn's licence.
+        window = scope.window if scope is not None else None
         window_note: dict[str, str] = {}
         if isinstance(window, Mapping):
             licensed, note = await licensed_window(call, window, block, stated_scope)
@@ -508,10 +487,8 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 args["scope"] = {**args.get("scope", {}), "window": licensed}
                 shaped["scope"] = args["scope"]
             window_note = {"window_note": note} if note else {}
-        if reading:
-            args["stat_vars"] = reading
-        elif source is not None and is_family(source):
-            args["stat_vars"] = default_reading(source).value
+        if stat_vars is not None:
+            args["stat_vars"] = stat_vars
         if breakdown is not None:
             args["breakdown"] = breakdown.model_dump()
 
@@ -698,13 +675,9 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
     ) -> dict[str, Any]:
         """Retrieve the data behind a spec_id a search returned.
 
-        `scope` narrows it to the places or period the user meant, or
-        widens it. A family of
-        indicators that adds up is retrieved as its total unless
-        `stat_vars` says otherwise: "sum" for one total, "separate" for one
-        series per indicator. `breakdown` totals the family within each
-        code of one code system at one level, e.g. `{"code_system": "crsPurpose", "level": 0}`
-        for aid by sector group.
+        Reads the dataset as stored, one series per indicator. A `scope`, a
+        `stat_vars` "sum" or a `breakdown` needs a derived dataset, which this
+        deployment cannot build: such a fetch refuses `derived_dataset_unavailable`.
 
         Returns a one-line summary and the frames the data landed in, each
         with an id to chart and a view listing its dimensions and their

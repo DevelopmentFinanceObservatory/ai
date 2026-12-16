@@ -1410,11 +1410,11 @@ async def test_a_weak_score_stays_out_of_the_model_view_and_marks_no_loose_match
     ],
     ids=["this_turns_blocks", "an_earlier_turns_blocks", "this_turns_block_wins"],
 )
-async def test_fetch_reads_a_family_as_its_total_and_a_single_indicator_as_is(
+async def test_fetch_reads_a_family_and_a_single_indicator_as_stored(
     stored: dict[str, Any], earlier: dict[str, Any]
 ):
-    """An earlier turn's block is read through the conversation
-    (`current_earlier_blocks`), not from the turn's session state."""
+    """A family's fetch sends no reading, so get_data reads the dataset as stored, one
+    series per indicator, whichever turn's block names it."""
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
     ctx.state.update(stored)
@@ -1427,7 +1427,7 @@ async def test_fetch_reads_a_family_as_its_total_and_a_single_indicator_as_is(
     )
 
     assert [args for tool, args in executor.calls if tool == "get_data"] == [
-        {"spec_id": SPEC_AID, "stat_vars": "sum"},
+        {"spec_id": SPEC_AID},
         {"spec_id": SPEC_LIFE},
         {
             "spec_id": "spec_other",
@@ -1448,18 +1448,6 @@ async def test_fetch_reads_a_family_as_its_total_and_a_single_indicator_as_is(
             },
         }
     }
-
-
-async def test_fetch_keeps_the_reading_a_plan_step_used_for_its_spec():
-    executor = FakeExecutor()
-    tools, ctx = _tools(executor=executor)
-    ctx.state["orchestrator:readings"] = {SPEC_LIFE: "sum"}
-
-    await tools["fetch"](SPEC_LIFE, ctx)
-
-    assert [args for tool, args in executor.calls if tool == "get_data"] == [
-        {"spec_id": SPEC_LIFE, "stat_vars": "sum"}
-    ]
 
 
 @pytest.mark.parametrize(
@@ -1703,11 +1691,11 @@ def _v2_definitions(
     monkeypatch.setattr(fetch_, "read_dataset_definition", read)
 
 
-async def test_a_v2_fetch_reads_its_window_from_the_stored_definition(
+async def test_a_v2_fetch_with_no_window_reads_the_stored_dataset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fetch of a route 4 part with no window of its own reads the window dfo-apis
-    stores for the dataset, without the held-back years the turn has not licensed."""
+    """A fetch of a route 4 part with no window of its own sends no scope, so get_data
+    reads the dataset as stored, over the window dfo-apis stores for it."""
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
     ctx.state["orchestrator:specs"] = {SPEC_AID: _v2_block(SPEC_AID)}
@@ -1719,7 +1707,7 @@ async def test_a_v2_fetch_reads_its_window_from_the_stored_definition(
     await tools["fetch"](SPEC_AID, ctx)
 
     (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    assert sent["scope"]["window"] == {"kind": "range", "start_year": 2015, "end_year": 2022}
+    assert sent == {"spec_id": SPEC_AID}
 
 
 async def test_two_v2_datasets_whose_definitions_differ_in_the_scoped_window_fetch_once(
@@ -1806,12 +1794,12 @@ def _held_block(*held_back: dict[str, Any], **identity: Any) -> dict[str, Any]:
     ("searched", "scope", "named_years", "projection", "sent_window"),
     [
         pytest.param(
-            {**_WINDOW_TO_2025, "include": ["partial"]},
-            None,
+            {"kind": "latest"},
+            {"window": {**_WINDOW_TO_2025, "include": ["partial"]}},
             (),
             False,
             _WINDOW_TO_2025,
-            id="a-search-time-opting-in-unnamed",
+            id="a-model-window-opting-in-unnamed",
         ),
         pytest.param(
             {"kind": "latest"},
@@ -1845,9 +1833,9 @@ async def test_fetch_drops_an_include_the_users_words_do_not_license(
     projection: bool,
     sent_window: dict[str, Any],
 ) -> None:
-    """On the fetch path, the window serving 2025 came from the model's
-    search time or its own scope, and the user's words do not name the year, so
-    the fetch reads the window without that class and says so. A window that is
+    """On the fetch path, the window serving 2025 came from the model's own scope,
+    and the user's words do not name the year, so the fetch reads the window
+    without that class and says so. A window that is
     not a range with both ends keeps no `include`, licensed or not."""
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
@@ -1983,7 +1971,7 @@ async def test_fetch_keeps_an_include_the_users_words_license(
 ) -> None:
     """The conversation's licence, `held` from earlier turns and set by the
     turn's words read through the stated-scope reader, licenses what they name
-    or the projections they ask for. A licensed class stays where the block
+    or the projections they ask for in a window the model writes. A licensed class stays where the block
     states a run of it the read reaches, and is dropped with no note where the
     read reaches none. A turn with no words of
     the user's, such as a count chip re-fetching a stored reading, reads the held
@@ -2000,12 +1988,12 @@ async def test_fetch_keeps_an_include_the_users_words_license(
     ctx.state["orchestrator:specs"] = {SPEC_AID: _held_block(*held_back, requested_window=window)}
     token = current_user_message.set(words)
     try:
-        found = await tools["fetch"](SPEC_AID, ctx)
+        found = await tools["fetch"](SPEC_AID, ctx, scope={"window": window})
     finally:
         current_user_message.reset(token)
 
     (sent,) = [args for tool, args in executor.calls if tool == "get_data"]
-    sent_window = (sent.get("scope") or {}).get("window", window)
+    sent_window = sent["scope"]["window"]
     expected = {key: value for key, value in window.items() if key != "include"}
     assert sent_window == ({**expected, "include": kept} if kept else expected)
     # Only a class the words do not license is noted. One that cannot change the
@@ -2266,12 +2254,12 @@ async def test_fetch_leaves_a_breakdown_beside_a_sum_for_get_data_to_judge():
 @pytest.mark.parametrize(
     ("stated", "sent"),
     [
-        # A stated reading wins over the family rule's total.
         ({"stat_vars": "separate"}, {"stat_vars": "separate"}),
-        # A breakdown reads the family separately.
+        ({"stat_vars": "sum"}, {"stat_vars": "sum"}),
+        # A breakdown goes as stated, with no reading added.
         (
             {"breakdown": {"code_system": "crsPurpose", "level": 0}},
-            {"stat_vars": "separate", "breakdown": {"code_system": "crsPurpose", "level": 0}},
+            {"breakdown": {"code_system": "crsPurpose", "level": 0}},
         ),
     ],
 )

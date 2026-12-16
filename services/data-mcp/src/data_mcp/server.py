@@ -98,8 +98,8 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     shutdown, which closes it once no service of the process holds it.
 
     It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
-    and closes it first as it shuts down, so every kept task, the mint POSTs and
-    statistics fetches among them, ends before a store or client closes.
+    and closes it first as it shuts down, so every kept task ends before a store or
+    client closes.
     """
     LIFECYCLE.open()
     config = settings()
@@ -202,25 +202,17 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
         hidden=frozenset({"place_types"}),
         forced={"place_types": True},
         fields={
-            "scope": "Changes to who and when.",
-            "scope.entities": (
-                'Replaces every role\'s entities: {"provider": ["France"], "recipient": ["Togo"]}.'
-            ),
-            "scope.facets": (
-                "Replaces all facets, keyed by axis: provenance (source), measurementMethod "
-                'or unit, e.g. {"unit":{"ref":"CurrencyUSD"}}.'
+            "scope": (
+                "Changes who and when; needs a derived dataset, so a call that sets it "
+                "refuses derived_dataset_unavailable."
             ),
             "stat_vars": (
-                'For a spec covering several measures, "separate" returns each and "sum" '
-                "their total."
-            ),
-            "without_party_totals": (
-                "On a flow frame, leave group totals such as the G7 out of each side the "
-                "spec names no party on."
+                '"separate" returns each measure of a spec covering several; "sum" needs a '
+                "derived dataset and refuses derived_dataset_unavailable."
             ),
             "breakdown": (
-                'Sum the family up to one level of a code system, e.g. {"code_system": '
-                '"crsPurpose", "level": 0} for sector groups.'
+                "Sums the family up to one level of a code system; needs a derived dataset "
+                "and refuses derived_dataset_unavailable."
             ),
             "breakdown.level": (
                 "The depth to roll codes up to: 0 is the top level, such as crsPurpose's "

@@ -34,7 +34,7 @@ from common.service.call_limit import CallDeadline
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.frames.series_statistics import series_statistics_table
 from data_mcp.get_data.manifest import SeriesStatisticsModel
-from data_mcp.get_data.mint import RootMint
+from data_mcp.get_data.version_path import RootRead
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
 from harness.agents.host.surface import child_executor
@@ -172,25 +172,16 @@ def _stats_registry() -> _StatsRegistry:
 def _stub_fetch_series_statistics(
     monkeypatch: pytest.MonkeyPatch, _stats_registry: _StatsRegistry
 ) -> None:
-    """Stand in for `fetch_series_statistics` and `fetch_series_statistics_table`, reading `_stats_registry`
-    (`_register_statistics` populates it) instead of a real signed-URL Parquet fetch. Two
-    call sites reach it in this suite's real servers, called in process -- the harness's own
-    `harness.pipeline.evidence.series` (the evidence check) and, since `_mint_response`'s own
-    `series_count` makes `get_data`'s digest fetch it too, `data_mcp.get_data.tool` -- so both
-    module
-    bindings are patched, the same way `data_mcp.frames.fetch.fetch_artifact_bytes` already
-    is for the frame artifact. This suite proves the executor's evidence-check wiring across
-    the real child servers, not the artifact-fetch mechanics themselves -- those are
-    `test_series_statistics.py`'s.
+    """Stand in for `fetch_series_statistics_table`, reading `_stats_registry`
+    (`_register_statistics` populates it) instead of a real signed-URL Parquet fetch, where
+    the harness's evidence check (`harness.pipeline.execution.statistics`) reads it. This
+    suite proves the executor's evidence-check wiring across the real child servers, not
+    the artifact-fetch mechanics themselves -- those are `test_series_statistics.py`'s.
     """
 
     def _models(subject_id: str, content_version: str) -> list[SeriesStatisticsModel]:
         rows = _stats_registry.get((subject_id, content_version), [])
         return [SeriesStatisticsModel.model_validate(row) for row in rows]
-
-    async def _stub(*, subject_id: str, content_version: str, artifact: Any, **_: Any) -> Any:
-        del artifact
-        return _models(subject_id, content_version)
 
     async def _table_stub(*, subject_id: str, content_version: str, artifact: Any, **_: Any) -> Any:
         del artifact
@@ -199,7 +190,6 @@ def _stub_fetch_series_statistics(
     monkeypatch.setattr(
         "harness.pipeline.execution.statistics.fetch_series_statistics_table", _table_stub
     )
-    monkeypatch.setattr("data_mcp.get_data.mint.fetch_series_statistics", _stub)
 
 
 def _register_statistics(registry: _StatsRegistry, response: dict[str, Any]) -> dict[str, Any]:
@@ -1858,7 +1848,7 @@ async def _studio_session(
             deadline: CallDeadline,
             surface: str,
             populations: Sequence[Mapping[str, Any]],
-            minted: Sequence[RootMint | None],
+            minted: Sequence[RootRead | None],
         ) -> Replayed | Pending | ReplayRefused:
             replays.append(populations)
             if pending:

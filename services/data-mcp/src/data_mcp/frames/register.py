@@ -250,8 +250,8 @@ async def materialise_and_register(
     it refuses
     `upstream_response_unusable`. A fetched artifact is checked on its footer's columns,
     after the row ceiling and before any row is claimed, stored or recorded. A held pair is
-    checked on the columns read back, whoever wrote it. This check covers `get_data` and
-    `mint_recorded_root`'s replays alike. A frame with no flow party role column passes.
+    checked on the columns read back, whoever wrote it. This check covers every frame
+    registered here. A frame with no flow party role column passes.
 
     Returns a `"degraded"` outcome when the artifact bytes could not be fetched within
     budget: the mint itself succeeded and named a real, durable result, and throwing that

@@ -1,23 +1,21 @@
 """Early mints: a card's data asked for while the user reads the card.
 
-Approving a card starts its run, and the run's first wait is the mint behind
+Approving a card starts its run, and the run's first wait is the version behind
 each retrieval. `EarlyMints.offer` sends each retrieval's `get_data` when the
-`approve` node offers the card (`harness.graph.nodes.approve.offer`), so apis
-has the frame, or is building it, by the time the run asks again with the
+`approve` node offers the card (`harness.graph.nodes.approve.offer`), so dfo-apis
+stores the version, or is building it, by the time the run asks again with the
 same arguments. Every card passes through that offer: a first draft, an
 amendment's or a run's replan, a switch, and a re-offer after a refused
 draft.
 
 Each call is sent once, marked background
-(`harness.studio.clients.executor.McpExecutor.get_data_in_background`). apis admits a
-background mint only while it keeps one work slot and one materialise
-permit free for other callers, and declines it otherwise. A background mint
-apis admits runs to completion and holds its slot until then, whether or not
-the card is approved. data-mcp answers a background call `posted` once its
-mint POST has been written out, which is what this module logs, and keeps
-the POST open until apis answers it, so apis keeps its CPU for the mint.
-apis' verdict, `declined` among them, is on data-mcp's own
-`background mint answered` line.
+(`harness.studio.clients.executor.McpExecutor.get_data_in_background`). data-mcp
+sends the dataset's version request with `Prefer: wait=0`
+(`data_mcp.get_data.version_path.request_in_background`) and answers `minted` when
+dfo-apis stores the latest version or `queued` when a job builds it, which is what this
+module logs. dfo-apis runs the job whether or not the card is approved. A call that
+asks for a derived dataset (a scope, a sum or a breakdown) refuses
+`derived_dataset_unavailable` before any request, as the run's own call does.
 
 The calls go out at the offer, `max_concurrent` of a card's at a time, the
 cap the run's own steps go out under (`executor_max_concurrent_steps`). The
@@ -30,11 +28,8 @@ waited for once, by the response that offered it.
 
 The arguments are each retrieval step's own `step.args`, the arguments
 `harness.pipeline.execution.run` sends for a step with no bindings, so the run asks for the
-frame the early call built. A run that asks while data-mcp still holds the
-early call's mint POST open joins that POST and takes its answer
-(`data_mcp.get_data.mint._post_mint`), so apis mints the frame once. It posts
-its own request only when apis declined the early POST or that POST never went
-out.
+version the early call started. dfo-apis answers the run's version request from the job
+the early call started, or from the version it built.
 
 One set per conversation, keyed by the card's `plan_revision`: an offer of
 the revision already started starts nothing. A new revision replaces the

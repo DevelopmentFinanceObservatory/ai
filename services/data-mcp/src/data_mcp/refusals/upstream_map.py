@@ -180,11 +180,7 @@ _UPSTREAM_INPUT_POINTER_PREFIX = "/input/"
 # The `get_data` argument behind each mint option a caller can move. `stat_vars="sum"`
 # writes a fixed `groupby`, so only a `breakdown` can make one invalid. The other
 # options are values the tool writes itself and name no argument.
-_GET_DATA_OPTION_ARGUMENTS = {
-    "groupby": "breakdown",
-    "columns": "without_party_totals",
-    "without_party_totals": "without_party_totals",
-}
+_GET_DATA_OPTION_ARGUMENTS = {"groupby": "breakdown"}
 
 
 def argument_pointer(pointer: str, *, tool: str) -> str | None:

@@ -59,7 +59,6 @@ from data_mcp.definitions.protocol import DefinitionStoreUnavailable
 from data_mcp.frames import stat_var_list
 from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
 from data_mcp.get_data import admission as mint_admission
-from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.search import answer_route
 from data_mcp.search import tool as search_tool
@@ -68,7 +67,6 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
-from data_mcp.upstream.operations import PollUpdate
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -1897,7 +1895,7 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
     )
     spec_id = "spec_" + "1" * 32
     scripted_presentation_client(
-        [_tool_result({"spec_id": spec_id, mint_admission.BACKGROUND_OUTCOME_KEY: "posted"})]
+        [_tool_result({"spec_id": spec_id, mint_admission.BACKGROUND_OUTCOME_KEY: "queued"})]
     )
     uses: list[tuple[str, str]] = []
     token = current_spec_uses.set(lambda use, spec: uses.append((use, spec)))
@@ -1908,7 +1906,7 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
     finally:
         current_spec_uses.reset(token)
 
-    assert outcome == "posted"
+    assert outcome == "queued"
     assert events == [
         (
             "dfo.tool_result",
@@ -2485,35 +2483,46 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
 
 
 @pytest.mark.parametrize(
-    ("status", "problem", "outcome"),
+    ("answer", "outcome"),
     [
+        (httpx2.Response(202, json={"id": "job_" + "0" * 26, "status": "queued"}), "queued"),
         (
-            503,
-            {"code": "service_unavailable", "constraint_id": "mint_background_declined"},
-            "declined",
+            httpx2.Response(
+                503,
+                json={
+                    "code": "service_unavailable",
+                    "action": "retry",
+                    "status": 503,
+                    "detail": "busy",
+                },
+                headers={"Content-Type": "application/problem+json", "Retry-After": "1"},
+            ),
+            "service_unavailable",
         ),
-        (503, {"code": "service_unavailable"}, "service_unavailable"),
     ],
-    ids=["declined", "unavailable"],
+    ids=["queued", "unavailable"],
 )
-async def test_a_background_get_data_marks_its_mint_post_and_is_sent_once(
-    monkeypatch: pytest.MonkeyPatch,
-    status: int,
-    problem: dict[str, Any],
-    outcome: str,
+async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
+    monkeypatch: pytest.MonkeyPatch, answer: httpx2.Response, outcome: str
 ) -> None:
-    """Through the real data-mcp to a fake apis: the background call's mint POST
-    carries the admission header and is not retried, apis' decline reads as
-    `declined`, and a run's own `get_data` call, which asks for the stored dataset
-    through the version request, sends no header."""
-    posts: list[str | None] = []
+    """Through the real data-mcp to a fake apis: the background call sends the version
+    request once with `Prefer: wait=0`, and a run's own `get_data` call sends the same
+    request and waits for the version."""
+    prefers: list[str | None] = []
     paths: list[str] = []
 
     def apis(request: httpx2.Request) -> httpx2.Response:
         paths.append(request.url.path)
-        posts.append(request.headers.get("X-DFO-Mint-Admission"))
-        body = {"title": "refused", "detail": "busy", "retryable": True, **problem}
-        return httpx2.Response(status, json=body, headers={"Retry-After": "1"})
+        prefers.append(request.headers.get("Prefer"))
+        if request.method == "GET":
+            # The run's own call reads the job, which ends failed.
+            failed = {"code": "not_found", "status": 404}
+            return httpx2.Response(
+                200,
+                json={"id": "job_" + "0" * 26, "status": "failed", "problem": failed},
+                headers={"Preference-Applied": "wait"},
+            )
+        return answer
 
     _serve(monkeypatch, data_mcp)
     client_holder.set_client(
@@ -2522,15 +2531,14 @@ async def test_a_background_get_data_marks_its_mint_post_and_is_sent_once(
     executor = McpExecutor(settings=Settings(), sleep=_no_sleep)
     try:
         background = await executor.get_data_in_background({"spec_id": "spec_" + "1" * 32})
-        assert posts == ["background"]
+        assert prefers == ["wait=0"]
         await executor(tool="get_data", args={"spec_id": "spec_" + "1" * 32})
     finally:
         client_holder.set_client(None)
 
     assert background == outcome
-    assert paths[0] == "/api/datasets"
-    assert set(paths[1:]) == {f"/v2/datasets/spec_{'1' * 32}/versions"}
-    assert set(posts[1:]) == {None}
+    assert paths[:2] == [f"/v2/datasets/spec_{'1' * 32}/versions"] * 2
+    assert prefers[1] != "wait=0"
 
 
 async def _no_sleep(_seconds: float) -> None:
@@ -3159,9 +3167,6 @@ class _ChildSees(Middleware):
             "views": tools._view_support(ctx),
         }
         self.seen.append(seen)
-        if name == "get_data" and seen["admission"] is None:
-            update = PollUpdate(operation_id="op", status="running", elapsed_s=4.0, poll_attempts=1)
-            await get_data_tool._report_progress(ctx)(update)
         return _parity_answer(name, seen)
 
 
@@ -3172,8 +3177,8 @@ def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
         return ToolResult(structured_content={}, meta={SEARCH_ANSWER_META_KEY: answer})
     if tool == "get_data":
         if seen["admission"] is not None:
-            outcome = {"spec_id": _PARITY_SPEC, mint_admission.BACKGROUND_OUTCOME_KEY: "posted"}
-            return ToolResult(content="posted", structured_content=outcome)
+            outcome = {"spec_id": _PARITY_SPEC, mint_admission.BACKGROUND_OUTCOME_KEY: "queued"}
+            return ToolResult(content="queued", structured_content=outcome)
         manifest = {"definition": {"spec_id": _PARITY_SPEC}, "content_version": "cv_1"}
         return ToolResult(content="fetched", structured_content=manifest)
     revise = "component_id" in seen["arguments"]
@@ -3228,7 +3233,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     and a card's create and revise, runs on the composed app's real children. Each
     child reads the caller, turn, harness mark, Langfuse session, search context,
     mint admission, writer and view support the call carries, and the caller gets
-    the results and progress."""
+    the results."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_PARITY_TOKEN))
     monkeypatch.setattr(resolver_, "_child_server", _real_child)
     settings = Settings(mcp_api_token=_PARITY_TOKEN)
@@ -3295,9 +3300,9 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     assert (fetch["admission"], mint["admission"]) == (None, "background")
     assert create["writer"] == Caller.FIRST_PARTY
     assert create["arguments"]["include_projection"] == "none"
-    assert [report.message for report in heard] == ["Preparing the dataset (in progress, 4s)"]
+    assert heard == []
     assert fetched["outcome"] == "ok"
-    assert minted == "posted"
+    assert minted == "queued"
     assert created["outcome"] == "ok"
     assert created[WRITE_TOKEN_KEY] == _PARITY_WRITE_TOKEN
     assert revise["arguments"]["write_token"] == _PARITY_WRITE_TOKEN

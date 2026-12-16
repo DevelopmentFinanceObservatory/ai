@@ -166,10 +166,7 @@ class Settings(BaseServiceSettings):
     which is what the bucket protects. The
     defaults, 20 a second with a burst of 60, are the values production runs,
     where about one outside tool call in 900 refuses `rate_limited`, from this
-    bucket or the in-flight cap. The apis mint slots outside `get_data` calls
-    can hold are capped in data-mcp, per instance, by `EXTERNAL_MINT_CONCURRENCY`
-    (`data_mcp.settings.Settings.external_mint_concurrency`), which counts a
-    mint until apis has stopped running it. None of these limits applies
+    bucket or the in-flight cap. None of these limits applies
     to Studio's in-process calls.
 
     `combined_mcp_max_in_flight` caps the tool calls and resource reads the

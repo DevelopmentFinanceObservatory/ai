@@ -16,7 +16,6 @@ from common.apis.errors import LiveApisError
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
-from data_mcp.get_data.mint import _SUM_STAT_VARS_GROUPBY
 from data_mcp.get_data.models import Breakdown
 from harness.cards.charts import binding as chart_binding
 from harness.cards.frames import derived as derived_frames
@@ -59,6 +58,8 @@ from testkit.harness.turn_driver import unconnected_store
 _DEFAULT = {"format": "parquet", "bundle": False, "layout": "frame"}
 _SPEC = "spec_" + "b" * 32
 _CV = "cv_" + "2" * 32
+# The groupby of a StatVar sum, as `harness.cards.frames.arguments` reads it.
+_SUM_STAT_VARS_GROUPBY = {"by": ["time_period"], "op": "sum"}
 
 
 @pytest.mark.parametrize(
