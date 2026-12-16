@@ -490,6 +490,7 @@ def test_the_maps_are_where_the_live_writers_store_decisions() -> None:
         "conversations": ((KEY_TURN_PRICE_DECISIONS,),),
         "conversation_turns": (("price_decisions",),),
         "conversation_components": (),
+        "conversation_card_lineage": (),
         "turn_cursors": (
             (ORCHESTRATOR_PRICE_DECISIONS_KEY,),
             (ORCHESTRATOR_PRIOR_LEDGER_KEY, "price_decisions"),

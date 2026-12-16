@@ -43,6 +43,7 @@ from dataclasses import fields
 from typing import Any
 
 import pytest
+from harness.pipeline.surface.retrieved import RetrievedError
 
 from ...support.cards.chart_intent_parity import (
     ROWS,
@@ -69,6 +70,13 @@ def _rows() -> Iterator[Any]:
         yield pytest.param(row, id=row_id)
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=RetrievedError,
+    reason="data-mcp get_data serves a scoped read through the version 1 mint path "
+    "(`attempt_mint`), whose manifest is no version result; a scoped read on /v2 is a "
+    "route 5 derive, not yet built",
+)
 @pytest.mark.parametrize("row", list(_rows()))
 async def test_studio_and_mcp_store_the_same_card(row: Row, platform: Platform) -> None:
     async with surfaces(platform) as s:

@@ -11,13 +11,23 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from harness.cards.frames.provenance import (
+    CardLineage,
+    lineage_retrieval_date,
+    merged_manifest,
+    retrieval_stat_var_count,
+)
+from harness.cards.units import card as card_unit
 from harness.db.migrate import _ADVISORY_LOCK_KEY as _MIGRATIONS_LOCK_KEY
 from harness.db.price_key_rewrite import ConversionOutcome, StoredValues
+from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
+from harness.studio.clients.summaries import retrieval_summary
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.convert import (
     HISTORY_ONLY,
@@ -444,3 +454,182 @@ async def test_a_load_converts_under_its_row_lock_alone(pg_engine: AsyncEngine) 
     assert state is not None
     assert state.converted
     assert set(state.aliases) == {_V1}
+
+
+# A card's stored lineage: the one retrieval of the sum by year of health aid to Kenya, as
+# a plan run recorded it, its version 1 manifest minted for `definition`'s dataset.
+_RECORDED_LINEAGE: Final[_Json] = json.loads(
+    (_FIXTURES / "cards/recorded_plan_sum_card.json").read_text()
+)["lineage"][0]
+_FRAME_VERSION: Final = _RECORDED_LINEAGE["content_version"]
+
+
+def _v1_lineage(block: _Json) -> _Json:
+    """The recorded card lineage row, its retrieval minted for `block`'s dataset."""
+    spec_id = block["spec_id"]
+    manifest = copy.deepcopy(_RECORDED_LINEAGE["manifest"])
+    manifest["definition"] = copy.deepcopy(block["definition"]) | {"spec_id": spec_id}
+    manifest["frame_ref"]["spec_id"] = spec_id
+    member = {
+        "spec_id": spec_id,
+        "content_version": _FRAME_VERSION,
+        "manifest": manifest,
+        "requested_spec_id": spec_id,
+    }
+    return {"spec_id": spec_id, "requested_spec_id": spec_id, "members": [member]}
+
+
+async def test_a_card_lineage_holds_the_version_result_of_its_imported_dataset() -> None:
+    stored = _v1_lineage(_DAC2A)
+    values = replace(_values(_record(_DAC2A)), lineages={"card_1": stored})
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    new_id = conversion.aliases[_V1]
+    lineage = conversion.values.lineages["card_1"]
+    (member,) = lineage["members"]
+    retrieved = parse_retrieved(member["manifest"])
+    assert (lineage["spec_id"], lineage["requested_spec_id"]) == (new_id, new_id)
+    assert (member["spec_id"], member["requested_spec_id"]) == (new_id, new_id)
+    assert retrieved.version.dataset == new_id
+    assert retrieved.frame_ref.spec_id == new_id
+    assert retrieved.frame_ref.content_version == _FRAME_VERSION
+    assert {d.name: d.axis for d in retrieved.version.dimensions} == {
+        "financingProvider": "origin",
+        "financingRecipient": "destination",
+        "years": None,
+    }
+    assert _V1 not in _strings_and_keys(lineage)
+
+
+async def test_a_card_lineage_of_a_refused_dataset_is_left_out() -> None:
+    values = replace(
+        _values(_record(_DAC2A, _REFUSED)),
+        lineages={"card_1": _v1_lineage(_DAC2A), "card_2": _v1_lineage(_REFUSED)},
+    )
+    async with serving_apis(SearchStub()):
+        conversion = await converted(values)
+
+    assert conversion.refused == {_GONE: "no_family"}
+    assert set(conversion.values.lineages) == {"card_1"}
+
+
+async def _store_lineage(engine: AsyncEngine, pk: int, component_id: str, row: _Json) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO conversation_card_lineage (conversation, component_id, spec_id, "
+                "content_version, requested_spec_id, requested_content_version, members) "
+                "VALUES (:pk, :component_id, :spec_id, :cv, :spec_id, :cv, CAST(:members AS json))"
+            ),
+            {
+                "pk": pk,
+                "component_id": component_id,
+                "spec_id": row["spec_id"],
+                "cv": _FRAME_VERSION,
+                "members": json.dumps(row["members"]),
+            },
+        )
+
+
+async def _loaded_lineage(pg_engine: AsyncEngine) -> tuple[str, CardLineage]:
+    clock = await StoreClock.start(pg_engine)
+    pk = await _stored(pg_engine, "conv-load")
+    await _store_lineage(pg_engine, pk, "card_1", _v1_lineage(_DAC2A))
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+    async with serving_apis(SearchStub()):
+        state = await store.load("p", "conv-load")
+    assert state is not None
+    (new_id,) = state.aliases.values()
+    lineage = await store.card_lineage("p", "conv-load", frame=(new_id, _FRAME_VERSION))
+    assert lineage is not None
+    return new_id, lineage
+
+
+def _unit_card_nouns(lineage: CardLineage) -> dict[str, Any]:
+    (member,) = lineage.lineage
+    card = card_unit._retrieval_card(
+        member, member.served_ref["spec_id"] or "", None, fact_summary=None
+    )
+    assert card is not None
+    nouns = card.nouns or {}
+    return {
+        "origin": nouns["origin"]["plural"],
+        "destination": nouns["destination"]["plural"],
+        "place_types": card.args.get("place_types"),
+    }
+
+
+# Each reader of a card's lineage, with what it states of the recorded retrieval once the
+# load converted it; `{new}` is the `/v2` dataset the import gave.
+_READERS: Final = {
+    "served_ref": (
+        lambda lineage: lineage.lineage[0].served_ref,
+        {"spec_id": "{new}", "content_version": "cv_5c02a17be8c52d628d546bd285a8ab5c"},
+    ),
+    "citation": (
+        lambda lineage: merged_manifest(lineage.lineage)["citation"]["text"],
+        "OECD Creditor Reporting System (CRS)",
+    ),
+    "end_year": (
+        lambda lineage: merged_manifest(lineage.lineage)["coverage"],
+        {"window": {"end_year": 2020}},
+    ),
+    "retrieval_date": (
+        lambda lineage: lineage_retrieval_date(lineage.lineage).isoformat(),
+        "2026-11-27",
+    ),
+    "stat_var_count": (lambda lineage: retrieval_stat_var_count(lineage.lineage), 1),
+    "summary": (
+        lambda lineage: retrieval_summary(lineage.lineage[0].manifest),
+        "353 observations, 2010\N{EN DASH}2020 \N{MIDDLE DOT} OECD Creditor Reporting System (CRS)"
+        " \N{MIDDLE DOT} 47 series",
+    ),
+    "unit_card": (
+        _unit_card_nouns,
+        {"origin": "providers", "destination": "recipients", "place_types": True},
+    ),
+}
+
+
+@pytest.mark.parametrize("reader", list(_READERS))
+async def test_each_reader_of_a_loaded_card_lineage_states_its_converted_retrieval(
+    pg_engine: AsyncEngine, reader: str
+) -> None:
+    """A conversation stored with a card whose lineage holds a version 1 manifest loads
+    with that lineage holding a version result, which each reader states."""
+    new_id, lineage = await _loaded_lineage(pg_engine)
+    read, expected = _READERS[reader]
+
+    stated = read(lineage)
+
+    if isinstance(expected, dict):
+        expected = {
+            k: v.format(new=new_id) if isinstance(v, str) else v for k, v in expected.items()
+        }
+    assert stated == expected
+    assert lineage.frame == (new_id, _FRAME_VERSION)
+
+
+async def test_a_load_deletes_the_card_lineage_of_a_refused_dataset(
+    pg_engine: AsyncEngine,
+) -> None:
+    clock = await StoreClock.start(pg_engine)
+    pk = await _stored(pg_engine, "conv-load")
+    await _store_lineage(pg_engine, pk, "card_2", _v1_lineage(_REFUSED))
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+    async with serving_apis(SearchStub()):
+        state = await store.load("p", "conv-load")
+
+    assert state is not None
+    assert await store.card_lineage("p", "conv-load", component_id="card_2") is None
+    async with pg_engine.connect() as conn:
+        backed_up = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM plan_rewrite_backup "
+                    "WHERE table_name = 'conversation_card_lineage'"
+                )
+            )
+        ).scalar_one()
+    assert backed_up == 1

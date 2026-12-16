@@ -84,6 +84,7 @@ from harness.pipeline.surface.context import (
     current_turn_id,
 )
 from harness.pipeline.surface.parent import CallDeadlines, CallerTurn, ParentSurface
+from harness.pipeline.surface.retrieved import RetrievedError
 from harness.pipeline.surface.tool_surface import (
     ProgressReport,
     current_spec_uses,
@@ -494,6 +495,14 @@ def _component_result(
     )
 
 
+def _retrieved(frame_ref: Mapping[str, str]) -> dict[str, Any]:
+    """The version result of a retrieval whose frame is `frame_ref`, the version's own
+    pair."""
+    return version_result(
+        version_facts(dataset=frame_ref["spec_id"], version=frame_ref["content_version"])
+    )
+
+
 def _write_result(envelope: dict[str, Any] | None) -> SimpleNamespace:
     """A `write_component` result, with the payload and the resolved revision (when
     given) in `_meta`."""
@@ -515,7 +524,9 @@ async def test_the_executor_puts_the_resolved_revision_in_the_payload_verbatim(
     )
     client = scripted_presentation_client([_write_result(envelope)])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
 
     result = await executor(
@@ -606,7 +617,9 @@ async def test_the_wire_window_is_the_platforms_or_the_periods_the_chart_draws(
         written.meta[COMPONENT_REPLY_META_KEY]["fact_summary"] = {"window": platform_window}
     scripted_presentation_client([written])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
 
     result = await executor(tool="write_component", args={"intent": {"type": "line_chart"}})
@@ -686,7 +699,9 @@ async def test_the_executor_reads_a_creates_body_and_write_token_from_meta(
     written.content = [SimpleNamespace(type="text", text="Line chart (`cmp_1`, revision 1).")]
     scripted_presentation_client([written])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
 
     result = await executor(tool="write_component", args={"intent": {"type": "line_chart"}})
@@ -808,7 +823,9 @@ async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
     )
     scripted_presentation_client([stored, _write_result(envelope)])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
     relative = [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
 
@@ -854,7 +871,9 @@ async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolv
     }
     client = scripted_presentation_client([stored, written])
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     executor = McpExecutor(settings=Settings(), provenance=store)
 
     result = await executor(
@@ -1214,7 +1233,7 @@ async def test_a_card_whose_resolved_frame_the_store_lacks_reads_it_once_after_t
         CardLineage(component_id="cmp_1", frame=_KEY_F, lineage=lineage_f, stat_var_count=1)
     )
     store = ProvenanceStore()
-    store.put(conversation=conversation, manifest={}, **_FRAME_G)
+    store.put(conversation=conversation, manifest=_retrieved(_FRAME_G), **_FRAME_G)
     executor = McpExecutor(settings=Settings(), provenance=store, card_lineages=lineages)
 
     drawn = await executor(
@@ -1367,7 +1386,7 @@ async def test_the_resolved_frames_read_runs_outside_the_write_retrys_deadline(
     )
     lineages.delay_s = 0.3
     store = ProvenanceStore()
-    store.put(conversation=conversation, manifest={}, **_FRAME_G)
+    store.put(conversation=conversation, manifest=_retrieved(_FRAME_G), **_FRAME_G)
     clock = FakeClock()
     deadline_s = studio_deadlines(settings=Settings()).call_timeout_s("write_component")
 
@@ -2002,7 +2021,7 @@ async def test_a_card_drawn_from_a_derived_frame_names_the_retrieval_behind_it(
     conversation = current_conversation_id.get()
     store.put(
         conversation=conversation,
-        manifest={"definition": {"spec_id": retrieval["spec_id"]}, **retrieval},
+        manifest=_retrieved(retrieval),
         **retrieval,
     )
     assert store.alias(
@@ -2495,10 +2514,11 @@ def test_retrieval_summary_without_a_citation_keeps_the_count_and_years() -> Non
 
 
 @pytest.mark.parametrize("body", [{}, {"definition": {"spec_id": "spec_" + "1" * 32}}])
-def test_retrieval_summary_is_none_for_a_body_that_is_not_a_version_result(
+def test_retrieval_summary_refuses_a_body_that_is_not_a_version_result(
     body: dict[str, Any],
 ) -> None:
-    assert retrieval_summary(body) is None
+    with pytest.raises(RetrievedError):
+        retrieval_summary(body)
 
 
 # --- a `search` success carries route 4's answer in `_meta`. ----------------------
@@ -2606,7 +2626,9 @@ async def test_the_executor_retries_a_write_refused_by_the_row_budget(
         ]
     )
     store = ProvenanceStore()
-    store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
+    store.put(
+        conversation=current_conversation_id.get(), manifest=_retrieved(frame_ref), **frame_ref
+    )
     sleeps = _Sleeps()
     executor = McpExecutor(
         settings=Settings(), provenance=store, sleep=sleeps, jitter=random.Random(7).uniform

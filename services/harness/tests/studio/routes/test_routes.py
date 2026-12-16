@@ -6223,7 +6223,11 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     monkeypatch.setattr(RecordingExecutor, "drain", _drain_and_keep)
     monkeypatch.setattr(RecordingExecutor, "release", _keep_and_release)
     provenance = ProvenanceStore()
-    provenance.put(conversation=f"{PRINCIPAL}/{CONVERSATION}", manifest={}, **REF_A)
+    provenance.put(
+        conversation=f"{PRINCIPAL}/{CONVERSATION}",
+        manifest=_lineage_manifest("src:a", REF_A),
+        **REF_A,
+    )
     edit_model = ScriptedEditModel(
         {
             "text": "Renamed the card.",
@@ -8525,7 +8529,7 @@ _DERIVED = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
     [
         pytest.param(None, REF_A, True, REF_A, REF_A, id="no-lineage"),
         pytest.param(
-            _lineage(REF_A, [(REF_A, {"frame_ref": REF_A})]),
+            _lineage(REF_A, [(REF_A, _lineage_manifest("src:a", REF_A))]),
             REF_A,
             True,
             REF_A,
@@ -8638,7 +8642,7 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     lineage = CardLineage(
         component_id="cmp_01test0001",
         frame=(_REPLAY["spec_id"], _REPLAY["content_version"]),
-        lineage=(ProvenanceInput(SPEC_A, "cv_" + "1" * 32, {}),),
+        lineage=(ProvenanceInput(SPEC_A, "cv_" + "1" * 32, _lineage_manifest("src:a", REF_A)),),
         requested=(_ROLLING["spec_id"], _ROLLING["content_version"]),
     )
     window_refused = {
@@ -12384,6 +12388,9 @@ _PARTIAL_LINEAGE = CardLineage(
             SPEC_A,
             "v1",
             {
+                **_lineage_manifest(
+                    "OECD CRS", {"spec_id": SPEC_A, "content_version": "cv_" + "e" * 32}
+                ),
                 "coverage": {
                     "window": {"start_year": 2018, "end_year": 2025},
                     "held_back": [
@@ -12397,7 +12404,7 @@ _PARTIAL_LINEAGE = CardLineage(
                             "reported_share": {"basis": "value", "share": 0.001, "against": 2024},
                         }
                     ],
-                }
+                },
             },
         ),
     ),

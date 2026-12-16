@@ -104,6 +104,7 @@ from testkit.harness.studio_routes import AUTH
 from testkit.harness.turn_driver import CONVERSATION
 
 from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer, switch_datasets
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.studio.apply_unit import (
     CONSTANT_2023,
     DEFINITION,
@@ -3649,9 +3650,10 @@ class _SummedChanger(Changer):
             self.provenance.put_retrieval(
                 conversation=self.conversation,
                 manifest={
-                    "definition": {"spec_id": ref["spec_id"]},
-                    "content_version": ref["content_version"],
-                    "frame_ref": stored,
+                    **version_result(
+                        version_facts(dataset=ref["spec_id"], version=ref["content_version"]),
+                        frame_ref=stored,
+                    ),
                     "artifacts": [{"rendering": SUMMED}],
                 },
             )

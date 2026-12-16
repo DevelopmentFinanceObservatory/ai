@@ -63,6 +63,7 @@ from testkit.harness.translating import translated
 from testkit.harness.turn_driver import unconnected_store
 
 from ...support.cards.v2_units import v2_block
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 
 # The recorders these tests drive run with no Studio work around them (`in_a_segment`).
@@ -1640,6 +1641,18 @@ async def test_an_analysis_steps_line_states_the_rows_its_result_holds():
     assert checks._numbers_in_prose(unlimited) == {10}
     assert checks._numbers_in_prose(steps["growth"].detail) == {1}
     assert all(is_user_sentence(steps[tool].detail) for tool in ("rank", "growth"))
+
+
+def _counted_version() -> dict[str, Any]:
+    """The version result of the 2023 to 2025 ODA read the reply below states."""
+    facts = version_facts(
+        dataset="spec_" + "5" * 32,
+        version="cv_" + "5" * 32,
+        rows=170,
+        coverage={"rows": 170, "from": 2023, "to": 2025},
+        citation=[],
+    )
+    return version_result(facts)
 
 
 async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frames():

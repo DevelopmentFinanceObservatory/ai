@@ -20,8 +20,9 @@ new `scope`. Either fetches the spec with the arguments that shaped the card's
 frame and its scope, and redraws the card on the new frame in its slot
 (`harness.studio.edit.change.change_events`).
 Those arguments are read off the retrieval's version result (`retrieval_arguments`):
-a plain read, with the places' types when its frame carries them. A retrieval whose
-stored body is not a version result leaves the card without a change.
+a plain read, with the places' types when its frame carries them. A stored lineage
+holds version results only (`harness.turn.conversation.store.convert`), and one that
+does not is a defect the read raises on.
 
 A card on a derived frame can change its years and places when the frame is
 one sum of one retrieval by year: its lineage is that one retrieval, and the
@@ -75,7 +76,7 @@ from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import chart_draws, window_period_bound
 from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
-from harness.pipeline.surface.retrieved import Retrieved, RetrievedError, parse_retrieved
+from harness.pipeline.surface.retrieved import Retrieved, parse_retrieved
 from harness.plan.search.part_reads import served_places
 from harness.plan.state.plan_slots import definition_unit_request, requested_window
 
@@ -903,12 +904,12 @@ def _retrieval_card(
     `spec_id`, as `unit_card` reads it. `fact_summary` is the written card's,
     whose drawn facets (`drawn_facets`) every later fetch of the card binds
     (`bound_facets`). The served definition is the `/v2` definition on record for the
-    version's dataset (`ConversationBlocks.definition`). A retrieval whose stored body
-    is not a version result has no card."""
-    try:
-        retrieved = parse_retrieved(member.manifest)
-    except RetrievedError:
-        return None
+    version's dataset (`ConversationBlocks.definition`).
+
+    Raises:
+        RetrievedError: If `member`'s manifest is not a version result.
+    """
+    retrieved = parse_retrieved(member.manifest)
     args = retrieval_arguments(retrieved)
     nouns = role_nouns(retrieved)
     if blocks is None or blocks.get(spec_id) is not None:

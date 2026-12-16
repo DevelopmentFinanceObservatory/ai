@@ -20,7 +20,9 @@ For each conversation:
 2. Convert the conversation's stored records to `/v2` datasets (`Convert`, the
    harness's `harness.turn.conversation.store.convert.converted`, read by name in
    `wired_convert`): each version 1 dataset becomes the dataset dfo-apis imports it
-   to, a reading dfo-apis refuses to import becomes a history stub, and the
+   to, a reading dfo-apis refuses to import becomes a history stub, each card's
+   stored lineage (`conversation_card_lineage`) holds version results in place of
+   version 1 manifests or is deleted where a member cannot be converted, and the
    conversation is stamped. A stamped conversation converts to itself. A conversion
    that failed for a reason a later run can mend (`ConversionOutcome.TRANSIENT`)
    leaves the conversation as it is, as `transient`.
@@ -356,14 +358,18 @@ def collect(values: Iterable[object]) -> dict[str, Recorded]:
 class StoredValues:
     """A conversation's stored values the conversion reads and writes: its
     `conversations.turn_state`, each `conversation_turns.record` by position, and each
-    `conversation_components.entry` by component id. `open_turn` holds, read only,
-    the state of the open turn's cursor and the blocks of its `turn_specs` rows, empty
-    when the turn is recorded or its cursor is closed."""
+    `conversation_components.entry` by component id. `lineages` holds each card's
+    stored lineage (`conversation_card_lineage`) by component id, as
+    `{"spec_id", "requested_spec_id", "members"}`; a conversion that leaves a card's
+    lineage out deletes its row. `open_turn` holds, read only, the state of the open
+    turn's cursor and the blocks of its `turn_specs` rows, empty when the turn is
+    recorded or its cursor is closed."""
 
     turn_state: Mapping[str, Any]
     turns: tuple[Mapping[str, Any], ...] = ()
     components: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     open_turn: tuple[object, ...] = ()
+    lineages: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 class ConversionOutcome(StrEnum):
@@ -524,6 +530,7 @@ _MAPS: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
     "conversations": (("turn_price_decisions",),),
     "conversation_turns": (("price_decisions",),),
     "conversation_components": (),
+    "conversation_card_lineage": (),
     "turn_cursors": (
         ("orchestrator:price_decisions",),
         ("orchestrator:prior_ledger", "price_decisions"),
@@ -547,12 +554,18 @@ def _rekeyed_value(value: Any, path: tuple[str, ...], keys: KeyMap, plan: KeyRew
     return {**value, head: changed}
 
 
+# The table of the cards' stored lineages, whose rows the conversion reads with their
+# frame's dataset columns (`StoredRow.plain`) and may delete.
+_CARD_LINEAGE: Final = "conversation_card_lineage"
+
+
 @dataclass(frozen=True)
 class StoredRow:
     """A row the rewrite reads and may write: its table, key, JSON column text,
     whether the column is `jsonb`, and the whole row (the before-image). A row the
     conversion adds (`added`), a turn record `abandoned` closes, has no text or
-    before-image."""
+    before-image. `plain` holds the text columns read beside the JSON one, a card
+    lineage's frame datasets (`spec_id`, `requested_spec_id`)."""
 
     table: str
     key: tuple[Any, ...]
@@ -561,6 +574,18 @@ class StoredRow:
     jsonb: bool
     whole: str
     added: bool = False
+    plain: Mapping[str, str | None] = field(default_factory=dict)
+
+    def value(self) -> Any:
+        """The value the conversion reads: the JSON column's, with the `plain` columns
+        beside it as `{**plain, column: value}` where the row has any."""
+        loaded = json.loads(self.text)
+        return {**self.plain, self.column: loaded} if self.plain else loaded
+
+    def round_trips(self) -> bool:
+        """Whether the JSON column's text is what its writer's encoder gives for its
+        value, which a `json` column must be for the rewrite to re-encode it."""
+        return self.jsonb or to_json_param(json.loads(self.text)) == self.text
 
 
 # The cursor statuses of a closed turn (`harness.turn.store.CLOSED`).
@@ -578,7 +603,7 @@ class Conversation:
 
     def values(self) -> StoredValues:
         """The values the conversion reads, as stored."""
-        loaded = [(row, json.loads(row.text)) for row in self.rows]
+        loaded = [(row, row.value()) for row in self.rows]
         return StoredValues(
             turn_state=next(value for row, value in loaded if row.table == "conversations"),
             turns=tuple(value for row, value in loaded if row.table == "conversation_turns"),
@@ -586,11 +611,13 @@ class Conversation:
                 row.key[1]: value for row, value in loaded if row.table == "conversation_components"
             },
             open_turn=tuple(self.open_turn),
+            lineages={row.key[1]: value for row, value in loaded if row.table == _CARD_LINEAGE},
         )
 
     def converted(self, values: StoredValues) -> dict[int, Any]:
         """`values` as each row's value, by row index, a turn record past the
-        stored ones added as a row of its own."""
+        stored ones added as a row of its own, and `None` for a card lineage
+        `values` leaves out, whose row is deleted."""
         out: dict[int, Any] = {}
         positions = {
             row.key[1]: index
@@ -603,6 +630,8 @@ class Conversation:
                 out[index] = values.turn_state
             elif row.table == "conversation_components" and row.key[1] in values.components:
                 out[index] = values.components[row.key[1]]
+            elif row.table == _CARD_LINEAGE:
+                out[index] = values.lineages.get(row.key[1])
         for position, record in enumerate(values.turns):
             if position in positions:
                 out[positions[position]] = record
@@ -616,7 +645,7 @@ class Conversation:
 
 def on_record_of(conversation: Conversation) -> dict[str, Recorded]:
     """What `conversation` holds on record, by spec_id (`collect`)."""
-    return collect([*(json.loads(row.text) for row in conversation.rows), *conversation.on_record])
+    return collect([*(row.value() for row in conversation.rows), *conversation.on_record])
 
 
 def _on_record_after(conversation: Conversation, values: Mapping[int, Any]) -> dict[str, Recorded]:
@@ -624,7 +653,7 @@ def _on_record_after(conversation: Conversation, values: Mapping[int, Any]) -> d
     return collect(
         [
             *(
-                values[index] if index in values else json.loads(row.text)
+                values[index] if index in values else row.value()
                 for index, row in enumerate(conversation.rows)
             ),
             *conversation.on_record,
@@ -638,12 +667,12 @@ def analyse(
     on_record: Mapping[str, Recorded] | None = None,
     *,
     conversion: Conversion | None = None,
-) -> tuple[KeyRewrite, dict[int, str]]:
+) -> tuple[KeyRewrite, dict[int, str | None]]:
     """The rewrite of `conversation`, keyed over `on_record`, what it holds on record
     (`on_record_of` when `None`), after `conversion` when given: what it moves and
-    finds, and each changed row's new column text, by its index in
-    `conversation.rows`. A converted conversation's rows hold the converted values,
-    rekeyed."""
+    finds, and each changed row's new value as JSON text, by its index in
+    `conversation.rows`, `None` for a row the conversion deletes. A converted
+    conversation's rows hold the converted values, rekeyed."""
     before = on_record if on_record is not None else on_record_of(conversation)
     values: dict[int, Any] = {}
     keys: KeyMap
@@ -654,16 +683,20 @@ def analyse(
     else:
         keys = key_map(before, new_key)
     plan = KeyRewrite()
-    texts: dict[int, str] = {}
+    texts: dict[int, str | None] = {}
     for index, row in enumerate(conversation.rows):
-        stored = None if row.added else json.loads(row.text)
+        stored = None if row.added else row.value()
         value = values.get(index, stored)
         changed = value
         for path in _MAPS[row.table]:
             changed = _rekeyed_value(changed, path, keys, plan)
-        if not row.added and (changed is stored or (row.jsonb and changed == stored)):
+        compared = row.jsonb or row.table == _CARD_LINEAGE
+        if not row.added and (changed is stored or (compared and changed == stored)):
             continue
-        if not row.jsonb and to_json_param(stored) != row.text:
+        if changed is None:
+            texts[index] = None
+            continue
+        if not row.round_trips():
             plan.problems[Problem.NOT_ROUND_TRIP].add(f"{row.table}:{row.key}")
             continue
         texts[index] = to_json_param(changed)
@@ -721,6 +754,28 @@ async def read(conn: Any, pk: int) -> Conversation:
         )
         for record in components
     )
+    lineages = await conn.fetch(
+        "SELECT component_id, spec_id, requested_spec_id, members::text AS text, "
+        f"row_to_json(t)::text AS whole FROM {_CARD_LINEAGE} t WHERE conversation = $1 "
+        "ORDER BY component_id",
+        pk,
+        timeout=MIGRATION_CALL_TIMEOUT_S,
+    )
+    rows.extend(
+        StoredRow(
+            _CARD_LINEAGE,
+            (pk, record["component_id"]),
+            "members",
+            record["text"],
+            False,
+            record["whole"],
+            plain={
+                "spec_id": record["spec_id"],
+                "requested_spec_id": record["requested_spec_id"],
+            },
+        )
+        for record in lineages
+    )
     cursors = await conn.fetch(
         "SELECT id, turn_index, status, state::text AS text, row_to_json(t)::text AS whole "
         "FROM turn_cursors t WHERE conversation = $1 ORDER BY id",
@@ -763,11 +818,11 @@ async def _write(
     pk: int,
     lease_lapsed: bool,
     conversation: Conversation,
-    texts: Mapping[int, str],
+    texts: Mapping[int, str | None],
     rewrite_id: str,
 ) -> None:
-    """Write the changed rows `texts` names, after their before-images and the
-    conversation's own, and bump the versions."""
+    """Write the changed rows `texts` names, deleting each it gives `None`, after
+    their before-images and the conversation's own, and bump the versions."""
     await plan_rewrite.record(
         conn, pk=pk, revisions={}, rewrite_id=rewrite_id, targets=TARGETS_NAME
     )
@@ -785,6 +840,9 @@ async def _write(
     for index in sorted(texts):
         row = conversation.rows[index]
         cast = "jsonb" if row.jsonb else "json"
+        if row.table == _CARD_LINEAGE:
+            await _write_lineage(conn, row, texts[index])
+            continue
         if row.added:
             await conn.execute(
                 f"INSERT INTO {row.table} (conversation, position, {row.column}) "
@@ -813,6 +871,28 @@ async def _write(
         timeout=MIGRATION_CALL_TIMEOUT_S,
     )
     await conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
+
+async def _write_lineage(conn: Any, row: StoredRow, text: str | None) -> None:
+    """Write card lineage `row` as `text`, its value with its frame's datasets
+    (`StoredRow.value`), or delete it for `None`."""
+    if text is None:
+        await conn.execute(
+            f"DELETE FROM {_CARD_LINEAGE} WHERE conversation = $1 AND component_id = $2",
+            *row.key,
+            timeout=MIGRATION_CALL_TIMEOUT_S,
+        )
+        return
+    value = json.loads(text)
+    await conn.execute(
+        f"UPDATE {_CARD_LINEAGE} SET spec_id = $1, requested_spec_id = $2, "
+        f"{row.column} = $3::text::json WHERE conversation = $4 AND component_id = $5",
+        value["spec_id"],
+        value["requested_spec_id"],
+        to_json_param(value[row.column]),
+        *row.key,
+        timeout=MIGRATION_CALL_TIMEOUT_S,
+    )
 
 
 # --- one conversation -----------------------------------------------------------------

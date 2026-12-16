@@ -66,7 +66,7 @@ from typing import Any, Protocol
 from data_mcp.frames.stat_var_list import with_stat_var_list
 from fastmcp.exceptions import ResourceError
 
-from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
+from harness.pipeline.surface.retrieved import parse_retrieved
 
 logger = logging.getLogger(__name__)
 
@@ -126,12 +126,12 @@ class ProvenanceInput:
 
         The frame key can differ. A frame read with its places' types is held under a
         `content_version` of its own (`retrieval_frame_ref`), which the version routes
-        do not serve. A stored body that is not a version result gives the frame key.
+        do not serve.
+
+        Raises:
+            RetrievedError: If the manifest is not a version result.
         """
-        served = served_frame_ref(self.manifest)
-        if served["spec_id"] and served["content_version"]:
-            return served
-        return {"spec_id": self.spec_id, "content_version": self.content_version}
+        return served_frame_ref(self.manifest)
 
 
 # The retrievals a frame rests on, in workflow order. Never empty.
@@ -618,12 +618,14 @@ def retrieval_frame_ref(result: Mapping[str, Any]) -> dict[str, str | None]:
 
 def served_frame_ref(manifest: Mapping[str, Any]) -> dict[str, str | None]:
     """The `{spec_id, content_version}` dfo-apis serves a retrieval's version under:
-    the version's dataset and id (`Retrieved.version_ref`). Both are `None` for a
-    stored body that is not a version result, such as a v1 manifest a card stored."""
-    try:
-        served = parse_retrieved(manifest).version_ref
-    except RetrievedError:
-        return {"spec_id": None, "content_version": None}
+    the version's dataset and id (`Retrieved.version_ref`).
+
+    Raises:
+        RetrievedError: If `manifest` is not a version result. Every stored lineage
+            holds version results once its conversation loads
+            (`harness.turn.conversation.store.convert`).
+    """
+    served = parse_retrieved(manifest).version_ref
     return {"spec_id": served.spec_id, "content_version": served.content_version}
 
 
@@ -642,19 +644,15 @@ def merged_manifest(lineage: Lineage) -> dict[str, Any]:
     - `warnings`: every version's warnings, each tagged, when the lineage holds more
       than one retrieval, with the `spec_id` of the retrieval it came from.
 
-    A member whose stored body is not a version result, such as a v1 manifest a card
-    stored, states nothing here.
+    Raises:
+        RetrievedError: If a member's manifest is not a version result.
     """
     citation_texts: list[str] = []
     sources: dict[str, dict[str, Any]] = {}
     warnings: list[dict[str, Any]] = []
     end_years: list[int | None] = []
     for member in lineage:
-        try:
-            retrieved = parse_retrieved(member.manifest)
-        except RetrievedError:
-            end_years.append(None)
-            continue
+        retrieved = parse_retrieved(member.manifest)
         version = retrieved.version
         if (text := retrieved.citation_text) and text not in citation_texts:
             citation_texts.append(text)
@@ -826,36 +824,37 @@ def _refs_with_rows(manifest: dict[str, Any]) -> frozenset[str]:
     return frozenset(kept)
 
 
-def retrieval_date(result: Mapping[str, Any]) -> date | None:
+def retrieval_date(result: Mapping[str, Any]) -> date:
     """The day the version a `get_data` result read was built (`version.built_at`, read
     through `harness.pipeline.surface.retrieved.Retrieved`): the date its data was
-    retrieved. `None` for a body that is not a version result, such as the v1 mint
-    manifest a card's lineage stored before `get_data` read versions."""
-    try:
-        return parse_retrieved(result).version.built_at.date()
-    except RetrievedError:
-        return None
+    retrieved.
+
+    Raises:
+        RetrievedError: If `result` is not a version result.
+    """
+    return parse_retrieved(result).version.built_at.date()
 
 
 def retrieval_stat_var_count(lineage: Lineage) -> int | None:
     """The StatVars the frame of a one-retrieval `lineage` carries, as its version result
-    states (`Retrieved.stat_var_count`). `None` for a lineage of several retrievals, and
-    for a stored body that is not a version result."""
+    states (`Retrieved.stat_var_count`). `None` for a lineage of several retrievals.
+
+    Raises:
+        RetrievedError: If the one member's manifest is not a version result.
+    """
     if len(lineage) != 1:
         return None
-    try:
-        return parse_retrieved(lineage[0].manifest).stat_var_count
-    except RetrievedError:
-        return None
+    return parse_retrieved(lineage[0].manifest).stat_var_count
 
 
-def lineage_retrieval_date(lineage: Lineage) -> date | None:
+def lineage_retrieval_date(lineage: Lineage) -> date:
     """The oldest `retrieval_date` of the retrievals `lineage` rests on, since a frame
-    derived from several is only as fresh as its stalest input; `None` when any of them
-    states none."""
-    dates = [retrieval_date(member.manifest) for member in lineage]
-    known = [when for when in dates if when is not None]
-    return min(known) if known and len(known) == len(dates) else None
+    derived from several is only as fresh as its stalest input.
+
+    Raises:
+        RetrievedError: If a member's manifest is not a version result.
+    """
+    return min(retrieval_date(member.manifest) for member in lineage)
 
 
 __all__ = [

@@ -328,3 +328,131 @@ def _slot_codes(resolved: Mapping[str, object]) -> dict[str, tuple[str, ...] | N
             continue
         codes[prop] = tuple(sorted({ref for ref in refs if ref is not None}))
     return codes
+
+
+# The flow axis of each role column a version 1 manifest's dimensions can name.
+_AXIS_OF_COLUMN: dict[str, str] = {column: axis for axis, column in FLOW_ROLE_COLUMNS.items()}
+
+
+def is_manifest(value: object) -> TypeIs[Mapping[str, Any]]:
+    """Whether `value` is a version 1 `get_data` manifest: it states the version 1
+    identity of the definition it was minted for (`definition.identity`) and no
+    `/v2` `version`."""
+    return (
+        isinstance(value, Mapping)
+        and "version" not in value
+        and is_identity(mapping(value.get("definition")).get("identity"))
+    )
+
+
+def manifest_spec_id(manifest: Mapping[str, Any]) -> str | None:
+    """The version 1 dataset `manifest`, a version 1 `get_data` manifest, was minted for."""
+    return text(mapping(manifest.get("definition")).get("spec_id"))
+
+
+def version_result(
+    manifest: Mapping[str, Any], *, dataset_id: str, aliases: Mapping[str, str]
+) -> dict[str, Any]:
+    """`manifest`, a version 1 `get_data` manifest, as the version result a `get_data`
+    call on `/v2` dataset `dataset_id` returns
+    (`harness.pipeline.surface.retrieved.Retrieved`): the version its content version
+    names, built when the mint was confirmed (`trace.confirmed_at`), its rows, series and
+    served window as its coverage, its cited sources, its dimensions, each on the flow
+    axis its role column sits on, and the source revisions, facets and continuations
+    its trace states; and the frame's `role_keys`, `stat_var_count` and
+    `entity_labels`. The frame keeps the content version it is held under, its dataset
+    moved by `aliases`.
+
+    What only a version 1 manifest states (its definition, artifacts, resolved StatVars,
+    summed counts and held-back runs) has no place in a version result and is left out.
+
+    Raises:
+        ValueError: If `manifest` states no content version, mint time, role keys or
+            StatVar count, or a dimension naming no column.
+    """
+    content_version = text(manifest.get("content_version"))
+    trace = mapping(manifest.get("trace"))
+    built_at = text(trace.get("confirmed_at"))
+    role_keys = manifest.get("role_keys")
+    stat_var_count = manifest.get("stat_var_count")
+    if content_version is None or built_at is None:
+        raise ValueError("the manifest states no content version or mint time")
+    if not isinstance(role_keys, list) or not all(isinstance(key, str) for key in role_keys):
+        raise ValueError("the manifest states no role keys")
+    if not isinstance(stat_var_count, int) or isinstance(stat_var_count, bool):
+        raise ValueError("the manifest states no StatVar count")
+    coverage = mapping(manifest.get("coverage"))
+    window = mapping(coverage.get("window"))
+    series = manifest.get("series_count")
+    version: dict[str, Any] = {
+        "id": content_version,
+        "dataset": dataset_id,
+        "built_at": built_at,
+        "coverage": {
+            key: value
+            for key, value in (
+                ("rows", coverage.get("rows")),
+                ("series", series),
+                ("from", window.get("start_year")),
+                ("to", window.get("end_year")),
+            )
+            if isinstance(value, int) and not isinstance(value, bool)
+        },
+        "citation": [
+            {
+                "source": text(cited.get("label")) or text(cited.get("ref")),
+                "level": text(cited.get("processing_level")),
+                "licence": text(cited.get("license")),
+            }
+            for cited in sequence(mapping(manifest.get("citation")).get("sources"))
+        ],
+        "dimensions": [_dimension(dimension) for dimension in sequence(coverage.get("dimensions"))],
+        "trace": {
+            "sources": [
+                {"source": source, "revision": text(entry.get("revision"))}
+                for entry in sequence(trace.get("source_revisions"))
+                if (source := text(entry.get("source"))) is not None
+            ],
+            **{
+                key: [dict(entry) for entry in sequence(trace.get(key))]
+                for key in ("facets", "continuations")
+                if key in trace
+            },
+        },
+        "warnings": [dict(warning) for warning in sequence(manifest.get("warnings"))],
+    }
+    if isinstance(series, int) and not isinstance(series, bool):
+        version["series_total"] = series
+    frame = mapping(manifest.get("frame_ref"))
+    frame_spec_id = text(frame.get("spec_id"))
+    frame_version = text(frame.get("content_version"))
+    return {
+        "version": version,
+        "frame_ref": {
+            "spec_id": aliases.get(frame_spec_id, frame_spec_id) if frame_spec_id else dataset_id,
+            "content_version": frame_version or content_version,
+        },
+        "role_keys": list(role_keys),
+        "stat_var_count": stat_var_count,
+        "entity_labels": {
+            str(ref): label
+            for ref, label in mapping(manifest.get("entity_labels")).items()
+            if isinstance(label, str)
+        },
+    }
+
+
+def _dimension(dimension: Mapping[str, object]) -> dict[str, object]:
+    """A version 1 manifest's `coverage.dimensions` entry as a version's dimension: its
+    `label` is the frame column it names, on the axis it states, else the axis its
+    role column sits on (`FLOW_ROLE_COLUMNS`)."""
+    name = text(dimension.get("label"))
+    if name is None:
+        raise ValueError("a dimension of the manifest names no column")
+    axis = text(dimension.get("axis")) or _AXIS_OF_COLUMN.get(name)
+    out: dict[str, object] = {"name": name, "label": name, "axis": axis}
+    if isinstance(count := dimension.get("count"), int):
+        out["count"] = count
+    if isinstance(noun := dimension.get("noun"), Mapping):
+        out["noun"] = dict(noun)
+    return out
