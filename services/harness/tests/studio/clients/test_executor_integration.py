@@ -130,16 +130,6 @@ IDENTITY: dict[str, Any] = {
 
 _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
-# The executor reads each retrieval's `/v2` version result (`harness.pipeline.surface.
-# retrieved.Retrieved`). An analysis step over the version's frame, and a retrieval that
-# sums or breaks down, need a derived dataset (route 5 derive, then the version request):
-# dfo-apis' v1 analysis door answers 404 `snapshot_not_found` for a `/v2` version pair, and
-# its mint door 409 `spec_not_exportable` for a `/v2` dataset id.
-_NEEDS_A_DERIVED_DATASET = pytest.mark.xfail(
-    strict=True,
-    reason="derived datasets (route 5 derive): analysis over a /v2 version pair, or a "
-    "sum or breakdown of one, is refused by dfo-apis' v1 analysis and mint doors",
-)
 _NEEDS_A_VERSION_WINDOW = pytest.mark.xfail(
     strict=True,
     reason="a chart counting back reads its frame's fetched years from the frame's mint "
@@ -2282,7 +2272,6 @@ def _top_countries_by_gdp_plan(decision: Callable[..., Decision], schemas: dict[
     )
 
 
-@_NEEDS_A_DERIVED_DATASET
 async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -2531,12 +2520,6 @@ async def test_get_data_with_default_flags_on_a_spec_binding_the_official_total_
     assert table.column("value").to_pylist() == [OFFICIAL_DONORS_2021]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="version_read_writes_no_mint_record: data_mcp.get_data.version_path._register "
-    "stores a typed frame under its own pair with no MintRecord, so analysis-mcp's "
-    "root_node sends that pair to the runner as a dataset version with no columns",
-)
 async def test_an_outside_client_sums_a_pair_of_whole_totals_after_asking_for_place_types(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:

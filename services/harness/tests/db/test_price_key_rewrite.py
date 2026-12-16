@@ -50,7 +50,13 @@ _ROOT: Final = Path(__file__).parents[4]
 _PINNED: Final = json.loads(
     (Path(__file__).parents[1] / "fixtures/db/price_key_rewrite_old_keys.json").read_text()
 )
-_RECORDED: Final = ("evals/src/**/*.json", "services/harness/tests/fixtures/**/*.json")
+# Where the version 1 blocks are: the v1 envelopes data-mcp's `/v2` answers were
+# projected from, the evals fixtures, and the harness fixtures.
+_RECORDED: Final = (
+    "services/data-mcp/tests/fixtures-v2/v1/*.json",
+    "evals/src/**/*.json",
+    "services/harness/tests/fixtures/**/*.json",
+)
 
 
 def _digest(value: object) -> str:
@@ -96,9 +102,9 @@ def test_the_old_key_gives_the_keys_the_stored_decisions_hold() -> None:
         for name, block in blocks.items()
         if name in pinned and _digest(block) == pinned[name]["block_sha256"]
     }
-    # The planner entry recordings now hold `/v2` parts, so the version 1 blocks
-    # left to compare are those the harness fixtures keep (87 of the 291 pinned).
-    assert len(matched) > 80
+    # The v1 envelopes beside data-mcp's `/v2` projections keep most version 1
+    # blocks (277 of the 292 pinned match).
+    assert len(matched) > 250
 
     assert {
         name: key
