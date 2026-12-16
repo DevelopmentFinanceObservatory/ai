@@ -94,8 +94,9 @@ class ArgumentWriter(BuildBase):
         No party-totals option is written. A `/v2` definition with an open
         party role leaves its group totals out (`party_totals`), and dfo-apis'
         version build cuts them. Admission moves a pin whose definition keeps
-        them to a copy that leaves them out wherever a step ranks or collapses
-        the retrieval (`harness.agents.planner.submit.chain._window_pins`).
+        them to a copy that leaves them out wherever a step ranks, aggregates,
+        or divides by a total of the retrieval
+        (`harness.agents.planner.submit.chain._window_pins`).
 
         No `scope` is written, even when the source resolves more entities
         than the requirement names. `get_data`'s contract is that any scope

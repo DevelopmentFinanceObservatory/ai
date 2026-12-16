@@ -547,11 +547,12 @@ class _Origin:
     `axes` holds the part's options on each axis. `rank` is how narrow its part is
     (`_definition_rank`), `flows` where the part's flows lie (`_Flows`) and
     `own_flows` the money its reporters' own flows count, read on first use, since
-    only the provider axis reads it. `part` is the dataset's own id, and `actives` the
-    option each of its axes holds. The two together are what the origin compiles to,
+    only the provider axis reads it. `part` is the dataset's own id, the `pin` where its
+    part names none, and `actives` the option each of its axes holds. The two together are what the origin compiles to,
     and `series` the series that is (`Series`).
     """
 
+    pin: str
     block: Mapping[str, Any] | None
     held: HeldScope
     answer: Mapping[str, Any] | None = None
@@ -578,7 +579,7 @@ class _Origin:
 
     @property
     def part(self) -> str:
-        return str(dataset_id(self.answer or {}))
+        return dataset_id(self.answer or {}) or self.pin
 
     @functools.cached_property
     def actives(self) -> tuple[tuple[str, str], ...]:
@@ -681,6 +682,7 @@ def held_origin(pin: str, sources: SourceReadings) -> _Origin | None:
     answer = (shown.answer if shown is not None else None) or answered_part(block)
     if answer is not None:
         return _Origin(
+            pin=pin,
             block=block,
             held=part_held(answer, block),
             answer=answer,

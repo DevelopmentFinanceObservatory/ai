@@ -332,8 +332,8 @@ STOP_SENTENCES: Mapping[StopCode | ProblemCode, str] = {
         "A share{at} would divide a figure by itself, so nothing was recorded."
     ),
     ProblemCode.PARTY_TOTALS_KEPT: (
-        "A rank or total{at} would count the data's group totals as parties, so nothing "
-        "was recorded."
+        "A rank, total, share or ratio{at} would count the data's group totals as parties, "
+        "so nothing was recorded."
     ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "The data the plan reads{at} cannot count the providers' spending the question asks "
@@ -418,7 +418,7 @@ STOP_REASONS: Mapping[StopCode | ProblemCode, str] = {
     ),
     ProblemCode.SHARE_OF_ITSELF: "{lead}a share would divide a figure by itself",
     ProblemCode.PARTY_TOTALS_KEPT: (
-        "{lead}a rank or total would count the data's group totals as parties"
+        "{lead}a rank, total, share or ratio would count the data's group totals as parties"
     ),
     ProblemCode.STATED_PROVIDER_DROPPED: (
         "{lead}the data the plan reads cannot count the providers' spending the question asks for"

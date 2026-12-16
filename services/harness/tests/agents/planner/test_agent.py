@@ -3394,6 +3394,45 @@ _FLOWS_V2_COPY = "spec_" + "fe" * 16
 _FLOWS_V2_WINDOW = {"kind": "range", "from": 2015, "to": 2024}
 
 
+def _party_divider(reader: str, input_id: str) -> ShareOfRequirement | QuotientRequirement:
+    """A share or quotient over `input_id`, whose open party role is the donor: `reader`
+    names which sides read the whole frame and which one party of it."""
+    whole = RequirementSide(input_id=input_id)
+    united_states = RequirementSide(input_id=input_id, entity="United States")
+    if reader == "pooled share":
+        return ShareOfRequirement(
+            id="shares",
+            decision_ids=["measure", "scope"],
+            numerator=whole,
+            denominator=whole,
+            axis="donor",
+            denominator_scope=DenominatorScope.POOLED,
+            over=("donor",),
+        )
+    if reader == "share of the whole":
+        return ShareOfRequirement(
+            id="share",
+            decision_ids=["measure"],
+            numerator=united_states,
+            denominator=whole,
+            over=("donor",),
+        )
+    if reader == "quotient by the whole":
+        return QuotientRequirement(
+            id="quotient",
+            decision_ids=["measure"],
+            numerator=united_states,
+            denominator=whole,
+        )
+    return ShareOfRequirement(
+        id="share",
+        decision_ids=["measure"],
+        numerator=united_states,
+        denominator=RequirementSide(input_id=input_id, entity="DAC countries"),
+        over=(),
+    )
+
+
 @pytest.mark.parametrize(
     ("party_totals", "reader", "cut"),
     [
@@ -3402,10 +3441,25 @@ _FLOWS_V2_WINDOW = {"kind": "range", "from": 2015, "to": 2024}
         ("kept", "aggregate", True),
         ("kept", "rank", True),
         ("kept", "series", False),
+        ("kept", "pooled share", True),
+        ("kept", "share of the whole", True),
+        ("kept", "quotient by the whole", True),
+        ("kept", "share of one party", False),
     ],
-    ids=["stated-none", "left-out", "kept-summed", "kept-ranked", "kept-series"],
+    ids=[
+        "stated-none",
+        "left-out",
+        "kept-summed",
+        "kept-ranked",
+        "kept-series",
+        "kept-pooled-share",
+        "kept-share-of-whole",
+        "kept-quotient-by-whole",
+        "kept-share-of-one-party",
+    ],
 )
 def test_a_version_2_pin_keeping_party_totals_is_copied_without_them_where_a_step_collapses_it(
+    decision: DecisionFactory,
     pinning_decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
     derived_requirement: DerivedRequirementFactory,
@@ -3430,8 +3484,33 @@ def test_a_version_2_pin_keeping_party_totals_is_copied_without_them_where_a_ste
     try:
         tools = planner_tools(mints_windows=False)
         ctx = _FakeToolContext()
-        decision = pinning_decision(_FLOWS_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)
+        decisions = [pinning_decision(_FLOWS_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT)]
         dataset = requirement(source_spec_id=_FLOWS_V2_SPEC)
+        if reader == "pooled share":
+            decisions.append(
+                decision(
+                    slot="scope",
+                    options=["pooled", "per_axis"],
+                    chosen="pooled",
+                    fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED),
+                )
+            )
+            dataset = requirement(
+                source_spec_id=_FLOWS_V2_SPEC,
+                measure="ODA",
+                entities=[Entity(name="Kenya", role="recipient")],
+                across=("donor",),
+            )
+        elif reader not in {"aggregate", "rank", "series"}:
+            dataset = requirement(
+                source_spec_id=_FLOWS_V2_SPEC,
+                measure="ODA",
+                entities=[
+                    Entity(name="Kenya", role="recipient"),
+                    Entity(name="United States", role="donor"),
+                    Entity(name="DAC countries", role="donor"),
+                ],
+            )
         steps: list[EvidenceRequirement] = [dataset]
         mode = AnswerMode.COMPUTED
         if reader == "aggregate":
@@ -3448,11 +3527,20 @@ def test_a_version_2_pin_keeping_party_totals_is_copied_without_them_where_a_ste
                     window_end=2024,
                 )
             )
-        else:
+        elif reader == "series":
             mode = AnswerMode.SERIES
+        else:
+            steps.append(_party_divider(reader, dataset.id))
 
         def propose() -> dict[str, object]:
-            return _propose_one(tools, ctx, decision, steps, answer_mode=mode)
+            return call_planner_tool(
+                tools["propose_plan"],
+                question="q",
+                answer_mode=mode,
+                decisions=drafts(decisions),
+                evidence_requirements=list(steps),
+                tool_context=ctx,
+            )
 
         first = propose()
         if not cut:
@@ -9378,6 +9466,22 @@ def test_a_part_with_no_scope_record_counts_the_recipients_its_definition_binds(
     assert submission_service._whole_shares(whole, held.block, part, None) == (
         ", so both sides count the same recipients."
     )
+
+
+def test_an_origin_whose_part_names_no_dataset_is_its_pin() -> None:
+    """Two pins whose parts name no dataset are two origins, each its own pin, so
+    alignment never reads them as one series."""
+    parts = {}
+    for spec_id in ("spec_" + "1a" * 16, "spec_" + "2b" * 16):
+        block = {**_us_health_to_africa(), "spec_id": spec_id}
+        held = held_part(block)
+        answer = {key: value for key, value in (held.answer or {}).items() if key != "dataset"}
+        held = held.model_copy(update={"answer": answer})
+        origin = held_origin(spec_id, SourceReadings.of_shown({spec_id: held}))
+        assert origin is not None
+        parts[spec_id] = origin.part
+
+    assert parts == {spec_id: spec_id for spec_id in parts}
 
 
 # Search's parts and the wholes it derives from them, as dfo-apis answered the

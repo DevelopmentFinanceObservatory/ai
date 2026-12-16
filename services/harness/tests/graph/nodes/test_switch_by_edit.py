@@ -134,6 +134,27 @@ async def test_an_alignment_compiles_its_input_through_the_options_edit(
     assert compiled.answer == _AFTER
 
 
+async def test_an_alignment_onto_options_its_input_already_counts_is_that_input(
+    requests: list[httpx2.Request],
+) -> None:
+    """A compile onto options the part already counts posts nothing and is the part
+    itself, with no resolve time."""
+    active = tuple(
+        option.id for axis in part_alternatives(_PART).axes if (option := axis.active) is not None
+    )
+    assert active
+    realignment = Realignment(
+        spec_id=_PART["dataset"]["id"], option_ids=active, requirement_id="r", step_id="s"
+    )
+
+    compiled = await _edited_on(_PART, realignment.option_ids, realignment)
+
+    assert compiled == _Compiled(
+        part=_PART, spec_id=_PART["dataset"]["id"], resolved_at=None, answer={"parts": [_PART]}
+    )
+    assert requests == []
+
+
 class _Describe:
     """data-mcp's `resolve_definition` describing a dataset as `_PART`, each call recorded."""
 

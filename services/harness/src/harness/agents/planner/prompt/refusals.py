@@ -226,8 +226,8 @@ _ADMISSION_WORDS: Mapping[ProblemCode, str] = {
         "years it covers."
     ),
     ProblemCode.PARTY_TOTALS_KEPT: (
-        "A rank or total reads a reading that holds group totals among its parties. "
-        "Read another reading, or drop the rank or total."
+        "A rank, total, share or ratio reads a reading that holds group totals among its "
+        "parties. Read another reading, or drop that step."
     ),
     ProblemCode.SHARE_WHOLE_UNDERIVABLE: (
         "The whole of a share_of_total cannot be counted from the read's source. Read "

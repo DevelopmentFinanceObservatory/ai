@@ -193,6 +193,7 @@ from harness.plan.model.requirements import (
     FirstYear,
     QuotientRequirement,
     RankRequirement,
+    ShareOfRequirement,
     UnsupportedOperation,
     UnsupportedPlanError,
     aligned_entry,
@@ -2068,12 +2069,13 @@ def _window_pins(
 
     A pin whose definition keeps the group totals of its open party roles
     (`keeps_party_totals`) is copied with `party_totals: left_out` in the same edit
-    wherever a rank or an aggregate reads its requirement, directly or through other
-    steps (`_ranked_or_aggregated`): a rank would place a group total among its
-    members, and an aggregate would count each member twice. The copy is wanted
-    even when the pin is over the requirement's period already, so the approved
-    plan names a dataset whose versions hold no group totals. A pin that keeps
-    them and that no rank or aggregate reads keeps them, and one that leaves them
+    wherever a step reads across its requirement's parties, directly or through other
+    steps (`_read_across_parties`): a rank would place a group total among its
+    members, and an aggregate, or the whole a share or a quotient divides by, would
+    count each member twice. The copy is wanted even when the pin is over the
+    requirement's period already, so the approved plan names a dataset whose versions
+    hold no group totals. A pin that keeps
+    them and that no such step reads keeps them, and one that leaves them
     out, dfo-apis' default, needs no edit for them. Where dfo-apis refused such a
     copy, or its answer could not be read, the plan is refused (`PartyTotalsKept`):
     the pin's own versions would put each group total among the parties.
@@ -2126,12 +2128,12 @@ def _window_pins(
             has no identity on record, or dfo-apis refused its copy.
         WindowsUnminted: If a pin needs a copy over a window `minted` holds no
             answer for, naming every such copy.
-        PartyTotalsKept: If `minted` holds no copy, only a refusal, of a pin a rank
-            or an aggregate reads without the group totals its definition keeps,
+        PartyTotalsKept: If `minted` holds no copy, only a refusal, of a pin a step
+            reads across the parties of without the group totals its definition keeps,
             naming every such pin. A copy still to mint is asked for first.
     """
     whole_history = split_of(plan).whole_history
-    collapsed = _ranked_or_aggregated(plan.evidence_requirements)
+    collapsed = _read_across_parties(plan.evidence_requirements)
     wanted: dict[str, WindowWanted] = {}
     pinning: dict[str, str] = {}
     retrieved: dict[str, str] = {}
@@ -2256,18 +2258,28 @@ def _window_pins(
     return Plan.model_validate(moved.model_dump()), list(minted_copies.values())
 
 
-def _ranked_or_aggregated(requirements: Sequence[EvidenceRequirement]) -> frozenset[str]:
-    """The dataset requirements among `requirements` that a rank or an aggregate reads,
-    directly or through other steps (`inputs_of`)."""
+def _read_across_parties(requirements: Sequence[EvidenceRequirement]) -> frozenset[str]:
+    """The dataset requirements among `requirements` whose parties a step reads across,
+    directly or through other steps (`inputs_of`).
+
+    A rank orders its input's parties against each other, an aggregate sums them, and a
+    share or a quotient divides by the total of each side that names no one entity
+    (`RequirementSide.entity`). A side naming one entity reads that party's own series,
+    which holds no other party's total.
+    """
     by_id = {requirement.id: requirement for requirement in requirements}
     found: set[str] = set()
     seen: set[str] = set()
-    stack = [
-        input_id
-        for requirement in requirements
-        if isinstance(requirement, RankRequirement | AggregateRequirement)
-        for input_id in inputs_of(requirement)
-    ]
+    stack: list[str] = []
+    for requirement in requirements:
+        if isinstance(requirement, RankRequirement | AggregateRequirement):
+            stack.extend(inputs_of(requirement))
+        elif isinstance(requirement, ShareOfRequirement | QuotientRequirement):
+            stack.extend(
+                side.input_id
+                for side in (requirement.numerator, requirement.denominator)
+                if side.entity is None
+            )
     while stack:
         step_id = stack.pop()
         if step_id in seen or (step := by_id.get(step_id)) is None:
