@@ -180,7 +180,11 @@ async def _post_edit(body: dict[str, Any], *, deadline: CallDeadline) -> str | T
             deadline=deadline,
         )
     except UpstreamError as exc:
-        return to_tool_result(refusal_for_error(exc, tool=TOOL, pointer_of=argument_pointer_of))
+        return to_tool_result(
+            refusal_for_error(
+                exc, route=("POST", DATASETS_ROUTE), tool=TOOL, pointer_of=argument_pointer_of
+            )
+        )
     try:
         dataset = response.json()
     except ValueError as exc:

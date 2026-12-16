@@ -54,6 +54,7 @@ from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.reads.source_reads import read_full_history
 from harness.agents.planner.submit.chain import first_year_reads
 from harness.agents.planner.translate.tool import build_translate
+from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_user_message
@@ -340,6 +341,12 @@ class RecordedResolver:
         recorded = {key: call.get(key) for key in asked}
         if asked != recorded:
             raise RecordingMismatchError(f"search {asked} was recorded as {recorded}")
+        if "answer" in call:
+            return answer_digest(
+                call["answer"],
+                skill_descriptions=call.get("skill_descriptions") or {},
+                request_parts=parts,
+            )
         return resolver_digest(call["envelope"])
 
     def left(self) -> int:

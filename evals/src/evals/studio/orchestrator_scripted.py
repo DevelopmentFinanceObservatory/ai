@@ -43,8 +43,6 @@ from typing import Any
 import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.models import StatedScopeEntry, StatedScopeReading
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.search.answer import render_answer
 from data_mcp.server import mcp as data_mcp
 from fastapi import FastAPI
 from google.genai import types
@@ -334,9 +332,10 @@ class CannedDataSurface(ScriptedSurface):
     `list_tools` answers the real data-mcp and analysis-mcp schemas, which the
     capability table is pinned to, as the case's `LoggingSurface` does, so
     the compiled workflow runs on the scripted executor.
-    `search` answers the case's `translator_search` results in order, each
-    logged as a `discovery` call; `describe` refuses, which leaves a source
-    undescribed. Everything else is `ScriptedSurface`'s.
+    A `search` raises `ScriptedSearchUnservedError`: the case's `translator_search`
+    results are version 1 envelopes (`search_envelope`), and discovery reads only a
+    `/v2` answer. `describe` refuses, which leaves a source undescribed. Everything
+    else is `ScriptedSurface`'s.
     """
 
     def __init__(self, *, log: Log, searches: list[Mapping[str, Any]]) -> None:
@@ -358,23 +357,14 @@ class CannedDataSurface(ScriptedSurface):
             raise ToolSurfaceUnavailableError(
                 "the case scripted no further translator search", retryable=False
             )
-        result = self._searches.pop(0)
-        envelope = search_envelope(result)
-        self._log.entries.append(
-            {
-                "kind": "call",
-                "layer": "discovery",
-                "tool": "search",
-                "arguments": copy.deepcopy(dict(arguments)),
-                "outcome": "ok",
-                "code": None,
-            }
+        raise ScriptedSearchUnservedError(
+            "the case scripts its translator search as a version 1 envelope, and "
+            "discovery reads only a /v2 answer"
         )
-        return ToolCallResult(
-            is_error=False,
-            structured_content=render_answer(envelope),
-            meta={SEARCH_ENVELOPE_META_KEY: envelope},
-        )
+
+
+class ScriptedSearchUnservedError(RuntimeError):
+    """A scripted translator search the case states in a form discovery cannot read."""
 
 
 # Search's answers to the stated-scope route for the texts the cases put to it.

@@ -22,7 +22,6 @@ from common.mcp.meta_keys import (
     HOST_KEYS,
     MOVES_META_KEY,
     SEARCH_ANSWER_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
     SEARCH_SKILL_DESCRIPTIONS_META_KEY,
     SEARCH_YEARS_ASKED_META_KEY,
 )
@@ -33,7 +32,6 @@ from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
 from data_mcp.definitions.writes import SPEC_ID_PATTERN
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
-from data_mcp.search.digest import render_digest
 from data_mcp.search.tool import render_answer_digest
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from fastmcp import FastMCP
@@ -95,7 +93,7 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     `structuredContent`, with only the `_meta` keys whose audience is the host
     (`common.mcp.meta_keys.HOST_KEYS`) and the moves `NextLine` reads, a refusal with its envelope in `_meta`
     (`envelope_in_meta`), `search`'s digest rendered again from its
-    envelope or `/v2` answer for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
+    `/v2` answer for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
     digest ending with its frame line (`frame_reference_line`).
 
     The digest in `content` is the surface built for a model. A tool whose
@@ -103,14 +101,12 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     carries the view's layout in `structuredContent` and the values the view binds in
     `_meta`, which the host's renderer reads, so its `structuredContent` passes, found
     from the tool's declaration, and a new app tool needs no change here. A refusal
-    carries no `structuredContent` from any tool, an app tool's included. `search` puts the whole upstream envelope in its result's
-    `_meta` under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call
-    data-mcp in process, and the digest is rendered again from it. Read through the `/v2`
-    answer route, `search` puts the answer there under `SEARCH_ANSWER_META_KEY` in its
-    place, with its guides' descriptions under `SEARCH_SKILL_DESCRIPTIONS_META_KEY` and,
-    per part, whether the request named a closed range of years under
-    `SEARCH_YEARS_ASKED_META_KEY`, and
-    the digest is rendered again from those. `get_data`
+    carries no `structuredContent` from any tool, an app tool's included. `search` puts its
+    `/v2` answer in its result's `_meta` under `SEARCH_ANSWER_META_KEY` for the harness's
+    own readers, which call data-mcp in process, with its guides' descriptions under
+    `SEARCH_SKILL_DESCRIPTIONS_META_KEY` and, per part, whether the request named a closed
+    range of years under `SEARCH_YEARS_ASKED_META_KEY`, and the digest is rendered again
+    from those. `get_data`
     names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
     pair from is written here, last in the digest, before the `Next:` line
     `NextLine` appends.
@@ -138,11 +134,8 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
 
 def _public_search_digest(meta: Mapping[str, Any]) -> str | None:
     """`search`'s digest from its result's `_meta`, with `PUBLIC_SOURCES_POINTER` as its
-    pointer to what DFO holds: from the envelope, else from the `/v2` answer and its
-    guides' descriptions; `None` when `meta` holds neither."""
-    envelope = meta.get(SEARCH_ENVELOPE_META_KEY)
-    if isinstance(envelope, Mapping):
-        return render_digest(envelope, sources_pointer=PUBLIC_SOURCES_POINTER)
+    pointer to what DFO holds: from the `/v2` answer and its guides' descriptions; `None`
+    when `meta` holds no answer."""
     answer = meta.get(SEARCH_ANSWER_META_KEY)
     if not isinstance(answer, Mapping):
         return None

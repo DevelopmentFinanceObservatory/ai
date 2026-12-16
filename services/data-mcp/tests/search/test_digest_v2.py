@@ -8,9 +8,11 @@ replay judge approved per file and part (`differences`), and the keys the digest
 one side only (`may_differ`). `support.consumer_equality` mirrors the generator's
 comparators, so each row's counts here equal the manifest's.
 
-For each valid pair, `collect(v1)` and `collect_v2(v2)` are compared entry by entry, after
-each side drops the warnings and departures whose keys `may_differ` licenses on that side
-(`test_digest_v2_offered` holds every other key to equality). Each entry is read from the
+For each valid pair, the entries v1's digest gathered from the v1 envelope
+(`support.v1_digest_entries`) and `collect_v2(v2)` are compared entry by entry, after each side
+drops the warnings and departures whose keys `may_differ` licenses on that side
+(`test_digest_v2_offered` holds every other key to equality), and the v2 side drops a unit
+choice v1 did not offer (`support.consumer_equality.unit_axis_offered`). Each entry is read from the
 register rows `_ENTRY_ROWS` names. An entry that differs passes only when one of its rows
 explains it on that part:
 
@@ -39,10 +41,11 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from data_mcp.search.digest import DefiniteEntry, DigestEntries, NoDataEntry, collect, render
+from data_mcp.search.digest import DefiniteEntry, DigestEntries, NoDataEntry, render
 from data_mcp.search.digest_v2 import collect_v2
 
 from ..support import consumer_equality as eq
+from ..support.v1_digest_entries import names, v1_entries
 
 _ROOT = Path(__file__).resolve().parents[4]
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures-v2"
@@ -265,6 +268,23 @@ def _without_licensed(entries: DigestEntries, licences: list[set[str]]) -> Diges
     return dataclasses.replace(entries, parts=parts)
 
 
+def _without_unit_axis(
+    entries: DigestEntries, v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> DigestEntries:
+    """`entries`, read from `v2`, without the unit choice of each definite part on which v2
+    alone offers one (`support.consumer_equality.unit_axis_offered`)."""
+    parts = []
+    for index, part in enumerate(entries.parts):
+        body = part.body
+        unit = eq.unit_axis_offered(v1, v2, index)
+        if unit is None or not isinstance(body, DefiniteEntry):
+            parts.append(part)
+            continue
+        kept = tuple(c for c in body.scope_choices if (c.axis, c.active_label) != ("unit", unit))
+        parts.append(dataclasses.replace(part, body=dataclasses.replace(body, scope_choices=kept)))
+    return dataclasses.replace(entries, parts=tuple(parts))
+
+
 def _licensed(file: str, side: str) -> list[set[str]]:
     """Per part, the digest keys `may_differ` licenses on `side` of `file`."""
     return [
@@ -304,9 +324,15 @@ def unexplained(row: Mapping[str, Any]) -> tuple[list[str], DigestEntries, Diges
     sides' entries the comparison read."""
     v1, v2 = _pair(row)
     file = row["v2"]
-    left = _without_licensed(collect(v1), _licensed(file, "v1_only"))
+    left = _without_licensed(v1_entries(file), _licensed(file, "v1_only"))
     right = _without_licensed(
-        collect_v2(v2, skill_descriptions=_skill_descriptions(v1), years_asked=eq.years_asked(v1)),
+        _without_unit_axis(
+            collect_v2(
+                v2, skill_descriptions=_skill_descriptions(v1), years_asked=eq.years_asked(v1)
+            ),
+            v1,
+            v2,
+        ),
         _licensed(file, "v2_only"),
     )
     recorded = _recorded(file)
@@ -571,3 +597,34 @@ def test_a_clamped_asked_window_relates_to_v2_served_years_beside_its_departure(
     assert eq.related_keys(v1, v2, 0) == (
         ({"asked:1975-2024"}, {"served:1975-2024"}) if related else (set(), set())
     )
+
+
+def _v1_unit_sibling(v1: dict[str, Any], v2: dict[str, Any]) -> None:
+    v1["parts"][0]["spec"]["resolved"]["alternative_measures"] = [
+        {"axis": "unit", "label": "constant prices"}
+    ]
+
+
+def _no_active_unit(v1: dict[str, Any], v2: dict[str, Any]) -> None:
+    for alternative in v2["parts"][0]["alternatives"]:
+        if alternative.get("axis") == "unit":
+            alternative["active"] = False
+
+
+@pytest.mark.parametrize(
+    ("edit", "related"),
+    [(None, "Current US dollars"), (_v1_unit_sibling, None), (_no_active_unit, None)],
+    ids=["v2_only", "v1_price_sibling", "no_active_unit"],
+)
+def test_a_unit_choice_relates_only_where_v1_offered_no_other_prices(
+    edit: Callable[[dict[str, Any], dict[str, Any]], None] | None, related: str | None
+) -> None:
+    v1, v2 = _named_pair(_MERGED)
+    if edit is not None:
+        edit(v1, v2)
+
+    assert eq.unit_axis_offered(v1, v2, 0) == related
+
+
+def test_the_recorded_v1_entries_cover_every_valid_pair() -> None:
+    assert names() == {row["v2"] for row in _VALID}

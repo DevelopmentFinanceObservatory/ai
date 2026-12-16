@@ -35,6 +35,10 @@ Every wire path and body is built in this module, in the `_*_PATH` constants and
 the method that uses each. A refusal is an RFC 9457 problem body; `LiveApisError`
 carries its `code` and `constraint_id`.
 
+A 404 from a `/v2` route whose group dfo-apis does not mount raises
+`ApisRouteGroupAbsent`, code `route_group_absent`, naming the setting that mounts it
+(`common.apis.errors.absent_route_group`), which no retry mends.
+
 A call that ends in a transport failure (`httpx2.TransportError`) raises
 `LiveApisTransportError`, which is retried. One whose body does not decode or whose
 redirects loop raises `LiveApisUnreadableAnswerError`, code `response_invalid`, which is not.
@@ -66,10 +70,12 @@ import httpx2
 
 from common.apis.auth import ApisAuthError, AuthProvider
 from common.apis.errors import (
+    ApisRouteGroupAbsent,
     LiveApisError,
     LiveApisNotConfigured,
     LiveApisTransportError,
     LiveApisUnreadableAnswerError,
+    absent_route_group,
 )
 from common.apis.models import (
     ComponentRead,
@@ -823,7 +829,15 @@ class LiveApisClient:
             return LiveApisTransportError(detail=type(exc).__name__)
         except (httpx2.DecodingError, httpx2.TooManyRedirects) as exc:
             return LiveApisUnreadableAnswerError(detail=type(exc).__name__)
-        return response if response.is_success else error_from(response)
+        if response.is_success:
+            return response
+        error = error_from(response)
+        setting = absent_route_group(method, path, status=error.status, code=error.code)
+        if setting is None:
+            return error
+        absent = ApisRouteGroupAbsent(method=method, path=path, setting=setting)
+        logger.error("%s", absent.detail)
+        return absent
 
 
 def _principal_headers(principal: str | None, setting: str) -> dict[str, str]:

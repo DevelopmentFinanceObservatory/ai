@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from common.apis.client import LiveApisClient
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.upstream.nodes import NodeOutcome
 from data_mcp.upstream.resolution import ResolutionOutcome
 from harness.pipeline.answer_digest import answer_digest
@@ -327,7 +327,8 @@ def _windowless(identity: object) -> str | None:
 
 class SearchWatch:
     """A tool surface that passes every call to `surface` and keeps the spec block of
-    each part a `search` answered (`blocks`), by spec id, the first answer's,
+    each definite part a `search` answered (`blocks`), as the answer's digest states it
+    (`harness.pipeline.answer_digest.answer_digest`), by spec id, the first answer's,
     marked as a search in the planner's words marks it
     (`harness.plan.search.alternatives.mark_searched_axes`), as translation's discovery holds
     a block it found (`harness.pipeline.translation.discovery.discover_source.found_blocks`)."""
@@ -355,11 +356,11 @@ class SearchWatch:
         self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
         answer = await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
-        if op == SEARCH and not answer.is_error:
-            envelope = (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY) or {}
-            for part in envelope.get("parts") or ():
-                spec = part.get("spec") if isinstance(part, Mapping) else None
-                if not isinstance(spec, Mapping):
+        searched = None if answer.is_error else (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
+        if op == SEARCH and isinstance(searched, Mapping) and searched.get("status") != "declined":
+            for summary in answer_digest(searched, skill_descriptions={})["part_digests"]:
+                spec = summary.get("spec_block")
+                if summary.get("status") != "definite" or not isinstance(spec, Mapping):
                     continue
                 spec_id = block_spec_id(spec)
                 if spec_id is None or spec_id in self.blocks:

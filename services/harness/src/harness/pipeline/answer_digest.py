@@ -1,8 +1,7 @@
 """The `search` tool's digest of a `/v2` answer, as `resolver_digest` digests an envelope.
 
-With data-mcp's `search_reads_v2_answer` on, `harness.studio.clients.resolver.McpResolver`
-reads dfo-apis' route 4 answer, which data-mcp's `search` puts in `_meta` under
-`SEARCH_ANSWER_META_KEY`, with `answer_digest`. The digest has the keys
+`harness.studio.clients.resolver.McpResolver` reads dfo-apis' route 4 answer, which
+data-mcp's `search` puts in `_meta` under `SEARCH_ANSWER_META_KEY`, with `answer_digest`. The digest has the keys
 `harness.pipeline.contracts.graph_envelope` writes, read from the answer's own members:
 each part's dataset id as its `spec_id`, its sentence as what it `resolved` to, its
 candidates, or a `no_data` part's nearest alternatives, as `candidates`, its refusal's

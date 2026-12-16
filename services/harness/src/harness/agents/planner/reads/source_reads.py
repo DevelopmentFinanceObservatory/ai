@@ -20,7 +20,7 @@ from collections.abc import (
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, cast
 
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.bases import (
@@ -991,41 +991,13 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     v2_answer = None if answer.is_error else (answer.meta or {}).get(SEARCH_ANSWER_META_KEY)
     if isinstance(v2_answer, dict):
         return await _held_answer(unpinned, v2_answer, searched_at)
-    envelope = None if answer.is_error else (answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
-    parts = envelope.get("parts") if isinstance(envelope, dict) else None
-    part = parts[0] if isinstance(parts, list) and len(parts) == 1 else None
-    status = part.get("status") if isinstance(part, dict) else None
-    spec = part.get("spec") if isinstance(part, dict) and status == "definite" else None
-    spec_id = spec.get("spec_id") if isinstance(spec, dict) else None
     searched = SearchedPin(
         requirement_key=unpinned.requirement_key,
-        status="refused"
-        if answer.is_error
-        else status
-        if isinstance(status, str)
-        else "unreadable",
+        status="refused" if answer.is_error else "unreadable",
         asked_roles=unpinned.asked_roles,
         open_roles=unpinned.open_roles,
     )
-    if not isinstance(spec_id, str) or not isinstance(envelope, dict):
-        return lambda into: save_searched_pin(into, searched)
-    digest = resolver_digest(cast(dict[str, Any], envelope))
-    mark_searched_axes(digest, spec_id=spec_id)
-    if stated_drop_answer(spec_id, cast("Mapping[str, Any]", spec)) is not None:
-        searched = searched.model_copy(update={"status": STATED_DROP_STATUS})
-    shown = PinSource(
-        block=digest["spec_block"],
-        warnings=warning_codes(digest["warnings"]),
-        settled=True,
-        asked_roles=unpinned.asked_roles,
-    )
-
-    def hold(into: SessionState) -> None:
-        PIN_SOURCES_SLOT.write(into, {**PIN_SOURCES_SLOT.read(into), spec_id: shown})
-        save_searched_pin(into, searched.model_copy(update={"spec_id": spec_id, "digest": digest}))
-        record_spec_searched(into, spec_id, searched_at)
-
-    return hold
+    return lambda into: save_searched_pin(into, searched)
 
 
 async def _held_answer(

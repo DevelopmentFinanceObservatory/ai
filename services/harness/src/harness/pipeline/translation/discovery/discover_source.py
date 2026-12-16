@@ -102,7 +102,7 @@ from functools import cached_property
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.check import sets_on_role
@@ -172,7 +172,6 @@ from harness.plan.search.envelope import (
     SOURCE_CODE_REFUSALS,
     DiscoveryOutcome,
     DiscoveryStatus,
-    outcome_from_envelope,
     source_from_spec_block,
 )
 from harness.plan.search.groups import named_by_part, with_sets_of
@@ -204,7 +203,6 @@ from harness.plan.state.standing import (
     include_block,
 )
 from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
-from harness.plan.terms.records import EntityKey
 from harness.plan.terms.workflow import SelectedSource
 
 logger = logging.getLogger(__name__)
@@ -1740,29 +1738,21 @@ async def _with_definitions(outcome: DiscoveryOutcome) -> DiscoveryOutcome:
     return outcome.model_copy(update={"sources": sources})
 
 
-async def _searched_outcome(
-    meta: Mapping[str, object], *, entities: Sequence[EntityKey]
-) -> DiscoveryOutcome:
+async def _searched_outcome(meta: Mapping[str, object]) -> DiscoveryOutcome:
     """What discovery's `search` answered, from the result's `_meta`: the `/v2` answer
     under `SEARCH_ANSWER_META_KEY` (`outcome_from_answer`), each `definite` source with
-    its dataset's stored definition (`_with_definitions`), with data-mcp's
-    `search_reads_v2_answer` on, else the envelope under `SEARCH_ENVELOPE_META_KEY`
-    (`outcome_from_envelope`).
+    its dataset's stored definition (`_with_definitions`).
 
     Raises:
-        ValueError: If the result carries neither, or the one it carries is not
-            readable as an outcome.
+        ValueError: If the result carries no answer, or the answer is not readable as an
+            outcome.
     """
     answer = meta.get(SEARCH_ANSWER_META_KEY)
-    if isinstance(answer, Mapping):
-        return await _with_definitions(outcome_from_answer(cast("Mapping[str, object]", answer)))
-    envelope = meta.get(SEARCH_ENVELOPE_META_KEY)
-    if not isinstance(envelope, Mapping):
+    if not isinstance(answer, Mapping):
         raise ValueError(
-            f"the search result carries no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}] "
-            f"and no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
+            f"the search result carries no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
         )
-    return outcome_from_envelope(cast("Mapping[str, object]", envelope), entities=entities)
+    return await _with_definitions(outcome_from_answer(cast("Mapping[str, object]", answer)))
 
 
 def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
@@ -1946,13 +1936,10 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
                     "budget_remaining": DISCOVERY_CALL_BUDGET - log.calls(revision),
                 },
             )
-        entities = [
-            EntityKey(name=entity.name, role=entity.role) for entity in requirement.entities
-        ]
         read: DiscoveryOutcome | None = None
         dropped: StatedDropAnswer | None = None
         try:
-            read = await _searched_outcome(answer.meta or {}, entities=entities)
+            read = await _searched_outcome(answer.meta or {})
             # Read off the search's own blocks: a block resolved again over the
             # licensed window answers a resubmit, which reads no words, so it states
             # no drop of what the words asked for.

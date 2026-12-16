@@ -47,7 +47,7 @@ async def test_the_stated_scope_reader_needs_no_presentation_settings(
     monkeypatch.setenv("DFO_APIS_URL", "http://apis.example.test:9123")
     built: list[str] = []
 
-    def _record(*, base_url: str) -> ApisStatedScopeReader:
+    def _record(*, base_url: str, **_: object) -> ApisStatedScopeReader:
         built.append(base_url)
         return apis_stated_scope_reader(base_url=base_url)
 
@@ -73,11 +73,9 @@ async def test_closing_the_stated_scope_reader_closes_its_client() -> None:
     assert closed == [True]
 
 
-@pytest.mark.parametrize("on", [False, True], ids=["off", "on"])
-async def test_the_setting_picks_the_stated_scope_route(
-    monkeypatch: pytest.MonkeyPatch, on: bool
+async def test_the_stated_scope_reader_reads_the_first_party_route(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "true" if on else "false")
     monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "publish-secret")
     seen: dict[str, Any] = {}
 
@@ -90,11 +88,8 @@ async def test_the_setting_picks_the_stated_scope_route(
     reader = build_stated_scope_reader(Settings())
     await reader.aclose()
 
-    if on:
-        assert seen["first_party"] is True
-        assert seen["first_party_principal"] == "publish-secret"
-    else:
-        assert set(seen) == {"base_url"}
+    assert seen["first_party"] is True
+    assert seen["first_party_principal"] == "publish-secret"
 
 
 @pytest.mark.parametrize(
@@ -167,7 +162,6 @@ async def test_a_first_party_403_and_a_404_reach_the_planner_as_apis_errors() ->
 def test_the_first_party_read_refuses_to_start_without_the_principal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "true")
     monkeypatch.delenv("DATASETS_FIRST_PARTY_PRINCIPAL", raising=False)
 
     with pytest.raises(RuntimeError, match="DATASETS_FIRST_PARTY_PRINCIPAL"):

@@ -1,33 +1,25 @@
-"""The `search` tool: data-mcp's wrapper over the Search API's parsed door.
+"""The `search` tool: data-mcp's wrapper over dfo-apis' `/v2` answer route.
 
 A conjunction arrives already split into `parts`, one per variable asked
-for. The door's field names are close to the tool's without matching them
-(`variable`/`time`/`unit`/`role` versus the wire's
-`variable_text`/`time_text`/`unit_text`/`role_text`, and a source's `exclude`
-flag versus the wire's `polarity`), so `to_wire_request` translates. A success
-result puts the digest in `content`, a small model-facing answer in
-`structuredContent`, and the upstream envelope in `_meta` (see
-`data_mcp.search.result`). A caller in a conversation sends a `SearchContext`
-in the request's `_meta`, which a parsed request, and a `/v2` answer request as its
-`context`, carries to Search when `Settings.search_sends_conversation_context` is on.
-Rendering the digest and the answer lives in `data_mcp.search.digest`; the shared
-upstream client lives in `data_mcp.upstream.holder`. With `Settings.search_reads_v2_answer` on, the parts go
-to dfo-apis' `/v2` answer route instead (`data_mcp.search.answer_route`), and the
-result carries the `/v2` answer in `_meta` under `SEARCH_ANSWER_META_KEY` in place of
-the envelope.
+for. `data_mcp.search.answer_route` writes the answer request from them, asks
+the route, and shapes the result: the digest in `content`, a small model-facing
+answer in `structuredContent`, and the `/v2` answer in `_meta` under
+`SEARCH_ANSWER_META_KEY` (see `data_mcp.search.result`). A caller in a
+conversation sends a `SearchContext` in the request's `_meta`, which the answer
+request carries as its `context` when `Settings.search_sends_conversation_context`
+is on. Rendering the digest lives in `data_mcp.search.digest` and
+`data_mcp.search.digest_v2`.
 """
 
 from __future__ import annotations
 
 import inspect
 import logging
-import re
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Self
 
-from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
-from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
-from common.service.call_limit import CallDeadline
+from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY
+from common.mcp.refusal import shape_mismatch_detail
 from common.telemetry.mcp_middleware import call_meta
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
@@ -39,18 +31,12 @@ from pydantic import (
     model_validator,
 )
 
-from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.definitions.writes import put_definitions, stored_definition
-from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
+from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search import answer_route
-from data_mcp.search.answer import render_answer, withheld_warning_codes
-from data_mcp.search.digest import render, render_digest
+from data_mcp.search.digest import render
 from data_mcp.search.digest_v2 import collect_v2
-from data_mcp.search.scope import MAX_CARRIED_ENTRIES, MAX_USER_MESSAGE_CHARS, ScopeEntry
+from data_mcp.search.scope import ScopeEntry
 from data_mcp.settings import settings
-from data_mcp.upstream.errors import UpstreamError
-from data_mcp.upstream.holder import get_client
 
 logger = logging.getLogger(__name__)
 
@@ -286,269 +272,6 @@ class SearchContext(BaseModel):
     carried_entries: list[ScopeEntry] = Field(default_factory=list)
 
 
-def to_wire_request(
-    parts: Sequence[SearchPart],
-    *,
-    context: SearchContext | None = None,
-) -> dict[str, Any]:
-    """Translate tool-facing parts into the parsed door's wire request body.
-
-    The body carries `context`'s user message and carried entries as
-    the input's `user_message` and `carried_entries`, each when set, within
-    the door's limits: the message's last 4,000 characters, since a turn's
-    amendments and answers are appended to it, and the 16 newest entries,
-    the list being oldest first.
-    """
-    input_block: dict[str, Any] = {
-        "kind": "parsed",
-        "parts": [_wire_part(part) for part in parts],
-    }
-    if context is not None and context.user_message is not None:
-        input_block["user_message"] = context.user_message[-MAX_USER_MESSAGE_CHARS:]
-    if context is not None and context.carried_entries:
-        input_block["carried_entries"] = [
-            entry.model_dump(mode="json", exclude_none=True)
-            for entry in context.carried_entries[-MAX_CARRIED_ENTRIES:]
-        ]
-    return {
-        "schema_version": 1,
-        "input": input_block,
-        # `include_observations` is left unset because its default is already off.
-        # `facet_options` arrives on every definite spec without a flag.
-        # `include_skills` names the skills each result calls for, which the
-        # digest lists for `get_skill`.
-        "response_options": {"include_skills": True},
-    }
-
-
-def _wire_part(part: SearchPart) -> dict[str, Any]:
-    wire: dict[str, Any] = {"variable_text": part.variable}
-    if part.entities is not None:
-        wire["entities"] = [_wire_entity(entity) for entity in part.entities]
-    if part.time is not None:
-        wire["time_text"] = part.time
-    if part.unit is not None:
-        wire["unit_text"] = part.unit
-    if part.open_roles is not None:
-        wire["open_roles"] = part.open_roles
-    if part.sources is not None:
-        wire["sources"] = [
-            {
-                "text": source.text,
-                "polarity": "exclude" if source.exclude else "include",
-                **({"ref": source.ref} if source.ref is not None else {}),
-            }
-            for source in part.sources
-        ]
-    if part.source_code is not None:
-        wire["source_code"] = part.source_code
-    if part.separate:
-        wire["separate"] = True
-    return wire
-
-
-def _wire_entity(entity: SearchEntity) -> dict[str, Any]:
-    wire: dict[str, Any] = {"text": entity.text}
-    if entity.role is not None:
-        wire["role_text"] = entity.role
-    if entity.members:
-        wire["members"] = True
-    if entity.name is not None:
-        wire["name"] = entity.name
-    if entity.dcid is not None:
-        wire["dcid"] = entity.dcid
-    return wire
-
-
-def _spec_nodes(envelope: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """Every Spec-shaped node across `envelope["parts"]` that might carry a definition to register.
-
-    Each part is discriminated on its own `status`, so at most one of these
-    locations is ever populated per part: `spec` (definite), `candidates.specs`
-    (candidates), or `no_data.nearest_real` and `no_data.flagged_match`
-    (no_data). `flagged_match` is a single `FlaggedMatchSpec | None`, never a
-    list. `unsupported`'s own node omits `spec_id` by construction, so it is
-    never walked here.
-    """
-    nodes: list[Mapping[str, Any]] = []
-    for part in envelope.get("parts") or []:
-        status = part.get("status")
-        if status == "definite":
-            spec = part.get("spec")
-            if spec is not None:
-                nodes.append(spec)
-        elif status == "candidates":
-            candidates = part.get("candidates") or {}
-            nodes.extend(candidates.get("specs") or [])
-        elif status == "no_data":
-            no_data = part.get("no_data") or {}
-            nodes.extend(no_data.get("nearest_real") or [])
-            flagged_match = no_data.get("flagged_match")
-            if flagged_match is not None:
-                nodes.append(flagged_match)
-    return nodes
-
-
-def _verified_siblings(node: Mapping[str, Any]) -> list[StoredDefinition]:
-    """The definitions of `node`'s sibling measures that hash to their spec_id.
-
-    A sibling whose identity does not hash is logged with both spec_ids and
-    removed from `resolved.alternative_measures`, so the digest never offers
-    an id `get_data` cannot resolve. A mismatch in the elected spec refuses
-    the call (`_register_definitions`). A `resolved` that is not an object
-    offers no siblings, and the spec's own reader refuses it downstream.
-    """
-    resolved = node.get("resolved")
-    if not isinstance(resolved, dict):
-        return []
-    alternatives = resolved.get("alternative_measures") or []
-    kept: list[Mapping[str, Any]] = []
-    definitions: list[StoredDefinition] = []
-    for alternative in alternatives:
-        try:
-            stored = stored_definition(alternative)
-        except IdentityMismatch:
-            logger.warning(
-                "skipped sibling measure %s of %s: its identity does not hash to its spec_id",
-                alternative["definition"]["spec_id"],
-                node.get("spec_id"),
-            )
-            continue
-        kept.append(alternative)
-        if stored is not None:
-            definitions.append(stored)
-    if len(kept) != len(alternatives):
-        resolved["alternative_measures"] = kept
-    return definitions
-
-
-async def _register_definitions(envelope: Mapping[str, Any]) -> ToolResult | None:
-    """Write every spec_id-carrying definition in `envelope` to the definition store.
-
-    A node with no `definition`, or a `definition` with no `spec_id`, is
-    skipped silently. Each spec's `resolved.alternative_measures` entries are
-    written too (`_verified_siblings`). A spec's `resolved.scope_choices`
-    writes nothing: its compiled identity is the spec's own, its base is the
-    identity a switch posts back to Search, and its options carry no
-    spec_id. An option is registered only once Search compiles it, which it
-    does for an available option alone. Returns a refusal `ToolResult` in
-    place of the search's own result when a spec's definition identity doesn't
-    reproduce its own spec_id, or when the store itself can't be written to;
-    returns `None` otherwise, including when there was nothing to write. Awaited before
-    `search` returns, so an id the digest names is always registered by the
-    time the call completes. A fast model racing its own ids cannot beat it.
-    """
-    definitions: list[StoredDefinition] = []
-    for node in _spec_nodes(envelope):
-        try:
-            stored = stored_definition(node)
-        except IdentityMismatch as exc:
-            return to_tool_result(ToolRefusal.capability_unavailable(detail=str(exc)))
-        if stored is not None:
-            definitions.append(stored)
-        definitions.extend(_verified_siblings(node))
-    return await put_definitions(definitions)
-
-
-def _request_context() -> object | None:
-    """The context the current call's `_meta` carries (`common.telemetry.mcp_middleware.call_meta`,
-    an in-process call's included), unread; `None` when it carries
-    none or no call is in flight."""
-    meta = call_meta()
-    return meta.get(SEARCH_CONTEXT_META_KEY) if meta else None
-
-
-def _unusable_envelope(exc: Exception) -> ToolResult:
-    return to_tool_result(
-        ToolRefusal.upstream_response_unusable(
-            detail=shape_mismatch_detail("search response envelope", exc)
-        )
-    )
-
-
-def _call_deadline(budget_s: float) -> CallDeadline:
-    """The deadline for one resolve call: a retry starts only while time remains on it."""
-    return CallDeadline.after(budget_s)
-
-
-async def resolve_and_register(
-    wire: Mapping[str, Any],
-    *,
-    tool: str = "search",
-    budget_s: float = SEARCH_CALL_BUDGET_S,
-    read_timeout_s: float | None = None,
-) -> dict[str, Any] | ToolResult:
-    """POST `wire` to the Search API's resolve route and register every definition its envelope carries.
-
-    `tool` is the calling tool, which an upstream refusal names.
-    `budget_s` bounds the call, retries included (`_call_deadline`).
-    `read_timeout_s` overrides the client's read timeout
-    for each attempt (`Settings.upstream_read_timeout_s` when `None`).
-
-    Returns the envelope, or the refusal `ToolResult` a caller returns in its
-    place: the upstream refused or could not be reached, the body is not a
-    resolution envelope, or a definition was not stored (`_register_definitions`).
-    A body with no `kind`, or a null one, is a resolution, and every other `kind`,
-    a falsy one included, is refused. Other kinds come from Search's raw-text door,
-    which this service does not call, so one here breaks the resolve contract. A
-    resolution carries at least one part, so one with none is refused too. The
-    refusal's log line names the kind or the empty parts and the upstream trace id.
-    """
-    client = get_client()
-    try:
-        response = await client.request(
-            "POST",
-            "/api/search/resolve",
-            route="/api/search/resolve",
-            json=wire,
-            timeout=read_timeout_s,
-            deadline=_call_deadline(budget_s),
-        )
-    except UpstreamError as exc:
-        return to_tool_result(from_upstream_error(exc, tool=tool))
-    try:
-        envelope = response.json()
-    except ValueError as exc:
-        # A non-JSON body would otherwise raise straight out of the tool;
-        # fastmcp's own dispatch loop re-raises an unguarded exception here
-        # unwrapped rather than folding it into a `ToolError`, bypassing this
-        # refusal grammar entirely, the same class of gap `get_data/tool.py`
-        # already guards its own mint response against. `httpx2.Response.json()`
-        # raises `json.JSONDecodeError` for malformed JSON and the unrelated
-        # `UnicodeDecodeError` for a body that isn't valid UTF-8. The two are
-        # siblings, both `ValueError` subclasses, neither a subclass of the
-        # other, so catching the shared ancestor is what catches both.
-        return to_tool_result(
-            ToolRefusal.upstream_response_unusable(
-                detail=unparsed_detail("search response body", exc)
-            )
-        )
-    try:
-        # `_register_definitions` walks the envelope with `.get()` and no type
-        # check on what it finds, so a body that parsed as JSON but isn't an
-        # envelope raises one of these rather than a `ToolError`. The
-        # refusals it returns are values, not exceptions, and pass through
-        # untouched.
-        kind = envelope.get("kind")
-        if kind is None:
-            kind = "resolution"
-        if kind != "resolution" or not envelope.get("parts"):
-            diagnostics = envelope.get("diagnostics")
-            trace_id = diagnostics.get("trace_id") if isinstance(diagnostics, dict) else None
-            problem = (
-                f"a {kind!r} answer is not a resolution"
-                if kind != "resolution"
-                else "a resolution has no parts"
-            )
-            return _unusable_envelope(ValueError(f"{problem} (upstream trace {trace_id})"))
-        refusal = await _register_definitions(envelope)
-    except (AttributeError, KeyError, TypeError) as exc:
-        return _unusable_envelope(exc)
-    if refusal is not None:
-        return refusal
-    return envelope
-
-
 async def search(
     parts: Annotated[list[SearchPart], Field(min_length=1, max_length=MAX_PARTS)],
 ) -> ToolResult:
@@ -630,9 +353,12 @@ async def search(
     "name": "Democratic Republic of the Congo"}` and `{"text": "Congo", "role":
     "to", "name": "Republic of the Congo"}`. A row takes `name` or `dcid`,
     never both. When an entity's words could mean several places or parties,
-    the digest lists each such entity with its candidates' dcids: ask the user
-    which one is meant, then resend that row with the candidate's `dcid`,
-    keeping its `text` and `role`.
+    search answers with a candidates part that holds one dataset per meaning,
+    each sentence naming the place or party it reads: choose by spec_id, and
+    ask the user when the choice is theirs. Where it refuses the entity
+    instead, the digest lists the entity with its candidates' dcids: ask the
+    user which one is meant, then resend that row with the candidate's
+    `dcid`, keeping its `text` and `role`.
 
     A comparison of two categories of one measure ("health versus education
     aid") is one part per category, each with `separate: true`, and so is
@@ -653,57 +379,40 @@ async def search(
         to these results, each by id with its description; pass an id to
         `get_skill` to load that skill's guidance. Structured content repeats
         each part's status and spec_ids, and the skill ids, for hosts that
-        read it.
+        read it. A definite part's coverage line names the years served
+        ("data for 2000 to 2023") when the call sent no `time` for that part
+        or the data differs from the years sent, and names none when the data
+        covers the years sent. A `time` open at one end, such as "since
+        2010", counts as sent.
     """
-    if settings().search_reads_v2_answer:
-        return await _search_v2(parts)
-    return await _search_v1(parts)
+    context = _search_context()
+    if isinstance(context, ToolResult):
+        return context
+    try:
+        body = answer_route.to_answer_request(parts, context=context)
+    except answer_route.UnstatableArgumentError as exc:
+        return to_tool_result(
+            ToolRefusal.request_invalid(tool="search", pointer=exc.pointer, detail=str(exc))
+        )
+    answer = await answer_route.ask_answer(body, budget_s=SEARCH_CALL_BUDGET_S)
+    if isinstance(answer, ToolResult):
+        return answer
+    descriptions = await answer_route.skill_descriptions(answer)
+    try:
+        return answer_route.answer_result(answer, descriptions=descriptions, parts=parts)
+    except (AttributeError, KeyError, TypeError) as exc:
+        return to_tool_result(
+            ToolRefusal.upstream_response_unusable(
+                detail=shape_mismatch_detail("search answer", exc)
+            )
+        )
 
 
-_V1_AMBIGUOUS_ENTITY = (
-    "When an entity's words could mean several places or parties, the digest lists each "
-    "such entity with its candidates' dcids: ask the user which one is meant, then "
-    "resend that row with the candidate's `dcid`, keeping its `text` and `role`."
-)
-_V2_AMBIGUOUS_ENTITY = (
-    "When an entity's words could mean several places or parties, search answers with "
-    "a candidates part that holds one dataset per meaning, each sentence naming the "
-    "place or party it reads: choose by spec_id, and ask the user when the choice is "
-    "theirs. Where it refuses the entity instead, the digest lists the entity with its "
-    "candidates' dcids: ask the user which one is meant, then resend that row with the "
-    "candidate's `dcid`, keeping its `text` and `role`."
-)
-_V1_STRUCTURED_CONTENT = (
-    "Structured content repeats each part's status and spec_ids, and the skill ids, "
-    "for hosts that read it."
-)
-_V2_STRUCTURED_CONTENT = (
-    _V1_STRUCTURED_CONTENT
-    + " A definite part's coverage line names the years served (\"data for 2000 to "
-    '2023") when the call sent no `time` for that part or the data differs from the '
-    "years sent, and names none when the data covers the years sent. A `time` open at "
-    'one end, such as "since 2010", counts as sent.'
-)
-
-
-def _swap(doc: str, old: str, new: str) -> str:
-    """`doc` with the sentence `old`, however its lines wrap, replaced by `new`."""
-    pattern = re.compile(r"\s+".join(re.escape(word) for word in old.split()))
-    if len(pattern.findall(doc)) != 1:
-        raise ValueError(f"the search docstring does not hold exactly one: {old[:40]!r}")
-    return pattern.sub(lambda _: new, doc)
-
-
-def search_description() -> str | None:
-    """The `search` tool's listed description for the current settings: `None` (the
-    docstring) with `Settings.search_reads_v2_answer` off, and with it on the docstring
-    worded for the `/v2` answer, which answers an ambiguous name with a candidates part
-    and states the rule for the served years."""
-    if not settings().search_reads_v2_answer or search.__doc__ is None:
-        return None
-    doc = inspect.cleandoc(search.__doc__)
-    doc = _swap(doc, _V1_AMBIGUOUS_ENTITY, _V2_AMBIGUOUS_ENTITY)
-    return _swap(doc, _V1_STRUCTURED_CONTENT, _V2_STRUCTURED_CONTENT)
+def search_description() -> str:
+    """The `search` tool's listed description: its whole docstring, the `Returns` section
+    included, since that section states how an ambiguous name is answered and which
+    years a coverage line names."""
+    return inspect.getdoc(search) or ""
 
 
 def render_answer_digest(
@@ -720,30 +429,12 @@ def render_answer_digest(
     return render(entries, sources_pointer=sources_pointer)
 
 
-async def _search_v1(parts: Sequence[SearchPart]) -> ToolResult:
-    """`search` through the Search API's resolve route, with
-    `Settings.search_reads_v2_answer` off: the result carries the envelope in `_meta`
-    under `SEARCH_ENVELOPE_META_KEY`."""
-    context = _search_context()
-    if isinstance(context, ToolResult):
-        return context
-    wire = to_wire_request(parts, context=context)
-    envelope = await resolve_and_register(wire)
-    if isinstance(envelope, ToolResult):
-        return envelope
-    try:
-        content = render_digest(envelope)
-        answer = render_answer(envelope)
-    except (AttributeError, KeyError, TypeError) as exc:
-        return _unusable_envelope(exc)
-    if withheld := withheld_warning_codes(envelope):
-        logger.info("search: warnings withheld from the model: %s", ", ".join(withheld))
-    return ToolResult(
-        content=content,
-        structured_content=answer,
-        meta={SEARCH_ENVELOPE_META_KEY: envelope},
-        is_error=False,
-    )
+def _request_context() -> object | None:
+    """The context the current call's `_meta` carries (`common.telemetry.mcp_middleware.call_meta`,
+    an in-process call's included), unread; `None` when it carries
+    none or no call is in flight."""
+    meta = call_meta()
+    return meta.get(SEARCH_CONTEXT_META_KEY) if meta else None
 
 
 def _search_context() -> SearchContext | ToolResult | None:
@@ -764,31 +455,5 @@ def _search_context() -> SearchContext | ToolResult | None:
                 tool="search",
                 pointer=f"/_meta/{SEARCH_CONTEXT_META_KEY}",
                 detail=f"the search context is not a SearchContext: {exc}",
-            )
-        )
-
-
-async def _search_v2(parts: Sequence[SearchPart]) -> ToolResult:
-    """`search` through dfo-apis' `/v2` answer route (`data_mcp.search.answer_route`),
-    with the conversation context the call sends (`_search_context`)."""
-    context = _search_context()
-    if isinstance(context, ToolResult):
-        return context
-    try:
-        body = answer_route.to_answer_request(parts, context=context)
-    except answer_route.UnstatableArgumentError as exc:
-        return to_tool_result(
-            ToolRefusal.request_invalid(tool="search", pointer=exc.pointer, detail=str(exc))
-        )
-    answer = await answer_route.ask_answer(body, budget_s=SEARCH_CALL_BUDGET_S)
-    if isinstance(answer, ToolResult):
-        return answer
-    descriptions = await answer_route.skill_descriptions(answer)
-    try:
-        return answer_route.answer_result(answer, descriptions=descriptions, parts=parts)
-    except (AttributeError, KeyError, TypeError) as exc:
-        return to_tool_result(
-            ToolRefusal.upstream_response_unusable(
-                detail=shape_mismatch_detail("search answer", exc)
             )
         )

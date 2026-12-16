@@ -173,6 +173,18 @@ async def test_an_invalid_edit_names_resolve_definition_and_its_arguments() -> N
     assert refusal["fix"]["accepted"] == ["spec_id", "scope_options", "set", "clear"]
 
 
+async def test_an_unmounted_datasets_route_refuses_naming_its_setting_and_no_retry() -> None:
+    apis = _Apis(stored=_problem(404, "not_found", "stop"))
+
+    result = await _call(apis, {"spec_id": _BASE, "clear": ["roles.recipient"]})
+
+    refusal = result.structured_content
+    assert refusal is not None
+    assert (refusal["code"], refusal["retry_mode"]) == ("capability_unavailable", "do_not_retry")
+    assert "DFO_V2_MOUNT_DATASETS" in json.dumps(refusal)
+    assert [path for path, _ in apis.posted] == ["/v2/datasets"]
+
+
 async def test_the_tool_takes_no_identity_entries_or_whole() -> None:
     async with Client(mcp) as client:
         (tool,) = [t for t in await client.list_tools() if t.name == "resolve_definition"]

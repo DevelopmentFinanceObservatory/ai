@@ -1,5 +1,5 @@
-"""The `search` tool with `SEARCH_READS_V2_ANSWER` on: the `/v2` answer route's body, its
-transport and refusals, and the digest it renders from generated `/v2` answers.
+"""The `search` tool: the `/v2` answer route's body, its transport and refusals, and the
+digest it renders from generated `/v2` answers.
 
 `tests/contract-v2/openapi.json` is dfo-apis' packaged `/v2` contract, kept with two-space
 indents; written back with one-space indents it hashes to the `contract_sha256` the
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -20,10 +19,10 @@ import pytest
 from common.mcp.meta_keys import (
     SEARCH_ANSWER_META_KEY,
     SEARCH_CONTEXT_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
     SEARCH_SKILL_DESCRIPTIONS_META_KEY,
     SEARCH_YEARS_ASKED_META_KEY,
 )
+from data_mcp.refusals.refusal import from_upstream_error, to_tool_result
 from data_mcp.search import answer_route
 from data_mcp.search.answer_route import (
     ENTITY_MEMBERS,
@@ -41,15 +40,14 @@ from data_mcp.search.tool import (
     SearchEntity,
     SearchPart,
     SearchSource,
-    search_description,
 )
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.errors import UpstreamError
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from jsonschema import Draft202012Validator
 
-from ..support.search_digest import _envelope, _spec
 from ..support.skills_fixtures import list_entry
 from ..support.upstream_client import Handler, _client, _problem_body, text_of
 
@@ -76,13 +74,6 @@ def _valid_answer_names() -> list[str]:
         )
         by_shape.setdefault(shape, row["v2"])
     return sorted(by_shape.values())
-
-
-@pytest.fixture(autouse=True)
-def _reads_v2_answer(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "true")
-    monkeypatch.setenv("GET_DATA_READS_V2_VERSIONS", "true")
-    yield
 
 
 async def _call(
@@ -159,7 +150,6 @@ async def test_the_tool_posts_a_contract_body_and_renders_the_digest_of_the_answ
     )
     assert result.meta is not None
     assert result.meta[SEARCH_ANSWER_META_KEY] == answer
-    assert SEARCH_ENVELOPE_META_KEY not in result.meta
     assert result.structured_content is not None
     assert [p["status"] for p in result.structured_content["parts"]] == [
         p["status"] for p in answer["parts"]
@@ -335,21 +325,16 @@ async def test_the_digest_names_the_served_years_unless_the_call_sent_a_closed_r
     assert result.meta[SEARCH_YEARS_ASKED_META_KEY] == [not names_years]
 
 
-def test_the_listed_description_words_the_v2_answer_with_the_setting_on() -> None:
-    on = search_description()
+async def test_the_listed_description_words_the_v2_answer() -> None:
+    async with Client(mcp) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+    description = tools["search"].description
+    assert description is not None
+    listed = " ".join(description.split())
 
-    assert on is not None
-    assert "candidates part" in on
-    assert "data for 2000 to 2023" in on
-    assert "ask the user which one is meant" in on
-
-
-def test_the_listed_description_is_the_docstring_with_the_setting_off(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "false")
-
-    assert search_description() is None
+    assert "candidates part" in listed
+    assert "data for 2000 to 2023" in listed
+    assert "ask the user which one is meant" in listed
 
 
 _CARRIED_SECTOR = {
@@ -428,33 +413,32 @@ async def test_a_context_that_is_not_a_search_context_refuses_without_asking() -
     ],
 )
 async def test_a_problem_refuses_as_the_v1_path_refuses_the_same_code(
-    monkeypatch: pytest.MonkeyPatch,
     status: int,
     code: str,
     action: str,
     retryable: bool,
     extra: dict[str, Any],
 ) -> None:
+    """The v1 side is the refusal `from_upstream_error` gives the v1 problem of the same
+    code, status and `retryable`, as the v1 door's client read it."""
     v2_problem = {"code": code, "action": action, "status": status, "detail": "because", **extra}
-    v1_extra = {**extra}
-    if "pointer" in v1_extra:
-        v1_extra["pointer"] = "/input/parts/0/source_code"
-    if "retry_after" in v1_extra:
-        v1_extra["retry_after_s"] = v1_extra.pop("retry_after")
+    retry_after = extra.get("retry_after")
+    v1_problem = UpstreamError(
+        status=status,
+        code=code,
+        detail="because",
+        retryable=retryable,
+        retry_after_s=float(retry_after) if retry_after is not None else None,
+    )
 
     def v2(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(status, json=v2_problem)
 
-    def v1(_request: httpx2.Request) -> httpx2.Response:
-        body = _problem_body(code=code, retryable=retryable, **v1_extra)
-        return httpx2.Response(status, content=body)
-
     v2_result = await _call(v2, [{"variable": "aid", "source_code": "X"}])
-    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "false")
-    v1_result = await _call(v1, [{"variable": "aid", "source_code": "X"}])
 
-    assert v2_result.is_error is v1_result.is_error is True
-    left, right = v2_result.structured_content, v1_result.structured_content
+    assert v2_result.is_error is True
+    left = v2_result.structured_content
+    right = to_tool_result(from_upstream_error(v1_problem, tool="search")).structured_content
     assert left is not None
     assert right is not None
     kept = ("code", "retry_mode", "upstream_code", "retry_after_s")
@@ -478,25 +462,6 @@ def test_a_body_pointer_names_the_tool_argument(pointer: str, argument: str) -> 
     assert argument_pointer_of(pointer) == argument
 
 
-async def test_with_the_setting_off_the_tool_asks_the_v1_door(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("SEARCH_READS_V2_ANSWER", "false")
-    seen: list[httpx2.Request] = []
-    envelope = _envelope("definite", spec=_spec())
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        seen.append(request)
-        return httpx2.Response(200, json=envelope)
-
-    result = await _call(handler, [{"variable": "aid"}])
-
-    assert [r.url.path for r in seen] == ["/api/search/resolve"]
-    assert result.meta is not None
-    assert SEARCH_ENVELOPE_META_KEY in result.meta
-    assert SEARCH_ANSWER_META_KEY not in result.meta
-
-
 def test_a_refused_part_structures_no_departures_and_only_its_refusal_warnings() -> None:
     answer = {
         "status": "unsupported",
@@ -517,3 +482,40 @@ def test_a_refused_part_structures_no_departures_and_only_its_refusal_warnings()
 
     assert "departures" not in part
     assert [w["code"] for w in part["warnings"]] == ["role_text_not_recognised"]
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (404, {"code": "not_found", "action": "stop", "status": 404}),
+        (404, {"detail": "Not Found"}),
+    ],
+    ids=["v2_not_found", "bare_404"],
+)
+async def test_an_unmounted_answer_route_refuses_naming_the_setting_and_no_retry(
+    status: int, body: dict[str, Any]
+) -> None:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status, json=body)
+
+    result = await _call(handler, [{"variable": "aid"}])
+
+    assert result.is_error is True
+    refusal = result.structured_content
+    assert refusal is not None
+    assert (refusal["code"], refusal["retry_mode"]) == ("capability_unavailable", "do_not_retry")
+    assert "DFO_V2_MOUNT_SEARCH" in json.dumps(refusal)
+
+
+async def test_an_unknown_base_dataset_is_not_read_as_an_unmounted_route() -> None:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
+        )
+
+    result = await _call(handler, [{"variable": "aid"}])
+
+    assert result.is_error is True
+    refusal = result.structured_content
+    assert refusal is not None
+    assert "DFO_V2_MOUNT_SEARCH" not in json.dumps(refusal)

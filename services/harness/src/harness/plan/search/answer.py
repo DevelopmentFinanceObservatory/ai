@@ -1,13 +1,11 @@
 """Reads a `/v2` answer of data-mcp's `search` into the sources a plan can select.
 
-With data-mcp's `search_reads_v2_answer` on, `search` answers with dfo-apis' route 4
-answer under `SEARCH_ANSWER_META_KEY`: one entry in `parts` per part asked, each with
+data-mcp's `search` answers with dfo-apis' route 4 answer under `SEARCH_ANSWER_META_KEY`: one entry in `parts` per part asked, each with
 its own `status`, a `definite` part naming its `dataset`, a `candidates` part its
 `candidates`, and a `no_data` or `unsupported` part its `refusal`. `source_of_answer`
 reads a part, or one entry it offers, as a `SelectedSource` from the answer's own
 members and the dataset's stored definition, and `outcome_from_answer` reads the one
-part discovery asks into a `DiscoveryOutcome`, as `outcome_from_envelope` reads a
-resolve envelope. `words_unread`
+part discovery asks into a `DiscoveryOutcome`. `words_unread`
 and `served_years` read a part's refusal and coverage.
 
 `spec_block_view` puts a `/v2` part or candidate in the resolve envelope's block shape

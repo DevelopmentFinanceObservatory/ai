@@ -1,17 +1,16 @@
-"""Reads a `search` result into the sources a plan can select.
+"""Reads a held spec block into the source a plan can select.
 
-data-mcp's `search` answers with an envelope carrying one entry in `parts` per
-part asked, and each part's own `status` says what it found: one reading
-(`definite`), several (`candidates`), none (`no_data`), or an ask it cannot
-serve (`unsupported`). Discovery asks one part per call, so
-`outcome_from_envelope` reads that one part of a version 1 envelope into a
-`DiscoveryOutcome`, and each spec block it carries into a `SelectedSource`, the
+Discovery reads a `search` answer into a `DiscoveryOutcome`
+(`harness.plan.search.answer.outcome_from_answer`): its status, one reading
+(`definite`), several (`candidates`), none (`no_data`), or an ask it cannot serve
+(`unsupported`), and each spec block it carries read into a `SelectedSource`, the
 record a `RetrieveOperation` is compiled against and a workflow keeps.
 
 A spec block the harness holds keeps a `/v2` part, or an entry it offers, under
-`ANSWER_ENTRY_KEY`, and `source_from_spec_block` reads its source from that entry.
+`ANSWER_ENTRY_KEY`, and `source_from_spec_block` reads its source from that entry. A
+block keeping none is a version 1 envelope's.
 
-The envelope is untrusted input from another service. A block that does not
+A block is untrusted input from another service. A block that does not
 carry what a source needs raises `ValueError`, for the caller to report. What
 it merely leaves out -- `has_data`, a `definition.identity`, a series window
 -- is read as unknown (`None`), never as fine: data-mcp's own digest reads
@@ -44,8 +43,6 @@ from harness.plan.search.groups import (
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
     AmbiguousSourceReading,
-    EntityCandidate,
-    EntityKey,
     Period,
     ResolvedSourceMention,
     StrictModel,
@@ -213,198 +210,6 @@ def bound_refs(part: Mapping[str, object]) -> tuple[BoundEntity, ...]:
     return tuple(bound)
 
 
-def outcome_from_envelope(
-    envelope: Mapping[str, object], *, entities: Sequence[EntityKey] = ()
-) -> DiscoveryOutcome:
-    """Read a single-part `search` envelope into a `DiscoveryOutcome`.
-
-    `entities` keys the entity rows the part was sent with, in row order. A
-    `no_data` answer's `ambiguous_entities` names each reading's entity by
-    them.
-
-    Raises:
-        ValueError: If the envelope does not carry exactly one part, the part's
-            status is not one `search` documents, a `definite` part names no
-            spec, a spec block it carries is not usable as a source, or an
-            ambiguous group of a `no_data` part is malformed or pins no row of
-            `entities`.
-    """
-    parts = sequence(envelope.get("parts"))
-    if len(parts) != 1:
-        raise ValueError(f"search answered {len(parts)} parts; discovery asks one part per call")
-    part = parts[0]
-    raw_status = part.get("status")
-    try:
-        status = DiscoveryStatus(str(raw_status))
-    except ValueError as exc:
-        raise ValueError(f"search answered with an unrecognised status {raw_status!r}") from exc
-    warnings = _warnings(envelope, part)
-    constraints = {
-        "_bound_refs": [row.model_dump(mode="json") for row in bound_refs(part)],
-        "_resolved_sources": [
-            mention.model_dump(mode="json") for mention in resolved_source_mentions(part)
-        ],
-    }
-
-    def constrained(specs: Sequence[Mapping[str, object]]) -> tuple[dict[str, Any], ...]:
-        """`specs`, each with the part's bound refs and source mentions. A spec
-        that states either key where the part states none keeps its own: the
-        record a wordless resolve copied from the block it was compiled from
-        (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`)."""
-        return tuple(
-            {
-                **spec,
-                **{key: rows for key, rows in constraints.items() if rows or not spec.get(key)},
-            }
-            for spec in specs
-        )
-
-    if status is DiscoveryStatus.DEFINITE:
-        spec = mapping(part.get("spec"))
-        if not spec:
-            raise ValueError("a definite search part names no spec")
-        blocks = constrained([spec])
-        return DiscoveryOutcome(
-            status=status, sources=_sources(blocks), blocks=blocks, warnings=warnings
-        )
-    if status is DiscoveryStatus.CANDIDATES:
-        blocks = constrained(sequence(mapping(part.get("candidates")).get("specs")))
-        return DiscoveryOutcome(
-            status=status, sources=_sources(blocks), blocks=blocks, warnings=warnings
-        )
-    if status is DiscoveryStatus.NO_DATA:
-        no_data = mapping(part.get("no_data"))
-        nearest = tuple(
-            dict(block) for block in sequence(no_data.get("nearest_real")) if "spec_id" in block
-        )
-        reason = text(no_data.get("reason"))
-        return DiscoveryOutcome(
-            status=status,
-            sources=_sources(nearest),
-            blocks=nearest,
-            detail=reason,
-            reason=reason,
-            warnings=warnings,
-            ambiguous_sources=tuple(
-                AmbiguousSourceReading.model_validate(group)
-                for group in sequence(no_data.get("ambiguous_sources"))
-            ),
-            ambiguous_entities=ambiguous_entities(no_data, entities=entities),
-        )
-    unsupported = mapping(part.get("unsupported"))
-    detail = " ".join(
-        part for part in (text(unsupported.get("detail")), text(unsupported.get("pointer"))) if part
-    )
-    return DiscoveryOutcome(status=status, detail=detail or None, warnings=warnings)
-
-
-def ambiguous_entities(
-    no_data: Mapping[str, object], *, entities: Sequence[EntityKey]
-) -> tuple[AmbiguousEntityReading, ...]:
-    """Read a `no_data` block's `ambiguous_entities` groups, one reading per entity a group pins.
-
-    `entities` keys the rows the part was sent with, in row order. Each
-    option settling group `g` (`entity_choice == g`) is the sent part with
-    the group's rows pinned to one candidate, and every option pins the same
-    rows that resolved to one node. The group's rows are therefore the
-    positions where its options' rows differ, read with no matching of text
-    or role. A group pinning two rows gives two readings with its
-    candidates, one per entity, since each entity is its own choice.
-
-    A group's candidates are those whose option the planner can restate. An
-    option posting the candidate's ref as the `dcid` of every row the group
-    covers is stated by that ref as each covered entity's `dcid`. A row asked
-    for its members takes a group's own node by the group's registered name,
-    posted as the row's `text` with `members` and no dcid, since a pin cannot
-    ask for a group's members; that candidate is kept with the name as its
-    `restate_as`. Such an option carries no ref, so it is the candidate's by
-    the `label` Search gives the option, the candidate's name. A candidate
-    Search gives no option, a group node with no registered name, is no
-    choice Search can replay and is left out.
-
-    Raises:
-        ValueError: If a group or candidate is malformed, or a group has fewer
-            than two options holding one row per sent entity, its options
-            differ in no row, an option pins no one candidate by dcid or by a
-            group's name, or fewer than two of its candidates have an option.
-    """
-    options = sequence(no_data.get("options"))
-    readings: list[AmbiguousEntityReading] = []
-    for index, group in enumerate(sequence(no_data.get("ambiguous_entities"))):
-        settling = [option for option in options if option.get("entity_choice") == index]
-        rows = [_option_rows(option) for option in settling]
-        if len(rows) < 2 or any(len(option_rows) != len(entities) for option_rows in rows):
-            raise ValueError(
-                f"search's ambiguous entity group {index} has {len(rows)} option(s), not two or "
-                f"more each holding the {len(entities)} entity row(s) discovery sent"
-            )
-        positions = [
-            position
-            for position in range(len(entities))
-            if any(option_rows[position] != rows[0][position] for option_rows in rows)
-        ]
-        if not positions:
-            raise ValueError(f"search's ambiguous entity group {index} pins no entity row")
-        stated = [
-            EntityCandidate.model_validate(
-                {"ref": candidate.get("ref"), "label": candidate.get("label")}
-            )
-            for candidate in sequence(group.get("candidates"))
-        ]
-        posted: set[str] = set()
-        named: list[tuple[object, str | None]] = []
-        for option, option_rows in zip(settling, rows, strict=True):
-            covered = [option_rows[position] for position in positions]
-            dcids = {row.get("dcid") for row in covered}
-            if len(dcids) == 1 and isinstance(dcid := dcids.pop(), str):
-                posted.add(dcid)
-            else:
-                named.append((option.get("label"), _members_name(covered)))
-        restated: dict[str, str] = {}
-        for label, name in named:
-            owners = [candidate for candidate in stated if candidate.label == label]
-            if name is None or len(owners) != 1 or owners[0].ref in posted or label in restated:
-                raise ValueError(
-                    f"search's ambiguous entity group {index} has an option, {label!r}, that "
-                    "pins no one candidate by dcid or by a group's name"
-                )
-            restated[owners[0].label] = name
-        candidates = [
-            candidate.model_copy(update={"restate_as": restated[candidate.label]})
-            if candidate.ref not in posted
-            else candidate
-            for candidate in stated
-            if candidate.ref in posted or candidate.label in restated
-        ]
-        if len(candidates) < 2:
-            raise ValueError(
-                f"search's ambiguous entity group {index} offers {len(candidates)} candidate(s) "
-                "whose option pins every row it covers by dcid or by a group's name, not two "
-                "or more"
-            )
-        readings.extend(
-            AmbiguousEntityReading.model_validate(
-                {"text": group.get("text"), "candidates": candidates, "entity": entities[position]}
-            )
-            for position in positions
-        )
-    return tuple(readings)
-
-
-def _members_name(rows: Sequence[Mapping[str, object]]) -> str | None:
-    """The group name `rows` all post asking for its members with no dcid, else `None`."""
-    if any(row.get("dcid") is not None or row.get("members") is not True for row in rows):
-        return None
-    names = {text(row.get("text")) for row in rows}
-    return names.pop() if len(names) == 1 else None
-
-
-def _option_rows(option: Mapping[str, object]) -> list[Mapping[str, object]]:
-    """The entity rows of an option's one-part `data_query`."""
-    parts = sequence(mapping(option.get("data_query")).get("parts"))
-    return sequence(parts[0].get("entities")) if len(parts) == 1 else []
-
-
 def source_from_spec_block(
     block: Mapping[str, object], *, definition: Mapping[str, Any] | None = None
 ) -> SelectedSource:
@@ -413,9 +218,8 @@ def source_from_spec_block(
     `harness.plan.search.answer.source_of_answer` reads it, a part with what it states
     of its own dataset and a candidate or alternative with its dataset and sentence.
     A block keeping no entry is a version 1 envelope's, which the envelope's reader
-    reads (`_envelope_source`): the blocks `outcome_from_envelope` returns, and a
-    stored version 1 reading the conversion of stored records reads
-    (`harness.db.price_key_rewrite`).
+    reads (`_envelope_source`): a stored version 1 reading the conversion of stored
+    records reads (`harness.db.price_key_rewrite`).
 
     `definition`, the route 6 definition dfo-apis stores for the dataset, is the
     source's `identity` when given; a block keeps none. The block's `_bound_refs`,
@@ -704,29 +508,6 @@ def _envelope_source(block: Mapping[str, object]) -> SelectedSource:
         # pydantic's ValidationError is a ValueError too, so one clause covers
         # a malformed field and a missing one alike.
         raise ValueError(f"the spec block is not usable as a source: {exc}") from exc
-
-
-def _sources(blocks: Sequence[Mapping[str, object]]) -> tuple[SelectedSource, ...]:
-    return tuple(_envelope_source(block) for block in blocks)
-
-
-def _warnings(
-    envelope: Mapping[str, object], part: Mapping[str, object]
-) -> tuple[PartWarning, ...]:
-    """The request-level warnings, then the part's own, in the order stated."""
-    request_level = sequence(mapping(envelope.get("diagnostics")).get("warnings"))
-    return tuple(_warning(warning) for warning in (*request_level, *sequence(part.get("warnings"))))
-
-
-def _warning(warning: Mapping[str, object]) -> PartWarning:
-    # A field the producer left out reads as empty rather than failing the
-    # envelope: the warning's presence is the signal, its wording is detail.
-    return PartWarning(
-        code=warning_code(warning),
-        severity=text(warning.get("severity")) or "",
-        message=text(warning.get("message")) or "",
-        spec_id=text(warning.get("spec_id")),
-    )
 
 
 def _window(window: Mapping[str, object]) -> Period | None:

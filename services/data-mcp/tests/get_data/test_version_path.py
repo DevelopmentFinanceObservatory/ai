@@ -1,6 +1,5 @@
-"""`get_data` through dfo-apis' `/v2` version routes (`data_mcp.get_data.version_path`),
-with `GET_DATA_READS_V2_VERSIONS` on. The v1 mint path these tests leave is
-`test_tool.py`'s."""
+"""`get_data` through dfo-apis' `/v2` version routes (`data_mcp.get_data.version_path`).
+The mint path the calls those routes do not answer take is `test_tool.py`'s."""
 
 from __future__ import annotations
 
@@ -86,8 +85,7 @@ def _problem(status: int, code: str, action: str, **extra: Any) -> httpx2.Respon
 
 
 @pytest.fixture(autouse=True)
-def _reads_v2_versions(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("GET_DATA_READS_V2_VERSIONS", "true")
+def _stored_file(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(
         version_path,
         "storage_transport",

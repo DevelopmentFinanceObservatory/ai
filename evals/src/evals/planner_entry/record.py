@@ -36,14 +36,19 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 import httpx2
-from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import (
+    SEARCH_ANSWER_META_KEY,
+    SEARCH_CONTEXT_META_KEY,
+    SEARCH_SKILL_DESCRIPTIONS_META_KEY,
+)
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp
 from data_mcp.settings import Settings as DataSettings
 from fastmcp import Client
 from harness.agents.planner.reads.source_reads import read_full_history
 from harness.agents.planner.submit.chain import first_year_reads
-from harness.pipeline.contracts import ResolverError, resolver_digest
+from harness.pipeline.answer_digest import answer_digest
+from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.plan.search.dataset_definition import PartRecords
@@ -108,17 +113,20 @@ class RecordingResolver:
             # The search tool answers this as an error, and the task is not recorded.
             refusal = dict(result.structured_content or {})
             raise ResolverError(f"search refused: {refusal}", refusal=refusal)
-        envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
-        if not isinstance(envelope, dict):
-            raise RuntimeError(f"search answered no envelope for parts {parts!r}")
+        answer = (result.meta or {}).get(SEARCH_ANSWER_META_KEY)
+        if not isinstance(answer, dict):
+            raise RuntimeError(f"search answered no answer for parts {parts!r}")
+        sent = (result.meta or {}).get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
+        descriptions = dict(sent) if isinstance(sent, dict) else {}
         self.calls.append(
             {
                 "parts": parts,
                 **({"context": meta} if meta is not None else {}),
-                "envelope": envelope,
+                "answer": answer,
+                **({"skill_descriptions": descriptions} if descriptions else {}),
             }
         )
-        digest = resolver_digest(envelope)
+        digest = answer_digest(answer, skill_descriptions=descriptions, request_parts=parts)
         self.skills += [skill["id"] for skill in digest.get("skills") or []]
         return digest
 
@@ -136,7 +144,7 @@ def _result(result: Any) -> dict[str, Any]:
 
 def _call_result(result: Any) -> dict[str, Any]:
     """A tool result as `harness.pipeline.surface.parent.ParentSurface` hands it on,
-    `_meta` included, where `search` puts the envelope `discover_source` reads."""
+    `_meta` included, where `search` puts the answer `discover_source` reads."""
     return {**_result(result), "meta": dict(result.meta) if result.meta else None}
 
 
@@ -420,7 +428,7 @@ async def main_async(args: argparse.Namespace) -> int:
         statuses = [
             part.get("status")
             for call in recording["searches"]
-            for part in (call.get("envelope") or {}).get("parts") or []
+            for part in (call.get("answer") or call.get("envelope") or {}).get("parts") or []
         ]
         print(
             f"ok   {task.id}: searches {len(recording['searches'])} {statuses}, "

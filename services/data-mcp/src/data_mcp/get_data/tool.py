@@ -496,7 +496,7 @@ async def get_data(
     budget_deadline_s = current_call_budget().deadline_s
     deadline_s = config.get_data_deadline_s if budget_deadline_s is None else budget_deadline_s
     deadline = CallDeadline.after(deadline_s, clock=_deadline_clock)
-    if config.get_data_reads_v2_versions and version_path.serves(
+    if version_path.serves(
         scope=scope,
         stat_vars=stat_vars,
         breakdown=breakdown,

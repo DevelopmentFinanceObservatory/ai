@@ -19,6 +19,8 @@ from common.apis.client import (
 )
 from common.apis.errors import (
     RESPONSE_INVALID,
+    ROUTE_GROUP_ABSENT,
+    ApisRouteGroupAbsent,
     LiveApisError,
     LiveApisNotConfigured,
     LiveApisTransportError,
@@ -345,6 +347,53 @@ async def test_a_v2_problem_states_its_code_action_cause_pointer_and_alternative
         "/whole",
         (alternative,),
     )
+
+
+_ROUTING_404 = {"code": "not_found", "action": "stop", "status": 404, "detail": "Not Found"}
+_PROBLEM_JSON = {"content-type": "application/problem+json"}
+
+
+@pytest.mark.parametrize(
+    ("call", "setting"),
+    [
+        (lambda c: c.post_dataset_whole(base=SPEC, whole=_V2_WHOLE), "DFO_V2_MOUNT_DATASETS"),
+        (lambda c: c.describe_dataset(dataset_id=SPEC), "DFO_V2_MOUNT_SEARCH"),
+    ],
+    ids=["route-5", "route-4"],
+)
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx2.Response(404, json=_ROUTING_404, headers=_PROBLEM_JSON),
+        httpx2.Response(404, json={"detail": "Not Found"}),
+    ],
+    ids=["v2-not-found", "bare-404"],
+)
+async def test_a_404_from_an_unmounted_v2_route_raises_its_route_group_absent(
+    call: Callable[[LiveApisClient], Awaitable[object]], setting: str, answer: httpx2.Response
+) -> None:
+    calls = Calls(answer)
+
+    async with make_client(calls) as client:
+        with pytest.raises(ApisRouteGroupAbsent) as raised:
+            await call(client)
+
+    error = raised.value
+    assert (error.status, error.code, error.retryable) == (404, ROUTE_GROUP_ABSENT, False)
+    assert error.setting == setting
+    assert len(calls.requests) == 1
+
+
+async def test_an_unknown_base_dataset_is_no_absent_route_group() -> None:
+    body = {"code": "dataset_unknown", "action": "fix", "status": 404, "detail": "no dataset"}
+    answer = httpx2.Response(404, json=body, headers=_PROBLEM_JSON)
+
+    async with make_client(Calls(answer)) as client:
+        with pytest.raises(LiveApisError) as raised:
+            await client.post_dataset_whole(base=SPEC, whole=_V2_WHOLE)
+
+    assert not isinstance(raised.value, ApisRouteGroupAbsent)
+    assert raised.value.code == "dataset_unknown"
 
 
 async def test_read_base_year_options_asks_route_7_for_the_currency_page_by_page() -> None:

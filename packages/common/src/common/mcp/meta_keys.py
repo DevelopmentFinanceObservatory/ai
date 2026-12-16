@@ -33,12 +33,8 @@ class Audience(StrEnum):
     REQUEST = "request"
 
 
-# `search`'s upstream resolve envelope, after its definitions were registered
-# (`data_mcp.search.result`). The public parent renders its digest again from it.
-SEARCH_ENVELOPE_META_KEY = "org.one.dfo/search_envelope"
-
-# `search`'s `/v2` answer, in place of the envelope when the tool reads the `/v2` answer
-# route (`data_mcp.search.result`).
+# `search`'s `/v2` answer (`data_mcp.search.result`). The public parent renders its
+# digest again from it.
 SEARCH_ANSWER_META_KEY = "org.one.dfo/search_answer"
 
 # The description of each guide `search`'s `/v2` answer names, as the Skills API list
@@ -137,7 +133,6 @@ DIGEST_LIST_LINES_META_KEY = "org.one.dfo/digest_list_lines"
 
 DECLARED: Mapping[str, Audience] = MappingProxyType(
     {
-        SEARCH_ENVELOPE_META_KEY: Audience.HARNESS,
         SEARCH_ANSWER_META_KEY: Audience.HARNESS,
         SEARCH_SKILL_DESCRIPTIONS_META_KEY: Audience.HARNESS,
         SEARCH_YEARS_ASKED_META_KEY: Audience.HARNESS,

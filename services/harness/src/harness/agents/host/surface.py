@@ -25,8 +25,8 @@ from harness.settings import Settings
 # The harness's in-process executor over a child server (`vouched_executor`), which
 # `build_studio_surface` and `harness.studio.clients`' `McpResolver` and `McpExecutor`
 # build theirs with. Each tool runs as the child lists it, so data-mcp's `search` reads
-# the `/v2` answer route with data-mcp's `search_reads_v2_answer` on
-# (`harness.pipeline.answer_digest`), as an outside client's call does.
+# the `/v2` answer route (`harness.pipeline.answer_digest`), as an outside client's call
+# does.
 child_executor = vouched_executor
 
 

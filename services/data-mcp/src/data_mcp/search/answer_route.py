@@ -1,7 +1,6 @@
 """`search` through dfo-apis' `/v2` answer route (`POST /v2/search/resolve`).
 
-With `Settings.search_reads_v2_answer` on, `data_mcp.search.tool.search` sends its parts
-here in place of the `/api/search/resolve` parsed door. `to_answer_request` writes the
+`data_mcp.search.tool.search` sends its parts here. `to_answer_request` writes the
 route's `parts` body, one v2 part per `SearchPart`, member by member (`PART_MEMBERS`,
 `ENTITY_MEMBERS`, `SOURCE_MEMBERS`). An entity's role word becomes the route's role
 (`ROLE_WORDS`); a word outside that table has no v2 role, so its row goes without one,
@@ -19,7 +18,7 @@ the tool's own arguments (`argument_pointer_of`).
 digest's own `render`. Guide descriptions come from the Skills API list route, which does
 not depend on the answer. dfo-apis writes a definition row for every dataset id the
 answer names, so nothing is registered in data-mcp's definition store, and `get_data`
-reads those ids through the `/v2` version routes (`Settings.get_data_reads_v2_versions`).
+reads those ids through the `/v2` version routes (`data_mcp.get_data.version_path`).
 
 The coverage line prints the served years ("data for 2000 to 2023") for a part whose
 request named no closed range of years (`years_asked`), as the v1 digest does, and for a
@@ -36,6 +35,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from common.apis.errors import absent_route_group, route_group_absent_detail
 from common.mcp.meta_keys import (
     SEARCH_ANSWER_META_KEY,
     SEARCH_SKILL_DESCRIPTIONS_META_KEY,
@@ -317,7 +317,7 @@ async def ask_answer(
             deadline=CallDeadline.after(budget_s),
         )
     except UpstreamError as exc:
-        return to_tool_result(refusal_for_error(exc, tool=tool))
+        return to_tool_result(refusal_for_error(exc, route=("POST", ANSWER_ROUTE), tool=tool))
     try:
         answer = response.json()
     except ValueError as exc:
@@ -336,14 +336,26 @@ async def ask_answer(
 def refusal_for_error(
     exc: UpstreamError,
     *,
+    route: tuple[str, str],
     tool: str = "search",
     pointer_of: Callable[[str], str] | None = None,
 ) -> ToolRefusal:
-    """`tool`'s refusal of a failed `/v2` call: a `/v2` problem refused as a v1 problem
+    """`tool`'s refusal of a failed `/v2` call to `route`, its method and path: a 404
+    that says dfo-apis does not mount the route's group (`absent_route_group`) as
+    `capability_unavailable` naming the setting, logged as an error, since no retry
+    mends a deployment that is the wrong one; a `/v2` problem refused as a v1 problem
     of the same code, its `pointer` rebased onto the tool's arguments by `pointer_of`
-    (`argument_pointer_of` when `None`), and any other failure as `from_upstream_error`
+    (`argument_pointer_of` when `None`); and any other failure as `from_upstream_error`
     refuses it."""
     problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
+    code = problem["code"] if problem is not None else exc.code
+    method, path = route
+    if (setting := absent_route_group(method, path, status=exc.status, code=code)) is not None:
+        detail = route_group_absent_detail(method, path, setting)
+        logger.error("%s", detail)
+        return ToolRefusal.capability_unavailable(
+            detail=detail, trace_id=exc.trace_id, capability_version=exc.capability_version
+        )
     if problem is None:
         return from_upstream_error(exc, tool=tool)
     extensions = {k: v for k, v in problem.items() if k not in _NAMED_MEMBERS}

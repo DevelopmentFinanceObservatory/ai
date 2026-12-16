@@ -11,7 +11,6 @@ from typing import Any, Literal, NoReturn
 from common.mcp.meta_keys import (
     SEARCH_ANSWER_META_KEY,
     SEARCH_CONTEXT_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
     SEARCH_SKILL_DESCRIPTIONS_META_KEY,
 )
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
@@ -25,7 +24,7 @@ from presentation_mcp.server import mcp as presentation_mcp
 
 from harness.agents.host.surface import child_executor, studio_deadlines
 from harness.pipeline.answer_digest import recorded_answer_digest
-from harness.pipeline.contracts import HarnessCode, ResolverError, resolver_digest
+from harness.pipeline.contracts import HarnessCode, ResolverError
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ChildCaller, ChildCallError, call_child
 from harness.pipeline.surface.tool_surface import ProgressCallback
@@ -212,8 +211,8 @@ class McpResolver:
         """Call data-mcp `search` and digest what it returns: the `/v2` answer
         (`harness.pipeline.answer_digest.recorded_answer_digest`), with the definition and
         the currencies dfo-apis stores for each definite part's dataset, two calls a
-        dataset, else the envelope (`resolver_digest`). A dataset `held` holds a record of
-        is not read again.
+        dataset. A dataset `held` holds a record of is not read again. A success that
+        carries no answer is refused.
 
         `context` rides in the request's `_meta` under
         `SEARCH_CONTEXT_META_KEY`, where data-mcp reads it and the tool's
@@ -242,25 +241,20 @@ class McpResolver:
             refusal = result.structured_content or {}
             raise ResolverError(f"search refused: {refusal}", refusal=refusal)
         # `structuredContent` is the small answer a host may show a model. What
-        # this reads rides in `_meta`: the `/v2` answer with data-mcp's
-        # `search_reads_v2_answer` on, else the resolve envelope.
+        # this reads rides in `_meta`: the `/v2` answer.
         meta = result.meta or {}
         answer = meta.get(SEARCH_ANSWER_META_KEY)
-        if isinstance(answer, dict):
-            descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
-            try:
-                return await recorded_answer_digest(
-                    answer,
-                    skill_descriptions=descriptions if isinstance(descriptions, dict) else {},
-                    request_parts=parts,
-                    held=held,
-                )
-            except ValueError as exc:
-                raise ResolverError(f"search answered unreadably: {exc}") from exc
-        envelope = meta.get(SEARCH_ENVELOPE_META_KEY)
-        if not isinstance(envelope, dict):
+        if not isinstance(answer, dict):
             raise ResolverError(
-                f"search succeeded but carried no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}] "
-                f"and no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
+                f"search succeeded but carried no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
             )
-        return resolver_digest(envelope)
+        descriptions = meta.get(SEARCH_SKILL_DESCRIPTIONS_META_KEY)
+        try:
+            return await recorded_answer_digest(
+                answer,
+                skill_descriptions=descriptions if isinstance(descriptions, dict) else {},
+                request_parts=parts,
+                held=held,
+            )
+        except ValueError as exc:
+            raise ResolverError(f"search answered unreadably: {exc}") from exc

@@ -487,10 +487,36 @@ def unavailable_scope_options_withheld(
     )
 
 
+def unit_axis_offered(v1: Mapping[str, Any], v2: Mapping[str, Any], part: int) -> str | None:
+    """The label of v2's active unit option on `part` when v2 alone offers a unit choice
+    there, else None. v2 states a part's unit axis as `scope` alternatives on axis `unit`, one
+    of them active (the unit served) and the others ready edits to other units and price
+    bases. v1 offered other price bases as `alternative_measures` on axis `unit`, and a v1
+    envelope without them offered no unit choice: the relation holds where v1 has neither
+    those siblings nor a `unit` scope choice, and v2 has exactly one active unit option."""
+    pair = _part_pair(v1, v2, part)
+    if pair is None:
+        return None
+    a, b = pair
+    resolved = (a.get("spec") or {}).get("resolved") or {}
+    v1_choices = (resolved.get("scope_choices") or {}).get("choices") or []
+    v1_siblings = resolved.get("alternative_measures") or []
+    if any(c.get("axis") == "unit" for c in v1_choices) or any(
+        s.get("axis") == "unit" for s in v1_siblings
+    ):
+        return None
+    active = [
+        alt
+        for alt in b.get("alternatives") or []
+        if (alt.get("relation"), alt.get("axis"), alt.get("active")) == ("scope", "unit", True)
+    ]
+    return str(active[0].get("label")) if len(active) == 1 else None
+
+
 def related_keys(
     v1: Mapping[str, Any], v2: Mapping[str, Any], part: int
 ) -> tuple[set[str], set[str]]:
-    """The digest keys of `part` the relations above pair, v1's and v2's."""
+    """The digest keys of `part` the window relation pairs, v1's and v2's."""
     if not clamped_window_served(v1, v2, part):
         return set(), set()
     start, end = _closed_span(_identity(v1["parts"][part]).get("requested_window")) or (0, 0)

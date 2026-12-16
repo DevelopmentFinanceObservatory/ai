@@ -10,8 +10,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from presentation_mcp.settings import settings as presentation_settings
-
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.entry_ends import PlannerAdapterError
@@ -55,20 +53,17 @@ def build_planner(
 
 
 def build_stated_scope_reader(settings: Settings) -> ApisStatedScopeReader:
-    """The reader of dfo-apis' stated-scope route at `settings.dfo_apis_url`
-    (`DFO_APIS_URL`), or its first-party route when `settings.search_reads_v2_answer`.
-    Build it once for the process and close it at shutdown
+    """The reader of dfo-apis' first-party stated-scope route at `settings.dfo_apis_url`
+    (`DFO_APIS_URL`). Build it once for the process and close it at shutdown
     (`ApisStatedScopeReader.aclose`), since it holds a connection pool.
 
     The first-party route needs `DATASETS_FIRST_PARTY_PRINCIPAL`; without it the
     process refuses to start rather than failing each plan."""
-    if not settings.search_reads_v2_answer:
-        return apis_stated_scope_reader(base_url=settings.dfo_apis_url)
-    principal = presentation_settings().datasets_first_party_principal
+    principal = settings.datasets_first_party_principal
     if not principal:
         raise RuntimeError(
-            "SEARCH_READS_V2_ANSWER is on but DATASETS_FIRST_PARTY_PRINCIPAL is unset: "
-            "the first-party stated-scope read needs the publish principal"
+            "DATASETS_FIRST_PARTY_PRINCIPAL is unset: the planner's first-party "
+            "stated-scope read needs the publish principal"
         )
     return apis_stated_scope_reader(
         base_url=settings.dfo_apis_url,

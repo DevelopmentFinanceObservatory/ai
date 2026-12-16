@@ -584,21 +584,15 @@ PROFILES = pytest.mark.parametrize(
     ids=["2025-11-25", "2026-07-28", "2026-07-28-apps-host"],
 )
 
-# Search's reading of a measure it could not resolve, which names no spec to register.
-_NO_MATCH = {
-    "schema_version": 1,
-    "kind": "resolution",
-    "query_echo": {"entry_path": "parsed", "extract_skipped": False},
-    "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
-    "parts": [
-        {
-            "variable_text": "number of lighthouses",
-            "status": "no_data",
-            "warnings": [],
-            "no_data": {"category": "unresolved", "reason": "variable_not_resolved"},
-        }
-    ],
-}
+# Route 4's answer for a measure it could not resolve, one of the generated `/v2`
+# answers data-mcp's tests hold.
+_NO_MATCH = json.loads(
+    (
+        Path(__file__).parents[3]
+        / "data-mcp/tests/fixtures-v2"
+        / "aggregate--aggregate-cumulative-debt-flows-china-kenya--recording.searches_1_envelope.json"
+    ).read_text()
+)
 # A frame the platform describes and draws, and a component it holds.
 _DRAWN_FRAME = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
 _HELD_COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
@@ -658,7 +652,7 @@ async def _serving_every_tool(
         path = request.url.path
         if path.startswith("/api/skills"):
             return skills_api(request)
-        if path == "/api/search/resolve":
+        if path == "/v2/search/resolve":
             return httpx2.Response(200, json=_NO_MATCH)
         if path == "/api/datasets":
             return httpx2.Response(200, json=manifest)
@@ -1288,7 +1282,7 @@ async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
     assert (envelope["code"], envelope["retry_mode"]) == ("request_invalid", "correct_and_retry")
     assert envelope["fix"]["tool"] == "search"
     assert "parts.0.operations: Extra inputs are not permitted" in envelope["fix"]["problems"]
-    assert "/api/search/resolve" not in paths
+    assert "/v2/search/resolve" not in paths
     (span,) = [
         span
         for span in exported_spans.get_finished_spans()

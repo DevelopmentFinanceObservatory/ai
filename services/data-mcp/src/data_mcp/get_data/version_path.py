@@ -1,7 +1,6 @@
 """`get_data` on a stored dataset through dfo-apis' `/v2` version routes.
 
-With `Settings.get_data_reads_v2_versions` on, a call that asks for the dataset as it
-stands (`serves`) reads the latest version in two API calls when it is stored: the
+A call that asks for the dataset as it stands (`serves`) reads the latest version in two API calls when it is stored: the
 version request (`POST /v2/datasets/{id}/versions`, route 8) answers the version's
 facts, which link its Parquet file, and the rows route
 (`GET /v2/datasets/{id}/versions/{cv}/data?format=parquet`, route 11) answers 302 to a

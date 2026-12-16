@@ -66,7 +66,7 @@ READ_ROWS_BLOCK_KEY = "_rows_read"
 
 # The keys a spec block carries for the search answer that served it rather
 # than for the series its spec_id names: the source constraints the part was
-# asked with, the entity rows it bound (`harness.plan.search.envelope.outcome_from_envelope`),
+# asked with, the entity rows it bound (`harness.pipeline.answer_digest`),
 # the draft whose search found it (`FOUND_BY_BLOCK_KEY`), and whether no search
 # recorded those rows (`READ_ROWS_BLOCK_KEY`).
 SHOWING_KEYS = ("_resolved_sources", "_bound_refs", FOUND_BY_BLOCK_KEY, READ_ROWS_BLOCK_KEY)
