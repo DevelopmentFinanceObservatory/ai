@@ -839,7 +839,7 @@ async def test_request_invalid_maps_and_surfaces_the_pointer() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["parts.0.variable_text: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "/parts/0/variable_text" in refusal.message
 
@@ -850,7 +850,7 @@ async def test_request_invalid_maps_and_surfaces_the_pointer() -> None:
         ("export_data", "/frame/content_version", "frame_ref.content_version: because"),
         ("export_data", "/format", "format: because"),
         ("get_data", "/options/groupby/levels/crsPurpose", "breakdown: because"),
-        ("get_data", "/options/columns", "without_party_totals: because"),
+        ("get_data", "/options/columns", "because"),
         ("get_data", "/options/layout", "because"),
         ("get_data", "/input/definition/identity/entities", "spec_id: because"),
     ],
@@ -886,7 +886,7 @@ async def test_request_invalid_without_a_pointer_still_names_the_detail() -> Non
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "because" in refusal.message.casefold()
 
@@ -914,7 +914,7 @@ async def test_invalid_role_ref_maps_to_request_invalid_with_the_role() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.recipient: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "recipient" in refusal.message
     assert "recipient" in refusal.message
@@ -935,7 +935,7 @@ async def test_role_incompatible_maps_to_request_invalid_with_the_role() -> None
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.donor: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "donor" in refusal.message
 
@@ -1041,7 +1041,7 @@ def test_request_invalid_with_role_names_it_in_the_fix_and_message() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.country: not an accepted role"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
+        "accepted": ["spec_id", "scope", "stat_vars", "breakdown", "goal"],
     }
     assert "country" in refusal.message
 
@@ -1742,122 +1742,6 @@ def test_each_factory_produces_its_exact_fix_key_set() -> None:
         assert set(refusal.fix) == expected_keys
 
 
-def test_mint_unanswered_is_a_retryable_service_unavailable_refusal() -> None:
-    """A mint POST with no answer may have run inline, with no operation for a repeat
-    call to rejoin, or never have reached apis, so the refusal promises neither."""
-    refusal = ToolRefusal.mint_unanswered(
-        spec_id="spec_" + "a" * 32, elapsed_s=104.26, retry_after_s=5.0, waits_out_sync_mint=True
-    )
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 5.0
-    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32, "elapsed_s": 104.3}
-    assert "same spec_id and scope is safe" in refusal.message
-    assert "otherwise the request runs again" in refusal.message
-
-
-def test_mint_unanswered_under_a_short_mint_cap_promises_nothing_of_a_retry() -> None:
-    """A mint cap under apis' own synchronous mint timeout can cut the same inline
-    mint on every repeat, so the message says the same request is refused until the
-    mint ends, that a later call runs it again, and names a narrower scope."""
-    refusal = ToolRefusal.mint_unanswered(
-        spec_id="spec_" + "a" * 32, elapsed_s=34.9, retry_after_s=85.1, waits_out_sync_mint=False
-    )
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 85.1
-    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32, "elapsed_s": 34.9}
-    assert "may still be running it upstream for up to 85s more" in refusal.message
-    assert "refuses the same spec_id and scope until then" in refusal.message
-    assert "or one that reaches another instance, runs the request again" in refusal.message
-    assert "runs the request again from the start" in refusal.message
-    assert "narrower scope" in refusal.message
-    assert "is safe" not in refusal.message
-    assert refusal.message.endswith("Retry after 85.1s.")
-
-
-def test_mint_rejoinable_is_retryable_and_names_the_wait() -> None:
-    """Another call keeps the mint open and this instance does not refuse a repeat, so
-    the refusal carries this call's own wait, not a ledger hold."""
-    refusal = ToolRefusal.mint_rejoinable(
-        spec_id="spec_" + "a" * 32, waited_s=31.96, retry_after_s=5.0
-    )
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 5.0
-    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32, "waited_s": 32.0}
-
-
-def test_mint_still_running_names_the_mint_and_the_wait() -> None:
-    refusal = ToolRefusal.mint_still_running(
-        spec_id="spec_" + "a" * 32, started_s_ago=40.04, retry_after_s=80.0
-    )
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 80.0
-    assert refusal.fix == {
-        "service": "dfo-apis",
-        "spec_id": "spec_" + "a" * 32,
-        "started_s_ago": 40.0,
-    }
-    assert "started a mint 40s ago" in refusal.message
-    assert "or one that reaches another instance, runs the request again" in refusal.message
-    assert "narrower scope" in refusal.message
-    assert refusal.message.endswith("Retry after 80.0s.")
-
-
-def test_mint_not_sent_is_a_short_retry_for_a_mint_that_never_started() -> None:
-    refusal = ToolRefusal.mint_not_sent(spec_id="spec_" + "a" * 32, retry_after_s=5.0)
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 5.0
-    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32}
-
-
-def test_mint_slots_full_names_the_calls_waiting_ahead() -> None:
-    refusal = ToolRefusal.mint_slots_full(limit=2, retry_after_s=1.0, waiting_ahead=3)
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_after_s == 1.0
-    assert refusal.fix == {
-        "service": "dfo-apis",
-        "limit": 2,
-        "post_open": False,
-        "waiting_ahead": 3,
-    }
-
-
-def test_mint_slots_full_names_the_limit_and_the_wait() -> None:
-    refusal = ToolRefusal.mint_slots_full(limit=1, retry_after_s=0.5)
-
-    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
-    assert refusal.retry_after_s == 0.5
-    assert refusal.fix == {"service": "dfo-apis", "limit": 1, "post_open": False}
-    assert "as it allows at once (1)" in refusal.message
-    assert refusal.message.endswith("Retry after 0.5s.")
-
-
-def test_mint_slots_full_with_a_post_open_says_a_mint_is_in_flight() -> None:
-    refusal = ToolRefusal.mint_slots_full(
-        limit=1, retry_after_s=0.5, waiting_ahead=2, post_open=True
-    )
-
-    assert refusal.fix == {
-        "service": "dfo-apis",
-        "limit": 1,
-        "post_open": True,
-        "waiting_ahead": 2,
-    }
-    assert "in flight" in refusal.message
-    assert "got no answer" not in refusal.message
-
-
 def test_operation_still_processing_words_each_last_reported_status() -> None:
     def refusal(*, last_status: str, last_poll_error: str | None) -> ToolRefusal:
         return ToolRefusal.operation_still_processing(
@@ -2055,20 +1939,6 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
             "retry_after_s": 1.0,
         },
     ),
-    "mint_unanswered": (
-        "get_data",
-        {"spec_id": _SPEC, "elapsed_s": 1.0, "retry_after_s": 1.0, "waits_out_sync_mint": True},
-    ),
-    "mint_not_sent": ("get_data", {"spec_id": _SPEC, "retry_after_s": 5.0}),
-    "mint_rejoinable": (
-        "get_data",
-        {"spec_id": _SPEC, "waited_s": 1.0, "retry_after_s": 1.0},
-    ),
-    "mint_still_running": (
-        "get_data",
-        {"spec_id": _SPEC, "started_s_ago": 1.0, "retry_after_s": 1.0},
-    ),
-    "mint_slots_full": ("get_data", {"limit": 4, "retry_after_s": 1.0}),
     "row_budget_full": ("get_data", {"requested": 10, "free": 1, "max_rows": 5}),
     "frame_ref_incomplete": ("export_data", {"argument": "frame_ref", "spec_id": "ops_1"}),
     "export_over_ceiling": ("export_data", {"export_format": "csv", "count": 9, "cap": 5}),
@@ -2078,6 +1948,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "provenance_unavailable": ("export_data", {"spec_id": _SPEC}),
     "licence_not_redistributable": ("export_data", {"detail": "the upstream detail"}),
+    "derived_dataset_unavailable": ("get_data", {"asks": ["scope", "stat_vars"]}),
     "rendering_not_recorded": (
         "export_data",
         {"spec_id": _SPEC, "content_version": "cv_1", "options": ["currency"]},

@@ -33,10 +33,11 @@ A create (an intent with a `frame_ref` and no `component_id`):
    pair the recipe names it by, the pair dfo-apis' analysis runner gave it.
    data-mcp registers a frame under a pair of its own, which agrees with the
    runner's for the default rendering alone, so a root the store holds nothing
-   for under the runner's pair (a summed root, or one with columns) is minted
-   again from its record (`data_mcp.get_data.mint.mint_recorded_root`) and read
-   under the pair the mint names. A replay that follows takes that mint in
-   place of its own. A card whose populations cannot be built is refused
+   for under the runner's pair (one with columns, or one past the store's
+   retention) is read again at its dataset's latest stored version
+   (`data_mcp.get_data.version_path.read_recorded_root`) under the pair that read
+   names; a summed or cut root refuses there. A replay that follows takes that read
+   in place of its own. A card whose populations cannot be built is refused
    `rolling_replay_refused`.
 4. Populations equal to the frame's own leave the write as it is. Otherwise the
    recipe is replayed with them, which resolves the latest period again over
@@ -176,9 +177,8 @@ from common.service.row_budget import RowBudgetExhausted, row_budget
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import SCHEMA_VERSION, DefinitionStoreUnavailable
-from data_mcp.get_data.mint import RootMint, mint_recorded_root
+from data_mcp.get_data.version_path import RootRead, VersionPending, read_recorded_root
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from data_mcp.upstream.operations import QueuedOperation
 from dfo_analysis_engine.spec.rolling import (
     anchor_populations,
     canonical_populations,
@@ -525,7 +525,7 @@ class CardReplay(Protocol):
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootMint | None],
+        minted: Sequence[RootRead | None],
     ) -> Replayed | Pending | Refused: ...
 
 
@@ -914,7 +914,7 @@ class RollingCards:
         self,
         *,
         replay: CardReplay | None,
-        mint_root: MintRoot = mint_recorded_root,
+        mint_root: MintRoot = read_recorded_root,
         deadline_s: float = CARD_REPLAY_DEADLINE_S,
         clock: Callable[[], float] = time.monotonic,
         surface: str = STUDIO_SURFACE,
@@ -969,7 +969,7 @@ class RollingCards:
         self._unread: dict[_FrameKey, tuple[float, dict[str, Any]]] = {}
         # Column reads in flight, so cards written side by side share one.
         self._reading: SingleFlight[
-            _FrameKey, tuple[list[frozenset[str]], list[RootMint | None]]
+            _FrameKey, tuple[list[frozenset[str]], list[RootRead | None]]
         ] = SingleFlight(on_failure=None)
         # Each replay's frame, with when it stops serving cards.
         self._replayed: OrderedDict[_ReplayKey, tuple[float, FrameRef]] = OrderedDict()
@@ -1552,7 +1552,7 @@ class RollingCards:
         caller_bound = within_s is not None and within_s < work_s
         # The key the replay runs under, its populations and the card's root mints,
         # once the card reaches the replay.
-        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootMint | None]]] = []
+        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootRead | None]]] = []
         try:
             async with asyncio.timeout(within_s if caller_bound else work_s):
                 return await self._frame_within(
@@ -1594,7 +1594,7 @@ class RollingCards:
         *,
         selection: Mapping[str, list[str]],
         deadline: CallDeadline,
-        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootMint | None]]],
+        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootRead | None]]],
         caller: CallDeadline | None,
     ) -> FrameRef:
         """`_frame_for` once the card's selection counts, inside `deadline`. The
@@ -1692,7 +1692,7 @@ class RollingCards:
         return held is not None and self._clock() < held[0]
 
     def _known_roots(
-        self, frame: RollingFrame, *, minted: Sequence[RootMint | None]
+        self, frame: RollingFrame, *, minted: Sequence[RootRead | None]
     ) -> _RootVersions | None:
         """The dataset versions a replay of `frame` would read its roots at, as far as
         this process knows: those the last replay of the frame read
@@ -1715,7 +1715,7 @@ class RollingCards:
         frame: RollingFrame,
         populations: list[dict[str, Any]],
         *,
-        minted: Sequence[RootMint | None],
+        minted: Sequence[RootRead | None],
     ) -> FrameRef | None:
         """The frame a replay of `frame` over `populations` gave, kept under the root
         versions a replay would read now (`_known_roots`) and for no longer than
@@ -1784,7 +1784,7 @@ class RollingCards:
 
     async def _columns(
         self, frame: RollingFrame, *, deadline: CallDeadline
-    ) -> tuple[list[frozenset[str]], list[RootMint | None]]:
+    ) -> tuple[list[frozenset[str]], list[RootRead | None]]:
         """The column names of each root frame of `frame`'s recipe, indexed by root
         as `anchor_populations` reads them, and the roots that read minted
         (`_read_columns`). The names are read once for each rolling frame whose
@@ -1810,7 +1810,7 @@ class RollingCards:
 
     async def _read_columns(
         self, frame: RollingFrame, *, deadline: CallDeadline
-    ) -> tuple[list[frozenset[str]], list[RootMint | None]]:
+    ) -> tuple[list[frozenset[str]], list[RootRead | None]]:
         """Read the column names of the roots `frame`'s recipe tree reads
         (`common.apis.recipe.read_roots`), with the mint of each root that was minted
         to read them. Both lists hold one entry for each root of the recipe, in
@@ -1854,13 +1854,12 @@ class RollingCards:
 
     async def _read_roots(
         self, frame: RollingFrame, *, deadline: CallDeadline
-    ) -> tuple[list[frozenset[str]], list[RootMint | None], bool]:
+    ) -> tuple[list[frozenset[str]], list[RootRead | None], bool]:
         """`_read_columns`' two lists, and whether every root minted for them
         names the version of its dataset its record names.
 
-        Roots are minted one after another, since data-mcp admits one mint at a
-        time (`data_mcp.get_data.ledger`). A root that ends pending leaves the read
-        going, so one read sends the mint of every root it lacks, and the read is
+        Roots are read one after another. A root that ends pending leaves the read
+        going, so one read requests every root it lacks, and the read is
         pending once all are sent. A recipe the replay refuses before any mint
         (`harness.cards.rolling.recipe_replay.recipe_refusal`) mints no root: the first root the
         store lacks withholds the card as its replay would.
@@ -1868,7 +1867,7 @@ class RollingCards:
         roots = frame.recipe["roots"]
         refused = recipe_refusal(frame.recipe)
         columns: list[frozenset[str]] = [frozenset()] * len(roots)
-        minted: list[RootMint | None] = [None] * len(roots)
+        minted: list[RootRead | None] = [None] * len(roots)
         current = True
         pending: list[str] = []
         read = sorted(read_roots(frame.recipe["tree"]))
@@ -1902,7 +1901,7 @@ class RollingCards:
         deadline: CallDeadline,
         *,
         refused: Refused | None,
-    ) -> tuple[frozenset[str], RootMint | None, bool]:
+    ) -> tuple[frozenset[str], RootRead | None, bool]:
         """The column names of the recipe root `root`, its mint when it was minted
         to read them, and whether that mint names the version of its dataset the
         root's record names.
@@ -1912,9 +1911,10 @@ class RollingCards:
         data-mcp registers a frame under a pair of its own, which agrees with the
         runner's for the default rendering alone. A root the store holds no live
         frame for under that pair, such as a summed root, one with columns, or
-        one past the store's retention, is read as a mint record, minted again
-        from it (`data_mcp.get_data.mint.mint_recorded_root`), and read under
-        the pair the mint names. Only such a root has to be a mint record, and
+        one past the store's retention, is read as a mint record, read again at
+        its dataset's latest stored version
+        (`data_mcp.get_data.version_path.read_recorded_root`), and read under the pair
+        that read names. Only such a root has to be a mint record, and
         it is minted only when the replay would mint it: `refused`, the
         replay's own refusal of `frame`'s recipe before any mint, withholds the
         card as the replay's would (`_replay_withheld`).
@@ -1957,7 +1957,7 @@ class RollingCards:
             )
         return held, root_mint, root_mint.dataset == record.dataset
 
-    async def _mint(self, record: MintRecord, deadline: CallDeadline) -> RootMint:
+    async def _mint(self, record: MintRecord, deadline: CallDeadline) -> RootRead:
         """The root `record` describes, minted again inside `deadline`. A mint
         refused for a dataset that moved since is sent again as a replay's is
         (`harness.cards.rolling.recipe_replay.retried_on_upstream_change`).
@@ -1984,7 +1984,7 @@ class RollingCards:
             )
         # Not kept: the next card sends the same mint, which apis answers from
         # the operation it holds.
-        if isinstance(minted, QueuedOperation):
+        if isinstance(minted, VersionPending):
             raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, minted)
         if isinstance(minted, ToolResult):
             outcome = replay_stop(minted.structured_content, stage="mint")
@@ -2001,7 +2001,7 @@ class RollingCards:
         populations: list[dict[str, Any]],
         *,
         key: _ReplayKey,
-        minted: list[RootMint | None],
+        minted: list[RootRead | None],
         deadline: CallDeadline,
     ) -> FrameRef:
         """`_replay_once`, with its frame kept under the root versions the replay
@@ -2035,7 +2035,7 @@ class RollingCards:
         frame: RollingFrame,
         populations: list[dict[str, Any]],
         *,
-        minted: list[RootMint | None],
+        minted: list[RootRead | None],
         deadline: CallDeadline,
     ) -> Replayed:
         """`frame`'s recipe replayed over `populations` inside `deadline`, a root in

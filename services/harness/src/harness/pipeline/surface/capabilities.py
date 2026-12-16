@@ -189,9 +189,10 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
             ToolOutput(extract=Extract.FRAME_REF_FROM_MANIFEST, artifact=ArtifactKind.FRAME_REF),
         ),
         implementation_version="1",
-        # Pins the `place_types`, `without_party_totals` and `breakdown` parameters.
-        input_schema_hash="d8b8dd9059baef635de51d8fcf56737a47d7a5ea5e9488edd61ae62a423ca736",
-        # A mint is not safely retryable (`data_mcp.get_data.mint._post_mint`).
+        # Pins the `place_types` and `breakdown` parameters.
+        input_schema_hash="8fb56623ce527462f67820a478603bcc1930fa9b736ef3e3327c549d2fb3dc86",
+        # Not retried on a transport failure: data-mcp follows the version request's
+        # job within its own deadline (`data_mcp.get_data.version_path`).
         # The call timeout sits above data-mcp's `Settings.get_data_deadline_s`,
         # so get_data returns a result or a typed refusal before it fires.
         retry_on_transport_failure=False,

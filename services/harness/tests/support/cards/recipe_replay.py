@@ -14,8 +14,7 @@ from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.service.call_limit import CallDeadline
 from common.service.caller import CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, vouched_caller_headers
-from data_mcp.get_data.mint import RootMint
-from data_mcp.upstream.operations import QueuedOperation
+from data_mcp.get_data.version_path import RootRead, VersionPending
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastmcp.tools import ToolResult
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed, replay_recipe
@@ -105,12 +104,12 @@ class Dataset:
         self.minted: list[MintRecord] = []
         # Every mint record this mint wrote, in order.
         self.records: list[MintRecord] = []
-        self.answers: list[QueuedOperation | ToolResult] = []
+        self.answers: list[VersionPending | ToolResult] = []
         self.others: dict[str, Frame] = {}
 
     async def __call__(
         self, record: MintRecord, *, deadline: CallDeadline
-    ) -> RootMint | QueuedOperation | ToolResult:
+    ) -> RootRead | VersionPending | ToolResult:
         del deadline
         self.minted.append(record)
         if self.answers:
@@ -156,7 +155,7 @@ class Dataset:
         )
         await self._store.put_mint_record(written)
         self.records.append(written)
-        return RootMint(frame=ref, dataset=dataset)
+        return RootRead(frame=ref, dataset=dataset)
 
     def move(self, values: Mapping[str, Mapping[str, float]]) -> None:
         """Serve `values` as the dataset's next version."""
@@ -191,7 +190,7 @@ class Scene:
             MintRecord(frame=placeholder, dataset=placeholder, options=dict(options)),
             deadline=CallDeadline.after(60.0),
         )
-        assert isinstance(minted, RootMint)
+        assert isinstance(minted, RootRead)
         self.dataset.minted.clear()
         return minted.frame
 

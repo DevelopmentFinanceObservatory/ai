@@ -18,9 +18,7 @@ of work the lifecycle keeps waits through it: `join`, Jev's next-move line
 (`common.moves.jev.PendingLine.line`) and the chart's reads before a write
 (`harness.public_mcp.tools.chart.readers.in_time`). A caller whose work ends cancelled
 while its own task is not being cancelled raises `FlightClosedError` (`cancelled_work`)
-from it, never a bare `CancelledError`. data-mcp's mint POSTs are waited on with
-`asyncio.wait` (`data_mcp.get_data.mint._OpenPost.wait` and `posted_in_background`),
-which read a cancelled POST themselves.
+from it, never a bare `CancelledError`.
 """
 
 from __future__ import annotations

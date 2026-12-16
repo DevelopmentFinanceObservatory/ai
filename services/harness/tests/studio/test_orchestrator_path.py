@@ -49,7 +49,6 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_READINGS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
 )
@@ -1020,7 +1019,6 @@ async def test_the_plan_record_and_every_reading_reach_the_agent_past_wide_step_
     assert f"({SCRIPTED_SPEC}, sum)" in after_plan
     assert "Wide_StatVar_" not in after_plan
     state = turn_state(runner)
-    assert state[ORCHESTRATOR_READINGS_KEY] == {SCRIPTED_SPEC: "sum"}
     (stored,) = state[ORCHESTRATOR_PLAN_RECORDS_KEY]
     record = PlanRecord.model_validate(stored)
     assert record.revision == revision

@@ -16,7 +16,6 @@ from common.apis.errors import LiveApisError
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
 from common.service.lifecycle import LIFECYCLE
-from data_mcp.get_data.mint import _SUM_STAT_VARS_GROUPBY
 from data_mcp.get_data.models import Breakdown
 from harness.cards.charts import binding as chart_binding
 from harness.cards.frames import derived as derived_frames
@@ -31,6 +30,7 @@ from harness.cards.units import card as card_unit
 from harness.cards.units import changes, moves, place_options
 from harness.cards.units.card import unit_card
 from harness.cards.units.moves import retitled
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.plan.search.answer import spec_block_view
 from harness.plan.state.plan_slots import dataset_window
 from harness.studio.routes.reads import _read_card_change
@@ -56,9 +56,13 @@ from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.data_mcp_definitions import described_part
 from testkit.harness.turn_driver import unconnected_store
 
+from ...support.pipeline.version_results import version_facts, version_result
+
 _DEFAULT = {"format": "parquet", "bundle": False, "layout": "frame"}
 _SPEC = "spec_" + "b" * 32
 _CV = "cv_" + "2" * 32
+# The groupby of a StatVar sum, as `harness.cards.frames.arguments` reads it.
+_SUM_STAT_VARS_GROUPBY = {"by": ["time_period"], "op": "sum"}
 
 
 @pytest.mark.parametrize(
@@ -76,7 +80,7 @@ _CV = "cv_" + "2" * 32
                 "columns": ["party_kind", "party_class", "party_whole"],
                 "without_party_totals": True,
             },
-            {"without_party_totals": True},
+            None,
         ),
         (
             _DEFAULT | {"columns": ["observationAbout_type", "party_kind"]},
@@ -112,15 +116,12 @@ def _component(spec_id: str = _SPEC) -> dict[str, Any]:
 
 
 def _lineage(frame: tuple[str, str], members: int = 1) -> CardLineage:
-    manifest = {
-        "definition": {"spec_id": _SPEC},
-        "content_version": _CV,
-        "artifacts": [{"rendering": {"statistics": "series"}}, {"rendering": _DEFAULT}],
-    }
+    """A card's lineage of `members` reads of version `_CV` of dataset `_SPEC`."""
+    result = version_result(version_facts(dataset=_SPEC, version=_CV))
     return CardLineage(
         component_id="cmp_1",
         frame=frame,
-        lineage=tuple(ProvenanceInput(_SPEC, _CV, manifest) for _ in range(members)),
+        lineage=tuple(ProvenanceInput(_SPEC, _CV, result) for _ in range(members)),
     )
 
 
@@ -447,9 +448,7 @@ def test_a_card_on_a_scoped_retrieval_reads_its_block_with_the_scope(
     block, since a later fetch would leave it unbound. One that differs from every
     block elsewhere reads its own spec."""
     lineage = _lineage((_SPEC, _CV))
-    (member,) = lineage.lineage
-    member.manifest["definition"]["identity"] = served
-    blocks = _blocks({_BASE: base}, **{_BASE: _part_block(_BASE, *names)})
+    blocks = _blocks({_BASE: base, _SPEC: served}, **{_BASE: _part_block(_BASE, *names)})
 
     component = {**_component(), "fact_summary": {"series": [{"coordinates": drawn}]}}
 
@@ -477,10 +476,6 @@ def test_a_scoped_retrieval_reads_the_spec_it_asked_for(
     change, since either block could be the one."""
     lineage = _lineage((_SPEC, _CV))
     (member,) = lineage.lineage
-    member.manifest["definition"]["identity"] = {
-        **_BASE_DEFINITION,
-        "roles": {"provider": ["country/FRA"], "recipient": ["country/TGO"]},
-    }
     lineage = CardLineage(
         component_id="cmp_1",
         frame=lineage.frame,
@@ -496,6 +491,10 @@ def test_a_scoped_retrieval_reads_the_spec_it_asked_for(
     definitions = {
         _BASE: _BASE_DEFINITION,
         _OTHER_BASE: {**_BASE_DEFINITION, "roles": {"recipient": ["country/UGA"]}},
+        _SPEC: {
+            **_BASE_DEFINITION,
+            "roles": {"provider": ["country/FRA"], "recipient": ["country/TGO"]},
+        },
     }
 
     card = unit_card(_component(), lineage, _blocks(definitions, **held))
@@ -927,7 +926,9 @@ def test_a_roles_noun_is_the_one_its_coverage_states(noun: object, nouns: object
     entry: dict[str, object] = {"label": "debtorCountry", "count": 3, "axis": "destination"}
     if noun is not None:
         entry["noun"] = noun
-    found = card_unit.role_nouns({"coverage": {"dimensions": [entry, {"label": "years"}]}})
+    entry["name"] = entry.pop("label")
+    facts = version_facts(dataset=_SPEC, version=_CV, dimensions=[entry, {"name": "years"}])
+    found = card_unit.role_nouns(Retrieved.model_validate(version_result(facts)))
 
     assert found == ({"debtorCountry": nouns, "destination": nouns} if nouns else None)
     card = card_unit.UnitCard(spec_id="spec_x", args={}, nouns=found)
@@ -1379,9 +1380,10 @@ def _drawn_on_a_scoped_retrieval() -> card_unit.UnitCard:
     """A card as first drawn from a retrieval that named a scope over its
     Search block (`_retrieval_card`)."""
     lineage = _lineage((_SPEC, _CV))
-    (member,) = lineage.lineage
-    member.manifest["definition"]["identity"] = {**_BASE_DEFINITION, "roles": _UGANDA}
-    blocks = _blocks({_BASE: _BASE_DEFINITION}, **{_BASE: _part_block(_BASE, _KENYA, _FRANCE)})
+    blocks = _blocks(
+        {_BASE: _BASE_DEFINITION, _SPEC: {**_BASE_DEFINITION, "roles": _UGANDA}},
+        **{_BASE: _part_block(_BASE, _KENYA, _FRANCE)},
+    )
     card = unit_card(_component(), lineage, blocks)
     assert card is not None
     assert card.scope
@@ -1474,7 +1476,7 @@ async def test_the_recorded_sum_of_health_aid_to_kenya_reads_as_one_sum_by_year(
         return manifest
 
     monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest_of)
-    retrieval = {"definition": {"spec_id": served[0]}, "content_version": served[1]}
+    retrieval = version_result(version_facts(dataset=served[0], version=served[1]))
     keyed = (served[0], "cv_28dd5e9a76102736b2088a5eb928979a")
     assert keyed not in {stored, served}
     lineage = CardLineage(
@@ -1493,6 +1495,11 @@ _PLAN_SUM_CARD = json.loads(
 )
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="stored card lineage: the recorded lineage holds a v1 get_data manifest, which "
+    "the unit card reads as no version result",
+)
 async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

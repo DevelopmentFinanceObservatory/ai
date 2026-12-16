@@ -65,7 +65,6 @@ from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import reading_facts
 from harness.pipeline.evidence.check import check_evidence, errors
 from harness.pipeline.evidence.entities import resolve_name
-from harness.pipeline.evidence.series import evidence_from_manifest
 from harness.pipeline.execution.classify import ToolFailure
 from harness.pipeline.execution.outcomes import RediscoveryNeeded, Refused
 from harness.pipeline.results import ProblemCode
@@ -225,7 +224,12 @@ from ...support.agents.translated_plan import _translated_plan
 from ...support.cards.turn_records import (
     switchable_scope,
 )
-from ...support.pipeline.evidence_manifest import _manifest, _series_stats, _stat
+from ...support.pipeline.evidence_manifest import (
+    _manifest,
+    _series_stats,
+    _stat,
+    evidence_from_manifest,
+)
 from ...support.search_results import search_result_parts
 from ...support.tools.orchestrator_tools import FRANCE_KENYA, described_block
 

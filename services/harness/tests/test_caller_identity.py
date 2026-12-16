@@ -57,9 +57,11 @@ from presentation_mcp import server
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
 
+from .support.pipeline.version_results import version_facts, version_result
 from .support.resolved_revision import resolved_revision
 
 _SPEC_ID = "spec_" + "1" * 32
+_VERSION = "cv_" + "1" * 32
 _AGGREGATE = "aggregate"
 
 # (tool, caller), one row per call the probes served.
@@ -153,12 +155,9 @@ async def test_each_call_on_both_paths_leaves_one_tool_result_and_a_fetch_names_
     async def get_data(spec_id: str) -> ToolResult:
         return ToolResult(
             content="fetched",
-            structured_content={
-                "definition": {"spec_id": spec_id},
-                "content_version": "cv_1",
-                "coverage": {"rows": 16},
-                "stat_var_count": 2,
-            },
+            structured_content=version_result(
+                version_facts(dataset=spec_id, version=_VERSION, rows=16), stat_var_count=2
+            ),
         )
 
     @analysis.tool(name="aggregate")
@@ -197,7 +196,7 @@ async def test_each_call_on_both_paths_leaves_one_tool_result_and_a_fetch_names_
                 "tool": "get_data",
                 "outcome": "ok",
                 "spec_id": _SPEC_ID,
-                "content_version": "cv_1",
+                "content_version": _VERSION,
                 "stat_var_count": 2,
                 "rows": 16,
             },

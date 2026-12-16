@@ -15,7 +15,7 @@ from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.service.call_limit import CallDeadline
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.get_data.mint import RootMint
+from data_mcp.get_data.version_path import RootRead
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed
 
 from ..replay_support import REPORTERS, STAT_VAR, reporter_frame, yearly
@@ -137,7 +137,7 @@ class Replays:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootMint | None],
+        minted: Sequence[RootRead | None],
     ) -> Replayed | Pending | Refused:
         self.populations.append(populations)
         self.surfaces.append(surface)

@@ -66,10 +66,6 @@ ORCHESTRATOR_CALLS_SLOT: Final[Slot[Mapping[str, int]]] = Slot(
 )
 ORCHESTRATOR_BRIEF_KEY = "orchestrator:brief"  # the question the planner drafts for
 ORCHESTRATOR_BRIEF_SLOT: Final[Slot[str | None, str]] = Slot(ORCHESTRATOR_BRIEF_KEY)
-ORCHESTRATOR_READINGS_KEY = "orchestrator:readings"  # spec_id -> a plan step's stat_vars reading
-ORCHESTRATOR_READINGS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
-    ORCHESTRATOR_READINGS_KEY, load=view_of
-)
 # Every search part this turn read, oldest first, as `SearchReading` JSON
 # (`harness.cards.records.plan`), failed parts included; `fetch` adds its outcome
 # to the readings of its spec_id.

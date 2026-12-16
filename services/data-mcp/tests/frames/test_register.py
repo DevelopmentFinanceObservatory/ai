@@ -219,10 +219,9 @@ def _snapshot_payload(
 
 
 class _RecordingMaterialisationStore:
-    """A hand-written fake mirroring `get_data/test_tool.py`'s own `_RecordingStore`
-    pattern, but for `common.materialisation.store.MaterialisationStore`: pre-seedable, and
-    recording every `open`, `HeldFrame.read`, `put` and `put_mint_record` call so a
-    test can assert on the already-held no-op path.
+    """A hand-written fake `common.materialisation.store.MaterialisationStore`:
+    pre-seedable, and recording every `open`, `HeldFrame.read`, `put` and
+    `put_mint_record` call so a test can assert on the already-held no-op path.
     """
 
     def __init__(self) -> None:

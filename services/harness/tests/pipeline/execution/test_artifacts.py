@@ -16,10 +16,12 @@ from harness.pipeline.execution.artifacts import (
     declared_list_lines,
     declared_shape,
     extract_frame_ref,
-    parse_manifest,
+    read_retrieval,
+    retrieved_frame_columns,
 )
 from harness.pipeline.surface.capabilities import Extract
 
+from ...support.pipeline.version_results import RECORDED_VERSION, version_result
 from .conftest import CONTENT_VERSION, RESULT_FRAME, SPEC_KENYA
 
 ManifestFactory = Callable[..., dict[str, Any]]
@@ -34,24 +36,83 @@ def test_a_verbs_pair_is_read_as_a_frame_reference() -> None:
     )
 
 
-def test_a_retrievals_frame_reference_is_read_beside_its_manifest(
+def test_a_retrievals_frame_reference_is_read_beside_its_version(
     manifest: ManifestFactory,
 ) -> None:
-    """A frame minted with extra columns is held under a `content_version` of its
-    own, so the manifest's own pair is not the frame's reference."""
+    """A frame that carries the places' types is held under a `content_version` of its
+    own, so the version's own pair is not the frame's reference."""
     typed = {"spec_id": SPEC_KENYA, "content_version": "cv_" + "9" * 32}
 
-    frame = extract_frame_ref(Extract.FRAME_REF_FROM_MANIFEST, manifest(frame_ref=typed))
+    result = manifest(frame_ref=typed)
+    frame = extract_frame_ref(Extract.FRAME_REF_FROM_MANIFEST, result)
 
     assert (frame.spec_id, frame.content_version) == (SPEC_KENYA, typed["content_version"])
-    assert manifest()["content_version"] == CONTENT_VERSION
+    retrieved = read_retrieval(result)
+    assert retrieved.version_ref.content_version == CONTENT_VERSION
+    assert retrieved.place_types
 
 
-def test_a_manifest_stating_no_frame_reference_is_refused(manifest: ManifestFactory) -> None:
+def test_a_version_result_stating_no_frame_reference_is_refused(
+    manifest: ManifestFactory,
+) -> None:
     result = {key: value for key, value in manifest().items() if key != "frame_ref"}
 
-    with pytest.raises(ArtifactError, match="valid frame reference"):
+    with pytest.raises(ArtifactError, match="not a version result"):
         extract_frame_ref(Extract.FRAME_REF_FROM_MANIFEST, result)
+
+
+def test_a_v1_manifest_is_not_a_version_result() -> None:
+    """A mint manifest names its frame beside its definition and holds no `version`, so
+    no reader takes it for a retrieval."""
+    manifest = {
+        "schema_version": 1,
+        "definition": {"schema_version": 1, "spec_id": SPEC_KENYA, "identity": {}},
+        "content_version": CONTENT_VERSION,
+        "coverage": {"rows": 10, "dimensions": []},
+        "frame_ref": {"spec_id": SPEC_KENYA, "content_version": CONTENT_VERSION},
+    }
+
+    with pytest.raises(ArtifactError, match="not a version result"):
+        read_retrieval(manifest)
+
+
+def test_a_recorded_version_result_is_read_as_a_retrieval() -> None:
+    """Every member a reader takes off a retrieval, read from a version dfo-apis served."""
+    pair = {"spec_id": RECORDED_VERSION["dataset"], "content_version": RECORDED_VERSION["id"]}
+    result = version_result(
+        RECORDED_VERSION,
+        role_keys=("financingProvider", "financingRecipient"),
+        entity_labels={"country/KEN": "Kenya"},
+    )
+
+    retrieved = read_retrieval(result)
+
+    assert retrieved.frame_ref.model_dump() == pair
+    assert retrieved.version_ref == retrieved.frame_ref
+    assert not retrieved.place_types
+    assert retrieved.version.dataset == "spec_2ee84b3cac331a9c197255172106d1b8"
+    assert retrieved.version.built_at.date().isoformat() == "2026-12-16"
+    assert retrieved.version.coverage.rows == 3
+    assert (retrieved.version.coverage.start, retrieved.version.coverage.end) == (2020, 2022)
+    assert retrieved.axis_by_column == {
+        "financingProvider": "origin",
+        "financingRecipient": "destination",
+        "years": None,
+    }
+    assert retrieved.version.dimensions[0].noun == {"plural": "providers", "singular": "provider"}
+    assert retrieved.citation_text == "OECD DAC2A"
+    assert [source.source for source in retrieved.version.trace.sources] == ["provenance/OECDDAC2A"]
+    assert retrieved.entity_labels == {"country/KEN": "Kenya"}
+
+
+def test_a_retrievals_columns_are_bound_by_the_axes_of_its_version_dimensions() -> None:
+    result = version_result(RECORDED_VERSION, role_keys=("financingProvider", "financingRecipient"))
+
+    columns = retrieved_frame_columns(result, compiled={"origin", "destination"})
+
+    assert columns is not None
+    assert columns.column("origin") == "financingProvider"
+    assert columns.column("destination") == "financingRecipient"
 
 
 @pytest.mark.parametrize(
@@ -64,26 +125,20 @@ def test_a_manifest_stating_no_frame_reference_is_refused(manifest: ManifestFact
             {"spec_id": "nope", "content_version": "x"},
             "valid frame reference",
         ),
-        (Extract.FRAME_REF_FROM_MANIFEST, {"schema_version": 1}, "not a manifest"),
+        (Extract.FRAME_REF_FROM_MANIFEST, {"schema_version": 1}, "not a version result"),
         (
             Extract.SPEC_IDS_FROM_ENVELOPE,
             {"status": "definite"},
             "does not yield a frame reference",
         ),
     ],
-    ids=["missing", "half-a-pair", "malformed-pair", "not-a-manifest", "wrong-extractor"],
+    ids=["missing", "half-a-pair", "malformed-pair", "not-a-version", "wrong-extractor"],
 )
 def test_a_result_that_carries_no_frame_reference_is_refused(
     extract: Extract, content: dict[str, Any] | None, expected: str
 ) -> None:
     with pytest.raises(ArtifactError, match=expected):
         extract_frame_ref(extract, content)
-
-
-def test_parse_manifest_reads_the_series_count(manifest: ManifestFactory) -> None:
-    parsed = parse_manifest(manifest())
-
-    assert parsed.series_count == 1
 
 
 def test_declared_shape_reads_a_verb_results_own_wire_fields() -> None:
@@ -106,10 +161,12 @@ def test_declared_shape_reads_unstated_role_keys_as_unknown() -> None:
     assert declared_shape(content) == (vector["bounded"]["rows"], None, 1)
 
 
-def test_declared_shape_is_all_none_for_a_manifest() -> None:
-    # `get_data`'s structured result is a `Manifest`, which carries none of
-    # the three fields a `VerbResult` declares.
-    assert declared_shape({"schema_version": 1, "coverage": {"rows": 10}}) == (None, None, None)
+def test_declared_shape_reads_no_rows_off_a_version_result() -> None:
+    # `get_data`'s result states its role keys and StatVar count, and its rows only
+    # inside the version's facts.
+    result = version_result(RECORDED_VERSION, role_keys=("financingProvider",))
+
+    assert declared_shape(result) == (None, ("financingProvider",), 1)
 
 
 def test_declared_shape_is_all_none_for_no_content() -> None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Literal
 
 from common.apis.dcid import ENTITY_DCID_MARKER
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -37,6 +37,9 @@ _MAX_ENTITY_NAME_CHARS = 200
 # `get_data` treats as a dcid rather than a name to resolve; `common.apis.dcid.DCID_PATTERN`
 # decides what the nodes route accepts.
 _DCID_PATTERN = re.compile(r"^[a-z][A-Za-z0-9_.\-]*(?:/[A-Za-z0-9_.\-]+)+$")
+
+# How `get_data` reads a spec that covers several StatVars: one series each, or their sum.
+StatVarsReading = Literal["sum", "separate"]
 
 
 class GetDataScope(BaseModel):

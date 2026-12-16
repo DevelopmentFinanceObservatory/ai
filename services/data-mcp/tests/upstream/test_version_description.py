@@ -1,4 +1,4 @@
-"""Tests for `data_mcp.upstream.version_description` and the description lines of the `get_data` digest.
+"""Tests for `data_mcp.upstream.version_description` and the description lines of the manifest digest.
 
 The description bodies are dfo-spec-kit's accepting description vectors, copied
 verbatim into `fixtures/descriptions/`.
@@ -7,33 +7,17 @@ verbatim into `fixtures/descriptions/`.
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 from typing import Any
 
-import httpx2
 import pytest
-from common.materialisation.frame_ref import FrameRef
-from data_mcp.frames.register import MaterialisationOutcome
-from data_mcp.get_data import mint
 from data_mcp.get_data.digest import summed_family
-from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
+from data_mcp.get_data.manifest import SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.statistics_digest import compose_get_data_digest
 from data_mcp.upstream.version_description import VersionDescription, party_kinds
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from ..support.get_data_digest import _manifest_payload, _series
-from ..support.get_data_tool import (
-    Handler,
-    _call_get_data,
-    _manifest_response,
-    _stored_definition,
-    _StubStore,
-    _summed_manifest_response,
-    mint_pair,
-    stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
-)
-from ..support.upstream_client import _problem_body, text_of
 
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
 _VECTORS = Path(__file__).resolve().parent.parent / "fixtures" / "descriptions"
@@ -76,12 +60,6 @@ def _summed(vector: dict[str, Any]) -> dict[str, Any]:
             }
         ],
     }
-
-
-def _without_cite_text() -> dict[str, Any]:
-    vector = _vector("description-worked-example")
-    del vector["cite"]["text"]
-    return vector
 
 
 # Rendering
@@ -229,216 +207,3 @@ def test_a_flow_roles_party_kinds_are_read_and_a_role_without_them_reads_none() 
     assert party_kinds(description, "financingRecipient") is None
     assert party_kinds(description, "crsPurpose") is None
     assert party_kinds(description, "observationAbout") is None
-
-
-# The read, through `get_data`
-
-
-def _mint_and_description_handler(
-    description: httpx2.Response | type[httpx2.TransportError],
-    paths: list[str] | None = None,
-) -> tuple[Handler, str]:
-    """A handler answering the mint, the Datasets capabilities probe, and the
-    description route with `description`, or raising it when it is an exception
-    type; and the minted `spec_id`."""
-    stored = _stored_definition()
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
-        if request.url.path == "/api/datasets/capabilities":
-            return httpx2.Response(200, json={})
-        if request.url.path.endswith("/description"):
-            if paths is not None:
-                paths.append(request.url.path)
-            if isinstance(description, httpx2.Response):
-                return description
-            raise description("read timed out", request=request)
-        raise AssertionError(f"unexpected call to {request.url.path}")
-
-    return handler, stored.spec_id
-
-
-@pytest.mark.parametrize(
-    ("description", "reason"),
-    [
-        (
-            httpx2.Response(
-                404,
-                content=_problem_body(code="not_found", retryable=False),
-                headers={"content-type": "application/problem+json"},
-            ),
-            "status=404 code=not_found",
-        ),
-        (
-            httpx2.Response(
-                410,
-                content=_problem_body(code="revoked", retryable=False),
-                headers={"content-type": "application/problem+json"},
-            ),
-            "status=410 code=revoked",
-        ),
-        (
-            httpx2.Response(
-                503,
-                content=_problem_body(code="upstream_unavailable", retryable=True),
-                headers={"content-type": "application/problem+json"},
-            ),
-            "status=503 code=upstream_unavailable",
-        ),
-        (httpx2.ReadTimeout, "no response"),
-        (httpx2.Response(200, json=_without_cite_text()), "did not parse"),
-    ],
-    ids=["404", "410", "503", "timeout", "no-cite-text"],
-)
-async def test_a_failed_description_read_renders_todays_digest_and_logs_once(
-    description: httpx2.Response | type[httpx2.TransportError],
-    reason: str,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    handler, spec_id = _mint_and_description_handler(description)
-
-    with caplog.at_level(logging.WARNING, logger="data_mcp.upstream.version_description"):
-        result = await _call_get_data(
-            handler, _StubStore(_stored_definition()), {"spec_id": spec_id}
-        )
-
-    assert result.is_error is False
-    sections = text_of(result).split("\n\n")
-    assert _MANIFEST_CITATION_LINE in sections
-    assert not [s for s in sections if s.startswith("Not known:")]
-    warnings = [r for r in caplog.records if r.name == "data_mcp.upstream.version_description"]
-    assert len(warnings) == 1
-    assert reason in warnings[0].getMessage()
-
-
-async def test_the_read_is_keyed_by_dfo_apis_pair_not_the_frames(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A frame minted with `options.columns` is held under a pair of its own; the
-    description is apis' version's, read under the manifest's pair."""
-
-    async def materialise(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        frame_ref = FrameRef.model_construct(
-            spec_id=manifest.definition.spec_id, content_version="cv_frame_columns"
-        )
-        return MaterialisationOutcome(status="registered", attempts=0, frame_ref=frame_ref)
-
-    monkeypatch.setattr(mint, "materialise_and_register", materialise)
-    paths: list[str] = []
-    handler, spec_id = _mint_and_description_handler(
-        httpx2.Response(200, json=_vector("description-worked-example")), paths
-    )
-
-    result = await _call_get_data(handler, _StubStore(_stored_definition()), {"spec_id": spec_id})
-
-    assert result.is_error is False
-    assert paths == [f"/api/datasets/{spec_id}/cv_1/description"]
-    assert "via ONE DFO, retrieved 2026-09-28." in text_of(result)
-
-
-def _gapped_title(vector: dict[str, Any]) -> dict[str, Any]:
-    return {**vector, "gaps": [*vector["gaps"], "title"]}
-
-
-_NOT_FOUND = httpx2.Response(
-    404,
-    content=_problem_body(code="not_found", retryable=False),
-    headers={"content-type": "application/problem+json"},
-)
-
-
-_UNAVAILABLE = httpx2.Response(
-    503,
-    content=_problem_body(code="service_unavailable", retryable=True),
-    headers={"content-type": "application/problem+json"},
-)
-
-
-@pytest.mark.parametrize(
-    ("frame_summed", "warning_count", "description", "count", "label"),
-    [
-        (
-            True,
-            None,
-            httpx2.Response(200, json=_summed(_vector("description-worked-example"))),
-            2,
-            "Gross disbursements to Nigeria for health",
-        ),
-        (
-            True,
-            None,
-            httpx2.Response(
-                200, json=_gapped_title(_summed(_vector("description-worked-example")))
-            ),
-            2,
-            None,
-        ),
-        (True, None, _UNAVAILABLE, 2, None),
-        (True, 2, _NOT_FOUND, 2, None),
-        (False, None, httpx2.Response(200, json=_vector("description-worked-example")), None, None),
-    ],
-    ids=[
-        "described",
-        "title-gap",
-        "description-unavailable",
-        "stored-before-descriptions",
-        "frame-not-summed",
-    ],
-)
-async def test_a_summed_result_reports_the_family_its_frame_summed(
-    monkeypatch: pytest.MonkeyPatch,
-    frame_summed: bool,
-    warning_count: int | None,
-    description: httpx2.Response,
-    count: int | None,
-    label: str | None,
-) -> None:
-    """A frame holding the family ref `dcid:<spec_id>` summed its family, whether or not
-    the description read succeeds or the version predates descriptions. The count is the
-    trace's StatVars with rows; only the name comes from the description's title, and
-    without one the digest names the family by its cited sources, never by its ref."""
-    stored = _stored_definition()
-
-    async def materialise(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered",
-            attempts=0,
-            frame_ref=mint_pair(manifest),
-            family_summed=frame_summed,
-        )
-
-    monkeypatch.setattr(mint, "materialise_and_register", materialise)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(
-                200,
-                json=_summed_manifest_response(
-                    spec_id=stored.spec_id,
-                    content_version="cv_1",
-                    contributing_member_count=warning_count,
-                    stat_var_label="French education grants",
-                ),
-            )
-        if request.url.path == "/api/datasets/capabilities":
-            return httpx2.Response(200, json={})
-        if request.url.path.endswith("/description"):
-            return description
-        raise AssertionError(f"unexpected call to {request.url.path}")
-
-    result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": stored.spec_id, "stat_vars": "sum"}
-    )
-
-    assert result.is_error is False
-    assert result.structured_content is not None
-    assert result.structured_content["summed_stat_var_count"] == count
-    assert result.structured_content["summed_stat_var_label"] == label
-    acknowledgement = text_of(result).splitlines()[0]
-    assert acknowledgement.endswith("summed over its measures into one total per recipient.") is (
-        frame_summed
-    )
-    assert f"dcid:{stored.spec_id}" not in acknowledgement
-    if frame_summed and label is None:
-        assert acknowledgement.startswith("The OECD DAC2a family ")

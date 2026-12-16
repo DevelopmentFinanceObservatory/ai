@@ -19,9 +19,9 @@ A unit change resubmits the spec in the new unit
 new `scope`. Either fetches the spec with the arguments that shaped the card's
 frame and its scope, and redraws the card on the new frame in its slot
 (`harness.studio.edit.change.change_events`).
-Those arguments are read off the retrieval's manifest, whose data artifact
-names the rendering apis minted (`frame_arguments`). A rendering this module
-cannot map back to `get_data`'s arguments leaves the card without a change.
+Those arguments are read off the retrieval's version result (`retrieval_arguments`):
+a plain read, with the places' types when its frame carries them. A retrieval whose
+stored body is not a version result leaves the card without a change.
 
 A card on a derived frame can change its years and places when the frame is
 one sum of one retrieval by year: its lineage is that one retrieval, and the
@@ -73,9 +73,9 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import chart_draws, window_period_bound
-from harness.cards.frames.arguments import frame_arguments
 from harness.cards.frames.derived import derived_recipe
-from harness.cards.frames.provenance import CardLineage, ProvenanceInput, data_artifact
+from harness.cards.frames.provenance import CardLineage, ProvenanceInput
+from harness.pipeline.surface.retrieved import Retrieved, RetrievedError, parse_retrieved
 from harness.plan.search.part_reads import served_places
 from harness.plan.state.plan_slots import definition_unit_request, requested_window
 
@@ -282,8 +282,8 @@ class UnitCard:
     describe its spec and places.
 
     `nouns` is what the card's served data calls each role's places, by
-    role: `singular`, `plural` or both, as its retrieval's coverage states
-    them (`role_nouns`); `None` where it states none.
+    role: `singular`, `plural` or both, as its retrieval's version dimensions
+    state them (`role_nouns`); `None` where it states none.
 
     `total` is the sum the card's frame is, for a card on a sum of its one
     retrieval (`SummedFrame`), `None` for a card on the retrieval's own
@@ -923,16 +923,19 @@ def _retrieval_card(
     """The `UnitCard` of a card reading retrieval `member`, served under
     `spec_id`, as `unit_card` reads it. `fact_summary` is the written card's,
     whose drawn facets (`drawn_facets`) every later fetch of the card binds
-    (`bound_facets`)."""
-    rendering = data_artifact(member.manifest.get("artifacts") or []).get("rendering")
-    args = frame_arguments(rendering) if isinstance(rendering, Mapping) else None
-    if args is None:
+    (`bound_facets`). The served definition is the `/v2` definition on record for the
+    version's dataset (`ConversationBlocks.definition`). A retrieval whose stored body
+    is not a version result has no card."""
+    try:
+        retrieved = parse_retrieved(member.manifest)
+    except RetrievedError:
         return None
-    nouns = role_nouns(member.manifest)
+    args = retrieval_arguments(retrieved)
+    nouns = role_nouns(retrieved)
     continued = continues_estimates(member.manifest)
     if blocks is None or blocks.get(spec_id) is not None:
         return UnitCard(spec_id=spec_id, args=args, nouns=nouns, continued=continued)
-    served_definition = (member.manifest.get("definition") or {}).get("identity")
+    served_definition = blocks.definition(retrieved.version.dataset)
     drawn = UnitCard(
         spec_id=spec_id,
         args=args,
@@ -963,8 +966,7 @@ def _retrieval_card(
     if len(matched) != 1:
         return UnitCard(spec_id=spec_id, args=args, nouns=nouns, continued=continued)
     ((base_id, scope),) = matched
-    named = member.manifest.get("entity_labels")
-    named = named if isinstance(named, Mapping) else {}
+    named = retrieved.entity_labels
     scoped = [
         str(ref).removeprefix("dcid:")
         for refs in (scope.get("entities") or {}).values()
@@ -998,21 +1000,25 @@ def continues_estimates(manifest: Mapping[str, Any]) -> bool:
     )
 
 
-def role_nouns(manifest: Mapping[str, Any]) -> dict[str, dict[str, str]] | None:
+def retrieval_arguments(retrieved: Retrieved) -> dict[str, Any]:
+    """The `get_data` arguments, `spec_id` and `scope` aside, that read `retrieved`:
+    `place_types` when its frame carries the places' types, else none."""
+    return {"place_types": True} if retrieved.place_types else {}
+
+
+def role_nouns(retrieved: Retrieved) -> dict[str, dict[str, str]] | None:
     """What a retrieval's served data calls each role's places, by role, from
-    its manifest's `coverage.dimensions`: each entry's `noun`, keyed by the
-    flow axis it sits on (`axis`, `origin` or `destination`, the role a
-    block names) and by its own `label`, keeping the forms it states as
-    non-empty strings. `None` where no entry states one."""
+    its version's `dimensions`: each entry's `noun`, keyed by the flow axis it
+    sits on (`axis`, `origin` or `destination`, the role a block names) and by
+    its own column `name`, keeping the forms it states as non-empty strings.
+    `None` where no entry states one."""
     nouns: dict[str, dict[str, str]] = {}
-    for dimension in (manifest.get("coverage") or {}).get("dimensions") or ():
-        if not isinstance(dimension, Mapping):
-            continue
-        forms = _read_forms(dimension.get("noun"))
+    for dimension in retrieved.version.dimensions:
+        forms = _read_forms(dimension.noun)
         if forms is None:
             continue
-        for key in (dimension.get("label"), dimension.get("axis")):
-            if isinstance(key, str) and key:
+        for key in (dimension.name, dimension.axis):
+            if key:
                 nouns[key] = forms
     return nouns or None
 

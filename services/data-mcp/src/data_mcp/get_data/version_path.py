@@ -1,6 +1,7 @@
 """`get_data` on a stored dataset through dfo-apis' `/v2` version routes.
 
-A call that asks for the dataset as it stands (`serves`) reads the latest version in two API calls when it is stored: the
+A call that asks for the dataset as it stands, one `derived_asks` finds nothing in,
+reads the latest version in two API calls when it is stored: the
 version request (`POST /v2/datasets/{id}/versions`, route 8) answers the version's
 facts, which link its Parquet file, and the rows route
 (`GET /v2/datasets/{id}/versions/{cv}/data?format=parquet`, route 11) answers 302 to a
@@ -39,24 +40,31 @@ import csv
 import hashlib
 import io
 import json
+import logging
 import math
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import httpx2
 import pyarrow as pa
 import pyarrow.csv as pa_csv
+from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
-from common.materialisation.frame_name import frame_ref_for
+from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.stores.holder import get_store
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY, FRAME_REF_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.mcp.warning_audience import for_model
+from common.moves.rules import FrameFacts, moves_meta
 from common.reading.figures import SeriesPoint, UnitReading, series_summary
 from common.reading.lists import joined
 from common.service.call_limit import CallDeadline
+from common.service.caller import current_writer
+from common.service.logging import JSON_FIELDS
 from common.service.row_budget import RowBudgetExhausted, row_budget
 from dfo_analysis_engine.vocabulary.place_type import UNTYPED, enrichment_role
 from dfo_frame_grammar import (
@@ -74,6 +82,7 @@ from pydantic import ValidationError
 
 from data_mcp.frames.fetch import parquet_footer
 from data_mcp.frames.parse import observed_shape
+from data_mcp.get_data.admission import background_result
 from data_mcp.get_data.digest import (
     STATISTICS_SERIES_CAP,
     budgeted_notes,
@@ -88,14 +97,20 @@ from data_mcp.get_data.manifest import (
     CoverageModel,
     WarningModel,
 )
-from data_mcp.get_data.mint import frame_moves_meta
 from data_mcp.get_data.models import Breakdown, GetDataScope
 from data_mcp.get_data.statistics_digest import SECTION_BREAK, GetDataDigest, series_runs
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.settings import Settings
+from data_mcp.settings import settings as current_settings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import DEADLINE_RETRY_AFTER_S, current_call_budget
 from data_mcp.upstream.errors import UpstreamError, UpstreamTransportError
+from data_mcp.upstream.holder import get_client
+
+logger = logging.getLogger(__name__)
+
+# The warning a fault while building a result's moves logs (`frame_moves_meta`).
+NEXT_LINE_FAILED = "next_line_failed"
 
 VERSIONS_ROUTE = "/v2/datasets/{id}/versions"
 VERSION_ROUTE = "/v2/datasets/{id}/versions/{cv}"
@@ -134,27 +149,24 @@ class _Refused(Exception):  # noqa: N818 -- carries a refusal, not an error of t
         self.refusal = refusal
 
 
-def serves(
-    *,
-    scope: GetDataScope | None,
-    stat_vars: str,
-    breakdown: Breakdown | None,
-    without_party_totals: bool,
-    background: bool,
-) -> bool:
-    """Whether a `get_data` call asks for the stored dataset as it stands, the one
-    request the `/v2` version routes answer: no scope, or one that sets no member, one
-    series per StatVar, no breakdown, no party-total cut, and a foreground call. The
-    places' types, which the version's CSV file holds, are read on this path too. Every
-    other call mints through `/api/datasets`. A member set to `{}`, such as `entities`
-    clearing the definition's entities, is set."""
-    return (
-        (scope is None or all(getattr(scope, name) is None for name in GetDataScope.model_fields))
-        and stat_vars == "separate"
-        and breakdown is None
-        and not without_party_totals
-        and not background
-    )
+def derived_asks(
+    *, scope: GetDataScope | None, stat_vars: str, breakdown: Breakdown | None
+) -> list[str]:
+    """The arguments of a `get_data` call that ask for a derived dataset, in argument
+    order: a `scope` that sets a member, `stat_vars` other than one series per StatVar,
+    and a `breakdown`. Empty for a call that asks for the stored dataset as it stands,
+    the one request the `/v2` version routes answer. A member set to `{}`, such as
+    `entities` clearing the definition's entities, is set."""
+    asks: list[str] = []
+    if scope is not None and any(
+        getattr(scope, name) is not None for name in GetDataScope.model_fields
+    ):
+        asks.append("scope")
+    if stat_vars != "separate":
+        asks.append("stat_vars")
+    if breakdown is not None:
+        asks.append("breakdown")
+    return asks
 
 
 def refusal_for_problem(
@@ -268,11 +280,28 @@ def _wait_s(deadline: CallDeadline) -> int:
     return max(0, min(_MAX_WAIT_S, math.floor(deadline.remaining() - 1.0)))
 
 
-async def _request_version(
-    client: UpstreamClient, dataset_id: str, *, deadline: CallDeadline
-) -> dict[str, Any]:
-    """The facts of the dataset's latest version: the version request's own when it
-    answers 200 or 201, else those of the version its job built. Follows one 308."""
+@dataclass(frozen=True, kw_only=True)
+class VersionPending:
+    """A version request dfo-apis answered with a job that had not ended: `job_id`, its
+    last `status`, and the wait its `Retry-After` named, else `DEADLINE_RETRY_AFTER_S`.
+    The same request sent again answers the same job, or the version once it is built."""
+
+    job_id: str
+    status: str
+    retry_after_s: float
+
+
+class _Pending(Exception):  # noqa: N818 -- carries a pending job, not an error of this module
+    def __init__(self, pending: VersionPending) -> None:
+        super().__init__(pending.job_id)
+        self.pending = pending
+
+
+async def _post_version_request(
+    client: UpstreamClient, dataset_id: str, *, wait_s: int, deadline: CallDeadline
+) -> httpx2.Response:
+    """The answer of the version request for `dataset_id` with `Prefer: wait=wait_s`:
+    200, 201 or 202. Follows one 308."""
     path = VERSIONS_ROUTE.format(id=dataset_id)
     for _ in range(2):
         response = await client.request(
@@ -280,7 +309,7 @@ async def _request_version(
             path,
             route=VERSIONS_ROUTE,
             json={},
-            headers={"Prefer": f"wait={_wait_s(deadline)}"},
+            headers={"Prefer": f"wait={wait_s}"},
             retry=False,
             deadline=deadline,
             redirects=True,
@@ -288,14 +317,44 @@ async def _request_version(
         if response.status_code == 308:
             path = _api_path(_location(response, what="version request"), what="version request")
             continue
-        if response.status_code in (200, 201):
-            return _json_object(response, what="version facts")
-        if response.status_code == 202:
-            job = _json_object(response, what="version request's job")
-            cv, dataset = await _follow_job(client, job, dataset_id=dataset_id, deadline=deadline)
-            return await _read_version(client, dataset, cv, deadline=deadline)
+        if response.status_code in (200, 201, 202):
+            return response
         raise _unusable(f"the version request answered {response.status_code}")
     raise _unusable("the version request redirected twice")
+
+
+def _retry_after_s(response: httpx2.Response) -> float:
+    header = response.headers.get("Retry-After")
+    return float(header) if header is not None and header.isdigit() else DEADLINE_RETRY_AFTER_S
+
+
+async def _request_version(
+    client: UpstreamClient, dataset_id: str, *, deadline: CallDeadline, follow_job: bool = True
+) -> dict[str, Any]:
+    """The facts of the dataset's latest version: the version request's own when it
+    answers 200 or 201, else those of the version its job built. Follows one 308.
+
+    Raises:
+        _Pending: With `follow_job` false, the request answered a job that had not
+            ended.
+    """
+    response = await _post_version_request(
+        client, dataset_id, wait_s=_wait_s(deadline), deadline=deadline
+    )
+    if response.status_code in (200, 201):
+        return _json_object(response, what="version facts")
+    job = _json_object(response, what="version request's job")
+    if not follow_job and job.get("status") in ("queued", "running"):
+        job_id = job.get("id")
+        if not isinstance(job_id, str):
+            raise _unusable("the job names no id")
+        raise _Pending(
+            VersionPending(
+                job_id=job_id, status=str(job["status"]), retry_after_s=_retry_after_s(response)
+            )
+        )
+    cv, dataset = await _follow_job(client, job, dataset_id=dataset_id, deadline=deadline)
+    return await _read_version(client, dataset, cv, deadline=deadline)
 
 
 async def _follow_job(
@@ -783,6 +842,56 @@ def _left_out_line(facts: Mapping[str, Any]) -> str | None:
 _LEFT_OUT_TOTALS_CAP = 10
 
 
+async def _read_frame(
+    client: UpstreamClient,
+    dataset_id: str,
+    *,
+    settings: Settings,
+    writer: str,
+    deadline: CallDeadline,
+    place_types: bool,
+    follow_job: bool = True,
+) -> tuple[dict[str, Any], FrameRef, tuple[str, ...], int]:
+    """The facts of the latest version of `dataset_id`, and the pair, role keys and
+    StatVar count its frame is registered under (`_register`), read with the places'
+    types when `place_types` is set. The version request and the job read wait until
+    the call's post-mint reserve (`CallBudget.post_mint_reserve_s`), which the version
+    read, the file read, the parse and the store write share.
+
+    Raises:
+        _Refused: The read refused.
+        _Pending: With `follow_job` false, the version request answered a job that had
+            not ended.
+        UpstreamError: A dfo-apis call failed.
+    """
+    waits_until = deadline.reserving(current_call_budget().post_mint_reserve_s)
+    facts = await _request_version(client, dataset_id, deadline=waits_until, follow_job=follow_job)
+    try:
+        ref = FrameRef.model_validate(
+            {"spec_id": facts.get("dataset"), "content_version": facts.get("id")}
+        )
+    except ValidationError as exc:
+        raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
+    link = _file_link(facts, "parquet", dataset=ref.spec_id, cv=ref.content_version)
+    data = await _fetch_file(client, link, deadline=deadline)
+    _checked_against_facts(data, facts)
+    csv_data = None
+    if place_types:
+        link = _file_link(facts, "csv", dataset=ref.spec_id, cv=ref.content_version)
+        csv_data = await _fetch_file(client, link, deadline=deadline, what="CSV file")
+        _checked_against_facts(csv_data, facts, file_format="csv")
+    registered, role_keys, stat_var_count = await _register(
+        data,
+        ref=ref,
+        facts=facts,
+        settings=settings,
+        writer=writer,
+        deadline=deadline,
+        csv_data=csv_data,
+    )
+    return facts, registered, role_keys, stat_var_count
+
+
 async def read_stored_version(
     *,
     client: UpstreamClient,
@@ -796,40 +905,21 @@ async def read_stored_version(
     `/v2` version routes, or its refusal. `place_types` reads the version's CSV file too
     and adds the places' types to the frame (`with_place_types`).
 
-    The version request and the job read wait until the call's post-mint reserve
-    (`CallBudget.post_mint_reserve_s`), which the version read, the file read, the
-    parse and the store write share. The result's text is the digest (`_digest`), and
+    The version request and the job read wait as `_read_frame` says. The result's text is the digest (`_digest`), and
     its `_meta` names the frame's pair under `FRAME_REF_META_KEY`, the digest's series
     lines under `DIGEST_LIST_LINES_META_KEY`, and the frame's moves (`frame_moves_meta`),
     which the combined server renders as the digest's `Next:` line, as a mint's. Its structured
     content holds the version's facts as `version`, the pair as `frame_ref`, the
     frame's `role_keys` and `stat_var_count`, and an empty `entity_labels`.
     """
-    waits_until = deadline.reserving(current_call_budget().post_mint_reserve_s)
     try:
-        facts = await _request_version(client, dataset_id, deadline=waits_until)
-        try:
-            ref = FrameRef.model_validate(
-                {"spec_id": facts.get("dataset"), "content_version": facts.get("id")}
-            )
-        except ValidationError as exc:
-            raise _unusable(shape_mismatch_detail("version facts", exc)) from exc
-        link = _file_link(facts, "parquet", dataset=ref.spec_id, cv=ref.content_version)
-        data = await _fetch_file(client, link, deadline=deadline)
-        _checked_against_facts(data, facts)
-        csv_data = None
-        if place_types:
-            link = _file_link(facts, "csv", dataset=ref.spec_id, cv=ref.content_version)
-            csv_data = await _fetch_file(client, link, deadline=deadline, what="CSV file")
-            _checked_against_facts(csv_data, facts, file_format="csv")
-        ref, role_keys, stat_var_count = await _register(
-            data,
-            ref=ref,
-            facts=facts,
+        facts, ref, role_keys, stat_var_count = await _read_frame(
+            client,
+            dataset_id,
             settings=settings,
             writer=writer,
             deadline=deadline,
-            csv_data=csv_data,
+            place_types=place_types,
         )
     except _Refused as refused:
         return to_tool_result(refused.refusal)
@@ -863,4 +953,143 @@ async def read_stored_version(
             FRAME_REF_META_KEY: pair,
             DIGEST_LIST_LINES_META_KEY: [list(span) for span in digest.list_lines],
         },
+    )
+
+
+def frame_moves_meta(
+    frame_ref: FrameRef,
+    *,
+    rows: int,
+    move_facts: MoveFacts | None,
+    digest: str | None,
+    summarised: bool = False,
+) -> dict[str, Any] | None:
+    """The `_meta` entry naming the moves of the registered frame held under `frame_ref`
+    (`common.moves.rules.moves_meta`), which the combined server renders as the digest's
+    `Next:` line, with `digest`, the label-free digest Jev reads, or `None` when Jev
+    reads the result's text. The moves come from the frame's `rows` and `move_facts`,
+    the move facts dfo-apis states over it, `None` when it states none, which leaves the
+    moves the rows allow. `summarised` says the digest lists every series' figures
+    (`FrameFacts.summarised`).
+
+    The moves are advice on a call that already succeeded, so a fault while building
+    them gives no entry and one `NEXT_LINE_FAILED` warning, and the call answers as it
+    would without one."""
+    try:
+        return moves_meta(
+            FrameFacts(
+                frame_ref=frame_ref, rows=rows, move_facts=move_facts, summarised=summarised
+            ),
+            digest=digest,
+        )
+    except Exception as exc:
+        logger.warning(
+            NEXT_LINE_FAILED,
+            extra={
+                JSON_FIELDS: {
+                    "spec_id": frame_ref.spec_id,
+                    "content_version": frame_ref.content_version,
+                    "error": type(exc).__name__,
+                }
+            },
+            exc_info=exc,
+        )
+        return None
+
+
+async def request_in_background(
+    *, client: UpstreamClient, dataset_id: str, deadline: CallDeadline
+) -> ToolResult:
+    """A background call's answer: the version request for `dataset_id` sent with
+    `Prefer: wait=0`, so dfo-apis starts building a version it does not store and
+    answers at once. Outcome `"minted"` when it stores the latest version (200 or 201),
+    `"queued"` when a job builds it (202), a refusal otherwise. dfo-apis runs the job
+    whether or not anyone waits on it, and answers a later request for the same dataset
+    from that job or the version it built. Reads no file and registers no frame."""
+    try:
+        response = await _post_version_request(client, dataset_id, wait_s=0, deadline=deadline)
+    except _Refused as refused:
+        return to_tool_result(refused.refusal)
+    except UpstreamError as exc:
+        return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
+    return background_result(
+        spec_id=dataset_id, outcome="queued" if response.status_code == 202 else "minted"
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class RootRead:
+    """A recorded root's current frame, which `read_recorded_root` registered in the
+    materialisation store: `frame` is the pair the store holds it under, and `dataset`
+    the version pair dfo-apis names it by."""
+
+    frame: FrameRef
+    dataset: FrameRef
+
+
+def recorded_asks(record: MintRecord) -> list[str]:
+    """What `record` asks of its dataset beyond its stored version: a `scope`, a sum
+    (`stat_vars`, from an `options.groupby`), a cut of party totals
+    (`without_party_totals`, the recorded option), and `columns` for recorded columns
+    other than the places' types. Empty for a root the latest
+    stored version, read with the places' types where it records them, stands for."""
+    asks: list[str] = []
+    if record.scope:
+        asks.append("scope")
+    if record.options.get("groupby") is not None:
+        asks.append("stat_vars")
+    if record.options.get("without_party_totals"):
+        asks.append("without_party_totals")
+    columns = record.options.get("columns") or ()
+    if not all(_is_type_column(str(name)) for name in columns):
+        asks.append("columns")
+    return asks
+
+
+# The column tokens and suffixes of the places' types and party cells a version's CSV
+# file holds (`with_place_types`).
+_TYPE_TOKENS = frozenset({"type", *KIND_COLUMNS})
+_TYPE_SUFFIXES = ("_type", "_party_kind", "_party_class", "_party_whole")
+
+
+def _is_type_column(name: str) -> bool:
+    return name in _TYPE_TOKENS or name.endswith(_TYPE_SUFFIXES)
+
+
+async def read_recorded_root(
+    record: MintRecord, *, deadline: CallDeadline
+) -> RootRead | VersionPending | ToolResult:
+    """Read the latest stored version of the dataset `record` names and register its
+    frame, with the places' types when `record` lists type columns, for a refresh or a
+    rolling replay of a card drawn from it.
+
+    A record that asks for more than the stored version (`recorded_asks`) refuses
+    `derived_dataset_unavailable` before any request. The version request waits as a
+    `get_data` call's does, and a job that has not ended by then answers
+    `VersionPending` without waiting further: the same read sent again later answers
+    from that job. A dataset dfo-apis has moved on answers under the dataset it names,
+    and the caller decides what a `RootRead.dataset` other than the record's means.
+    """
+    if asks := recorded_asks(record):
+        return to_tool_result(ToolRefusal.derived_dataset_unavailable(asks=asks))
+    dataset_id = record.dataset.spec_id
+    try:
+        facts, ref, _, _ = await _read_frame(
+            get_client(),
+            dataset_id,
+            settings=current_settings(),
+            writer=current_writer(),
+            deadline=deadline,
+            place_types=bool(record.options.get("columns") or record.options.get("enrichment")),
+            follow_job=False,
+        )
+    except _Pending as pending:
+        return pending.pending
+    except _Refused as refused:
+        return to_tool_result(refused.refusal)
+    except UpstreamError as exc:
+        return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
+    return RootRead(
+        frame=ref,
+        dataset=FrameRef(spec_id=str(facts["dataset"]), content_version=str(facts["id"])),
     )

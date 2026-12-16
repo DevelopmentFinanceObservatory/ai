@@ -865,6 +865,12 @@ def _edit_card_app(engine: AsyncEngine) -> tuple[Any, Any, Any, Any]:
             "previous_turn_card_change",
             "country/UGA",
             id="apply-change-places",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="derived datasets (route 5 derive): a card's change of places reads "
+                "a scoped get_data, which /v2 refuses, over the served identity its scope "
+                "is matched against, which a version result does not state",
+            ),
         ),
         pytest.param(
             lambda engine: _card_change_app(

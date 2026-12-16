@@ -16,9 +16,7 @@ from common.mcp.meta_keys import MINT_ADMISSION_META_KEY
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.get_data import admission as mint_admission
-from data_mcp.get_data import mint
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
@@ -35,21 +33,6 @@ def mint_pair(manifest: Manifest) -> FrameRef:
     return FrameRef.model_construct(
         spec_id=manifest.definition.spec_id, content_version=manifest.content_version
     )
-
-
-@pytest.fixture(autouse=True)
-def stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stub `materialise_and_register` to a registered outcome under the manifest's own
-    pair. A module imports this for its autouse effect when its manifests carry a
-    `content_version` like `"cv_1"`, which the real function refuses; a test drives the
-    real fetch-parse-register path by calling `monkeypatch.undo()` first."""
-
-    async def _stub(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=mint_pair(manifest)
-        )
-
-    monkeypatch.setattr(mint, "materialise_and_register", _stub)
 
 
 class _StubStore:
@@ -136,8 +119,8 @@ def _manifest_response(
     }
 
 
-# The graph's node route, which `get_data` reads the labels of the refs its digest names
-# through (`data_mcp.get_data.mint._fetch_labels`).
+# The graph's node route, which a handler answers every dcid not held on
+# (`answering_nodes`).
 NODES_PATH = "/api/graph/nodes"
 
 
@@ -188,9 +171,8 @@ async def _call_get_data(
 
 _BACKGROUND_META = {MINT_ADMISSION_META_KEY: "background"}
 
-# A window override. A call that narrows its dataset mints through `/api/datasets`; a
-# call for the dataset as it stands reads the stored version through the `/v2` version
-# routes (`data_mcp.get_data.version_path`). A test of the mint passes this scope.
+# A window override, which asks for a derived dataset and refuses
+# `derived_dataset_unavailable` (`data_mcp.get_data.version_path.derived_asks`).
 _WINDOWED = {"window": {"kind": "range", "start_year": 2020, "end_year": 2024}}
 
 

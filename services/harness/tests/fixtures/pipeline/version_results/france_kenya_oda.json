@@ -1,0 +1,161 @@
+{
+  "built_at": "2026-12-16T05:06:18Z",
+  "citation": [
+    {
+      "licence": "OECD Terms and Conditions",
+      "source": "OECD DAC2A",
+      "url": "https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0"
+    }
+  ],
+  "coverage": {
+    "from": 2020,
+    "gaps_known": true,
+    "places": 1,
+    "rows": 3,
+    "series": 1,
+    "to": 2022
+  },
+  "dataset": "spec_2ee84b3cac331a9c197255172106d1b8",
+  "dimensions": [
+    {
+      "axis": "origin",
+      "count": 1,
+      "label": "financingProvider",
+      "name": "financingProvider",
+      "noun": {
+        "plural": "providers",
+        "singular": "provider"
+      }
+    },
+    {
+      "axis": "destination",
+      "count": 1,
+      "label": "financingRecipient",
+      "name": "financingRecipient",
+      "noun": {
+        "plural": "recipients",
+        "singular": "recipient"
+      }
+    },
+    {
+      "count": 3,
+      "label": "years",
+      "name": "years"
+    }
+  ],
+  "files": {
+    "bundle": {
+      "href": "/v2/datasets/spec_2ee84b3cac331a9c197255172106d1b8/versions/cv_b3866ab7a1bc34036f3aa7ef9298f4c9/data?format=bundle"
+    },
+    "csv": {
+      "bytes": 1121,
+      "href": "/v2/datasets/spec_2ee84b3cac331a9c197255172106d1b8/versions/cv_b3866ab7a1bc34036f3aa7ef9298f4c9/data?format=csv",
+      "sha256": "3a74e26e6ac5972eb4e889227dd2d73105cd519a0b58bc910f63851727fbffe1"
+    },
+    "parquet": {
+      "bytes": 4163,
+      "href": "/v2/datasets/spec_2ee84b3cac331a9c197255172106d1b8/versions/cv_b3866ab7a1bc34036f3aa7ef9298f4c9/data?format=parquet",
+      "sha256": "98609c2493cf0038001a209254d82e4efd9dbfe976c1ed45f8acde88984dc1dc"
+    },
+    "xlsx": {
+      "href": "/v2/datasets/spec_2ee84b3cac331a9c197255172106d1b8/versions/cv_b3866ab7a1bc34036f3aa7ef9298f4c9/data?format=xlsx"
+    }
+  },
+  "id": "cv_b3866ab7a1bc34036f3aa7ef9298f4c9",
+  "preview": [
+    {
+      "financingProvider": "France",
+      "financingRecipient": "Kenya",
+      "period": "2020",
+      "value": 161984925.0
+    },
+    {
+      "financingProvider": "France",
+      "financingRecipient": "Kenya",
+      "period": "2021",
+      "value": 73161192.0
+    },
+    {
+      "financingProvider": "France",
+      "financingRecipient": "Kenya",
+      "period": "2022",
+      "value": 41989796.0
+    }
+  ],
+  "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+  "rows_sha256": "eb98ad51a0cd49a39429159e40da32e0d70411be0a428232773e2be0003736e9",
+  "sentence": "Net disbursements from France to Kenya for official development assistance",
+  "series": [
+    {
+      "change": -0.741,
+      "change_value": -119995129.0,
+      "first": {
+        "period": "2020",
+        "value": 161984925.0
+      },
+      "highest": {
+        "period": "2020",
+        "value": 161984925.0
+      },
+      "label": "France, Kenya",
+      "latest": {
+        "period": "2022",
+        "value": 41989796.0
+      },
+      "lowest": {
+        "period": "2022",
+        "value": 41989796.0
+      },
+      "unit": "Current US dollars"
+    }
+  ],
+  "series_total": 1,
+  "trace": {
+    "facets": [
+      {
+        "axis": "provenance",
+        "basis": "bound",
+        "default_policy": null,
+        "default_policy_version": null,
+        "dispatch_facet_id": "provenance/ONEDAC2aBilateral",
+        "ref": "provenance/ONEDAC2aBilateral",
+        "selection_reason": "the composite OECD DAC2a"
+      },
+      {
+        "axis": "measurementMethod",
+        "basis": "deployment_fallback",
+        "default_policy": "dfo/facet-policy/most-observations",
+        "default_policy_version": "1",
+        "dispatch_facet_id": "1962969911839422253",
+        "ref": null,
+        "selection_reason": "absent_on_selected_facet"
+      },
+      {
+        "axis": "unit",
+        "basis": "deployment_fallback",
+        "default_policy": "dfo/facet-policy/most-observations",
+        "default_policy_version": "1",
+        "dispatch_facet_id": "1962969911839422253",
+        "ref": "CurrencyUSD",
+        "selection_reason": "sole_candidate"
+      }
+    ],
+    "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+    "sources": [
+      {
+        "known_by": "release",
+        "revision": "sha256:a068c165ec0231240ef4cb7bf34a36b1ff323292f6013e2c5ba576e8a5284467",
+        "source": "provenance/OECDDAC2A"
+      }
+    ],
+    "window_end": {
+      "origin": "query",
+      "window": {
+        "end_year": 2022,
+        "kind": "range",
+        "origin": "query",
+        "start_year": 2020
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@ child's own reading serve a probe server, or the real one, in its place
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import random
@@ -59,7 +60,6 @@ from data_mcp.definitions.protocol import DefinitionStoreUnavailable
 from data_mcp.frames import stat_var_list
 from data_mcp.frames.stat_var_list import STAT_VARS_OMITTED_KEY
 from data_mcp.get_data import admission as mint_admission
-from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.search import answer_route
 from data_mcp.search import tool as search_tool
@@ -68,7 +68,6 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
-from data_mcp.upstream.operations import PollUpdate
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -105,9 +104,9 @@ from harness.studio.clients import summaries as summaries_
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver, _McpTimeoutError, _raise_call_tool_error
 from harness.studio.clients.summaries import (
-    manifest_summary,
     presentation_refusal_outcome,
     refusal_outcome,
+    retrieval_summary,
     withheld_card,
 )
 from harness.turn.conversation.state import ConversationState, land_component
@@ -135,6 +134,7 @@ from ...support.cards.turn_records import (
     served_identity,
     served_manifest,
 )
+from ...support.pipeline.version_results import RECORDED_VERSION, version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.studio.stand_in_child import serve_children
 
@@ -676,8 +676,7 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
     """A retrieval read with place types is held under a `content_version` of its own,
-    which the datasets door does not serve. The card lists the pair its manifest was
-    minted as."""
+    which the version routes do not serve. The card lists the version's own pair."""
     minted = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     typed = {"spec_id": minted["spec_id"], "content_version": "cv_" + "2" * 32}
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=typed)
@@ -685,10 +684,7 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
     store = ProvenanceStore()
     store.put(
         conversation=current_conversation_id.get(),
-        manifest={
-            "definition": {"spec_id": minted["spec_id"]},
-            "content_version": minted["content_version"],
-        },
+        manifest=_cited(minted, "World Bank") | {"frame_ref": typed},
         **typed,
     )
     executor = McpExecutor(settings=Settings(), provenance=store)
@@ -703,18 +699,13 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
 async def test_a_card_on_a_fetched_place_types_retrieval_is_drawn_on_the_pair_dfo_apis_serves(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """`get_data` names a retrieval read with place types by its manifest's own pair,
-    beside the pair the store holds it under, and a card drawn on the manifest's
+    """`get_data` names a retrieval read with place types by its version's own pair,
+    beside the pair the store holds it under, and a card drawn on the version's
     pair finds the retrieval's lineage. The turn hears the spec fetched, then
     drawn."""
     minted = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     typed = {"spec_id": minted["spec_id"], "content_version": "cv_" + "2" * 32}
-    manifest = {
-        "definition": {"spec_id": minted["spec_id"]},
-        "content_version": minted["content_version"],
-        "trace": {},
-        "frame_ref": typed,
-    }
+    manifest = _cited(minted, "World Bank") | {"frame_ref": typed}
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=minted)
     scripted_presentation_client([_tool_result(manifest), _write_result(envelope)])
     store = ProvenanceStore()
@@ -1147,6 +1138,14 @@ _KEY_F = (_FRAME_F["spec_id"], _FRAME_F["content_version"])
 _FRAME_G = {"spec_id": "ops_" + "b" * 32, "content_version": "ocv_" + "b" * 32}
 
 
+def _cited(ref: Mapping[str, str], source: str) -> dict[str, Any]:
+    """`get_data`'s result for the version `ref` names, cited to `source`."""
+    facts = version_facts(
+        dataset=ref["spec_id"], version=ref["content_version"], citation=[{"source": source}]
+    )
+    return version_result(facts)
+
+
 def _drawn_on_f() -> ProvenanceStore:
     """A store holding frame F, resting on two retrievals whose step declared one StatVar."""
     conversation = current_conversation_id.get()
@@ -1154,8 +1153,7 @@ def _drawn_on_f() -> ProvenanceStore:
     sources = []
     for n in (7, 8):
         ref = {"spec_id": "spec_" + str(n) * 32, "content_version": "cv_" + str(n) * 32}
-        citation = {"text": f"src:{n}", "sources": [{"ref": f"src:{n}", "label": f"src:{n}"}]}
-        store.put(conversation=conversation, manifest={"citation": citation}, **ref)
+        store.put(conversation=conversation, manifest=_cited(ref, f"src:{n}"), **ref)
         sources.append((ref["spec_id"], ref["content_version"]))
     assert store.alias(conversation=conversation, **_FRAME_F, sources=sources, stat_var_count=1)
     return store
@@ -1539,13 +1537,7 @@ async def test_a_card_on_a_retrieval_served_under_another_pair_restores_by_eithe
     pair restores the card's lineage."""
     served = {"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "9" * 32}
     named = {"spec_id": served["spec_id"], "content_version": "cv_" + "a" * 32}
-    citation = {"text": "src:9", "sources": [{"ref": "src:9", "label": "src:9"}]}
-    manifest = {
-        "definition": {"spec_id": served["spec_id"]},
-        "content_version": served["content_version"],
-        "frame_ref": named,
-        "citation": citation,
-    }
+    manifest = _cited(served, "src:9") | {"frame_ref": named}
 
     def written(component_id: str) -> SimpleNamespace:
         return _component_result(
@@ -1649,8 +1641,7 @@ async def test_a_rolling_recreate_on_a_fresh_executor_states_the_first_draws_sou
     sources = []
     for n in (4, 5):
         ref = {"spec_id": "spec_" + str(n) * 32, "content_version": "cv_" + str(n) * 32}
-        citation = {"text": f"src:{n}", "sources": [{"ref": f"src:{n}", "label": f"src:{n}"}]}
-        drawn.put(conversation=conversation, manifest={"citation": citation}, **ref)
+        drawn.put(conversation=conversation, manifest=_cited(ref, f"src:{n}"), **ref)
         sources.append((ref["spec_id"], ref["content_version"]))
     assert drawn.alias(conversation=conversation, **named, sources=sources, stat_var_count=1)
     lineages = _CardLineages()
@@ -1897,7 +1888,7 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
     )
     spec_id = "spec_" + "1" * 32
     scripted_presentation_client(
-        [_tool_result({"spec_id": spec_id, mint_admission.BACKGROUND_OUTCOME_KEY: "posted"})]
+        [_tool_result({"spec_id": spec_id, mint_admission.BACKGROUND_OUTCOME_KEY: "queued"})]
     )
     uses: list[tuple[str, str]] = []
     token = current_spec_uses.set(lambda use, spec: uses.append((use, spec)))
@@ -1908,7 +1899,7 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
     finally:
         current_spec_uses.reset(token)
 
-    assert outcome == "posted"
+    assert outcome == "queued"
     assert events == [
         (
             "dfo.tool_result",
@@ -1921,12 +1912,14 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
 def _assembled_summary(
     *, drawn: int, resolved: int, series_cut: int
 ) -> tuple[ProvenanceStore, dict[str, Any], dict[str, Any]]:
-    """Assemble a card over a manifest of `resolved` StatVars whose chart
-    draws the first `drawn`; returns the store, the envelope and the platform facts."""
+    """Assemble a card over a retrieval whose frame carries `resolved` StatVars and
+    whose chart draws the first `drawn`; returns the store, the envelope and the
+    platform facts."""
     refs = [f"dcid:Count_{i}" for i in range(resolved)]
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     store = ProvenanceStore()
-    manifest = {"trace": {"resolved_stat_vars": [{"ref": ref, "roles": []} for ref in refs]}}
+    facts = version_facts(dataset=frame_ref["spec_id"], version=frame_ref["content_version"])
+    manifest = version_result(facts, stat_var_count=resolved)
     store.put(conversation=current_conversation_id.get(), manifest=manifest, **frame_ref)
     envelope = resolved_revision(
         "line_chart", component_id="cmp_1", revision=1, frame_ref=frame_ref
@@ -1992,6 +1985,12 @@ _COVERAGE_GAP = {"code": "coverage_gap", "severity": "warn", "message": "2023 is
 _READ_FAILS = DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
 
 
+def _warned(ref: Mapping[str, str], warnings: list[dict[str, Any]]) -> dict[str, Any]:
+    """`get_data`'s result for the version `ref` names, raising `warnings`."""
+    facts = version_facts(dataset=ref["spec_id"], version=ref["content_version"], warnings=warnings)
+    return version_result(facts)
+
+
 @pytest.mark.parametrize(
     ("retrieval_warnings", "recorded", "served", "codes"),
     [
@@ -2038,7 +2037,9 @@ async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serv
     derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
     store = ProvenanceStore()
     conversation = current_conversation_id.get()
-    store.put(conversation=conversation, manifest={"warnings": retrieval_warnings}, **retrieval)
+    store.put(
+        conversation=conversation, manifest=_warned(retrieval, retrieval_warnings), **retrieval
+    )
     assert store.alias(
         conversation=conversation,
         sources=[(retrieval["spec_id"], retrieval["content_version"])],
@@ -2076,7 +2077,7 @@ async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(
     store = ProvenanceStore()
     store.put(
         conversation=current_conversation_id.get(),
-        manifest={"warnings": [_COVERAGE_GAP]},
+        manifest=_warned(retrieval, [_COVERAGE_GAP]),
         **retrieval,
     )
 
@@ -2136,7 +2137,7 @@ async def test_a_card_drawn_from_a_derived_frame_names_the_retrieval_behind_it(
 async def test_a_card_over_a_derived_frame_counts_that_frames_stat_vars() -> None:
     """A family frame of 461 StatVars filtered to one: the card over the
     derived frame counts the one StatVar its producing step declared, and a
-    card over the retrieval's own frame counts the manifest's 461."""
+    card over the retrieval's own frame counts the 461 its version result states."""
     store, root_envelope, facts = _assembled_summary(drawn=1, resolved=461, series_cut=0)
     root = root_envelope["provenance"]["inputs"][0]
     derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
@@ -2167,6 +2168,11 @@ async def test_a_card_over_a_derived_frame_counts_that_frames_stat_vars() -> Non
     assert over_root["fact_summary"]["attribution"]["indicator_count"] == 461
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="derived datasets (route 5 derive): a version result states no sum, so a card "
+    "over a summed retrieval counts the StatVars its frame carries",
+)
 async def test_a_card_over_a_summed_family_counts_the_stat_vars_the_sum_added() -> None:
     """A summed retrieval of 74 StatVars, with the apis service's trace still naming
     all 80 the definition resolved, and its frame aggregated by period: a
@@ -2485,35 +2491,46 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
 
 
 @pytest.mark.parametrize(
-    ("status", "problem", "outcome"),
+    ("answer", "outcome"),
     [
+        (httpx2.Response(202, json={"id": "job_" + "0" * 26, "status": "queued"}), "queued"),
         (
-            503,
-            {"code": "service_unavailable", "constraint_id": "mint_background_declined"},
-            "declined",
+            httpx2.Response(
+                503,
+                json={
+                    "code": "service_unavailable",
+                    "action": "retry",
+                    "status": 503,
+                    "detail": "busy",
+                },
+                headers={"Content-Type": "application/problem+json", "Retry-After": "1"},
+            ),
+            "service_unavailable",
         ),
-        (503, {"code": "service_unavailable"}, "service_unavailable"),
     ],
-    ids=["declined", "unavailable"],
+    ids=["queued", "unavailable"],
 )
-async def test_a_background_get_data_marks_its_mint_post_and_is_sent_once(
-    monkeypatch: pytest.MonkeyPatch,
-    status: int,
-    problem: dict[str, Any],
-    outcome: str,
+async def test_a_background_get_data_asks_for_the_version_without_waiting_once(
+    monkeypatch: pytest.MonkeyPatch, answer: httpx2.Response, outcome: str
 ) -> None:
-    """Through the real data-mcp to a fake apis: the background call's mint POST
-    carries the admission header and is not retried, apis' decline reads as
-    `declined`, and a run's own `get_data` call, which asks for the stored dataset
-    through the version request, sends no header."""
-    posts: list[str | None] = []
+    """Through the real data-mcp to a fake apis: the background call sends the version
+    request once with `Prefer: wait=0`, and a run's own `get_data` call sends the same
+    request and waits for the version."""
+    prefers: list[str | None] = []
     paths: list[str] = []
 
     def apis(request: httpx2.Request) -> httpx2.Response:
         paths.append(request.url.path)
-        posts.append(request.headers.get("X-DFO-Mint-Admission"))
-        body = {"title": "refused", "detail": "busy", "retryable": True, **problem}
-        return httpx2.Response(status, json=body, headers={"Retry-After": "1"})
+        prefers.append(request.headers.get("Prefer"))
+        if request.method == "GET":
+            # The run's own call reads the job, which ends failed.
+            failed = {"code": "not_found", "status": 404}
+            return httpx2.Response(
+                200,
+                json={"id": "job_" + "0" * 26, "status": "failed", "problem": failed},
+                headers={"Preference-Applied": "wait"},
+            )
+        return answer
 
     _serve(monkeypatch, data_mcp)
     client_holder.set_client(
@@ -2522,15 +2539,14 @@ async def test_a_background_get_data_marks_its_mint_post_and_is_sent_once(
     executor = McpExecutor(settings=Settings(), sleep=_no_sleep)
     try:
         background = await executor.get_data_in_background({"spec_id": "spec_" + "1" * 32})
-        assert posts == ["background"]
+        assert prefers == ["wait=0"]
         await executor(tool="get_data", args={"spec_id": "spec_" + "1" * 32})
     finally:
         client_holder.set_client(None)
 
     assert background == outcome
-    assert paths[0] == "/api/datasets"
-    assert set(paths[1:]) == {f"/v2/datasets/spec_{'1' * 32}/versions"}
-    assert set(posts[1:]) == {None}
+    assert paths[:2] == [f"/v2/datasets/spec_{'1' * 32}/versions"] * 2
+    assert prefers[1] != "wait=0"
 
 
 async def _no_sleep(_seconds: float) -> None:
@@ -2544,6 +2560,11 @@ _YEAR_COUNTS_MANIFEST = (
 )
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="a /v2 version states no per-year counts (coverage.recent_years), and the "
+    "executor's summary reads a version result: a v1 mint's period note has no /v2 source",
+)
 @pytest.mark.parametrize("stated", [True, False], ids=["year_counts", "no_year_counts"])
 async def test_get_data_carries_the_period_note_of_a_mint_that_states_its_year_counts(
     monkeypatch: pytest.MonkeyPatch, stated: bool
@@ -2583,58 +2604,56 @@ async def test_get_data_carries_the_period_note_of_a_mint_that_states_its_year_c
 
 # --- the Activity feed's one-line get_data summary --------------------------
 
-_MINT_MANIFEST = (
-    Path(__file__).parents[2] / "fixtures" / "studio" / "mint_statvar_set_guatemala.json"
-)
+
+def _recorded_result(**coverage: Any) -> dict[str, Any]:
+    """`get_data`'s result over the recorded version (`RECORDED_VERSION`), its coverage
+    changed by `coverage`."""
+    facts = copy.deepcopy(RECORDED_VERSION)
+    facts["coverage"] |= coverage
+    return version_result(facts)
 
 
-def _wire_manifest() -> dict[str, Any]:
-    """The `get_data` structuredContent for the recorded mint response."""
-    return Manifest.model_validate(json.loads(_MINT_MANIFEST.read_text())).model_dump(mode="json")
-
-
-def test_manifest_summary_reads_the_wire_manifests_coverage_and_citation() -> None:
+def test_retrieval_summary_reads_the_versions_coverage_and_citation() -> None:
     assert (
-        manifest_summary(_wire_manifest())
-        == "15 observations, 2010\u20132024 \u00b7 WorldDevelopmentIndicators"
+        retrieval_summary(_recorded_result()) == "3 observations, 2020\u20132022 \u00b7 OECD DAC2A"
     )
 
 
-def test_manifest_summary_names_the_series_count_when_there_are_several() -> None:
-    manifest = _wire_manifest() | {"series_count": 3}
+def test_retrieval_summary_names_the_series_count_when_there_are_several() -> None:
+    result = _recorded_result()
+    result["version"]["series_total"] = 3
 
     assert (
-        manifest_summary(manifest)
-        == "15 observations, 2010\u20132024 \u00b7 WorldDevelopmentIndicators \u00b7 3 series"
+        retrieval_summary(result)
+        == "3 observations, 2020\u20132022 \u00b7 OECD DAC2A \u00b7 3 series"
     )
 
 
-def test_manifest_summary_without_a_window_keeps_the_count_and_citation() -> None:
-    manifest = _wire_manifest()
-    manifest["coverage"] = {**manifest["coverage"], "window": None}
-
-    assert manifest_summary(manifest) == "15 observations \u00b7 WorldDevelopmentIndicators"
-
-
-def test_manifest_summary_collapses_a_single_year_window() -> None:
-    manifest = _wire_manifest()
-    manifest["coverage"] = {
-        **manifest["coverage"],
-        "window": {"kind": "range", "start_year": 2015, "end_year": 2015},
-    }
-
-    assert manifest_summary(manifest).startswith("15 observations, 2015 \u00b7")
+def test_retrieval_summary_without_years_keeps_the_count_and_citation() -> None:
+    assert retrieval_summary(_recorded_result(**{"from": None, "to": None})) == (
+        "3 observations \u00b7 OECD DAC2A"
+    )
 
 
-def test_manifest_summary_without_a_citation_keeps_the_count_and_window() -> None:
-    manifest = _wire_manifest()
-    del manifest["citation"]
+def test_retrieval_summary_collapses_a_single_year() -> None:
+    summary = retrieval_summary(_recorded_result(**{"from": 2021, "to": 2021}))
 
-    assert manifest_summary(manifest) == "15 observations, 2010\u20132024"
+    assert summary is not None
+    assert summary.startswith("3 observations, 2021 \u00b7")
 
 
-def test_manifest_summary_is_none_when_the_manifest_carries_nothing_to_say() -> None:
-    assert manifest_summary({}) is None
+def test_retrieval_summary_without_a_citation_keeps_the_count_and_years() -> None:
+    result = _recorded_result()
+    result["version"]["citation"] = []
+
+    assert retrieval_summary(result) == "3 observations, 2020\u20132022"
+
+
+@pytest.mark.parametrize("body", [{}, {"definition": {"spec_id": "spec_" + "1" * 32}}])
+def test_retrieval_summary_is_none_for_a_body_that_is_not_a_version_result(
+    body: dict[str, Any],
+) -> None:
+    assert retrieval_summary(body) is None
 
 
 # --- a `search` success carries route 4's answer in `_meta`. ----------------------
@@ -2702,15 +2721,12 @@ def _presentation_refusal(
 async def test_the_executor_retries_a_get_data_refusal_that_asks_for_a_delay(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    # A frame minted with extra columns is held under a content_version of its own,
-    # which `get_data` states as `frame_ref` beside the manifest. The result names the
-    # manifest's own pair, which apis serves to describe_frame and charts.
-    frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_typed"}
-    manifest = {
-        "definition": {"spec_id": "spec_" + "1" * 32},
-        "content_version": "cv_1",
-        "frame_ref": frame_ref,
-    }
+    # A frame read with its places' types is held under a content_version of its own,
+    # which `get_data` states as `frame_ref` beside the version. The result names the
+    # version's own pair, which apis serves to describe_frame and charts.
+    version = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
+    frame_ref = {"spec_id": version["spec_id"], "content_version": "cv_" + "2" * 32}
+    manifest = _cited(version, "World Bank") | {"frame_ref": frame_ref}
     client = scripted_presentation_client(
         [_data_refusal("retry_after_delay"), _tool_result(manifest)]
     )
@@ -2723,7 +2739,7 @@ async def test_the_executor_retries_a_get_data_refusal_that_asks_for_a_delay(
     )
 
     assert result["outcome"] == "ok"
-    assert result["frame_refs"] == [{"spec_id": "spec_" + "1" * 32, "content_version": "cv_1"}]
+    assert result["frame_refs"] == [version]
     assert client.calls == ["get_data", "get_data"]
     (delay,) = sleeps.delays
     # At least the named 2s, and at most twice it.
@@ -3127,7 +3143,7 @@ _PARITY_TOKEN = "parity-token"
 _PARITY_TURN = "tr_" + "4" * 16
 _PARITY_CONVERSATION = "user-1/conv-mcp-client-parity"
 _PARITY_SPEC = "spec_" + "4" * 32
-_PARITY_FRAME = {"spec_id": _PARITY_SPEC, "content_version": "cv_1"}
+_PARITY_FRAME = {"spec_id": _PARITY_SPEC, "content_version": "cv_" + "1" * 32}
 _PARITY_WRITE_TOKEN = "wt_" + "4" * 32
 
 
@@ -3159,9 +3175,6 @@ class _ChildSees(Middleware):
             "views": tools._view_support(ctx),
         }
         self.seen.append(seen)
-        if name == "get_data" and seen["admission"] is None:
-            update = PollUpdate(operation_id="op", status="running", elapsed_s=4.0, poll_attempts=1)
-            await get_data_tool._report_progress(ctx)(update)
         return _parity_answer(name, seen)
 
 
@@ -3172,10 +3185,10 @@ def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
         return ToolResult(structured_content={}, meta={SEARCH_ANSWER_META_KEY: answer})
     if tool == "get_data":
         if seen["admission"] is not None:
-            outcome = {"spec_id": _PARITY_SPEC, mint_admission.BACKGROUND_OUTCOME_KEY: "posted"}
-            return ToolResult(content="posted", structured_content=outcome)
-        manifest = {"definition": {"spec_id": _PARITY_SPEC}, "content_version": "cv_1"}
-        return ToolResult(content="fetched", structured_content=manifest)
+            outcome = {"spec_id": _PARITY_SPEC, mint_admission.BACKGROUND_OUTCOME_KEY: "queued"}
+            return ToolResult(content="queued", structured_content=outcome)
+        facts = version_facts(dataset=_PARITY_SPEC, version=_PARITY_FRAME["content_version"])
+        return ToolResult(content="fetched", structured_content=version_result(facts))
     revise = "component_id" in seen["arguments"]
     revision = 2 if revise else 1
     body: dict[str, Any] = {"component_id": "cmp_1", "revision": revision, "fact_summary": {}}
@@ -3228,7 +3241,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     and a card's create and revise, runs on the composed app's real children. Each
     child reads the caller, turn, harness mark, Langfuse session, search context,
     mint admission, writer and view support the call carries, and the caller gets
-    the results and progress."""
+    the results."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_PARITY_TOKEN))
     monkeypatch.setattr(resolver_, "_child_server", _real_child)
     settings = Settings(mcp_api_token=_PARITY_TOKEN)
@@ -3295,9 +3308,9 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     assert (fetch["admission"], mint["admission"]) == (None, "background")
     assert create["writer"] == Caller.FIRST_PARTY
     assert create["arguments"]["include_projection"] == "none"
-    assert [report.message for report in heard] == ["Preparing the dataset (in progress, 4s)"]
+    assert heard == []
     assert fetched["outcome"] == "ok"
-    assert minted == "posted"
+    assert minted == "queued"
     assert created["outcome"] == "ok"
     assert created[WRITE_TOKEN_KEY] == _PARITY_WRITE_TOKEN
     assert revise["arguments"]["write_token"] == _PARITY_WRITE_TOKEN

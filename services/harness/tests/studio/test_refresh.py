@@ -24,7 +24,7 @@ from common.service.lifecycle import LIFECYCLE
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
-from data_mcp.get_data.mint import RootMint
+from data_mcp.get_data.version_path import RootRead
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.spec.recipe import replay_key, root_identity
 from fastapi import FastAPI, HTTPException
@@ -130,7 +130,7 @@ class Replayer:
         ]
         self.entered = 0
         self.surfaces: list[str] = []
-        self.minted: list[Sequence[RootMint | None]] = []
+        self.minted: list[Sequence[RootRead | None]] = []
         self.gate: asyncio.Event | None = None
 
     async def __call__(
@@ -138,7 +138,7 @@ class Replayer:
         recipe: Mapping[str, Any],
         *,
         surface: str,
-        minted: Sequence[RootMint | None] = (),
+        minted: Sequence[RootRead | None] = (),
         **_: Any,
     ) -> Replayed | Pending | Refused:
         self.entered += 1
@@ -1112,7 +1112,7 @@ async def test_root_mints_a_caller_hands_in_stand_for_the_first_replays_alone(
     moved = Refused(code="upstream_version_changed", detail="moved", stage="mint")
     replayer = Replayer(apis, moved, Pending(retry_after_s=1.0, reason="busy"))
     root = FrameRef(spec_id=SPEC, content_version=FIRST)
-    minted = [RootMint(frame=root, dataset=root)]
+    minted = [RootRead(frame=root, dataset=root)]
 
     await service_over(apis, replayer).replay(
         {}, deadline=CallDeadline.after(30.0), surface="studio", minted=minted

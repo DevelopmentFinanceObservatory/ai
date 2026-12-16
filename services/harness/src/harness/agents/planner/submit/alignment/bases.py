@@ -70,7 +70,11 @@ from harness.plan.search.answer import (
     source_of_answer,
 )
 from harness.plan.search.envelope import readable_source
-from harness.plan.search.families import countries_apart, stat_var_reading_of
+from harness.plan.search.families import (
+    countries_apart,
+    definition_slot_codes,
+    stat_var_reading_of,
+)
 from harness.plan.search.groups import is_country, mapping
 from harness.plan.search.scope_choices import (
     ANY_REPORTERS,
@@ -426,17 +430,16 @@ def reading(
 
 @dataclass(frozen=True)
 class _Flows:
-    """Where one part's flows lie, as its scope record binds them.
+    """Where one part's flows lie, as its stored definition binds them.
 
     `donors` and `recipients` are the parties the part binds on its `origin`
-    and `destination` roles (`_compiled_parties`), empty for a part counting every
-    one. `slots` are the codes each summable slot the part binds admits, the
-    codes the code index widened its bound codes to included, by constraint
-    property (`slot_codes`), a slot whose codes are unknown
-    mapping to `None`, and empty where the block lists no readable slots.
-    Search marks a slot summable (`Slot.summable`) where its code system gives
-    each record one code and sibling codes add up to their parent, so two
-    summable bindings sharing no code count no record in common. Other slots,
+    and `destination` roles, empty for a part counting every one. `slots` are
+    the codes each summable slot the part binds admits, the codes the code index
+    widened its bound codes to included, by constraint property
+    (`definition_slot_codes`), a slot whose codes are unknown mapping to `None`.
+    A summable slot's code system gives each record one code and sibling codes
+    add up to their parent, so two summable bindings sharing no code count no
+    record in common. Other slots,
     such as DAC1's aid type, where the total line holds the bilateral one, or
     the netting basis, which counts one flow gross and net, are left out.
     `years` are the first and last year its identity requests, the last
@@ -450,18 +453,28 @@ class _Flows:
     years: tuple[int, int | None] | None
 
     @classmethod
-    def of_definition(cls, definition: Mapping[str, Any] | None) -> _Flows:
-        """The flows of a `/v2` dataset whose stored definition is `definition`: the
-        parties its roles bind and the years its window requests. A `/v2` part states
-        no summable slot, so none keeps two parts apart; a definition not on record
-        states nothing, which keeps them together."""
+    def of_definition(
+        cls, definition: Mapping[str, Any] | None, part: Mapping[str, Any] | None
+    ) -> _Flows:
+        """The flows of a `/v2` dataset whose stored definition is `definition`, which
+        `part` answers: the parties its roles bind, the codes each CRS code-system slot
+        it binds admits (`NARROWING_SLOTS`, read by `definition_slot_codes`), and the
+        years its window requests. The CRS purpose, type of finance and cooperation
+        modality give each record one code, and sibling codes add up to their parent,
+        so they are the summable slots a `/v2` definition binds. A definition not on
+        record states nothing, which keeps two parts together."""
         roles = _definition_roles(definition)
         window = mapping((definition or {}).get("window"))
         start, end = window.get("from"), window.get("to")
+        codes = definition_slot_codes(definition, part or {}) or {}
         return cls(
             donors=frozenset(roles.get("origin", ())),
             recipients=frozenset(roles.get("destination", ())),
-            slots={},
+            slots={
+                prop: frozenset(admitted) if admitted is not None else None
+                for prop, admitted in codes.items()
+                if prop in NARROWING_SLOTS
+            },
             years=(start, end if isinstance(end, int) else None)
             if window.get("kind") == "range" and isinstance(start, int)
             else None,
@@ -547,7 +560,7 @@ class _Origin:
 
     @functools.cached_property
     def flows(self) -> _Flows:
-        return _Flows.of_definition(self.definition)
+        return _Flows.of_definition(self.definition, self.answer)
 
     @functools.cached_property
     def own_flows(self) -> frozenset[ProviderMoney]:

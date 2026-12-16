@@ -35,6 +35,8 @@ from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, Tool
 from pydantic import BaseModel, Field
 from sqlalchemy import exc as sa_exc
 
+from harness.pipeline.surface.retrieved import Retrieved, RetrievedError, parse_retrieved
+
 logger = logging.getLogger(__name__)
 
 
@@ -320,14 +322,21 @@ def note_spec_use(use: SpecUse, spec_id: object) -> None:
 
 
 def stated_spec_id(body: Mapping[str, object]) -> object:
-    """The spec a tool result states, at the top level for an analysis verb
-    and under `definition` for a `get_data` manifest. `None` when it states
-    none."""
+    """The spec a tool result states: at the top level for an analysis verb, and the
+    dataset of the version a `get_data` result read (`version.dataset`). `None` when
+    it states none."""
     spec_id = body.get("spec_id")
-    definition = body.get("definition")
-    if spec_id is None and isinstance(definition, Mapping):
-        spec_id = definition.get("spec_id")
+    if spec_id is None and (retrieved := _version_result(body)) is not None:
+        return retrieved.version.dataset
     return spec_id
+
+
+def _version_result(body: Mapping[str, object]) -> Retrieved | None:
+    """`body` read as a `get_data` version result, `None` for any other body."""
+    try:
+        return parse_retrieved(body)
+    except RetrievedError:
+        return None
 
 
 def record_tool_result(
@@ -349,9 +358,9 @@ def record_tool_result(
     the result's structured content: `tool`, `outcome` (`ok` or `refusal`),
     `code` for a refusal, and the `spec_id`, `content_version`,
     `frame_content_version`, `stat_var_count` and `rows` the result states. A
-    `get_data` manifest states its spec under `definition` and its rows under
-    `coverage`; an analysis verb states each at the top level. A value the
-    result does not state is left out. The output the model read stays on
+    `get_data` version result states its dataset, version and rows under `version`;
+    an analysis verb states each at the top level. A value the result does not
+    state is left out. The output the model read stays on
     the tool's own spans, which carry it whole.
 
     Never raises. A failure logs at DEBUG, so the trace's record of a call
@@ -371,17 +380,18 @@ def _record_tool_result(
     tool: str, *, is_error: bool, body: Mapping[str, object], background: bool
 ) -> None:
     """`record_tool_result`'s work, which may raise."""
-    coverage = body.get("coverage")
-    spec_id = stated_spec_id(body)
+    retrieved = None if is_error else _version_result(body)
     rows = body.get("rows")
-    if rows is None and isinstance(coverage, Mapping):
-        rows = coverage.get("rows")
+    content_version = body.get("content_version")
+    if retrieved is not None:
+        rows = retrieved.version.coverage.rows
+        content_version = retrieved.version.id
     metadata: dict[str, object] = {
         "tool": tool,
         "outcome": "refusal" if is_error else "ok",
         "code": refusal_code(body) if is_error else None,
-        "spec_id": spec_id,
-        "content_version": body.get("content_version"),
+        "spec_id": stated_spec_id(body),
+        "content_version": content_version,
         "frame_content_version": body.get("frame_content_version"),
         "stat_var_count": body.get("stat_var_count"),
         "rows": rows,

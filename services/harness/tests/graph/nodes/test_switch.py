@@ -1736,7 +1736,10 @@ async def test_a_switch_moves_a_requirement_off_the_source_it_stated_and_the_pla
         }
     )
     manifest = _get_data_manifest(spec_id=copy_pin)
-    manifest["citation"]["sources"] = [_INCLUSIVE_PROVENANCE]
+    manifest["version"] |= {
+        "citation": [{"source": _INCLUSIVE_PROVENANCE["label"]}],
+        "trace": {"sources": [{"source": _INCLUSIVE_PROVENANCE["ref"]}]},
+    }
     fetched = ToolCallResult(is_error=False, structured_content=manifest, text="fetched")
 
     _, outcome = await execute_approved_plan(

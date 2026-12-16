@@ -102,7 +102,7 @@ from harness.cards.frames.provenance import (
     manifest_with_stat_vars,
     merged_manifest,
     retrieval_frame_ref,
-    summed_stat_var_count,
+    retrieval_stat_var_count,
 )
 from harness.cards.rolling.cards import (
     AdmittedWrite,
@@ -146,14 +146,13 @@ from harness.studio.clients.summaries import (
     derived_frame_warnings,
     envelope_partial_period,
     envelope_title,
-    manifest_stat_vars,
-    manifest_summary,
     presentation_refusal_outcome,
     refusal_of,
     refusal_outcome,
     requested_spec,
     resolved_frame,
     result_text,
+    retrieval_summary,
     safe_to_repeat,
     served_spec_ids,
     wire_fact_summary,
@@ -448,25 +447,20 @@ class McpExecutor:
         return outcome
 
     async def get_data_in_background(self, args: dict[str, Any]) -> str:
-        """One `get_data` call with `args`, its mint marked background, and the
-        outcome as a word (`data_mcp.get_data.admission.background_outcome`):
-        data-mcp's `"minted"`, `"queued"`, `"posted"` or `"joined"` (a POST of
-        the same request was already open), `"declined"` when apis had no room
-        for it, or another refusal's code. data-mcp answers `"posted"` as soon as the mint POST is
-        written out, so apis' own answer, a decline included, mostly arrives
-        after this returns; data-mcp logs it (`background mint answered`).
+        """One `get_data` call with `args`, marked background, and the outcome as a
+        word (`data_mcp.get_data.admission.background_outcome`): data-mcp's `"minted"`
+        when dfo-apis stores the dataset's latest version, `"queued"` when a job builds
+        it, or a refusal's code. data-mcp sends the version request with
+        `Prefer: wait=0` and answers once dfo-apis has answered it
+        (`data_mcp.get_data.version_path.request_in_background`).
 
-        The mark rides the request `_meta` (`data_mcp.get_data.admission`), so apis
-        admits the mint only while it has room and declines it at once
-        otherwise, and data-mcp answers once the mint POST has been written
-        out, keeping the POST itself open until apis answers. Sent
-        once, without `_retried`, and nothing is
-        written to the provenance store: the call only warms the frame
-        execution will ask for (`harness.pipeline.early_mint`). It adds one
-        `dfo.tool_result` marked background, inside a `turn.early_mint` root
+        The mark rides the request `_meta` (`data_mcp.get_data.admission`). Sent
+        once, without `_retried`, and nothing is written to the provenance store: the
+        call only starts the build execution will read (`harness.pipeline.early_mint`).
+        It adds one `dfo.tool_result` marked background, inside a `turn.early_mint` root
         on the turn's trace when it ends after the segment that offered it
-        (`record_get_data`), and the turn hears no fetched spec from it. A
-        failed call raises, as `InProcessCalls.call` does.
+        (`record_get_data`), and the turn hears no fetched spec from it. A failed call
+        raises, as `InProcessCalls.call` does.
         """
         result = await self._recorded_get_data(args, background=True)
         return background_outcome(result.structured_content)
@@ -740,7 +734,7 @@ class McpExecutor:
             "outcome": "ok",
             "frame_refs": [ref],
             "store_refs": [store_ref],
-            "summary": manifest_summary(manifest),
+            "summary": retrieval_summary(manifest),
             "rows": coverage.get("rows"),
             "warnings": manifest.get("warnings") or [],
             **({"period_note": note} if (note := period_note(coverage)) else {}),
@@ -900,9 +894,8 @@ class McpExecutor:
 
         `indicator_count` counts the StatVars of the frame the card draws
         from, which is the count the step that produced the frame declared
-        (`ProvenanceStore.stat_var_count`), or, for a
-        retrieval's frame held without one, the StatVars its manifest
-        summed or, for an unsummed one, resolved.
+        (`ProvenanceStore.stat_var_count`), or, for a retrieval's frame, the
+        StatVars its version result states (`retrieval_stat_var_count`).
 
         Returns `None`, refusing to assemble, when the frame has no lineage.
         It was never linked
@@ -962,7 +955,7 @@ class McpExecutor:
                 indicator_count=(
                     frame_stat_var_count
                     if frame_stat_var_count is not None
-                    else summed_stat_var_count(manifest) or len(manifest_stat_vars(manifest))
+                    else retrieval_stat_var_count(lineage) or 0
                 ),
             ),
             "provenance": wire_provenance(
