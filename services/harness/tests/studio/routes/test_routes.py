@@ -223,7 +223,14 @@ from ...support.graph.seed_resolution import KENYA
 from ...support.pipeline.version_results import version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import hold_root
-from ...support.studio.apply_unit import SPEC, Answers, usd_currency
+from ...support.studio.apply_unit import (
+    SPEC,
+    WINDOW_COPIES,
+    Answers,
+    WindowCopies,
+    as_asked,
+    usd_currency,
+)
 from ...support.studio.apply_unit import Search as UnitSearch
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 from ...support.studio.stand_in_child import serve_children
@@ -11110,6 +11117,34 @@ def _answer_of(part: Mapping[str, Any]) -> dict[str, Any]:
     return {"status": part["status"], "release": "b" * 64, "parts": [dict(part)]}
 
 
+class _CopyingApis:
+    """dfo-apis' `/v2` routes for a turn whose fetches set a window, which Studio reads
+    from route 5's copy of the dataset over it (`read_as_stored`): `WindowCopies` stores
+    and describes each copy, and `search`, where given, answers every other call."""
+
+    def __init__(self, search: SearchStub | None = None) -> None:
+        self.search = search
+        self.copies = WindowCopies()
+
+    async def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content) if request.content else {}
+        path = request.url.path
+        copy = (
+            (request.method == "POST" and "window" in (body.get("set") or {}))
+            or str(body.get("base")) in WINDOW_COPIES
+            or path.removeprefix("/v2/datasets/") in WINDOW_COPIES
+        )
+        if copy or self.search is None:
+            return await self.copies(request)
+        return await self.search(request)
+
+
+def _fetched(executor: ScriptedExecutor) -> list[dict[str, Any]]:
+    """The arguments of each `get_data` call `executor` answered, a read of a copy over
+    a window stated as the fetch asked it: the dataset it copies, over that window."""
+    return [as_asked(call["args"]) for call in executor.calls if call["tool"] == "get_data"]
+
+
 def _chip_app(
     *script: types.Part,
     executor: Any = None,
@@ -11187,7 +11222,7 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
         plain_text_part("Now with population."), executor=executor, fetches=fetches
     )
     sector = f"{_PIN}:sector"
-    async with serving_apis(search), app_client(app) as client:
+    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Ghana and Kenya")
         )
@@ -11197,7 +11232,7 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
             chip_body(_first_answer_chip(scope, sector, "sector:120+130")),
         )
 
-    calls = [call["args"] for call in executor.calls if call["tool"] == "get_data"]
+    calls = _fetched(executor)
     answer, chip = calls[: len(fetches)], calls[len(fetches) :]
     assert [c["spec_id"] for c in answer] == [scope["compiled"]["spec_id"]] * len(fetches)
     assert [c["spec_id"] for c in chip] == [_switched_answer(scope)[0]] * len(fetches)
@@ -11356,7 +11391,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         plain_text_part("Net, it was less."), plain_text_part("Gross again.")
     )
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    async with serving_apis(search), app_client(app) as client:
+    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
         )
@@ -11379,8 +11414,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
     }
     assert search.described() == [FRANCE_KENYA_NET, gross]
     assert search.edited() == []
-    fetched = [call["args"] for call in executor.calls if call["tool"] == "get_data"]
-    assert [(args["spec_id"], args["scope"]) for args in fetched] == [
+    assert [(args["spec_id"], args["scope"]) for args in _fetched(executor)] == [
         (gross, {"window": _TWO_YEARS}),
         (FRANCE_KENYA_NET, {"window": _TWO_YEARS}),
         (gross, {"window": _TWO_YEARS}),
@@ -11447,7 +11481,7 @@ class _RefusingOne(ScriptedExecutor):
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
-        if tool == "get_data" and args.get("spec_id") == self.spec_id:
+        if tool == "get_data" and as_asked(args).get("spec_id") == self.spec_id:
             self.calls.append({"tool": tool, "args": args})
             return {
                 "outcome": "refusal",
@@ -11463,10 +11497,10 @@ class _RefusingOne(ScriptedExecutor):
 async def test_a_count_chip_whose_fetch_is_refused_is_recorded_as_not_applied() -> None:
     """Clicking the net count's chip fetches it and data-mcp refuses the
     fetch: the chip is recorded as not applied and its step fails."""
-    app, executor, _ = _count_chip_app(
+    app, executor, search = _count_chip_app(
         plain_text_part("That could not be counted."), executor=_RefusingOne(FRANCE_KENYA_NET)
     )
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
         )
@@ -11475,7 +11509,7 @@ async def test_a_count_chip_whose_fetch_is_refused_is_recorded_as_not_applied() 
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     assert chip["option_id"] == FRANCE_KENYA_NET
-    fetched = [call["args"]["spec_id"] for call in executor.calls if call["tool"] == "get_data"]
+    fetched = [args["spec_id"] for args in _fetched(executor)]
     assert fetched[:2] == [FRANCE_KENYA["parts"][0]["spec"]["spec_id"], FRANCE_KENYA_NET]
     assert "spec_id" not in turns[1]["applied_choice"]
     steps = [
@@ -11501,7 +11535,7 @@ async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() 
         executor=_RefusingOne(FRANCE_KENYA_NET),
         definition_surface=DataMcpDefinitions(search=search),
     )
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
         )
@@ -11533,7 +11567,7 @@ async def test_a_count_chip_that_cannot_apply_is_refused_with_its_constraint(
     the choice is not on, or the count the part already reads, is stale. Each
     is a 422 before any stream, and Search is asked nothing."""
     app, _, search = _count_chip_app()
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
         )
@@ -15271,14 +15305,12 @@ async def test_the_licence_the_users_words_set_holds_for_later_turns(
         executor=executor,
         stated_scope=reader,
     )
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis()), app_client(app) as client:
         for words, *_ in turns:
             frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(words))
             assert frame_events(frames)[-1] == "done"
 
-    sent = [
-        call["args"]["scope"]["window"] for call in executor.calls if call["tool"] == "get_data"
-    ]
+    sent = [args["scope"]["window"] for args in _fetched(executor)]
     assert sent == [served for *_, served in turns]
     assert reads == [[words] for words, *_ in turns]
 
@@ -15308,14 +15340,12 @@ async def test_a_turn_that_never_reads_its_licence_still_keeps_it_at_its_close()
         executor=executor,
         stated_scope=reader,
     )
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis()), app_client(app) as client:
         for words in readings:
             frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(words))
             assert frame_events(frames)[-1] == "done"
 
-    sent = [
-        call["args"]["scope"]["window"] for call in executor.calls if call["tool"] == "get_data"
-    ]
+    sent = [args["scope"]["window"] for args in _fetched(executor)]
     assert sent == [_window(2015, 2030, "projected")]
     assert reads == [[words] for words in readings]
 
@@ -15341,13 +15371,11 @@ async def test_a_stated_scope_read_that_raises_licenses_nothing_and_the_turn_ans
         stated_scope=reader,
     )
     words = "Kenya debt service 2020 to 2030 including projections"
-    async with app_client(app) as client:
+    async with serving_apis(_CopyingApis()), app_client(app) as client:
         frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(words))
 
     assert frame_events(frames)[-1] == "done"
-    sent = [
-        call["args"]["scope"]["window"] for call in executor.calls if call["tool"] == "get_data"
-    ]
+    sent = [args["scope"]["window"] for args in _fetched(executor)]
     assert sent == [_window(2020, 2030)]
     assert reads == [[words], [words]]
 
