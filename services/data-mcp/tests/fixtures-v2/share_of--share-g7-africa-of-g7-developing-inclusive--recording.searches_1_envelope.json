@@ -222,7 +222,7 @@
         {
           "about": "where:",
           "kind": "recipient",
-          "label": "Africa (DAC) and developing countries (DAC)",
+          "label": "Africa (DAC)",
           "node": "DACAfrica",
           "role": "asked",
           "total_of": "DACAfrica"
@@ -501,7 +501,7 @@
         {
           "about": "where:",
           "kind": "recipient",
-          "label": "Africa (DAC) and developing countries (DAC)",
+          "label": "Africa (DAC)",
           "node": "DACAfrica",
           "role": "asked",
           "total_of": "DACAfrica"
@@ -863,7 +863,7 @@
         {
           "about": "where:",
           "kind": "recipient",
-          "label": "Africa (DAC) and developing countries (DAC)",
+          "label": "Africa (DAC)",
           "node": "DACAfrica",
           "role": "asked",
           "total_of": "DACAfrica"
@@ -1142,7 +1142,7 @@
         {
           "about": "where:",
           "kind": "recipient",
-          "label": "Africa (DAC) and developing countries (DAC)",
+          "label": "Africa (DAC)",
           "node": "DACAfrica",
           "role": "asked",
           "total_of": "DACAfrica"

@@ -218,7 +218,7 @@
         {
           "about": "where:",
           "kind": "recipient",
-          "label": "Afghanistan, Haiti, and Somalia",
+          "label": "Afghanistan",
           "node": "country/AFG",
           "role": "asked"
         },

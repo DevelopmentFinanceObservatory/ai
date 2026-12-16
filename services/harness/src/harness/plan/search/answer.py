@@ -233,22 +233,17 @@ def bound_rows(
     `dcid` as data-mcp's `search` takes it) where stated. A name paired with a row
     (`_sent_row`) takes the row's words as its text and the row's role: "G7" for the
     set the answer names "Group of Seven". Its identity is the `name` the row states,
-    else the name's node. A name no row is paired with takes the words of the
-    sentence's first token holding its node, and a name no token holds takes its label:
-    the contract gives a token to each node the sentence states, and none to what it
-    leaves out, such as a name the answer adds beside the sentence or any name of a
-    part whose answer states no sentence plan. A part asked with no entity rows, as an
-    answer to an identity or an edit is, states no words of the asker's and binds no
-    rows, so a block compiled from another keeps that block's rows
-    (`harness.plan.search.envelope.with_origin_showing_keys`).
+    else the name's node. A name no row is paired with takes its label, the words that
+    name it. A token's words are no name's: a set the question named one by one holds
+    its words at its first member's node, "Ghana and Kenya" at Ghana's, and that
+    member's label is its own name, "Ghana", even where the member is a group. A part
+    asked with no entity rows, as an answer to an identity or an edit is, states no
+    words of the asker's and binds no rows, so a block compiled from another keeps that
+    block's rows (`harness.plan.search.envelope.with_origin_showing_keys`).
     """
     if not sent:
         return ()
     names = sequence(part.get("names"))
-    spoken: dict[str, str] = {}
-    for token in sequence(part.get("tokens")):
-        if (node := text(token.get("node"))) and (words := text(token.get("text"))):
-            spoken.setdefault(node, words)
     rows = []
     for name in names:
         node = text(name.get("node"))
@@ -260,8 +255,8 @@ def bound_rows(
             for other in names
             if text(other.get("member_of")) == node and (member := text(other.get("node")))
         )
-        words = spoken.get(node) or text(name.get("label")) or node
-        row = _sent_row(kind, node, (words, text(name.get("label"))), sent)
+        words = text(name.get("label")) or node
+        row = _sent_row(kind, node, (words,), sent)
         rows.append(
             BoundEntity(
                 identity=(text(row.get("name")) if row else None) or node,

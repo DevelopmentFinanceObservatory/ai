@@ -14,6 +14,7 @@ from harness.plan.search.answer import (
     ANSWER_ENTRY_KEY,
     UNRESOLVED_REFUSALS,
     block_source,
+    bound_rows,
     offered_block_view,
     outcome_from_answer,
     served_years,
@@ -438,3 +439,35 @@ def test_a_source_reads_its_part_s_unit_in_force_before_its_definition(
     source = source_of_answer(part, definition=definition)
 
     assert tuple(source_unit(source)) == unit
+
+
+@pytest.mark.parametrize(
+    ("fixture", "words"),
+    [
+        (
+            "dataset--series-debt-stock-kenya-ghana--recording.searches_0_envelope.json",
+            {"country/GHA": "Ghana", "country/KEN": "Kenya"},
+        ),
+        (
+            "share_of--share-g7-africa-of-g7-developing-inclusive--recording.searches_1_envelope.json",
+            {
+                "DACAfrica": "Africa (DAC)",
+                "GroupOfSeven": "Group of Seven",
+                "DACDevelopingCountries": "developing countries (DAC)",
+            },
+        ),
+    ],
+    ids=["countries", "group-first"],
+)
+def test_each_member_of_a_named_set_binds_in_its_own_name(
+    fixture: str, words: dict[str, str]
+) -> None:
+    """A set the question named one by one, "Kenya and Ghana", holds the sentence's words
+    at its first member's node; a row no sent row pairs with takes that member's own name,
+    a group's included."""
+    (part, *_) = json.loads((_FIXTURES / fixture).read_text())["parts"]
+    sent = [{"text": "the first place"}, {"text": "the second place"}]
+
+    rows = bound_rows(part, sent=sent)
+
+    assert {row.identity: row.text for row in rows} == words

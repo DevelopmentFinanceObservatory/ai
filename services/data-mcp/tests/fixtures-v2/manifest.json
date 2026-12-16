@@ -392,8 +392,7 @@
         "share_of--share-us-of-nigeria-oda-2020--answers--68e05b028d9137c7.answer_meta_org_one_dfo_1search_envelope.json"
       ],
       "equal": 11,
-      "not_evidenced": 203,
-      "text_differs": 1
+      "not_evidenced": 203
     },
     "EntityGroup.left_out": {
       "different": 0,
@@ -1073,7 +1072,7 @@
       "different": 0,
       "equal": 197,
       "not_evidenced": 33,
-      "text_differs": 19
+      "text_differs": 1
     },
     "ResolvedEntity.ref": {
       "different": 0,

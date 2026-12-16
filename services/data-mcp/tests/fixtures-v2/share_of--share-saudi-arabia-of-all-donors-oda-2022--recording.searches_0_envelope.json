@@ -201,7 +201,7 @@
         {
           "about": "origin:",
           "kind": "provider",
-          "label": "official donors (DAC), private donors (DAC), and Saudi Arabia",
+          "label": "official donors (DAC)",
           "node": "DACOfficialDonors",
           "role": "asked",
           "total_of": "DACOfficialDonors"

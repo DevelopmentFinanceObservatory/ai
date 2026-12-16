@@ -120,7 +120,7 @@
         {
           "about": "origin:",
           "kind": "provider",
-          "label": "United Kingdom and United States",
+          "label": "United Kingdom",
           "node": "country/GBR",
           "role": "asked"
         },

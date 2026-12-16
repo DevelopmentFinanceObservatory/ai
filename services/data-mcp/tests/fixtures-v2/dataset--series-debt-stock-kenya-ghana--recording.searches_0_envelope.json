@@ -53,7 +53,7 @@
         {
           "about": "where:",
           "kind": "recipient",
-          "label": "Ghana and Kenya",
+          "label": "Ghana",
           "node": "country/GHA",
           "role": "asked"
         },

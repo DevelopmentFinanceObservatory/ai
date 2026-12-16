@@ -1553,7 +1553,7 @@
           "kind": "provider",
           "label": "official donors (DAC)",
           "node": "DACOfficialDonors",
-          "role": "asked",
+          "role": "assumed",
           "total_of": "DACOfficialDonors"
         },
         {
@@ -1616,7 +1616,7 @@
           "about": "origin:",
           "kind": "provider",
           "node": "DACOfficialDonors",
-          "origin": "asked",
+          "origin": "assumed",
           "segment": "heading",
           "text": "official donors (DAC)"
         },

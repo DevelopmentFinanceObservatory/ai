@@ -63,7 +63,7 @@
         {
           "about": "where:",
           "kind": "recipient",
-          "label": "Kenya, Tanzania, and Uganda",
+          "label": "Kenya",
           "node": "country/KEN",
           "role": "asked"
         },

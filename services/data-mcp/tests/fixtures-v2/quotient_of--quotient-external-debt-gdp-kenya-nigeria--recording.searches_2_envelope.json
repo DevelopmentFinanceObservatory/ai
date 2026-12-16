@@ -234,7 +234,7 @@
         {
           "about": "where:",
           "kind": "recipient",
-          "label": "Kenya and Nigeria",
+          "label": "Kenya",
           "node": "country/KEN",
           "role": "asked"
         },
