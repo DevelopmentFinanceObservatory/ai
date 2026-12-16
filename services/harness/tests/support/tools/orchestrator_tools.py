@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
 
@@ -535,7 +536,7 @@ class _UnitSearch(Route5Edits):
             years = (max(years[0], window["from"]), min(years[1], window.get("to") or years[1]))
         dataset = minted_id(definition)
         self.stored.append(dataset)
-        return oda_dataset(
+        stored = oda_dataset(
             dataset,
             definition,
             sentence=str(base.part["sentence"]),
@@ -544,6 +545,9 @@ class _UnitSearch(Route5Edits):
             years=years,
             made_by=(dict(body),),
         )
+        # The stored dataset names the source its base names.
+        sources = [name for name in base.part["names"] if name["kind"] == "source"]
+        return replace(stored, part={**stored.part, "names": [*stored.part["names"], *sources]})
 
     async def list_tools(self) -> list[Any]:
         return []
