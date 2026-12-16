@@ -129,13 +129,32 @@ _STEP_ID_KEYS = frozenset({"id", "operation_id", "from_step", "requirement_id", 
 def workflow_revision(workflow: Workflow) -> str:
     """`workflow`'s content hash with each step named by its position, its sources'
     `searched_as` and its unit warnings left out, and each aggregate's `group_by`
-    sorted."""
+    sorted. The names a requirement words its parties with are words too: a
+    warning's `required` names count only by number, and a source's `entity_refs`
+    keep only the refs the source binds nowhere else."""
     dumped = workflow.model_dump(mode="json")
     dumped["warnings"] = [
         warning for warning in dumped["warnings"] if not warning["code"].startswith("unit_")
     ]
+    for warning in dumped["warnings"]:
+        required = warning.get("required")
+        if isinstance(required, list) and all(isinstance(name, str) for name in required):
+            warning["required"] = len(required)
     for source in dumped["sources"]:
         source.pop("searched_as", None)
+        bound = {
+            *(entity["ref"] for entity in source.get("entities") or ()),
+            *(group["ref"] for group in source.get("groups") or ()),
+            *(ref for row in source.get("bound_refs") or () for ref in row["refs"]),
+            *(
+                ref
+                for refs in ((source.get("identity") or {}).get("roles") or {}).values()
+                for ref in refs
+            ),
+        }
+        # The dump leaves out `entity_refs` that are empty.
+        if unbound := sorted(set(source.pop("entity_refs", {}).values()) - bound):
+            source["entity_refs"] = unbound
     # An aggregate groups by a set of columns; the order only orders its rows.
     for step in dumped["steps"]:
         if step["tool"]["name"] == "aggregate" and "group_by" in step["args"]:
