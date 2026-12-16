@@ -82,7 +82,9 @@ def card_changes(
     (`UnitCard.cut`) offers neither, since other years or places have other
     largest members, and nor does a card stored with no encoding
     (`UnitCard.roles` is `None`), since a change of its years or places
-    cannot be checked against what it draws."""
+    cannot be checked against what it draws. A card whose spec is a version 2
+    identity offers no places, since its identity over other places is an edit
+    only Search makes (`places_identity`)."""
     if block is None or card.roles is None or (card.facets_unread and card.total is None):
         return None
     held = _years_of(card, block)
@@ -91,7 +93,8 @@ def card_changes(
         if card.cut or held is None
         else _window_offer(held, fact_summary, single=card.single, drawn=card.drawn_year)
     )
-    roles = _places_offers(card, block) if places and not card.cut else []
+    over_places = places and not card.cut and not _version_2(block)
+    roles = _places_offers(card, block) if over_places else []
     if window is None and not roles:
         return None
     return CardChanges(spec_id=card.spec_id, window=window, places=roles or None)
@@ -355,6 +358,10 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
     return identity
 
 
+def _version_2(block: Mapping[str, Any]) -> bool:
+    return is_version_2((block.get("definition") or {}).get("identity") or {})
+
+
 def places_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     """The identity a read of the places `card` can change to states
     (`effective_identity`), for a card whose places can change.
@@ -363,7 +370,7 @@ def places_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
         EditNeedsServer: If the block's identity is a version 2 one, whose
             identity over other places only Search makes.
     """
-    if is_version_2((block.get("definition") or {}).get("identity") or {}):
+    if _version_2(block):
         raise EditNeedsServer
     return effective_identity(card, block)
 

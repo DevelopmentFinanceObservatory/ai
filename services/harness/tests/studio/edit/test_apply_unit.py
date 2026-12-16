@@ -6270,17 +6270,21 @@ async def test_a_version_2_cards_places_refuse_before_any_search_read(
 ) -> None:
     """A version 2 card's identity over other places is Search's to make
     (`data_mcp.definitions.writes.EditNeedsServer`), so its places picker and a
-    change of places refuse `change_not_offered` and read nothing of Search."""
+    change of places refuse `change_not_offered` and read nothing of Search. The
+    card offers no places picker."""
     app = _version_2_app(pg_engine)
     places = Places()
     app.state.studio.place_options = places
     async with app_client(app) as client:
-        await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("France's aid to Kenya")
+        )
         read = await client.get("/api/studio/places", params=_places_query(), headers=AUTH)
         changed = await client.post(
             "/api/studio/turn", json=change_body("cmp_01unit0001", SPEC, UGANDA), headers=AUTH
         )
 
+    assert "places" not in (frame_of(first, "component.created")["card_changes"] or {})
     answers = [
         (r.status_code, r.json()["error"], r.json()["constraint_id"], r.json()["pointer"])
         for r in (read, changed)
