@@ -13,6 +13,7 @@ from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.referral import ReferralKind
+from harness.pipeline.window_copy import INVALID_ROLE_REF
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS
@@ -792,7 +793,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             ProblemCode.ASK_NOT_UNDERSTOOD,
         }
     ),
-    FailureClass.NOT_FOUND: frozenset({"entity_not_found", "entity_missing"}),
+    FailureClass.NOT_FOUND: frozenset({"entity_not_found", "entity_missing", INVALID_ROLE_REF}),
     FailureClass.AMBIGUOUS: frozenset(
         {"entity_ambiguous", "entity_role_ambiguous", "breakdown_label_ambiguous"}
     ),
@@ -1081,6 +1082,9 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "A place or organisation you named could be more than one in the data",
         "so say which one you mean",
     ),
+    # Route 5 refuses an edit naming a place that is no graph node, or a node its role
+    # cannot take: a name written for a node id, or a place of the wrong kind.
+    INVALID_ROLE_REF: FailureText("A place this step named could not be matched in the data"),
     "facet_not_available": FailureText(
         "The data is not broken down the way that was asked",
         "so ask for a breakdown it holds",

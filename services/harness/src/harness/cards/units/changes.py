@@ -12,8 +12,10 @@ from harness.cards.units.card import (
     UnitCard,
     block_places,
     bound_facets,
+    converted_unit,
     definition_role,
     drawn_places,
+    drawn_unit,
     role_column,
     stored_block,
     year,
@@ -197,8 +199,14 @@ def facets_held(card: UnitCard, definition: Mapping[str, Any] | None) -> bool:
     with (`bound_facets`, over `definition`, the `/v2` definition on record for the
     dataset it draws), so a fetch over more years than the card draws elects none
     the card does not show. A card whose dataset requests a unit does not, and
-    `strayed_facets` would refuse a redraw the wider fetch elected another facet for."""
-    drawn = {FACET_KEYS.get(axis, axis) for axis in card.facets or {}}
+    `strayed_facets` would refuse a redraw the wider fetch elected another facet for. A
+    converted unit is held by the conversion that serves it, a default's series or
+    `set.unit` (`drawn_unit`), and binds no facet."""
+    drawn = {
+        FACET_KEYS.get(axis, axis)
+        for axis, ref in (card.facets or {}).items()
+        if not (axis == "unit" and converted_unit(ref) is not None)
+    }
     return drawn <= set(bound_facets(card, definition) or {})
 
 
@@ -210,13 +218,17 @@ def drawn_set(
     """The route 5 `set` that pins, over the dataset `card` draws, whose `/v2`
     definition on record is `definition`, what the card shows and that definition
     leaves unstated: the one year a card showing one value per series draws
-    (`drawn_window`), and each facet of `facets`, by the contract's keys, the
-    definition binds otherwise (`bound_facets` gives them). `{}` when the definition
-    states it all, so route 7 lists the places of the dataset itself."""
+    (`drawn_window`), each facet of `facets`, by the contract's keys, the
+    definition binds otherwise (`bound_facets` gives them), and the converted unit the
+    card was drawn in as `unit` (`drawn_unit`). `{}` when the definition states it all,
+    so route 7 lists the places of the dataset itself."""
     pinned: dict[str, Any] = {}
     window = drawn_window(card, definition)
     if window is not None:
         pinned["window"] = window
+    unit = drawn_unit(card, definition)
+    if unit is not None:
+        pinned["unit"] = unit
     stated = (definition or {}).get("facets") or {}
     unstated = {axis: node for axis, node in (facets or {}).items() if stated.get(axis) != node}
     if unstated:

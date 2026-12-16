@@ -26,7 +26,7 @@ from harness.pipeline.translation.discovery.deadline import DefinitionNotResolve
 from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
 from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.pipeline.window_copy import EDIT_ARG, read_as_stored
-from harness.plan.search.alternatives import answered_part
+from harness.plan.search.alternatives import answered_part, settled_alternatives
 from harness.plan.search.dataset_definition import definition_role, read_dataset_definition
 from harness.plan.search.dataset_edit import described_count, described_count_block
 from harness.plan.search.part_reads import count_block
@@ -316,9 +316,12 @@ def _attach_fetch(
     result: dict[str, Any],
     *,
     args: Mapping[str, Any] | None = None,
+    series: str | None = None,
 ) -> None:
     """Add a `fetch` result to every stored search reading of its spec_id, with
-    `args`, the call's arguments that shape its frame (`FetchReading.args`).
+    `args`, the call's arguments that shape its frame (`FetchReading.args`), and the
+    scope alternatives of `series`, the series a price default served it through, as
+    its block states them (`FetchReading.series_options`).
 
     A spec_id that no reading of this turn holds as its own, but one offered
     as a candidate or as another count (`SearchReading.alternatives`), first
@@ -369,11 +372,14 @@ def _attach_fetch(
         if link is not None:
             update |= {"sibling_of": link, "counted_as": link.label}
         searches.append(chosen.model_copy(update=update))
+    series_options = settled_alternatives(_spec_block(call, series)) if series else None
     ORCHESTRATOR_SEARCHES_SLOT.write(
         state,
         [
             (
-                reading.with_fetch(result, args=args) if reading.spec_id == spec_id else reading
+                reading.with_fetch(result, args=args, series_options=series_options)
+                if reading.spec_id == spec_id
+                else reading
             ).model_dump(mode="json")
             for reading in searches
         ],
@@ -827,7 +833,12 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             else fetched.result
         )
         if fetched.attach:
-            _attach_fetch(call, result, args=fetched.args)
+            _attach_fetch(
+                call,
+                result,
+                args=fetched.args,
+                series=fetched.series if fetched.series != spec_id else None,
+            )
         return result
 
     return fetch

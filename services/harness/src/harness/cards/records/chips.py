@@ -71,9 +71,7 @@ def basis_line(
     parts: dict[tuple[str, ...], list[str]] = {}
     for reading in used:
         served = reading.fetch.served if reading.fetch is not None else None
-        clauses = _alternative_clauses(
-            [choice.alternatives for choice in reading.held_choices], served
-        )
+        clauses = _alternative_clauses(_served_axes(reading), served)
         if reading.counted_as and not any(
             choice.axis == "measure_basis" for choice in reading.held_choices
         ):
@@ -334,6 +332,18 @@ def chip_kept(applied: Mapping[str, Any], readings: Sequence[Mapping[str, Any]])
         return counted is None or counted.current != applied.get("from_option_id")
     found = stored_choice(readings, choice_id)
     return found is None or found[1].active != applied.get("from_option_id")
+
+
+def _served_axes(reading: SearchReading) -> list[AxisAlternatives]:
+    """The scope axes of `reading`'s part as the figures it fetched were served: each
+    axis as the series a price default served the fetch through states it
+    (`FetchReading.series_options`), whose labels name the unit served, else as the
+    reading holds it."""
+    held = reading.fetch.series_options if reading.fetch is not None else None
+    return [
+        (held.axis(choice.axis) if held is not None else None) or choice.alternatives
+        for choice in reading.held_choices
+    ]
 
 
 def _alternative_clauses(
