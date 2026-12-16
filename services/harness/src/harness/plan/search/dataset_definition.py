@@ -54,8 +54,8 @@ async def import_definition(spec_id: str, identity: Mapping[str, Any]) -> dict[s
 
     The link is `{"dataset_id", "definition"}`, the imported dataset's id and
     definition, or `{"refused": code}` where the importer itself refused the definition
-    (`importer_refused`), so the conversation keeps either and asks no more
-    (`harness.turn.slots.units.record_imported_definitions`).
+    (`importer_refused`), so a stored conversation's conversion keeps either and asks
+    no more (`harness.turn.conversation.store.convert`).
 
     `None` when the process holds no dfo-apis client, or the import failed any other
     way: no answer, a 5xx, or a 4xx naming the route or the call rather than the
@@ -195,22 +195,6 @@ def held_currency_map(held: Mapping[str, Any]) -> dict[str, dict[str, CurrencyOp
             options[option.id] = option
         currencies[str(dataset_id)] = options
     return currencies
-
-
-def with_imports(
-    held: Mapping[str, Mapping[str, CurrencyOption]], links: Mapping[str, Mapping[str, Any]]
-) -> dict[str, Mapping[str, CurrencyOption]]:
-    """`held` with each version 1 spec_id of `links`, import links by version 1 spec_id
-    (`import_definition`), holding the currencies `held` holds for its import's dataset,
-    so a version 1 part's unit offer reads route 7's currencies of the dataset dfo-apis
-    imports it to. A refused link, or one whose dataset `held` holds none for, adds
-    nothing."""
-    aliased = dict(held)
-    for spec_id, link in links.items():
-        dataset_id = link.get("dataset_id")
-        if isinstance(dataset_id, str) and (options := held.get(dataset_id)) is not None:
-            aliased.setdefault(spec_id, options)
-    return aliased
 
 
 async def read_base_year_edit(

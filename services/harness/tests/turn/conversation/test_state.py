@@ -1428,8 +1428,7 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
     default = {**user, "route": "unit_request", "source": "default"}
     imported = recorded_import(_FAMILY_BLOCK["definition"]["identity"])
     assert isinstance(imported, StubDataset)
-    link = {"dataset_id": imported.id, "definition": dict(imported.definition)}
-    state.turns[0]["imported"] = {part: link}
+    state.turns[0]["identities"] = {part: {"identity": dict(imported.definition)}}
     key = part_key(part, block=_FAMILY_BLOCK, definition_of=state.held_definition)
     state.turns[0]["price_decisions"] = {key: default, part: user}
     assert key != part

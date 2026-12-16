@@ -68,10 +68,10 @@ def part_key(
     `part_<32 hex>`.
 
     The definition is the one on record for the dataset, which `definition_of` looks
-    up by spec_id: the definition dfo-apis stores for a `/v2` dataset, or the one it
-    imports a version 1 dataset to
-    (`harness.turn.slots.units.record_imported_definitions`), so a version 1 dataset
-    and its `/v2` copies share a key. With none on record it is the version 2
+    up by spec_id: the definition dfo-apis stores for a `/v2` dataset, the one a stored
+    version 1 dataset was converted to among them
+    (`harness.turn.conversation.store.convert`), so a version 1 dataset and its `/v2`
+    copies share a key. With none on record it is the version 2
     definition `block`, else `source`, states. The currency is read from `block`
     when held (its `/v2` part read with the definition,
     `harness.pipeline.prices.answer_measure_key`), else from `source`. Two reads of

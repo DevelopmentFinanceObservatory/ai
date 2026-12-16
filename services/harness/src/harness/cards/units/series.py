@@ -33,7 +33,6 @@ from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
-    held_currencies,
     held_edit,
     offered_unit,
     served_unit,
@@ -49,13 +48,13 @@ from harness.pipeline.translation.discovery.pins import (
     resolved_spec,
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition
-from harness.plan.search.alternatives import answered_part, unit_alternatives
 from harness.plan.search.dataset_definition import (
     NO_HELD_CURRENCIES,
     HeldCurrencies,
     read_base_year_edit,
 )
 from harness.plan.search.groups import mapping
+from harness.plan.search.part_reads import dataset_currencies, unit_options
 from harness.plan.state.plan_slots import scope_unread
 from harness.wire.units import UnitChoice
 
@@ -224,7 +223,7 @@ async def read_unit_edit(
     """
     request = unit_request(unit)
     choice = UnitChoice.model_validate(request)
-    held = (held_currencies(block, currencies) or {}).get(choice.currency)
+    held = (dataset_currencies(block, currencies) or {}).get(choice.currency)
     base = block.get("spec_id")
     if (
         held_edit(block, choice, currencies=currencies) is None
@@ -244,11 +243,10 @@ def _listed_edit(block: Mapping[str, Any], request: Mapping[str, Any]) -> dict[s
     Raises:
         ValueError: If neither reads: `block` names no dataset.
     """
-    part = answered_part(block)
     offered = next(
         (
             alternative.edit
-            for alternative in (unit_alternatives(part) if part is not None else ())
+            for alternative in unit_options(block)
             if alternative.edit is not None and offered_unit(alternative.edit) == request
         ),
         None,
@@ -304,9 +302,9 @@ async def resolve_series(
     `part` (`Served.link`).
 
     The series is the dataset route 5 stores for `read_unit_edit` of `part_block` in
-    `unit` (`currencies` the conversation's held map), the scope's facets set beside it, or with `sibling` the dataset of that
-    constant reading among the part's `resolved.alternative_measures`, with the
-    scope's facets set on it where it names any. Its block is the route 4 part
+    `unit` (`currencies` the conversation's held map), the scope's facets set beside it,
+    or with `sibling` the dataset `sibling` names, with the scope's facets set on it
+    where it names any. Its block is the route 4 part
     describing that dataset (`edited_part`), marked `scope_unread` as any block a
     resolve posting no entries is.
 

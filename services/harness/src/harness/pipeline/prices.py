@@ -810,7 +810,7 @@ def measure_of(definition: object) -> dict[str, Any] | None:
     read as one.
 
     A version 1 identity reads as no measure: dfo-apis' import gives the version 2
-    definition it measures as (`harness.turn.slots.units.record_imported_definitions`),
+    definition it measures as (`harness.turn.conversation.store.convert`),
     which the harness does not restate. `None` when `definition` is no version 2
     definition."""
     if not isinstance(definition, Mapping) or definition.get("identity_version") != 2:

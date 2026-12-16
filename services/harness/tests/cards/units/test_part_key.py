@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.cards.units.offer import alternatives, definition_unit
+from harness.cards.units.offer import ref_unit
 from harness.cards.units.price_decisions import part_key, part_key_of_record
 from harness.db.price_key_rewrite import Recorded
 from harness.pipeline.prices import source_unit
@@ -67,6 +67,20 @@ def _recorded_blocks() -> dict[str, Mapping[str, Any]]:
     return blocks
 
 
+def _priced_siblings(block: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    """The definitions of the readings the recorded version 1 `block` offers of its part
+    in another unit, by spec_id: each of its `resolved.alternative_measures` whose
+    identity's unit facet names a unit (`ref_unit`)."""
+    siblings: dict[str, Mapping[str, Any]] = {}
+    for alternative in (block.get("resolved") or {}).get("alternative_measures") or ():
+        definition = alternative.get("definition") or {}
+        facet = ((definition.get("identity") or {}).get("facets") or {}).get("unit")
+        ref = facet.get("ref") if isinstance(facet, Mapping) else facet
+        if definition.get("spec_id") and ref_unit(ref) is not None:
+            siblings[str(definition["spec_id"])] = definition
+    return siblings
+
+
 def _imported(block: Mapping[str, Any]) -> dict[str, Any] | None:
     """The definition dfo-apis imports `block`'s version 1 identity to."""
     return recorded_import_definition(block["definition"]["identity"])
@@ -92,10 +106,7 @@ def _readings(block: Mapping[str, Any], imported: Mapping[str, Any]) -> Iterator
         unit = {"currency": currency, "prices": "constant", "base_year": 2022}
         series = {**imported, "unit": unit}
         yield "unit-request", part_key(spec_id, block=block, definition_of={spec_id: series}.get)
-    for sibling, definition in alternatives(block).items():
-        if definition_unit(definition) is None:
-            # Another measure Search offers beside the part, not a reading of it.
-            continue
+    for sibling, definition in _priced_siblings(block).items():
         offered = recorded_import_definition(definition["identity"])
         assert offered is not None, f"dfo-apis imports no reading {sibling} of {spec_id}"
         yield (

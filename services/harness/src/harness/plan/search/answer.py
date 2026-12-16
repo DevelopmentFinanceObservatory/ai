@@ -164,7 +164,7 @@ def _entities(part: Mapping[str, object]) -> list[dict[str, str]]:
     return entities
 
 
-def _facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
+def named_facet(part: Mapping[str, object], kind: str) -> dict[str, str] | None:
     """The `ref` and `label` of the first name of `kind` in `part` that names a node
     the part was not asked to leave out."""
     for name in sequence(part.get("names")):
@@ -223,7 +223,7 @@ def _own_source_fields(part: Mapping[str, object]) -> dict[str, Any]:
     """What a `/v2` part states of its own dataset, as `SelectedSource` fields."""
     coverage = mapping(part.get("coverage"))
     members = mapping(part.get("members"))
-    unit, provenance = _facet(part, "unit"), _facet(part, "source")
+    unit, provenance = named_facet(part, "unit"), named_facet(part, "source")
     kind = text(coverage.get("kind"))
     years = served_years(part)
     rows = coverage.get("rows")
@@ -329,12 +329,10 @@ def answer_exact_codes(part: Mapping[str, object]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(code.strip().upper() for code in codes if code and code.strip()))
 
 
-def elected_measure_of(part: Mapping[str, object]) -> ElectedMeasure | None:
-    """The measure `part` serves, its `measure` name's label, with each `measure`
-    alternative it offers as another measure on the axis that alternative names; `None`
-    when no name states the measure. An alternative naming no axis or dataset offers
-    nothing to switch to and is left out."""
-    label = next(
+def measure_label(part: Mapping[str, object]) -> str | None:
+    """The label of `part`'s `measure` name, the measure it serves; `None` when no name
+    states the measure."""
+    return next(
         (
             text(name.get("label"))
             for name in sequence(part.get("names"))
@@ -342,9 +340,13 @@ def elected_measure_of(part: Mapping[str, object]) -> ElectedMeasure | None:
         ),
         None,
     )
-    if label is None:
-        return None
-    alternatives = tuple(
+
+
+def measure_alternatives(part: Mapping[str, object]) -> tuple[MeasureAlternative, ...]:
+    """Each `measure` alternative `part` offers, another measure on the axis it names,
+    in the part's order. An alternative naming no axis or dataset offers nothing to
+    switch to and is left out."""
+    return tuple(
         MeasureAlternative(spec_id=spec_id, label=alt_label, axis=axis)
         for alternative in sequence(part.get("alternatives"))
         if alternative.get("relation") == "measure"
@@ -352,7 +354,16 @@ def elected_measure_of(part: Mapping[str, object]) -> ElectedMeasure | None:
         and (alt_label := text(alternative.get("label")))
         and (axis := text(alternative.get("axis")))
     )
-    return ElectedMeasure(label=label, alternatives=alternatives)
+
+
+def elected_measure_of(part: Mapping[str, object]) -> ElectedMeasure | None:
+    """The measure `part` serves (`measure_label`), with each `measure` alternative it
+    offers as another measure (`measure_alternatives`); `None` when no name states the
+    measure."""
+    label = measure_label(part)
+    if label is None:
+        return None
+    return ElectedMeasure(label=label, alternatives=measure_alternatives(part))
 
 
 def spec_block_view(entry: Mapping[str, object], *, part: Mapping[str, object]) -> dict[str, Any]:
@@ -403,7 +414,7 @@ def _part_facts(part: Mapping[str, object]) -> dict[str, Any]:
     facets = {
         key: facet
         for key, kind in (("unit", "unit"), ("provenance", "source"))
-        if (facet := _facet(part, kind)) is not None
+        if (facet := named_facet(part, kind)) is not None
     }
     if facets:
         facts["facets"] = facets

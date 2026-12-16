@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal
@@ -27,17 +26,12 @@ from harness.cards.units.prices import PricesForm, open_prices, prices_form
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
-from harness.plan.search.alternatives import answered_part
-from harness.plan.search.answer import dataset_id, spec_block_view
 from harness.plan.search.dataset_definition import (
     HeldCurrencies,
     PartRecords,
-    currency_items,
     held_currency_map,
-    import_definition,
-    read_currency_offer,
-    with_imports,
 )
+from harness.plan.search.part_reads import count_block
 from harness.plan.state.plan_slots import (
     aligned_pins,
     earlier_block,
@@ -51,7 +45,6 @@ from harness.turn.events import APPROVE_UNIT_OFFERS_SLOT
 from harness.turn.slots.keys import (
     ORCHESTRATOR_CURRENCIES_SLOT,
     ORCHESTRATOR_DEFINITIONS_SLOT,
-    ORCHESTRATOR_IMPORTED_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
@@ -433,31 +426,6 @@ def record_unit_default(state: SessionState, *, series: str, link: Mapping[str, 
     )
 
 
-def count_block(block: Mapping[str, Any], count: str) -> dict[str, Any] | None:
-    """The block of `count`, another count `block` offers: for a block keeping a `/v2`
-    part (`harness.plan.search.alternatives.answered_part`), the part's `measure`
-    alternative on the `what` axis naming `count`'s dataset, as a block states it
-    (`harness.plan.search.answer.spec_block_view`); for a resolve block, `block` under
-    `count`'s spec_id, with the definition of `count` among its
-    `resolved.alternative_measures` in place of its own. `None` when it offers none."""
-    part = answered_part(block)
-    if part is not None:
-        for alternative in part.get("alternatives") or ():
-            if (
-                isinstance(alternative, Mapping)
-                and alternative.get("relation") == "measure"
-                and alternative.get("axis") == "what"
-                and dataset_id(alternative) == count
-            ):
-                return spec_block_view(alternative, part=part)
-        return None
-    for alternative in (block.get("resolved") or {}).get("alternative_measures") or ():
-        definition = alternative.get("definition") if isinstance(alternative, Mapping) else None
-        if isinstance(definition, Mapping) and definition.get("spec_id") == count:
-            return {**block, "spec_id": count, "definition": dict(definition)}
-    return None
-
-
 def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
     """Every spec block on record, by spec_id: this turn's searches'
     (`ORCHESTRATOR_SPECS_KEY`), then the planner's held sources'
@@ -470,31 +438,14 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
     return blocks
 
 
-def imported_links(state: SessionState) -> dict[str, Mapping[str, Any]]:
-    """The link of each version 1 dataset the conversation asked dfo-apis to import
-    (`record_imported_definitions`), by its version 1 spec_id: the earlier turns'
-    (the prior ledger's `imported`), then this turn's (`ORCHESTRATOR_IMPORTED_KEY`),
-    each `{"dataset_id", "definition"}` or `{"refused": code}`
-    (`harness.plan.search.dataset_definition.import_definition`)."""
-    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("imported") or {}
-    return {
-        **{str(k): v for k, v in earlier.items() if isinstance(v, Mapping)},
-        **ORCHESTRATOR_IMPORTED_SLOT.read(state),
-    }
-
-
 def held_currency_offers(state: SessionState) -> HeldCurrencies:
     """The conversation's one copy of route 7's currencies of each dataset it read
     them for (`harness.plan.search.dataset_definition.read_currency_offer`), by dataset
     id: the earlier turns' (the prior ledger's `currencies`), then this turn's
-    (`ORCHESTRATOR_CURRENCIES_KEY`). Each import link's version 1 spec_id holds its
-    import's (`with_imports`, `imported_links`). The unit offers read it beside the
-    blocks (`harness.cards.units.offer.unit_offer`); no block holds it."""
+    (`ORCHESTRATOR_CURRENCIES_KEY`). The unit offers read it beside the blocks
+    (`harness.cards.units.offer.unit_offer`); no block holds it."""
     earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("currencies") or {}
-    return with_imports(
-        held_currency_map({**earlier, **ORCHESTRATOR_CURRENCIES_SLOT.read(state)}),
-        imported_links(state),
-    )
+    return held_currency_map({**earlier, **ORCHESTRATOR_CURRENCIES_SLOT.read(state)})
 
 
 def held_part_records(state: SessionState) -> PartRecords:
@@ -525,15 +476,13 @@ def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, A
     """A lookup of the identity version 2 definition on record for a dataset, which a
     part's decisions on prices are keyed by (`part_key`): the one dfo-apis stores for
     a `/v2` dataset that a fetch or search this turn read (`ORCHESTRATOR_DEFINITIONS_KEY`)
-    or a source the planner holds read (`PinSource.definition`, `held_sources`), the one
-    dfo-apis imports a version 1 dataset to (`imported_links`,
-    `record_imported_definitions`), else a version 2 definition a search or plan in the
-    conversation recorded for it (`recorded_identity`). The held sources are read once,
+    or a source the planner holds read (`PinSource.definition`, `held_sources`), else a
+    version 2 definition a search or plan in the conversation recorded for it
+    (`recorded_identity`), the one a stored version 1 dataset was converted to among
+    them (`harness.turn.conversation.store.convert`). The held sources are read once,
     at the first lookup; the lookup answers `None` when nothing on record states the
-    dataset's version 2 definition, a version 1 dataset dfo-apis refused to import or
-    was not asked to import among them."""
+    dataset's version 2 definition."""
     held: dict[str, Mapping[str, Any]] | None = None
-    imported = imported_links(state)
 
     def lookup(spec_id: str) -> Mapping[str, Any] | None:
         nonlocal held
@@ -548,9 +497,6 @@ def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, A
             }
         if (definition := held.get(spec_id)) is not None:
             return definition
-        if (link := imported.get(spec_id)) is not None:
-            definition = link.get("definition")
-            return definition if isinstance(definition, Mapping) else None
         recorded = recorded_identity(spec_id)
         if recorded is not None and recorded.identity.get("identity_version") == 2:
             return recorded.identity
@@ -571,96 +517,9 @@ def compiled_counts(state: SessionState) -> Callable[[str], tuple[str, ...]]:
     return lambda spec_id: tuple(by_origin.get(spec_id, ()))
 
 
-def _version_1_identity(state: SessionState, spec_id: str) -> Mapping[str, Any] | None:
-    """The version 1 identity on record for `spec_id`: the one its block on record states
-    (`pin_block`), else the one a search or plan in the conversation recorded for it
-    (`recorded_identity`); `None` for a `/v2` dataset or one with none on record."""
-    block = pin_block(state, spec_id)
-    if block is not None and answered_part(block) is not None:
-        return None
-    identity = ((block or {}).get("definition") or {}).get("identity")
-    if not isinstance(identity, Mapping):
-        recorded = recorded_identity(spec_id)
-        identity = recorded.identity if recorded is not None else None
-    if not isinstance(identity, Mapping) or identity.get("identity_version") == 2:
-        return None
-    return identity
-
-
-async def record_imported_definitions(
-    state: SessionState, spec_ids: Iterable[str] | None = None
-) -> int:
-    """Ask dfo-apis to import each version 1 dataset of `spec_ids` with no link on
-    record (`imported_links`), and hold the link each import answers under the
-    dataset's spec_id (`ORCHESTRATOR_IMPORTED_KEY`,
-    `harness.plan.search.dataset_definition.import_definition`), so its part keys stay
-    synchronous (`definitions_on_record`). The turn keeps the links with its record
-    (`harness.turn.conversation.store.writes.keep_turn_records`), so each dataset is
-    imported once a conversation. `None` (all) reads every dataset on record: the
-    blocks this turn's searches and the planner's held sources hold, and the ones the
-    earlier turns' ledger names.
-
-    A dataset with a link on record, a version 2 definition on record, or no version 1
-    identity on record (`_version_1_identity`) is not asked; the rest are asked all at
-    once. A refusal is kept as its link, and its part keyed by its spec_id; an import
-    that failed in a way a later ask may mend is kept as nothing, so the next call asks
-    again. Route 7's currencies of each dataset an import answered with are read then,
-    all at once, into the conversation's holder (`held_currency_offers`), unless it
-    holds them already. Returns the number of datasets asked."""
-    if spec_ids is None:
-        spec_ids = [
-            *_blocks_on_record(state),
-            *(ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("spec_ids") or ()),
-        ]
-    imported = imported_links(state)
-    on_record = definitions_on_record(state)
-    asked: dict[str, Mapping[str, Any]] = {}
-    for spec_id in dict.fromkeys(spec_ids):
-        if spec_id in imported or on_record(spec_id) is not None:
-            continue
-        if (identity := _version_1_identity(state, spec_id)) is not None:
-            asked[spec_id] = identity
-    if not asked:
-        return 0
-    answers = await asyncio.gather(
-        *(import_definition(spec_id, identity) for spec_id, identity in asked.items())
-    )
-    if links := {
-        spec_id: link for spec_id, link in zip(asked, answers, strict=True) if link is not None
-    }:
-        ORCHESTRATOR_IMPORTED_SLOT.write(state, {**ORCHESTRATOR_IMPORTED_SLOT.read(state), **links})
-        await _read_import_currencies(state, links.values())
-    return len(asked)
-
-
-async def _read_import_currencies(state: SessionState, links: Iterable[Mapping[str, Any]]) -> None:
-    """Read route 7's currencies of each dataset `links` import to that the
-    conversation's holder holds none for, all at once, into this turn's
-    (`ORCHESTRATOR_CURRENCIES_KEY`). A dataset whose read failed holds none."""
-    held = held_currency_offers(state)
-    unread = list(
-        dict.fromkeys(
-            dataset_id
-            for link in links
-            if isinstance(dataset_id := link.get("dataset_id"), str) and dataset_id not in held
-        )
-    )
-    if not unread:
-        return
-    offers = await asyncio.gather(*(read_currency_offer(one) for one in unread))
-    hold_currencies(
-        state,
-        {
-            one: currency_items(offer)
-            for one, offer in zip(unread, offers, strict=True)
-            if offer is not None
-        },
-    )
-
-
 def counted_from(state: SessionState, pin: str) -> str | None:
     """The series whose block on record offers `pin` as another count of it
-    (`resolved.alternative_measures`), as a count switch of the plan card
+    (`count_block`), as a count switch of the plan card
     pins; `None` when no block on record does."""
     return next(
         (

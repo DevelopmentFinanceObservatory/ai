@@ -26,11 +26,8 @@ _READERS = frozenset(
         "harness/cards/records/text.py",
         "harness/cards/units/card.py",
         "harness/cards/units/changes.py",
-        "harness/cards/units/offer.py",
         "harness/cards/units/place_options.py",
-        "harness/cards/units/prices.py",
         "harness/pipeline/contracts.py",
-        "harness/pipeline/prices.py",
         "harness/plan/search/envelope.py",
         "harness/plan/search/groups.py",
         "harness/plan/search/scope_choices.py",
@@ -38,8 +35,7 @@ _READERS = frozenset(
         "harness/plan/terms/licence.py",
         "harness/studio/edit/titles.py",
         "harness/studio/translate/details.py",
-        "harness/turn/slots/searches.py",
-        "harness/turn/slots/units.py",
+        "harness/turn/conversation/store/convert.py",
     }
 )
 

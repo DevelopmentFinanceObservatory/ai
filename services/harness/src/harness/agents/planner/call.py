@@ -58,8 +58,6 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState, Slot
 from harness.plan.texts import PLANNER_ASK
 from harness.turn.slots.asks import resume_answers
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
-from harness.turn.slots.searches import counts_chosen
 from harness.turn.slots.units import ServedUnit, unit_reads, units_served
 
 # The session-state slot holding how many records of the turn's transcript
@@ -510,11 +508,7 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     hasn't arrived -- contributes nothing: its candidates were offered, not
     elected.
 
-    One response's picks elect the counts they choose, read against the
-    turn's search blocks (`harness.turn.slots.searches.counts_chosen`): a pick
-    of other prices alone chooses no count, and a count picked with other
-    prices elects the listed reading measuring both, the one the `ask`
-    node tells the agent to fetch.
+    One response's picks elect the counts they choose: each reading picked.
 
     The steps walk the turn's transcript once, in order, and pair each
     answer with the call whose offer was seen most recently at that point (the
@@ -526,10 +520,9 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     how it holds them). The transcript is read whole, since the ask pauses the
     turn and the answer resumes it in a later segment.
     """
-    specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     elected: set[str] = set()
     for args, result in _answered_calls(call):
-        elected |= counts_chosen(_picks(result, _offered_candidates(args)), specs)
+        elected.update(_picks(result, _offered_candidates(args)))
     return frozenset(elected)
 
 

@@ -25,8 +25,6 @@ from common.mcp.refusal import RetryMode
 from pydantic import ValidationError
 
 from harness.cards.units.offer import (
-    alternatives,
-    definition_unit,
     ref_unit,
     served_unit,
     unit_offer,
@@ -439,27 +437,6 @@ def _link_key(link: Mapping[str, Any]) -> str:
     held under it (`PRICE_SERIES_KEY`), so a decision on another unit never
     finds the series held for the first."""
     return json.dumps({key: link.get(key) for key in ("unit", "sibling", "facets")}, sort_keys=True)
-
-
-def _sibling_for(
-    block: Mapping[str, Any], decision: Mapping[str, Any], unit: UnitChoice
-) -> str | None:
-    """The constant reading `block` offers that serves the part in `unit`,
-    read on the `sibling` route. A decision whose own unit is `unit` gives
-    its route: its sibling when `block` offers it, none on its
-    `unit_request` route. A decision in another unit says nothing of
-    `unit`, so the reading is then the first of `block`'s
-    `resolved.alternative_measures` whose unit id names exactly `unit`."""
-    offered = alternatives(block)
-    if _unit(decision) == unit:
-        if decision.get("sibling") in offered:
-            return str(decision["sibling"])
-        if decision.get("route") == "unit_request":
-            return None
-    return next(
-        (spec_id for spec_id, definition in offered.items() if definition_unit(definition) == unit),
-        None,
-    )
 
 
 # What discovery adds to a source beyond its block: the entities and groups
@@ -1036,17 +1013,14 @@ def _not_served(
 async def _series_wanted(
     read: _PlanRead,
     unit: UnitChoice,
-    decision: Mapping[str, Any] | None,
     searched: UnitChoice | None,
     *,
     currencies: HeldCurrencies,
     by_request: bool = False,
-) -> tuple[dict[str, Any], str | None]:
+) -> dict[str, Any]:
     """The route 5 edit that stores the series serving `read`'s part in `unit` over its
-    source's window, and the constant reading it is read as. In the part's `searched`
-    unit it is the part itself with the source's window set. On the `sibling` route it
-    is the reading the part's block offers in `unit` (`_sibling_for`, over the part's
-    `decision`), its window set the same way. Else it is the source's dataset in `unit`
+    source's window. In the part's `searched` unit it is the part itself with the
+    source's window set. Else it is the source's dataset in `unit`
     (`harness.cards.units.series.read_unit_edit`, over `currencies`, the held map): the
     ready edit route 7 lists for the source's dataset in `unit`, a base year other than
     the one an unnamed one completes to read from route 7 then, else the ready edit of
@@ -1062,15 +1036,10 @@ async def _series_wanted(
     if unit == searched and read.block:
         # Back to the part as searched, over the read's years: a read whose
         # source is a series in another unit, a pricing copy among them.
-        return {"base": read.part.spec_id, **windowed}, None
-    sibling = (
-        _sibling_for(read.block, decision or {}, unit) if read.block and not by_request else None
-    )
-    if sibling is not None:
-        return {"base": sibling, **windowed}, sibling
+        return {"base": read.part.spec_id, **windowed}
     own = read.source.spec_id == read.part.spec_id and read.block and not by_request
     target = read.block if own and read.block else {"spec_id": read.source.spec_id}
-    return await read_unit_edit(target, unit, currencies=currencies), None
+    return await read_unit_edit(target, unit, currencies=currencies)
 
 
 async def _series_source(
@@ -1080,7 +1049,6 @@ async def _series_source(
     surface: ToolSurface,
     *,
     because: _Why,
-    decision: Mapping[str, Any] | None,
     searched: UnitChoice | None = None,
     by_request: bool = False,
 ) -> _SeriesRead | UnitNotServed:
@@ -1098,8 +1066,8 @@ async def _series_source(
     in `unit` (`_not_served`)."""
     currencies = held_currency_offers(state)
     try:
-        edit, sibling = await _series_wanted(
-            read, unit, decision, searched, currencies=currencies, by_request=by_request
+        edit = await _series_wanted(
+            read, unit, searched, currencies=currencies, by_request=by_request
         )
     except ValueError as exc:
         return _not_served(
@@ -1143,7 +1111,7 @@ async def _series_source(
             )
         kept = scope_unread(resolved)
         on_record = own_block(state, source.spec_id) is not None
-    link = _wanted_link(read.part.spec_id, None, unit, sibling)
+    link = _wanted_link(read.part.spec_id, None, unit, None)
     return _SeriesRead(source, Served(source.spec_id, kept, None, link, edit=edit), on_record)
 
 
@@ -1197,7 +1165,6 @@ class _Moves:
             unit,
             surface,
             because=target.because,
-            decision=entry.decision,
             searched=None if by_request else entry.searched,
             by_request=by_request,
         )
@@ -1394,14 +1361,6 @@ def _key_why(entry: _KeyUnit, near: Sequence[str]) -> _Why:
     return _Why("paired_elsewhere", beside=beside)
 
 
-def _route_sibling(entry: _KeyUnit, unit: UnitChoice) -> str | None:
-    """The constant reading a part's block offers in `unit`, the route the
-    part takes on its own (`_sibling_for`), whatever form a plan reads it
-    in: the route its decision records."""
-    block = next((read.block for read in entry.reads if read.block), None)
-    return _sibling_for(block, {}, unit) if block else None
-
-
 async def price_plan_reads(
     state: SessionState,
     *,
@@ -1479,14 +1438,12 @@ async def price_plan_reads(
         if entry.decision is not None or not choosing:
             continue
         if entry.free and entry.unit is not None:
-            decisions[key] = decided(
-                entry.unit, source="default", sibling=_route_sibling(entry, entry.unit)
-            )
+            decisions[key] = decided(entry.unit, source="default")
         elif entry.record is not None:
             record = entry.record
             if record.get("source") == "default" and record.get("unit"):
                 unit = UnitChoice.model_validate(record["unit"])
-                record = decided(unit, source="default", sibling=_route_sibling(entry, unit))
+                record = decided(unit, source="default")
             decisions[key] = record
     moved, pins = moves.moved, moves.pins
     priced_plan = pins_moved(plan, pins) if pins else plan
@@ -1844,7 +1801,7 @@ async def serve_part(
             part=part,
             block=block,
             unit=unit,
-            sibling=_sibling_for(block, decision, unit),
+            sibling=None,
             args=args,
             surface=surface,
             get_data=get_data,

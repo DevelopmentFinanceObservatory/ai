@@ -46,6 +46,7 @@ from harness.plan.model.requirements import (
     WholeOf,
 )
 from harness.plan.search.answer import spec_block_view
+from harness.plan.search.dataset_definition import import_definition
 from harness.plan.search.envelope import (
     PROVIDER_ACCOUNT,
     DiscoveryStatus,
@@ -70,8 +71,6 @@ from harness.plan.terms.workflow import (
 )
 from harness.plan.texts import PLANNER_ASK
 from harness.turn.slots.units import (
-    imported_links,
-    record_imported_definitions,
     record_unit_read,
     record_unit_served,
 )
@@ -976,19 +975,30 @@ def _show_block(ctx: _FakeToolContext, block: dict[str, Any]) -> None:
 
 
 def import_shown(ctx: _FakeToolContext, edits: Route5Edits) -> dict[str, str]:
-    """Route 5's recorded import of each version 1 dataset shown in `ctx`, held as a
-    planner call holds it (`record_imported_definitions`), with `edits` serving dfo-apis:
-    the id of the dataset each is imported to, by its version 1 spec_id. Each imported
-    dataset is held in `edits` described as route 4 describes it, from its block."""
-
-    async def imported() -> None:
-        async with serving_apis(edits.search):
-            await record_imported_definitions(ctx.state)
-
-    asyncio.run(imported())
+    """Route 5's recorded import of each version 1 dataset shown in `ctx`
+    (`import_definition`), with `edits` serving dfo-apis: the id of the dataset each is
+    imported to, by its version 1 spec_id. Each imported dataset is held in `edits`
+    described as route 4 describes it, from its block."""
     shown = PIN_SOURCES_SLOT.read(ctx.state)
+    identities = {
+        spec_id: identity
+        for spec_id, source in shown.items()
+        if source.block is not None
+        and isinstance(identity := (source.block.get("definition") or {}).get("identity"), Mapping)
+        and identity.get("identity_version") != 2
+    }
+
+    async def imported() -> list[dict[str, Any] | None]:
+        async with serving_apis(edits.search):
+            return await asyncio.gather(
+                *(import_definition(one, identity) for one, identity in identities.items())
+            )
+
+    links = dict(zip(identities, asyncio.run(imported()), strict=True))
     datasets: dict[str, str] = {}
-    for spec_id, link in imported_links(ctx.state).items():
+    for spec_id, link in links.items():
+        if link is None:
+            continue
         dataset = link.get("dataset_id")
         block = shown[spec_id].block if spec_id in shown else None
         if isinstance(dataset, str) and block is not None:

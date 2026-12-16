@@ -176,13 +176,11 @@ ORCHESTRATOR_DEFINITIONS_KEY = "orchestrator:definitions"
 ORCHESTRATOR_DEFINITIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_DEFINITIONS_KEY, load=view_of
 )
-# The link of each version 1 dataset this turn asked dfo-apis to import to the
-# identity version 2 dataset it imports to, by its version 1 spec_id: `{"dataset_id",
-# "definition"}`, or `{"refused": code}` where dfo-apis refused the import
-# (`harness.turn.slots.units.record_imported_definitions`): a version 1 part's
-# decisions on prices are keyed by what its import measures. The turn keeps them with
-# its record (`TurnDraft.imported`), and a later turn reads them as the prior
-# ledger's `imported` (`harness.turn.slots.units.imported_links`).
+# The link of each version 1 dataset a turn imported to an identity version 2
+# dataset, by its version 1 spec_id: `{"dataset_id", "definition"}`, or
+# `{"refused": code}`. A turn keeps them with its record (`TurnDraft.imported`); a
+# stored conversation's conversion (`harness.turn.conversation.store.convert`) drops
+# them, and no reader reads them.
 ORCHESTRATOR_IMPORTED_KEY = "orchestrator:imported"
 ORCHESTRATOR_IMPORTED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_IMPORTED_KEY, load=view_of
@@ -190,8 +188,8 @@ ORCHESTRATOR_IMPORTED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
 # The currencies dfo-apis converts each dataset this turn read route 7 for to, by its
 # dataset id (`harness.plan.search.dataset_definition.read_currency_offer`), each a
 # `CurrencyOption` as JSON: a `/v2` dataset a search, a planner's search or a card's
-# unit change settled on, read beside its definition (`ORCHESTRATOR_DEFINITIONS_KEY`),
-# and the dataset a version 1 dataset imports to. The turn keeps them with its record
+# unit change settled on, read beside its definition (`ORCHESTRATOR_DEFINITIONS_KEY`).
+# The turn keeps them with its record
 # (`TurnDraft.currencies`), and a later turn reads them as the prior ledger's
 # `currencies` (`harness.turn.slots.units.held_currency_offers`): the conversation's
 # one copy of each dataset's currencies, which no spec block holds.
