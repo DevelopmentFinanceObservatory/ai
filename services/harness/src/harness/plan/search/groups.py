@@ -45,27 +45,42 @@ def party_class(ref: str) -> PartyClass | None:
 
 # The role column a `/v2` provider or recipient name fills.
 _PARTY_COLUMNS = {"provider": "origin", "recipient": "destination"}
+# The role column a `/v2` name of each kind fills where its `about` states the `where`
+# axis, the places a dataset's series are about or flow to.
+_WHERE_COLUMNS = {"recipient": "destination", "place": "observationAbout"}
 
 
 def name_column(name: Mapping[str, object], names: Sequence[object]) -> str | None:
-    """The role column `name`, one of a `/v2` part's `names`, fills: the axis its
-    `about` states, else the one another name of its kind states, else the column of
-    a provider or recipient; `None` for any other name stating none.
+    """The role column `name`, one of a `/v2` part's `names`, fills: the column of the
+    axis its `about` states (`_about_column`), else the one another name of its kind
+    states, else the column of a provider or recipient; `None` for any other name
+    stating none.
 
     A member of a group the part reads in its place states no `about`
     (`answer_groups`), and fills the column its group's words fill.
     """
-    if column := (text(name.get("about")) or "").partition(":")[0]:
+    if column := _about_column(name):
         return column
     kind = name.get("kind")
     stated = (
-        (text(other.get("about")) or "").partition(":")[0]
+        _about_column(other)
         for other in names
         if isinstance(other, Mapping) and other.get("kind") == kind
     )
     return next(filter(None, stated), None) or (
         _PARTY_COLUMNS.get(kind) if isinstance(kind, str) else None
     )
+
+
+def _about_column(name: Mapping[str, object]) -> str | None:
+    """The role column of the axis `name`'s `about` (`axis:property`) states: a role
+    column itself, such as `origin`, or for the `where` axis the column a name of its
+    kind fills there (`_WHERE_COLUMNS`); `None` where it states no axis."""
+    axis = (text(name.get("about")) or "").partition(":")[0]
+    if axis == "where":
+        kind = name.get("kind")
+        return _WHERE_COLUMNS.get(kind) if isinstance(kind, str) else None
+    return axis or None
 
 
 def answer_groups(part: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:

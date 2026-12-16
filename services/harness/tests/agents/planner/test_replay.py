@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from common.apis.errors import LiveApisError
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from evals.planner_entry import entry, minimal_entry, recordings, replay_drafts, run_types, validate
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
@@ -161,23 +161,15 @@ _OPEN_READ = {
 _OPEN_READ_WINDOW = {
     "is_error": False,
     "meta": {
-        SEARCH_ENVELOPE_META_KEY: {
-            "kind": "resolution",
+        SEARCH_ANSWER_META_KEY: {
             "parts": [
                 {
+                    "index": 0,
                     "status": "definite",
-                    "spec": {
-                        "definition": {
-                            "identity": {
-                                "requested_window": {
-                                    "kind": "range",
-                                    "start_year": 2015,
-                                    "end_year": 2024,
-                                }
-                            }
-                        },
-                        "resolved": {},
-                    },
+                    "dataset": {"id": "spec_" + "a" * 32, "href": "/v2/datasets/spec_a"},
+                    "coverage": {"kind": "exact", "from": 2015, "to": 2024, "rows": 10},
+                    "names": [],
+                    "alternatives": [],
                 }
             ],
         }

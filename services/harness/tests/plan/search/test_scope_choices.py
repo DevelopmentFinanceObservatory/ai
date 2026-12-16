@@ -11,12 +11,12 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from harness.agents.planner.reads import source_reads as planner_source_reads
 from harness.agents.planner.submit.alignment.pins import Unpinned
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.discover_source import found_blocks
-from harness.plan.search.envelope import outcome_from_envelope
+from harness.plan.search.answer import outcome_from_answer
 from harness.plan.search.scope_choices import (
     PLANNER_AXES_BLOCK_KEY,
     PartScope,
@@ -25,45 +25,56 @@ from harness.plan.search.scope_choices import (
 )
 from harness.plan.state.plan_slots import PIN_SOURCES_SLOT
 
-_RECORDED = json.loads(
-    (
-        Path(__file__).parent.parent.parent / "fixtures" / "agents" / "prices_decision_uk_oda.json"
-    ).read_text()
-)["translator"]
 
-
-def _envelope(*, provenance: str | None) -> dict[str, Any]:
-    """The recorded search answer for UK ODA, its scope choices all on `provenance`,
-    or unreadable (a declared field missing) for `None`."""
-    envelope = copy.deepcopy(_RECORDED)
-    scope = envelope["parts"][0]["spec"]["resolved"]["scope_choices"]
-    if provenance is None:
-        del scope["rule_version"]
-    for choice in scope["choices"]:
-        choice["provenance"] = provenance
-    return envelope
+def _answer(*, settled_by: str) -> dict[str, Any]:
+    """A route 4 answer for UK ODA whose part's scope choices, a measure basis and a
+    provider, are each settled `settled_by`."""
+    spec_id = "spec_" + "a" * 32
+    alternatives = [
+        {
+            "relation": "scope",
+            "axis": axis,
+            "id": option,
+            "label": label,
+            "active": True,
+            "available": True,
+            "settled_by": settled_by,
+        }
+        for axis, option, label in (
+            ("measure_basis", "measure_basis:net", "net disbursements"),
+            ("provider", "provider:bilateral", "bilateral flows only"),
+        )
+    ]
+    part = {
+        "index": 0,
+        "status": "definite",
+        "dataset": {"id": spec_id, "href": f"/v2/datasets/{spec_id}"},
+        "sentence": "Net ODA from the United Kingdom, 2015 to 2024.",
+        "coverage": {"kind": "exact", "from": 2015, "to": 2024, "rows": 10},
+        "names": [],
+        "alternatives": alternatives,
+    }
+    return {"release": "a" * 64, "parts": [part]}
 
 
 @pytest.mark.parametrize(
-    ("provenance", "marked"),
+    ("settled_by", "marked"),
     [
-        pytest.param("default", None, id="settled-by-default"),
-        pytest.param("explicit", ["measure_basis", "provider"], id="settled-by-an-entry"),
-        pytest.param(None, None, id="unreadable"),
+        pytest.param("assumed", None, id="settled-by-default"),
+        pytest.param("asked", ["measure_basis", "provider"], id="settled-by-the-words"),
     ],
 )
 async def test_both_searches_mark_the_same_axes_for_the_same_part(
-    provenance: str | None, marked: list[str] | None
+    settled_by: str, marked: list[str] | None
 ) -> None:
     """Discovery's answer (`found_blocks`) and the planner's own search
-    (`pin_by_search`) mark the same axes on the same part, and a part whose
-    scope choices this release cannot read marks none in both."""
-    envelope = _envelope(provenance=provenance)
-    spec_id = envelope["parts"][0]["spec"]["spec_id"]
+    (`pin_by_search`) mark the same axes on the same part."""
+    answer = _answer(settled_by=settled_by)
+    spec_id = answer["parts"][0]["dataset"]["id"]
 
     class _Searches:
         async def call_tool(self, **_: Any) -> ToolCallResult:
-            return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+            return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: answer})
 
     read = await planner_source_reads.pin_by_search(
         cast(Any, _Searches()),
@@ -80,7 +91,7 @@ async def test_both_searches_mark_the_same_axes_for_the_same_part(
     assert read is not None
     assert read(state) is None
     searched = PIN_SOURCES_SLOT.read(state)[spec_id].block
-    found = found_blocks(outcome_from_envelope(envelope))[spec_id]
+    found = found_blocks(outcome_from_answer(answer))[spec_id]
 
     assert searched.get(PLANNER_AXES_BLOCK_KEY) == found.get(PLANNER_AXES_BLOCK_KEY) == marked
 

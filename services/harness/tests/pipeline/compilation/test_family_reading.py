@@ -4,7 +4,9 @@ The spec blocks come from `tests/fixtures/turn/family_spec_blocks.json`: single-
 `search` envelopes recorded from apis, cut to the fields a source reads
 and converted to the wire that lists no members. Each slot carries `summable`
 as apis serves it. A test that needs a slot the recordings lack edits a
-copy of a recorded block and says what it changed.
+copy of a recorded block and says what it changed. Each block is read as a
+conversation holding it reads it once converted to `/v2`
+(`tests.support.pipeline.converted_blocks.converted_source`).
 
 A source is one StatVar exactly when `search` states it serves one
 (`resolved.stat_vars.served_count`). The three blocks that elected their
@@ -49,7 +51,7 @@ from harness.plan.model.requirements import (
     RankRequirement,
     RequirementSide,
 )
-from harness.plan.search.envelope import outcome_from_envelope, source_from_spec_block
+from harness.plan.search.answer import block_source
 from harness.plan.search.families import default_reading, is_family, stat_var_reading
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -76,6 +78,8 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import OpenAxis, ReadingSetBy, SelectedSource
 
+from ...support.pipeline.converted_blocks import converted_block, converted_source
+
 _BLOCKS: dict[str, Any] = json.loads(
     (
         Path(__file__).parent.parent.parent / "fixtures" / "turn" / "family_spec_blocks.json"
@@ -98,7 +102,17 @@ def _retrieval(source: SelectedSource, stat_vars: str | None = None) -> dict[str
 
 
 def _source(name: str) -> SelectedSource:
-    return source_from_spec_block(_block(name))
+    return converted_source(_block(name))
+
+
+def _sources(envelope: dict[str, Any]) -> list[SelectedSource]:
+    """The source of each spec block `envelope`'s parts hold, its reading or each
+    candidate, as a converted conversation reads it (`converted_source`)."""
+    return [
+        converted_source(spec)
+        for part in envelope["parts"]
+        for spec in ([part["spec"]] if "spec" in part else part["candidates"]["specs"])
+    ]
 
 
 def _one_confirmed(name: str) -> dict[str, Any]:
@@ -123,8 +137,7 @@ def _slot(block: dict[str, Any], prop: str) -> dict[str, Any]:
 
 def test_every_recorded_envelope_reads_into_sources() -> None:
     for name, envelope in _BLOCKS.items():
-        outcome = outcome_from_envelope(envelope)
-        assert outcome.sources, name
+        assert _sources(envelope), name
 
 
 def test_french_education_grants_sum_over_three_summable_open_axes() -> None:
@@ -181,7 +194,7 @@ def test_one_served_stat_var_is_no_family_however_many_candidates_search_counted
     candidates confirmed at the place, and does not make the source a family.
     Every slot of these is inapplicable, so a rule reading the count as a family
     would sum each over no axis at all."""
-    for source in outcome_from_envelope(_BLOCKS[name]).sources:
+    for source in _sources(_BLOCKS[name]):
         assert (source.served_count, source.stat_var_member_count) == (1, 3)
         assert not is_family(source)
         assert stat_var_reading(source, None).stat_var_reading is None
@@ -189,7 +202,7 @@ def test_one_served_stat_var_is_no_family_however_many_candidates_search_counted
 
 def test_every_recorded_source_is_a_family_unless_search_serves_one_stat_var() -> None:
     families = {
-        name: [is_family(source) for source in outcome_from_envelope(envelope).sources]
+        name: [is_family(source) for source in _sources(envelope)]
         for name, envelope in _BLOCKS.items()
     }
 
@@ -211,7 +224,7 @@ def test_a_family_confirming_one_member_without_a_served_count_is_summed() -> No
     """France's education grants with one member confirmed and no membership
     settled: the mint may serve more, and the open axes, all summable, read it
     summed."""
-    source = source_from_spec_block(_one_confirmed("france_education_grants"))
+    source = converted_source(_one_confirmed("france_education_grants"))
 
     assert is_family(source)
     read = stat_var_reading(source, None)
@@ -224,17 +237,15 @@ def test_a_family_confirming_one_member_stays_separate_over_an_unsummable_axis()
     block = _one_confirmed("germany_oda_to_kenya")
     _slot(block, "nettingBasis")["binding"] = {"kind": "unbound"}
 
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     assert is_family(source)
     assert stat_var_reading(source, None).stat_var_reading is StatVarReading.SEPARATE
 
 
 def test_a_source_carrying_no_identity_is_a_family_by_its_served_count() -> None:
-    block = _block("france_education_grants")
-    del block["definition"]
-
-    source = source_from_spec_block(block)
+    # A block read with no definition stored for its dataset.
+    source = block_source(converted_block(_block("france_education_grants")))
 
     assert source.identity is None and is_family(source)
     assert not is_family(source.model_copy(update={"served_count": 1}))
@@ -293,14 +304,14 @@ def _stating_no_summable(block: dict[str, Any]) -> dict[str, Any]:
 def test_a_source_is_a_family_unless_search_states_it_serves_exactly_one_member(
     block: dict[str, Any], family: bool
 ) -> None:
-    assert is_family(source_from_spec_block(block)) is family
+    assert is_family(converted_source(block)) is family
 
 
 def test_a_count_search_states_as_true_is_read_as_no_count() -> None:
     block = _place_open(member_count=True, served_count=True)
     block["resolved"]["shape"]["member_count"] = True
 
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     assert source.shape_member_count is None
     assert source.stat_var_member_count is None
@@ -314,7 +325,7 @@ def test_a_floor_of_one_with_its_place_left_open_is_a_family_the_card_states_no_
     one member as a floor and settles no membership, so the retrieval reads
     it as a family and states `separate`, and the card, which names one
     indicator varying along no axis, states no reading clause."""
-    source = source_from_spec_block(_place_open())
+    source = converted_source(_place_open())
 
     read = stat_var_reading(source, None)
 
@@ -348,7 +359,7 @@ def test_a_floor_of_one_over_a_summable_axis_is_summed(
     retrieval asks for the sum, whether the plan states it or the rule does.
     The requirement names no place, so a filter keeps the countries before
     the total and the retrieval asks for place types."""
-    source = source_from_spec_block(_summable_expenditure_type(_place_open()))
+    source = converted_source(_summable_expenditure_type(_place_open()))
     health = _dataset(
         "health",
         [],
@@ -429,7 +440,7 @@ def test_a_floor_of_one_over_a_summable_axis_is_summed(
 def test_a_family_read_separately_states_its_clause_unless_it_counts_one_indicator_with_no_axis(
     block: dict[str, Any], clause: str | None
 ) -> None:
-    read = stat_var_reading(source_from_spec_block(block), None)
+    read = stat_var_reading(converted_source(block), None)
 
     assert read.stat_var_reading is StatVarReading.SEPARATE
     assert _reading_clause(read) == clause
@@ -442,7 +453,7 @@ def test_an_open_slot_listed_unresolved_is_not_summable() -> None:
     block = _block("france_education_grants")
     block["resolved"]["unresolved_slots"] = ["crsPurpose"]
 
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     assert OpenAxis(property="crsPurpose", summable=False) in source.open_axes
     assert default_reading(source) is StatVarReading.SEPARATE
@@ -453,7 +464,7 @@ def test_an_open_netting_basis_leaves_a_crs_family_separate() -> None:
     block = _block("germany_oda_to_kenya")
     _slot(block, "nettingBasis")["binding"] = {"kind": "unbound"}
 
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     assert OpenAxis(property="nettingBasis", summable=False) in source.open_axes
     assert default_reading(source) is StatVarReading.SEPARATE
@@ -464,7 +475,7 @@ def test_a_block_carrying_no_summable_flag_reads_every_axis_unsummable() -> None
     for slot in block["resolved"]["slots"]:
         del slot["summable"]
 
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     assert source.open_axes
     assert not any(axis.summable for axis in source.open_axes)
@@ -476,7 +487,7 @@ def test_a_binding_kind_the_reader_does_not_know_is_an_open_unsummable_axis() ->
     _slot(block, "crsTypeOfFlow")["binding"] = {"kind": "range"}
     _slot(block, "crsTypeOfFlow")["summable"] = False
 
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     assert OpenAxis(property="crsTypeOfFlow", summable=False) in source.open_axes
 
@@ -489,7 +500,7 @@ def test_a_family_with_no_open_axis_reads_separately() -> None:
         if slot["binding"]["kind"] != "value" and slot["key"].get("property"):
             slot["binding"] = {"kind": "value", "value": {"ref": {"ref": "X"}}}
 
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     assert is_family(source)
     assert source.open_axes == ()
@@ -677,7 +688,7 @@ def test_germany_s_bilateral_oda_from_2005_filters_the_summed_frame_then_totals_
         # apis for the family's sum, so the frame holds one StatVar whichever
         # members hold data, and the yearly total reads it.
         pytest.param(
-            lambda: source_from_spec_block(_one_confirmed("france_education_grants")),
+            lambda: converted_source(_one_confirmed("france_education_grants")),
             id="one-member-confirmed",
         ),
     ],
@@ -741,7 +752,7 @@ def test_chart_germany_s_oda_to_kenya_retrieves_the_sum_as_the_answer(
 def _gross_and_net_kenya() -> SelectedSource:
     block = _block("germany_oda_to_kenya")
     _slot(block, "nettingBasis")["binding"] = {"kind": "unbound"}
-    return source_from_spec_block(block)
+    return converted_source(block)
 
 
 @pytest.mark.parametrize(
@@ -826,7 +837,7 @@ def _gross_and_net_kenya_counting(*, confirmed: int | None, served: int | None) 
     block = _block("germany_oda_to_kenya")
     _slot(block, "nettingBasis")["binding"] = {"kind": "unbound"}
     block["resolved"]["stat_vars"].update(member_count=confirmed, served_count=served)
-    return source_from_spec_block(block)
+    return converted_source(block)
 
 
 def _compile_yearly_oda_to_kenya(
@@ -1301,7 +1312,7 @@ def _naming_sectors(
         slot["expansion"] = {"added": [{"ref": "CRSPurposeCode121"}]}
     else:
         slot.pop("expansion", None)
-    return source_from_spec_block(block).model_copy(
+    return converted_source(block).model_copy(
         update={"code_paths": paths, "leaf_codes": tuple(c for c in codes if c in _LEAVES)}
     )
 
@@ -1412,7 +1423,7 @@ def test_a_breakdown_over_a_source_that_does_not_vary_by_sector_is_unusable(
     StatVars state no purpose code, so it has no sector to break down by."""
     block = _block("germany_oda_to_kenya")
     block["resolved"]["slots"].remove(_slot(block, "crsPurpose"))
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     result = _compile_top_sectors(compile_question, source)
 
@@ -1463,7 +1474,7 @@ def _dac2a_inclusive_to_every_recipient(*, sums_components: bool = True) -> dict
 def test_a_composite_family_with_every_slot_bound_is_summed_by_the_rule() -> None:
     """The mint adds the two lines DAC2a's inclusive scope is made of, so the
     family reads as one figure though no open axis is left to sum over."""
-    source = source_from_spec_block(_dac2a_inclusive())
+    source = converted_source(_dac2a_inclusive())
 
     read = stat_var_reading(source, None)
 
@@ -1476,7 +1487,7 @@ def test_a_composite_family_with_every_slot_bound_is_summed_by_the_rule() -> Non
 def test_a_block_without_the_composite_flag_reads_as_it_did() -> None:
     """Pins unchanged behaviour: a family of two with no open axis and no
     `sums_components` reads separately, and the source states no flag."""
-    source = source_from_spec_block(_dac2a_inclusive(sums_components=False))
+    source = converted_source(_dac2a_inclusive(sums_components=False))
 
     assert source.sums_components is None
     assert default_reading(source) is StatVarReading.SEPARATE
@@ -1490,7 +1501,7 @@ def test_an_expanded_aid_type_keeps_a_composite_family_separate() -> None:
     block = _dac2a_inclusive()
     _slot(block, "dac2aAidType")["expansion"] = {"added": [{"ref": "DAC2aAidType106"}]}
 
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     assert source.open_axes == (OpenAxis(property="dac2aAidType", summable=False),)
     assert default_reading(source) is StatVarReading.SEPARATE
@@ -1501,7 +1512,7 @@ def test_crs_inclusive_health_aid_with_its_purpose_bound_is_summed(sums_componen
     """Pins unchanged behaviour: US aid to Kenya for health policy, 2015 to 2020,
     on the CRS inclusive scope. The modality and type of finance are open and
     summable, so the rule sums the family with or without the flag."""
-    source = source_from_spec_block(
+    source = converted_source(
         _composite("crs_inclusive_bound_purpose_spec_block", sums_components=sums_components)
     )
 
@@ -1563,7 +1574,7 @@ def test_a_rank_over_recipients_of_a_composite_family_reads_its_sum(
 ) -> None:
     """The plan leaves the reading unset, so the rule sums the two component
     lines and the rank reads one measure. The card says the sum is the default."""
-    source = source_from_spec_block(_dac2a_inclusive_to_every_recipient())
+    source = converted_source(_dac2a_inclusive_to_every_recipient())
 
     result = _compile_top_recipients(compile_question, source)
 
@@ -1583,7 +1594,7 @@ def test_a_rank_over_recipients_of_a_composite_family_without_the_flag_is_refuse
 ) -> None:
     """Pins unchanged behaviour: without `sums_components` the rule keeps the two
     lines apart, and the rank, which reads one measure, is refused at compile."""
-    source = source_from_spec_block(_dac2a_inclusive_to_every_recipient(sums_components=False))
+    source = converted_source(_dac2a_inclusive_to_every_recipient(sums_components=False))
 
     result = _compile_top_recipients(compile_question, source)
 
@@ -1668,7 +1679,7 @@ def test_a_family_with_no_open_axis_reads_summed_only_where_its_components_sum(
     block = _dac2a_inclusive()
     resolved = block["resolved"]
     edit(resolved["stat_vars"], resolved)
-    source = source_from_spec_block(block)
+    source = converted_source(block)
     assert source.open_axes == ()
 
     result = _compile_explicit_total(
@@ -1687,7 +1698,7 @@ def test_a_spliced_family_reads_as_one_series_and_says_it_is_spliced() -> None:
     DAC2a inclusive block."""
     block = _dac2a_inclusive()
     _spliced(block["resolved"]["stat_vars"], block["resolved"])
-    source = source_from_spec_block(block)
+    source = converted_source(block)
 
     read = stat_var_reading(source, None)
 
@@ -1711,7 +1722,7 @@ def test_the_cards_sum_option_says_how_the_family_becomes_one_series(
     family: spliced by years, or summed."""
     block = _dac2a_inclusive()
     edit(block["resolved"]["stat_vars"], block["resolved"])
-    source = source_from_spec_block(block)
+    source = converted_source(block)
     entities = [Entity(name="United States", role="donor"), Entity(name="Kenya", role="recipient")]
 
     result = _compile_explicit_total(compile_question, source, entities)

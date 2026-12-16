@@ -1024,9 +1024,15 @@ def compiled_pin(state: SessionState, entry: AlignedInput) -> AlignedPin | None:
     return next((pin for pin in aligned_pins(state) if pin.key == entry.key), None)
 
 
+# The member of a definition naming its years: a `/v2` definition's `window`, a resolve
+# identity's `requested_window`.
+_WINDOW_KEYS = frozenset({"window", "requested_window"})
+
+
 def dataset_of(identity: Mapping[str, Any]) -> dict[str, Any]:
-    """`identity` without its years: what a dataset and every copy of it over another window share."""
-    return {key: value for key, value in identity.items() if key != "requested_window"}
+    """`identity`, a `/v2` definition or a resolve identity, without its years: what a
+    dataset and every copy of it over another window share."""
+    return {key: value for key, value in identity.items() if key not in _WINDOW_KEYS}
 
 
 def clear_plan(state: MutableMapping[str, Any]) -> None:
