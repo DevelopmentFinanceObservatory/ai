@@ -6,7 +6,8 @@ orchestrator's tools take the searches and the hand-off, the served planner open
 entry on that state with a scripted model that drafts nothing
 (`minimal_entry.served_run`), and the payload goes to `propose_plan`'s admission
 (`harness.agents.planner.tools.propose_and_translate`), the function the planner's `plan` tool hands
-each lowered draft to. Each accepted plan then goes through production's translation
+each lowered draft to, and again as that tool lowers the draft each payload projects to
+(`drafted`), which can name a party by its reading's label. Each accepted plan then goes through production's translation
 (`harness.agents.planner.translate.tool.build_translate`) as admission runs it: each dataset
 requirement's source found by `discover_source` (its pin's block, the windowed copy, a pin set
 aside, a fresh search), entity names resolved, and the workflow compiled against the
@@ -40,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import re
 import sys
@@ -57,10 +59,18 @@ from harness.agents.host.answers import store_searched_pin_readings
 from harness.agents.planner import tools as planner_tools
 from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.call import Step as SessionStep
-from harness.agents.planner.draft.model import note_step
+from harness.agents.planner.carried import proposal_arguments
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.model import (
+    DraftError,
+    InexpressibleError,
+    Readings,
+    note_step,
+)
+from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.declaration import PLAN_NAME
 from harness.agents.planner.run import DraftCall, note_answer
-from harness.agents.planner.submit.chain import PROPOSE_PLAN
+from harness.agents.planner.submit.chain import PROPOSE_PLAN, Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.agents.planner.translate.tool import build_translate
 from harness.pipeline.results import ProblemCode
@@ -412,6 +422,47 @@ async def accepted_run(
     )
 
 
+def proposed(task: Task) -> list[tuple[Task, Payload]]:
+    """Each plan an entry over `task`'s recording proposes, with the task it is proposed
+    in: `task`'s own payloads, then each plan-change re-draft on it."""
+    return [
+        (proposer, payload)
+        for proposer in (task, *plan_changes_on(task))
+        for payload in task_payloads(proposer)
+    ]
+
+
+async def drafted(
+    task: Task, recording: Mapping[str, Any], *, surface: RecordedSurface | None = None
+) -> list[tuple[Task, Payload]]:
+    """Each plan `proposed(task)` names as the served planner sends it: the lowering
+    of the draft it projects to (`harness.agents.planner.draft.project.project`), over
+    the readings its entry over `recording` admits it on, where that lowering states
+    another payload. A lowering states each pinned read's parties by its reading's
+    labels, "Africa (DAC)" where the task says "Africa", so its translation resolves
+    other names. A plan the draft cannot state, or one its entry does not admit,
+    names none. With `surface`, the entries' calls go to it."""
+    found: list[tuple[Task, Payload]] = []
+    for proposer, payload in proposed(task):
+        run = await accepted_run(proposer, recording, payload, surface=surface)
+        if run.plan is None:
+            continue
+        picks = {"combine": COMBINE_OPTION} if payload.refusal else {}
+        readings = Readings.from_state(run.state, picks=picks)
+        try:
+            body = proposal_arguments(lower(project(Proposal(**payload.body), readings), readings))
+        except (DraftError, InexpressibleError):
+            continue
+        if body != dict(payload.body):
+            found.append(
+                (
+                    proposer,
+                    dataclasses.replace(payload, label=f"{payload.label} drafted", body=body),
+                )
+            )
+    return found
+
+
 def _stored(value: Any) -> Any:
     """`value` through JSON, as the turn store keeps a state."""
     return json.loads(json.dumps(value, allow_nan=False))
@@ -527,6 +578,21 @@ async def check_task(task: Task) -> list[str]:
     for view in plan_changes_on(task):
         translation.misses.clear()
         faults += [f"{view.id}: {fault}" for fault in await _redraft_faults(view, translation)]
+    # And the calls of each plan as the served planner lowers its draft, which can name
+    # parties by their readings' labels, "Africa (DAC)" where the payload says "Africa".
+    # A payload that faulted already says the task is broken, so none is lowered then.
+    try:
+        lowered = [] if faults else await drafted(task, load_recording(task.recording_id))
+    except Exception as exc:
+        faults.append(f"drafted: {type(exc).__name__}: {exc}")
+        lowered = []
+    for proposer, payload in lowered:
+        translation.misses.clear()
+        try:
+            found = await propose(proposer, payload, translation)
+        except Exception as exc:
+            found = [f"{type(exc).__name__}: {exc}"]
+        faults += [f"{payload.label}: {fault}" for fault in found]
     if not faults and (unasked := translation.unasked()):
         faults.append(
             f"the recording holds {len(unasked)} translation answers no payload asks for, "

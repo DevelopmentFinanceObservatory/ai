@@ -31,7 +31,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
-import dataclasses
 import datetime
 import sys
 from collections.abc import AsyncGenerator, Mapping, Sequence
@@ -47,13 +46,8 @@ from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp
 from data_mcp.settings import Settings as DataSettings
 from fastmcp import Client
-from harness.agents.planner.carried import proposal_arguments
-from harness.agents.planner.draft.lower import lower
-from harness.agents.planner.draft.model import DraftError, InexpressibleError, Readings
-from harness.agents.planner.draft.project import project
 from harness.agents.planner.reads.source_reads import read_full_history
-from harness.agents.planner.submit.chain import Proposal, first_year_reads
-from harness.agents.planner.submit.pins import COMBINE_OPTION
+from harness.agents.planner.submit.chain import first_year_reads
 from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
@@ -80,15 +74,14 @@ from evals.planner_entry.recordings import (
     Task,
     load_recording,
     load_tasks,
-    plan_changes_on,
     save_recording,
     stray_recordings,
 )
 from evals.planner_entry.validate import (
-    Payload,
     accepted_run,
+    drafted,
+    proposed,
     served_state,
-    task_payloads,
     tool_schemas,
 )
 
@@ -242,47 +235,6 @@ async def _first_year_results(
     for spec_id in first_year_reads(cast(SessionState, shown.state)):
         await read_full_history(surface, spec_id, deadline_s=RECORDING_READ_SECONDS)
     return surface.results
-
-
-def proposed(task: Task) -> list[tuple[Task, Payload]]:
-    """Each plan an entry over `task`'s recording proposes, with the task it is proposed
-    in: `task`'s own payloads, then each plan-change re-draft on it."""
-    return [
-        (proposer, payload)
-        for proposer in (task, *plan_changes_on(task))
-        for payload in task_payloads(proposer)
-    ]
-
-
-async def drafted(
-    task: Task, recording: Mapping[str, Any], *, surface: RecordedSurface | None = None
-) -> list[tuple[Task, Payload]]:
-    """Each plan `proposed(task)` names as the served planner sends it: the lowering
-    of the draft it projects to (`harness.agents.planner.draft.project.project`), over
-    the readings its entry over `recording` admits it on, where that lowering states
-    another payload. A lowering states each pinned read's parties by its reading's
-    labels, "Africa (DAC)" where the task says "Africa", so its translation resolves
-    other names. A plan the draft cannot state, or one its entry does not admit,
-    names none. With `surface`, the entries' calls go to it."""
-    found: list[tuple[Task, Payload]] = []
-    for proposer, payload in proposed(task):
-        run = await accepted_run(proposer, recording, payload, surface=surface)
-        if run.plan is None:
-            continue
-        picks = {"combine": COMBINE_OPTION} if payload.refusal else {}
-        readings = Readings.from_state(run.state, picks=picks)
-        try:
-            body = proposal_arguments(lower(project(Proposal(**payload.body), readings), readings))
-        except (DraftError, InexpressibleError):
-            continue
-        if body != dict(payload.body):
-            found.append(
-                (
-                    proposer,
-                    dataclasses.replace(payload, label=f"{payload.label} drafted", body=body),
-                )
-            )
-    return found
 
 
 class ProposalRecordError(RuntimeError):
