@@ -25,6 +25,7 @@ from data_mcp.definitions.writes import WindowEditNeedsServer, windowed_identity
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
+from harness.agents.planner.translate.core import build_translator_core
 from harness.cards.records.plan import RecordedIdentity
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import ProblemCode
@@ -77,6 +78,7 @@ from harness.pipeline.translation.discovery.resolution import (
     resolve_definition_at,
     resolving_once,
 )
+from harness.pipeline.translation.mechanical import run_translate
 from harness.pipeline.translation.referral import Referral, ReferralKind
 from harness.pipeline.translation.stated_drop import (
     ACCEPTED_DROPS_STATE_KEY,
@@ -1701,6 +1703,18 @@ async def test_a_version_2_search_opting_into_an_unnamed_year_refuses_window_edi
     assert result["detail"]["requirement_id"] == "annual_debt_service"
     assert resolving.calls == []
     assert not load_log(context.state).sources.get("annual_debt_service")
+
+    # The translator refers the requirement back to the planner under the code.
+    referred = await run_translate(context.state, core=build_translator_core(surface=surface))
+
+    assert referred["outcome"] == "referred", referred
+    referral = referred["referral"]
+    assert (referral["kind"], referral["requirement_id"], referral["stop_code"]) == (
+        ReferralKind.REQUIREMENT_UNMEETABLE.value,
+        "annual_debt_service",
+        ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value,
+    )
+    assert resolving.calls == []
 
 
 async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_search_bound(

@@ -1603,13 +1603,25 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         except WindowEditNeedsServer as exc:
             # A version 2 source whose window opts into years the words do not license
             # has no local copy over the licensed ones, so the answer is spent and never
-            # selected, and the plan reads another source.
+            # selected, and the requirement goes back to the planner under this code.
             log = await _finish(record.model_copy(update={"detail": str(exc)}))
+            reason = (
+                f"Search answered {requirement.id!r} with a dataset whose years only Search "
+                f"can change to the ones the user's words license: {exc}"
+            )
             return problem(
                 ProblemCode.WINDOW_EDIT_NEEDS_SERVER,
-                f"Search answered {requirement.id!r} with a dataset whose years only Search "
-                f"can change to the ones the user's words license: {exc}",
+                reason,
                 outcome=Outcome.REFUSED,
+                action=Action(
+                    call="return_to_planner",
+                    arguments={
+                        "kind": ReferralKind.REQUIREMENT_UNMEETABLE.value,
+                        "requirement_id": requirement.id,
+                        "reason": reason,
+                        "stop_code": ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value,
+                    },
+                ),
                 detail={
                     "requirement_id": requirement.id,
                     "budget_remaining": DISCOVERY_CALL_BUDGET - log.calls(revision),
