@@ -663,20 +663,27 @@ def _named_group(
 
 
 def _group_present(
-    entity: Entity, evidence: RetrievalEvidence, approved: SelectedSource | None
+    entity: Entity,
+    evidence: RetrievalEvidence,
+    approved: SelectedSource | None,
+    group: ResolvedGroup,
 ) -> bool:
-    """Whether the retrieval holds the set `entity` names (`_named_group`), as its members or its published total.
+    """Whether the retrieval holds `group`, the set `entity` names (`_named_group`), as its members or its published total.
 
-    Called once `_named_group` found the set. At discovery naming one of the
-    source's sets is enough. A manifest names only refs, so at run time the
-    retrieval has to hold at least one of the entities the approved source
-    resolved on the set's column (`named_members`).
+    At discovery naming one of the source's sets is enough. A manifest names
+    only refs, so at run time the retrieval has to hold one of the entities
+    the approved source resolved on the set's column (`named_members`), or
+    the set's own ref or its published total (`ResolvedGroup.total`). A `/v2`
+    definition binds the total, such as `DACCountriesTotal` for "DAC
+    countries", while its source may resolve the set's node on the column,
+    or no entity there at all.
     """
     if evidence.origin == "discovery":
         return True
     assert approved is not None  # `_named_group` finds no set without it at run time
-    members = {one.ref for one in named_members(entity, approved)}
-    return any(one.ref in members for one in evidence.entities)
+    refs = {one.ref for one in named_members(entity, approved)}
+    refs.update(ref for ref in (group.ref, group.total) if ref is not None)
+    return any(one.ref in refs for one in evidence.entities)
 
 
 def _group_reading_issues(
@@ -973,7 +980,7 @@ def _entity_findings(
     missing: list[Entity] = []
     for entity in requirement.entities:
         group = _named_group(entity, evidence, approved)
-        if group is not None and _group_present(entity, evidence, approved):
+        if group is not None and _group_present(entity, evidence, approved, group):
             issues.extend(_group_reading_issues(requirement, entity, group))
             continue
         rows = _search_bound(entity, evidence, approved) if entity.members else ()
