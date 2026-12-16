@@ -19,9 +19,10 @@ NEAREST_REAL_CAP = 2
 # result's `_meta` envelope; only the model-facing surface is bounded.
 CANDIDATE_CAP = 6
 
-# A sibling measure's `axis` and the words that introduce it on a definite
-# block's measure choice line, in the order the line names them.
-CHOICE_AXIS_LEADS: dict[str, str] = {"what": "other counts", "unit": "other prices"}
+# The `axis` of another measure a part offers, a `/v2` part's `measure` alternative,
+# and the words that introduce it on a definite block's measure choice line. A part
+# offers its other units on its unit axis, as scope alternatives with ready edits.
+CHOICE_AXIS_LEADS: dict[str, str] = {"what": "other counts"}
 
 # The availability statuses of a scope option the caller can ask for.
 _OFFERED_STATUSES = frozenset({"available", "partial"})
@@ -242,9 +243,9 @@ def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
 
     `counted_as` is `resolved.measure_label`. `alternatives` holds each
     `resolved.alternative_measures` entry as `{spec_id, label, axis}`, in wire
-    order: axis "what" counts the flow another way ("net disbursements"),
-    axis "unit" switches its prices ("constant prices"). An entry missing its
-    spec_id or label, or on another axis, is left out. Empty when no
+    order, each on axis "what", counting the flow another way ("net
+    disbursements"). An entry missing its spec_id or label, or on another axis, is
+    left out. Empty when no
     alternative remains, since the measure line already says what `spec`
     measures.
     """

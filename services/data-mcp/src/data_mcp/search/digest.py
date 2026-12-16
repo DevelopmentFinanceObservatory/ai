@@ -1157,10 +1157,11 @@ def _measure_line(entry: MeasureEntry) -> str | None:
 
 
 def _measure_choice_line(choice: MeasureChoiceEntry) -> str:
-    """One line naming the elected measure, then each sibling by its own spec_id.
+    """One line naming the elected measure, then each other measure the part offers
+    by its own dataset id.
 
     For example "Counted as gross disbursements; other counts: net
-    disbursements [spec_b]; other prices: constant prices [spec_c]."
+    disbursements [spec_b]."
     """
     pieces = [f"Counted as {choice.counted_as}"]
     for axis, lead in CHOICE_AXIS_LEADS.items():

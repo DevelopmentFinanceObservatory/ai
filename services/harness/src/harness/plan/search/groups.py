@@ -16,6 +16,11 @@ from harness.plan.terms.workflow import OpenEntityAxis, ResolvedGroup, SelectedS
 logger = logging.getLogger(__name__)
 
 
+ANSWER_ENTRY_KEY = "_answer_entry"
+"""The block key `harness.plan.search.answer.spec_block_view` keeps the `/v2` part or
+candidate under, whole."""
+
+
 # The dcid prefix of a country. A country holds no other country, so two
 # country refs that differ name rows that never meet.
 _COUNTRY_PREFIX = "country/"
@@ -145,18 +150,22 @@ def block_concept_label(block: Mapping[str, object] | None) -> str | None:
 
 
 def block_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
-    """The named sets a spec block's `resolved.entity_groups` states (`SelectedSource.groups`).
+    """The named sets a spec block states (`SelectedSource.groups`): those the `/v2`
+    part it keeps under `ANSWER_ENTRY_KEY` reads as their members (`answer_groups`),
+    and for a version 1 envelope's block, keeping none, its `resolved.entity_groups`.
 
     Raises:
-        ValueError: When a set it reads is not readable, as one naming a class
-            of party outside `PartyClass`.
+        ValueError: When a version 1 set it reads is not readable, as one naming a
+            class of party outside `PartyClass`.
     """
+    if isinstance(part := block.get(ANSWER_ENTRY_KEY), Mapping):
+        return answer_groups(cast(Mapping[str, object], part))
     return groups(mapping(mapping(block.get("resolved")).get("entity_groups")))
 
 
 def block_group(block: Mapping[str, object], role: str) -> ResolvedGroup | None:
-    """The named set a spec block's `resolved.entity_groups` states on the role column
-    `role` (`block_groups`), `None` where it states none there or the set names nothing.
+    """The named set a spec block states on the role column `role` (`block_groups`),
+    `None` where it states none there or the set names nothing.
     A set on another role is not read, so one there that is not readable does not
     hide this one.
 
@@ -164,6 +173,8 @@ def block_group(block: Mapping[str, object], role: str) -> ResolvedGroup | None:
         ValueError: When the set on `role` is not readable, as one naming a class
             of party outside `PartyClass`.
     """
+    if isinstance(block.get(ANSWER_ENTRY_KEY), Mapping):
+        return next((group for group in block_groups(block) if group.role == role), None)
     entity_groups = mapping(mapping(block.get("resolved")).get("entity_groups"))
     if role not in entity_groups:
         return None
@@ -173,9 +184,9 @@ def block_group(block: Mapping[str, object], role: str) -> ResolvedGroup | None:
 def block_wire_groups(
     block: Mapping[str, object], *, leaving_out: str | None = None
 ) -> tuple[ResolvedGroup, ...]:
-    """The named sets a spec block's `resolved.entity_groups` states, each holding only
-    what a resubmit posts of it (`wire_groups`): its role, `label`, `ref` and
-    `group_id`, skipping the set on the role column `leaving_out`. Every other field
+    """The named sets a spec block states (`block_groups`), each holding only what a
+    resubmit posts of it (`wire_groups`): its role, `label`, `ref` and, for a version 1
+    envelope's set, `group_id`, skipping the set on the role column `leaving_out`. Every other field
     keeps its default and is not read, so a set naming a class of party outside
     `PartyClass` still reads here. A set stating no label is skipped, as
     `block_groups` skips it: it names nothing a resubmit can post. What this
@@ -187,6 +198,12 @@ def block_wire_groups(
             or `group_id` that is not text. A resubmit posted without that set can
             bind another population.
     """
+    if isinstance(block.get(ANSWER_ENTRY_KEY), Mapping):
+        return tuple(
+            ResolvedGroup(role=group.role, label=group.label, ref=group.ref)
+            for group in block_groups(block)
+            if group.role != leaving_out
+        )
     raw = mapping(block.get("resolved")).get("entity_groups")
     if raw is None:
         return ()

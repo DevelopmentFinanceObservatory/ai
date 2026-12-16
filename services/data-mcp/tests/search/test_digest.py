@@ -587,7 +587,7 @@ def test_a_spec_states_its_measure_and_axes_and_neither_counts_nor_names_a_membe
 @pytest.mark.parametrize(
     ("measure_label", "alternatives", "line"),
     [
-        # Counts first, then prices, whatever the wire order.
+        # Each other count in wire order; an entry on the unit axis names no measure.
         (
             "gross disbursements",
             [
@@ -596,7 +596,7 @@ def test_a_spec_states_its_measure_and_axes_and_neither_counts_nor_names_a_membe
                 {"definition": {"spec_id": "spec_k"}, "label": "commitments", "axis": "what"},
             ],
             "Counted as gross disbursements; other counts: net disbursements [spec_n], "
-            "commitments [spec_k]; other prices: constant prices [spec_c].",
+            "commitments [spec_k].",
         ),
         # A served partition whose siblings are all unlabelled publishes [].
         ("gross disbursements", [], None),
@@ -605,7 +605,7 @@ def test_a_spec_states_its_measure_and_axes_and_neither_counts_nor_names_a_membe
         # No measure family: both fields are null.
         (None, None, None),
     ],
-    ids=["counts-and-prices", "no-sibling", "no-spec-id", "no-family"],
+    ids=["counts", "no-sibling", "no-spec-id", "no-family"],
 )
 def test_a_definite_spec_names_its_elected_measure_and_each_sibling(
     measure_label: str | None, alternatives: list[dict[str, Any]] | None, line: str | None

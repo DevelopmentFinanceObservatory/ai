@@ -38,6 +38,8 @@ from data_mcp.search.scope import (
 )
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
+from harness.plan.search.answer import named_facet
+from harness.plan.search.groups import ANSWER_ENTRY_KEY
 from harness.plan.terms.records import OptionStatus, StrictModel
 
 logger = logging.getLogger(__name__)
@@ -126,8 +128,8 @@ YearSpan = tuple[int, int]
 
 
 class BlockDataset(NamedTuple):
-    """The dataset a spec block counts from, as its `resolved.facets.provenance` names it:
-    `ref` (`provenance/OECDDAC1`) and `title` ("OECD DAC1"), each `None` when unstated."""
+    """The dataset a spec block counts from (`block_dataset`): `ref`
+    (`provenance/OECDDAC1`) and `title` ("OECD DAC1"), each `None` when unstated."""
 
     ref: str | None
     title: str | None
@@ -140,7 +142,14 @@ class BlockDataset(NamedTuple):
 
 
 def block_dataset(block: Mapping[str, Any] | None) -> BlockDataset:
-    """The dataset `block`, a spec block, counts from (`BlockDataset`)."""
+    """The dataset `block`, a spec block, counts from (`BlockDataset`): the source name
+    of the `/v2` part it keeps under `ANSWER_ENTRY_KEY` (`named_facet`), by its node
+    and label, neither where the part names no source; a version 1 envelope's block,
+    keeping no part, names it under `resolved.facets.provenance`."""
+    part = (block or {}).get(ANSWER_ENTRY_KEY)
+    if isinstance(part, Mapping):
+        source = named_facet(part, "source")
+        return BlockDataset(*((source["ref"], source["label"]) if source else (None, None)))
     facets = ((block or {}).get("resolved") or {}).get("facets") or {}
     provenance = facets.get("provenance") or {}
     ref, title = provenance.get("ref"), provenance.get("label")

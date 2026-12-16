@@ -201,16 +201,15 @@ class OpenEntityAxis(StrictModel):
 
 
 class MeasureAlternative(StrictModel):
-    """One other measure `search` offers for a source, from `resolved.alternative_measures`.
+    """One other measure `search` offers for a source, a `measure` alternative of its
+    `/v2` part (`harness.plan.search.answer.measure_alternatives`).
 
-    `spec_id` is the alternative's own definition, minted from the source's
-    identity with its measure axes swapped. `label` names the measure without
-    its price basis ("net disbursements") on axis `what`, or names the prices
-    ("constant prices") on axis `unit`. `axis` is a plain string, since
-    the vocabulary belongs to apis and an unknown axis must not fail
-    validation. `identity` preserves the sibling definition for approval
-    amendments and later turns, so choosing it resolves the recorded
-    dataset without a fresh search.
+    `spec_id` is the alternative's dataset. `label` names the measure without its
+    price basis ("net disbursements"), and `axis` the axis it differs on (`what`), a
+    plain string, since the vocabulary belongs to apis and an unknown axis must not
+    fail validation. `identity` is the definition a plan recorded beside the
+    alternative; a `/v2` part states none, and route 6 holds the dataset's
+    definition by its id.
     """
 
     spec_id: SpecId
@@ -224,20 +223,16 @@ class MeasureAlternative(StrictModel):
 class ElectedMeasure(StrictModel):
     """The measure `search` elected for a source, and the others it could answer with.
 
-    `label` is `resolved.measure_label`, the measure partition the source's
-    served rows exhibit, named the way each `what` alternative is. Empty
-    `alternatives` means `search` labelled no other partition.
+    `label` is the label of the `/v2` part's `measure` name, named the way each
+    `what` alternative is. Empty `alternatives` means `search` offers no other
+    measure.
     """
 
     label: str = Field(min_length=1)
     alternatives: tuple[MeasureAlternative, ...] = ()
 
     def other_counts(self) -> tuple[MeasureAlternative, ...]:
-        """Each alternative that counts the flow another way (axis `what`).
-
-        A price alternative (axis `unit`) is the same count in other prices,
-        so it is not one.
-        """
+        """Each alternative that counts the flow another way (axis `what`)."""
         return tuple(alternative for alternative in self.alternatives if alternative.axis == "what")
 
 
