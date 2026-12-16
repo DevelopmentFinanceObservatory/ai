@@ -1062,17 +1062,20 @@ def _scope_over(base: Any, served: Any, *, bound: Mapping[str, str]) -> dict[str
     drawn facets again, and a unit change binds a unit of its own. A facet
     the drawn facets leave out would go unbound on that fetch, and the data
     API could elect another source, so such a served identity matches no
-    block. Slots compare in any order."""
+    block. Slots compare in any order.
+
+    For a version 2 identity the window alone is read: its places and facets
+    over other ones are an edit only Search makes, so such a served identity
+    matches no block."""
     if not isinstance(base, Mapping) or not isinstance(served, Mapping):
         return None
-    if is_version_2(base) or is_version_2(served):
-        # The scope surgery this models is a version 1 edit; a version 2 identity's
-        # scope only Search states.
-        return None
+    version_2 = is_version_2(base) or is_version_2(served)
     scope: dict[str, Any] = {}
     expected = dict(base)
     entities = served.get("entities")
     if entities != base.get("entities") and isinstance(entities, Mapping):
+        if version_2:
+            return None
         scope["entities"] = {
             str(role): [f"dcid:{ref}" for ref in refs] for role, refs in entities.items()
         }
@@ -1086,6 +1089,8 @@ def _scope_over(base: Any, served: Any, *, bound: Mapping[str, str]) -> dict[str
         expected = with_window(expected, window)
     facets = served.get("facets")
     if facets != base.get("facets"):
+        if version_2:
+            return None
         refs, own = _ref_facets(facets), _ref_facets(base.get("facets"))
         if not refs or own is None or any(refs.get(axis) != ref for axis, ref in own.items()):
             return None

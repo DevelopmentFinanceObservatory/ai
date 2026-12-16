@@ -50,6 +50,7 @@ from harness.wire.units import (
 from opentelemetry import trace
 from presentation_mcp.assembler.contract import ChartLimits
 from pydantic import ValidationError
+from testkit import identity_v2
 from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.turn_driver import unconnected_store
 
@@ -936,6 +937,41 @@ def test_a_slot_that_is_no_mapping_reads_as_any_other_slot() -> None:
     assert scope == {
         "entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}
     }
+
+
+_V2_BASE = identity_v2.edited("no-family", roles={"recipient": ["country/KEN"]})
+
+
+@pytest.mark.parametrize(
+    ("served", "scope"),
+    [
+        (
+            identity_v2.edited(
+                "no-family",
+                roles={"recipient": ["country/KEN"]},
+                window={"kind": "range", "from": 2015, "to": 2023},
+            ),
+            {"window": {"kind": "range", "start_year": 2015, "end_year": 2023}},
+        ),
+        (identity_v2.edited("no-family", roles={"recipient": ["country/UGA"]}), None),
+        (
+            identity_v2.edited(
+                "no-family",
+                roles={"recipient": ["country/KEN"]},
+                facets={"measurement_method": "OECD"},
+            ),
+            None,
+        ),
+    ],
+    ids=["window", "places", "facets"],
+)
+def test_a_version_2_card_is_served_over_its_window_alone(
+    served: dict[str, Any], scope: dict[str, Any] | None
+) -> None:
+    """A version 2 block served over a licensed window reads that window as its
+    scope, so the card matches its block and offers its years; served over other
+    places or facets, an edit only Search makes, it matches no block."""
+    assert card_unit._scope_over(_V2_BASE, served, bound={}) == scope
 
 
 @pytest.mark.parametrize(
