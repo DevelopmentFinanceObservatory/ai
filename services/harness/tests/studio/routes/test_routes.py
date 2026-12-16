@@ -49,7 +49,6 @@ import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
@@ -74,7 +73,6 @@ from google.genai import types
 from harness.agents.host.surface import child_executor
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
-from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.facts import ChangeDropped, ChartRefusal, RefusalRule
 from harness.cards.charts.rows import KindsUnread
 from harness.cards.frames.provenance import (
@@ -8099,22 +8097,19 @@ async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
 
 class _KindsHeldBack(ScriptedExecutor):
     """A scripted executor whose kinds reads (`get_data` with `place_types`) wait for
-    `release` while `held`, then are refused, outside the script."""
+    `release`, then are refused, outside the script."""
 
     def __init__(self, results: list[dict[str, Any]]) -> None:
         super().__init__(results, strict=True)
         self.release = asyncio.Event()
         self.kinds_reads = 0
-        # Whether a kinds read waits in its call, or is refused at once.
-        self.held = True
 
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
         if tool == "get_data" and args.get("place_types"):
             self.kinds_reads += 1
-            if self.held:
-                await self.release.wait()
+            await self.release.wait()
             return {
                 "outcome": "refusal",
                 "refusal": {
@@ -8127,15 +8122,13 @@ class _KindsHeldBack(ScriptedExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
-@pytest.mark.parametrize("held", ["in-get-data", "before-get-data"])
 async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
-    held_rows: Any, monkeypatch: pytest.MonkeyPatch, held: str
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An edit cut to the largest donors reads their kinds through the conversation's
     recording executor. The read runs past the edit's time and the edit is refused; the
-    read goes on and is refused after the edit's turn has ended, whether it was held in
-    its `get_data` call or in the mint record read before it, so its call begins after
-    the turn ended. Its record belongs to that ended turn, so the next turn's Activity
+    read goes on, held in its `get_data` call, and is refused after the edit's turn has
+    ended. Its record belongs to that ended turn, so the next turn's Activity
     shows no step of it.
 
     The order is forced: the held read is released only once the edit's segment has
@@ -8154,21 +8147,8 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
             held_reads.extend(decide._ABANDONED_READS)
             executor.release.set()
 
-    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
-        if held == "before-get-data":
-            await executor.release.wait()
-        record = MintRecord.model_construct(
-            frame=FrameRef.model_construct(**REF_A),
-            dataset=FrameRef.model_construct(**REF_A),
-            options=dict(DEFAULT_MINT_OPTIONS),
-            scope={},
-        )
-        return SimpleNamespace(record=record, verdict=None)
-
-    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
     monkeypatch.setattr(decide, "_time_before_writes", lambda _: 0.05)
     monkeypatch.setattr(RecordingExecutor, "release", released)
-    executor.held = held == "in-get-data"
     executor.results = [
         *card_results(write_token=WRITE_TOKEN),
         described_view(stored_intent=_STORED_UNBOUND),

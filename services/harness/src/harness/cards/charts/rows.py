@@ -16,7 +16,7 @@ period every series of each select the chart may write holds. Studio's
 
 A cut of a typed role (a provider, recipient or place column) ranks by the kind or
 type cells of the charted frame's own rows. A dataset frame fetched without them has
-its own retrieval minted again with them (`member_kinds`); Studio and `/mcp` both
+its dataset read again with them (`member_kinds`); Studio and `/mcp` both
 read kinds through it, so a cut compares the same members on either surface. A
 derived frame carries the cells its roots were read with, which dfo-apis' analysis
 engine keeps through each verb, and has none read for it.
@@ -40,8 +40,6 @@ from analysis_mcp.frames.resolution import read_derived_marker
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
-from common.materialisation.records.record_verdict import Verdict, frame_verdict
 from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
@@ -78,7 +76,6 @@ from harness.cards.charts.binding import (
     unsplit_facets,
     window_periods,
 )
-from harness.cards.frames.arguments import frame_arguments
 from harness.cards.frames.derived import DerivedFile, derived_file
 
 logger = logging.getLogger(__name__)
@@ -883,9 +880,8 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
 
 
 class KindsUnread(Exception):  # noqa: N818 -- named for the state, as `FrameUnread` is
-    """A kinds read that failed for now and may give the kinds when repeated: the
-    frame's mint record could not be read just now, `get_data` refused the read for
-    now or it ran out of time, or the served frame could not be read for the row
+    """A kinds read that failed for now and may give the kinds when repeated:
+    `get_data` refused the read for now or it ran out of time, or the served frame could not be read for the row
     budget or a store failure. `retry_after_s` is the wait a refusal stated, if any."""
 
     def __init__(self, why: str, *, retry_after_s: float | None = None) -> None:
@@ -906,42 +902,22 @@ def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
     return {role: cells for role, cells in by_role.items() if cells}
 
 
-def _kind_read_arguments(record: MintRecord) -> dict[str, Any] | None:
-    """The `get_data` arguments that mint the frame `record` describes again with its
-    members' kinds: its dataset's spec, the scope and the frame-shaping arguments it
-    was minted with (`harness.cards.frames.arguments.frame_arguments` of its options), and
-    `place_types`. None for options no `get_data` call sends.
-
-    `get_data` takes no content version, so the read is served the dataset's current
-    one; a member the frame holds that the current version lacks then has no kind, and
-    its cut is refused `kinds_needed` (`plan_cut`)."""
-    shaping = frame_arguments(record.options)
-    if shaping is None:
-        return None
-    arguments: dict[str, Any] = {"spec_id": record.dataset.spec_id}
-    if record.scope:
-        arguments["scope"] = dict(record.scope)
-    return {**arguments, **shaping, "place_types": True}
-
-
-async def kind_read_arguments(ref: Mapping[str, Any]) -> dict[str, Any] | None:
+def kind_read_arguments(ref: Mapping[str, Any]) -> dict[str, Any] | None:
     """The `get_data` arguments of the kinds read of the frame stored under the pair
-    `ref` (`_kind_read_arguments` of its mint record), None for none: a derived
-    (`ops_`) frame, which dfo-apis' analysis runner computed from roots it read itself,
-    a frame with no record, or one minted with options no call sends.
+    `ref`: its dataset's id and `place_types`, None for a derived (`ops_`) frame,
+    which dfo-apis' analysis runner computed from roots it read itself.
 
-    Raises:
-        KindsUnread: The record could not be read just now (`Verdict.RETRY`).
-    """
+    `get_data` reads a dataset through dfo-apis' `/v2` version routes alone, and holds
+    the frame it reads under the dataset's id (`data_mcp.get_data.version_path`), so a
+    dataset frame's `spec_id` names the dataset its kinds read asks for again, its
+    version's CSV file giving the places' types. `get_data` takes no version, so the
+    read is served the dataset's latest one; a member the frame holds that the latest
+    version lacks then has no kind, and its cut is refused `kinds_needed`
+    (`plan_cut`)."""
     spec_id = str(ref.get("spec_id", ""))
     if spec_id.startswith(OP_SPEC_HASH_PREFIX):
         return None
-    read = await frame_verdict(spec_id, str(ref.get("content_version")), logger=logger)
-    if read.record is not None:
-        return _kind_read_arguments(read.record)
-    if read.verdict == Verdict.RETRY:
-        raise KindsUnread(f"the mint record of {spec_id} could not be read just now")
-    return None
+    return {"spec_id": spec_id, "place_types": True}
 
 
 def _views_kinds(view: Mapping[str, Any]) -> bool:
@@ -956,9 +932,9 @@ def _views_kinds(view: Mapping[str, Any]) -> bool:
 
 def kinds_known(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool | None:
     """`reads_kinds` of the frame stored under the pair `ref`, which `view` describes,
-    where it reads no mint record: True when the view lists each typed role's kind or
+    where the view alone answers it: True when the view lists each typed role's kind or
     type column, False for a derived (`ops_`) frame whose view does not, which reads
-    none, and None for a dataset frame, whose answer its record gives."""
+    none, and None for a dataset frame, whose answer `reads_kinds` gives."""
     if _views_kinds(view):
         return True
     if str(ref.get("spec_id", "")).startswith(OP_SPEC_HASH_PREFIX):
@@ -969,38 +945,32 @@ def kinds_known(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool | None:
 async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
     """Whether a cut of a typed role of the frame stored under the pair `ref`, which
     `view` describes, can rank by kinds: its view lists the role's kind or type
-    column, or a kinds read can be sent (`kind_read_arguments`), or its record could
-    not be read just now and a repeat may send one. A derived frame whose view lists
-    none reads none. `harness.cards.charts.intent` offers a cut only where this holds
+    column, or a kinds read can be sent (`kind_read_arguments`). A derived frame whose
+    view lists none reads none. `harness.cards.charts.intent` offers a cut only where this holds
     (`ChartFacts.reads_kinds`)."""
     if (known := kinds_known(ref, view)) is not None:
         return known
-    try:
-        return await kind_read_arguments(ref) is not None
-    except KindsUnread:
-        return True
+    return kind_read_arguments(ref) is not None
 
 
 async def member_kinds(
     ref: Mapping[str, Any], read: KindRead, *, arguments: dict[str, Any] | None = None
 ) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells, for a cut of the dataset frame
-    stored under the pair `ref` whose rows carry none: its own retrieval minted again
-    with `place_types` through `read` (`kind_read_arguments`), or the `arguments` a
-    surface states in place of a record it cannot reach, and the served frame's rows
-    read (`role_cells`). Studio and `/mcp` both read kinds through it.
+    stored under the pair `ref` whose rows carry none: its dataset read again with
+    `place_types` through `read` (`kind_read_arguments`), or the `arguments` a surface
+    states in place of them, and the served frame's rows read (`role_cells`). Studio and `/mcp` both read kinds through it.
 
     None when there is no read to send, the call is refused for good, or a served
     frame cannot be read and would not be on a repeat. A member of the frame the read
     gave no kind refuses its cut (`plan_cut`).
 
     Raises:
-        KindsUnread: The read failed for now: its record read (`kind_read_arguments`),
-            its `get_data` call (`read`), or a served frame's read that may pass when
-            repeated (`FrameUnread.passes`).
+        KindsUnread: The read failed for now: its `get_data` call (`read`), or a
+            served frame's read that may pass when repeated (`FrameUnread.passes`).
     """
     if arguments is None:
-        arguments = await kind_read_arguments(ref)
+        arguments = kind_read_arguments(ref)
     if arguments is None:
         return None
     served = await read(arguments)

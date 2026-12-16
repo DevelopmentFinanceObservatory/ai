@@ -32,8 +32,11 @@ from common.apis.errors import LiveApisError, LiveApisNotConfigured
 from common.apis.models import Current, Moved, Pending
 from common.http import default_sleep, parse_problem_json
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.record_verdict import frame_verdict
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, verdict_of
 from common.materialisation.rendering import record_bare_read
+from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
+from common.materialisation.stores.holder import get_store, stored_mint_record
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.refusal import RetryMode
 from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller_headers
 from opentelemetry import trace
@@ -393,8 +396,8 @@ class PlatformAssembler:
         A pair that is no frame's refuses as `lost`, and any other verdict as
         `refusals.verdict_refusal` says.
 
-        The verdict is the one read when the pair was sent (`sent.read`), so a call asks
-        dfo-apis for it once. The route does not check revocation, so it reads only
+        The verdict is the one read when the pair was sent (`sent.read`), so a call reads
+        the store for it once. The route does not check revocation, so it reads only
         `sent.pair`, the pair the platform refused as `lost`."""
         try:
             ref = FrameRef(spec_id=spec_id, content_version=asked)
@@ -850,24 +853,54 @@ class PlatformAssembler:
 
     async def _platform_pair(self, spec_id: str, content_version: str) -> Sent | Refusal:
         """The pair apis holds for the frame `{spec_id, content_version}`, with the verdict
-        of the record read that named it
-        (`common.materialisation.records.record_verdict.frame_verdict`),
+        of the store's mint record of it
+        (`common.materialisation.stores.holder.stored_mint_record`),
         or the refusal of a frame no pair can be sent for (`refusals.verdict_refusal`).
 
         A record names the dataset pair (`MintRecord.dataset`); one holding an option no
         read carries refuses `rendering_not_recorded`, since the platform holds the
-        version's own rendering under that pair, not the frame's. A pair nothing names, or
-        whose stored record does not decode, goes to the platform as given, which
-        refuses it `frame_unavailable` when it does not hold it; `get_frame_view` and
-        `create_component` with `rebuild_lost_frames` then build it again. A frame whose
-        file dfo-apis no longer serves refuses as no longer held, one read from a version
-        it took down as taken down, and a record the store or dfo-apis could not read
-        retryably, before the platform is called.
+        version's own rendering under that pair, not the frame's. A record the store could
+        not read refuses retryably before the platform is called. A `spec_` pair the
+        store holds no record of is a frame `get_data` read from a `/v2` version, which
+        it registers with no record (`_version_pair`). Any other pair, and one whose
+        stored record does not decode, goes to the platform as given, which refuses it
+        `frame_unavailable` when it does not hold it; `get_frame_view` and
+        `create_component` with `rebuild_lost_frames` then build it again.
         """
-        read = await frame_verdict(spec_id, content_version, logger=logger)
+        stored = await stored_mint_record(spec_id, content_version, logger=logger)
+        if stored is None:
+            return await self._version_pair(spec_id, content_version)
+        read = verdict_of(stored)
         if (refusal := verdict_refusal(spec_id, content_version, read)) is not None:
             return refusal
         return Sent(pair=read.held or (spec_id, content_version), read=read)
+
+    @staticmethod
+    async def _version_pair(spec_id: str, content_version: str) -> Sent | Refusal:
+        """The pair of the `/v2` dataset version the frame `{spec_id, content_version}` was
+        read from, as the trace the frame store keeps with it states
+        (`MaterialisationTrace.dataset_content_version`): the frame's own pair for a
+        version's canonical frame, the version's for a rendering of it, such as one read
+        with `place_types`. A frame the store does not hold, or holds a trace naming no
+        version of, goes as given, and the platform answers for the pair. A store that
+        failed the read refuses retryably."""
+        ref = FrameRef(spec_id=spec_id, content_version=content_version)
+        given = Sent(
+            pair=(spec_id, content_version), read=RecordVerdict(verdict=Verdict.SEND_AS_GIVEN)
+        )
+        try:
+            trace = await get_store().get_trace(ref)
+        except (*PERMANENT_STORE_ERRORS, FrameExpired):
+            return given
+        except Exception:
+            # Broad on purpose: the store's failures belong to its backend.
+            logger.warning("frame %s/%s unreadable", spec_id, content_version, exc_info=True)
+            return retry_shortly(
+                f"The frame {spec_id}, {content_version} could not be read just now."
+            )
+        if not isinstance(trace, MaterialisationTrace) or trace.dataset_content_version is None:
+            return given
+        return replace(given, pair=(spec_id, trace.dataset_content_version))
 
     async def request(
         self,

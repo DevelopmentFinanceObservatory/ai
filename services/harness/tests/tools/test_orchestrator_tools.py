@@ -26,13 +26,8 @@ from analysis_mcp.runner.derived import DerivedUnread, RunnerClient, runner_hold
 from common.apis.errors import LiveApisError
 from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records import record_verdict
-from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
-from common.materialisation.records.record_lookup import FrameNotNamed
-from common.materialisation.records.record_verdict import frame_verdict as real_frame_verdict
-from common.materialisation.records.record_verdict import verdict_of
 from common.materialisation.store import FrameExpired, FrameIntegrityError, FrameTooLarge
-from common.materialisation.stores.holder import StoreUnread, set_store
+from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.refusal import RetryMode
@@ -212,7 +207,6 @@ from ..support.tools.orchestrator_tools import (
     described_block,
     describing,
     in_unit,
-    mint_record,
     oda_dataset,
     other_edits,
     over_window,
@@ -294,24 +288,6 @@ SINGLE_BLOCK = _block_of(
         "members": {"count": 1, "served": 1},
     }
 )
-
-
-@pytest.fixture(autouse=True)
-def _records_of_the_executor(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each frame's mint record, where a kinds read reads it
-    (`harness.cards.charts.rows.member_kinds`), as the test's executor states it
-    (`FakeExecutor.record_of`)."""
-    FakeExecutor.current = None
-
-    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
-        executor = FakeExecutor.current
-        if executor is None:
-            return verdict_of(FrameNotNamed())
-        ref = {"spec_id": spec_id, "content_version": content_version}
-        executor.retrieved.append(ref)
-        return verdict_of(executor.record_of(ref))
-
-    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
 
 
 def _digest(*parts: dict[str, Any], **extra: Any) -> dict[str, Any]:
@@ -1594,8 +1570,29 @@ async def test_the_kind_read_of_a_frame_names_nothing_when_the_surface_fails(sur
     assert served is None
 
 
+async def test_the_kind_read_of_a_frame_fetched_over_a_window_reads_its_copy_as_stored():
+    """A frame a fetch over a window registered keeps that fetch's arguments, its scope
+    included. `get_data` refuses any scope, so the frame's kinds read reads the
+    dataset's copy over the window as stored, as the fetch did."""
+    _copying(**{_SPEC_OTHER: US_TOTAL_DEFINITION})
+    copy_, _ = over_window(US_TOTAL_DEFINITION, (2015, 2020))
+    executor = FakeExecutor()
+    window = {"kind": "range", "start_year": 2015, "end_year": 2020}
+    frame = {
+        "ref": REF,
+        "view": VIEW,
+        "fetch_args": {"spec_id": _SPEC_OTHER, "scope": {"window": window}},
+    }
+
+    await budgets.served_pairs(executor, budgets._fetched_again(frame))
+
+    assert [args for tool, args in executor.calls if tool == "get_data"] == [
+        {"spec_id": copy_, "place_types": True}
+    ]
+
+
+# dfo-apis' stored definition of each dataset `_role_open_block` holds a block of.
 _DEFINITIONS: dict[str, dict[str, Any]] = {}
-"""dfo-apis' stored definition of each dataset `_role_open_block` holds a block of."""
 
 
 @pytest.fixture(autouse=True)
@@ -3193,12 +3190,6 @@ class WideFrameExecutor(FakeExecutor):
         self.view = copy.deepcopy(view or WIDE_VIEW)
         self.view["dimensions"][1]["total_count"] = providers
         self.refusals: list[Refusal] = []
-        # The scope each retrieval of the wide frame was minted with.
-        self.scope: dict[str, Any] = {}
-
-    def record_of(self, ref: Mapping[str, Any]) -> MintRecord:
-        """Every frame of the wide retrieval is minted from the pair apis serves it under."""
-        return mint_record(ref, dataset=WIDE_REF, **self.scope)
 
     def platform_rows(self) -> list[dict[str, Any]]:
         """The rows dfo-apis holds for the frame: the store's, or for a store
@@ -4899,7 +4890,6 @@ _UNCUT = (HarnessCode.SHOW_OVER_CAP, RetryMode.CORRECT_AND_RETRY)
 @pytest.mark.parametrize(
     ("fault", "refused"),
     [
-        ("record-unread", _RETRY),
         ("refused-for-now", _RETRY),
         ("no-budget", _RETRY),
         ("store-failed", _RETRY),
@@ -4915,8 +4905,7 @@ async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can
 ) -> None:
     """A table of thirty providers on a dataset frame whose rows carry no kinds needs
     them read for its cut. A read that fails for now refuses the chart as one to call
-    again, as `/mcp` refuses it: its mint record unread just now, its `get_data`
-    refused for now, or its served frame unread for rows other reads hold or a store
+    again, as `/mcp` refuses it: its `get_data` refused for now, or its served frame unread for rows other reads hold or a store
     error that may pass. With no time left in the turn it is refused as the turn's spent
     time is stated. A served frame larger than the whole row budget, a store error the
     same pair meets again, a read of a dataset that has moved on, which leaves a member
@@ -4924,12 +4913,6 @@ async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can
     store = _KindsServedAs(fault)
     budget = RowBudget(max_rows=_KINDS_BUDGET)
     monkeypatch.setattr(frame_rows, "row_budget", lambda: budget)
-    if fault == "record-unread":
-
-        async def unread(*_: Any, **__: Any) -> Any:
-            return verdict_of(StoreUnread())
-
-        monkeypatch.setattr(frame_rows, "frame_verdict", unread)
     if fault == "out-of-time":
         monkeypatch.setattr(budgets, "turn_time_left", lambda: 0.0)
         monkeypatch.setattr(charts_, "turn_time_left", lambda: 0.0)
@@ -4960,18 +4943,17 @@ async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can
     ],
     ids=["under-cap", "listed-over-cap", "listed-over-cap-no-time"],
 )
-async def test_a_chart_reads_its_frames_record_only_when_a_cut_may_need_it(
+async def test_a_chart_over_its_cap_offers_a_cut_within_the_turns_time(
     monkeypatch: pytest.MonkeyPatch,
     providers: int,
     listed: bool,
     left_s: float | None,
     outcome: str,
 ) -> None:
-    """Whether a dataset frame's members' kinds can be read is read from its mint
-    record only when a chart lists more members of a typed role than it draws, whose
-    offer to leave the list out depends on it, and within the turn's time: a table under
-    its cap reads no record, and one over it with no time left in the turn is refused
-    as the turn's spent time is stated."""
+    """A table under its cap is drawn. One listing more members of a typed role than it
+    draws is refused with the offer to leave the list out, since a dataset frame's
+    members' kinds can be read, and with no time left in the turn it is refused as the
+    turn's spent time is stated."""
     held = HeldFrames(providers=providers)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
     monkeypatch.setattr(budgets, "turn_time_left", lambda: left_s)
@@ -4991,14 +4973,11 @@ async def test_a_chart_reads_its_frames_record_only_when_a_cut_may_need_it(
 
     if outcome == "drawn":
         assert isinstance(decided, ChartIntent), decided
-        assert executor.retrieved == []
         return
     assert isinstance(decided, ChartRefusal), decided
     if outcome == "offered":
-        assert executor.retrieved == [WIDE_STORE_REF]
         assert decided.cuts_without_show is True
         return
-    assert executor.retrieved == []
     assert decided.refusal["code"] == HarnessCode.DEADLINE_EXCEEDED
 
 
@@ -5822,7 +5801,7 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
 
     assert len(reads) == 1
     get_data = [args for tool, args in executor.calls if tool == "get_data"]
-    assert (kind_reads, executor.retrieved, get_data) == ([], [], [])
+    assert (kind_reads, get_data) == ([], [])
     if not carried:
         assert isinstance(plan, ChartRefusal), plan
         return
@@ -5834,56 +5813,28 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
     ]
 
 
-class _RecordOf(WideFrameExecutor):
-    """`WideFrameExecutor`, whose frames' mint record is `record`: none, or one minted
-    with options no `get_data` call sends."""
-
-    def __init__(self, record: str) -> None:
-        super().__init__(view=copy.deepcopy(WIDE_VIEW))
-        self.record = record
-
-    def record_of(self, ref: Mapping[str, Any]) -> Any:
-        if self.record == "none":
-            return FrameNotNamed()
-        minted = mint_record(ref, dataset=WIDE_REF)
-        if self.record == "csv":
-            return minted.model_copy(update={"options": {**DEFAULT_MINT_OPTIONS, "format": "csv"}})
-        return minted
-
-
 @pytest.mark.parametrize(
-    ("ref", "stored", "record", "carried", "offered"),
+    ("ref", "stored", "carried", "offered"),
     [
-        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, "own", False, True),
-        (WIDE_REF, {}, "none", False, True),
-        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, "none", False, False),
-        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, "csv", False, False),
-        (_DERIVED_REF, {}, "none", False, False),
-        (_DERIVED_REF, {}, "none", True, True),
+        (WIDE_REF, {"store_ref": WIDE_STORE_REF}, False, True),
+        (WIDE_REF, {}, False, True),
+        (_DERIVED_REF, {}, False, False),
+        (_DERIVED_REF, {}, True, True),
     ],
-    ids=[
-        "dataset",
-        "dataset-no-store-pair",
-        "dataset-no-record",
-        "dataset-options-unsent",
-        "derived-no-kinds",
-        "derived-kinds",
-    ],
+    ids=["dataset", "dataset-no-store-pair", "derived-no-kinds", "derived-kinds"],
 )
 async def test_every_cut_a_studio_refusal_offers_is_drawn(
     monkeypatch: pytest.MonkeyPatch,
     ref: dict[str, Any],
     stored: dict[str, Any],
-    record: str,
     carried: bool,
     offered: bool,
 ) -> None:
     """A table listing thirty providers is refused `listed_over_cap`, which offers
-    leaving the list out only where the chart is then cut: on a dataset frame whose
-    own retrieval can be minted again with kinds, or, with no store pair stated, read
-    again by its spec, and on a derived frame whose rows carry kinds. A dataset frame
-    with no record or one minted with options no `get_data` call sends, and a derived
-    frame whose rows carry none, are not offered it. Each offer, taken, draws the cut."""
+    leaving the list out only where the chart is then cut: on a dataset frame, whose
+    dataset is read again with kinds, or, with no store pair stated, whose fetch is,
+    and on a derived frame whose rows carry kinds. A derived frame whose rows carry
+    none is not offered it. Each offer, taken, draws the cut."""
     # The store holds the rows under the pair the frame is read by.
     held = HeldFrames(wide=stored.get("store_ref", ref))
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
@@ -5901,7 +5852,7 @@ async def test_every_cut_a_studio_refusal_offers_is_drawn(
             return served
 
         monkeypatch.setattr(frame_rows, "derived_file", derived)
-    executor = _RecordOf(record)
+    executor = WideFrameExecutor(view=copy.deepcopy(WIDE_VIEW))
     frame = {"ref": ref, "view": view, **stored}
     state = {ORCHESTRATOR_FRAMES_KEY: {frame_id_for(ref): frame}}
     chart = charts_.Chart.model_validate(_wide_chart() | {"frame": frame_id_for(ref)})
@@ -5933,23 +5884,7 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
 ) -> None:
     """Through Studio's own executor, `McpExecutor` behind the recording wrapper, a
     table of thirty providers on a dataset frame whose rows carry no kinds reads them
-    from the frame's mint record, read once for the chart, and is cut to the largest
-    24."""
-    record = MintRecord(
-        frame=FrameRef(**WIDE_STORE_REF),
-        dataset=FrameRef(**WIDE_REF),
-        options=dict(DEFAULT_MINT_OPTIONS),
-        scope=_WIDE_SCOPE,
-    )
-    asked: list[tuple[str, str]] = []
-
-    async def mint_record(spec_id: str, content_version: str, **_: Any) -> Any:
-        asked.append((spec_id, content_version))
-        return record
-
-    # Below `frame_verdict`, so the call's one record read (`lookups_for_call`) shows.
-    monkeypatch.setattr(frame_rows, "frame_verdict", real_frame_verdict)
-    monkeypatch.setattr(record_verdict, "frame_mint_record", mint_record)
+    by reading its dataset again with `place_types`, and is cut to the largest 24."""
     monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     studio = McpExecutor(settings=Settings())
     sent: list[dict[str, Any]] = []
@@ -5971,8 +5906,7 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
     with frame_rows.frame_reads_once():
         plan = await charts_._decided(chart, request, frame, state, executor)
 
-    assert asked == [(WIDE_STORE_REF["spec_id"], WIDE_STORE_REF["content_version"])]
-    assert sent == [_WIDE_KIND_READ]
+    assert sent == [{"spec_id": WIDE_STORE_REF["spec_id"], "place_types": True}]
     assert isinstance(plan, ChartIntent), plan
     assert plan.select["financingProvider"] == [
         f"donor/{number:02d}" for number in range(29, 5, -1)

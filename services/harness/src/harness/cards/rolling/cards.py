@@ -124,17 +124,19 @@ can read (`RollingCards.window`). A frame rests on the retrievals
 derived frame on its recipe's roots. The window of a frame resting on one retrieval
 is the `requested_window` of the definition that retrieval names, else of the
 definition under the frame's own `spec_id` when it has no record. The definition is
-read from the definition store. On a miss, a record's definition is read from
+the identity the definition store holds. On a miss, a record's definition is read from
 dfo-apis' definition route for the dataset version the record names
-(`common.apis.client.LiveApisClient.read_version_definition`), a read that rebuilds
-nothing there. A record whose definition neither holds, or whose version dfo-apis could
+(`common.apis.client.LiveApisClient.read_version_definition`), and the definition of a
+frame with no record is the `/v2` definition dfo-apis stores for its dataset (route 6,
+`common.apis.client.LiveApisClient.read_dataset_definition`). Neither read rebuilds
+anything there. A record whose definition neither holds, or whose version dfo-apis could
 not be read for, states the window in its own `scope.window`. A frame resting on
 several retrievals has no window, so a card stating a relative period on it is
 written as asked. A card is judged on the frame its write draws, read from the
 `frame_ref`'s `spec_id` and `content_version` alone, as presentation-mcp reads them. A
-`spec_` id passed with no version is judged by its own definition in the store; on a
-miss no version names a manifest to ask dfo-apis for, so the card is written as asked,
-logged at WARNING. A `frame_ref` whose ids fail their patterns names no stored frame, so
+`spec_` id passed with no version is judged by its own definition, read the same way;
+with none held no version names a manifest to ask dfo-apis for, so the card is written
+as asked, logged at WARNING. A `frame_ref` whose ids fail their patterns names no stored frame, so
 its card is written as asked and the platform refuses the ref itself. When no stored object states the window, the card refuses
 (`WindowUnread`): `frame_unavailable` when nothing was found,
 `frame_integrity_failed` when an object failed its check, dfo-apis' code when it no
@@ -203,6 +205,7 @@ from harness.cards.rolling.recipe_replay import (
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import shared_work_context
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
+from harness.plan.state.plan_slots import requested_window
 
 __all__ = [
     "CALLER_WAIT_RETRY_S",
@@ -346,6 +349,13 @@ def identity_window(identity: Any) -> Mapping[str, Any] | None:
     states none (`RollingCards.window`)."""
     window = identity.get("requested_window") if isinstance(identity, Mapping) else None
     return window if isinstance(window, Mapping) else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Stated:
+    """The window a dataset's definition states, `None` for none."""
+
+    window: Mapping[str, Any] | None
 
 
 def holds_relative_period(intent: Mapping[str, Any]) -> bool:
@@ -812,16 +822,37 @@ _UNAUTHENTICATED = 401
 _SERVER_ERROR = 500
 
 
+# The codes dfo-apis' dataset route refuses an id with that it holds no dataset under.
+_DATASET_UNHELD = frozenset({"dataset_unknown", "not_found", "dataset_not_carried_over"})
+
+
+def _unread_code(exc: LiveApisError, what: str) -> str:
+    """The code a card refuses with when dfo-apis failed the read of `what` and no other
+    stored object states the window, classed as the record lookup classes a failed
+    dfo-apis read (`common.materialisation.records.record_lookup`): `service_unavailable`
+    for a read a repeat may mend, a transport failure, an answer marked retryable, a 5xx
+    or a refused token; and `frame_unavailable` for any other refusal, logged as an
+    error."""
+    server_error = exc.status is not None and exc.status >= _SERVER_ERROR
+    if (
+        isinstance(exc, LiveApisTransportError)
+        or exc.retryable
+        or server_error
+        or exc.status == _UNAUTHENTICATED
+    ):
+        logger.warning("dfo-apis did not serve %s: %r", what, exc)
+        return _UNAVAILABLE
+    logger.error("dfo-apis refused %s: %r", what, exc)
+    return _FRAME_UNAVAILABLE
+
+
 async def _apis_definition(dataset: FrameRef) -> Mapping[str, Any] | str | None:
     """The identity of the definition the dataset version `dataset` was minted under, as
     dfo-apis' manifest of the version states it, read through the process's dfo-apis
     client (`common.materialisation.records.record_lookup.record_lookup_client`). `None` when the process holds
     no client. A failed read answers the code a card refuses with when no other stored
-    object states the window, classed as the record lookup classes a failed dfo-apis read
-    (`common.materialisation.records.record_lookup`): dfo-apis' own code for a version it does
-    not hold (`_VERSION_UNHELD`); `service_unavailable` for a read a repeat may mend, a
-    transport failure, an answer marked retryable, a 5xx or a refused token; and
-    `frame_unavailable` for any other refusal, logged as an error."""
+    object states the window: dfo-apis' own code for a version it does not hold
+    (`_VERSION_UNHELD`), else `_unread_code`'s."""
     client = record_lookup_client()
     if client is None:
         return None
@@ -833,18 +864,29 @@ async def _apis_definition(dataset: FrameRef) -> Mapping[str, Any] | str | None:
         if exc.code in _VERSION_UNHELD:
             logger.warning("dfo-apis holds no version %s: %s", dataset, exc.code)
             return exc.code
-        server_error = exc.status is not None and exc.status >= _SERVER_ERROR
-        if (
-            isinstance(exc, LiveApisTransportError)
-            or exc.retryable
-            or server_error
-            or exc.status == _UNAUTHENTICATED
-        ):
-            logger.warning("dfo-apis did not serve the version %s: %r", dataset, exc)
-            return _UNAVAILABLE
-        logger.error("dfo-apis refused the version %s: %r", dataset, exc)
-        return _FRAME_UNAVAILABLE
+        return _unread_code(exc, f"the version {dataset}")
     return definition["identity"]
+
+
+async def _stored_dataset_window(dataset_id: str) -> _Stated | str | None:
+    """The window of the `/v2` definition dfo-apis stores for the dataset `dataset_id`,
+    read from its dataset route (route 6, `GET /v2/datasets/{id}`,
+    `common.apis.client.LiveApisClient.read_dataset_definition`) through the process's
+    dfo-apis client, as an identity's `requested_window`
+    (`harness.plan.state.plan_slots.requested_window`). `None` when the process holds no
+    client or dfo-apis holds no dataset under the id; `_unread_code`'s code for any
+    other failed read."""
+    client = record_lookup_client()
+    if client is None:
+        return None
+    try:
+        definition = await client.read_dataset_definition(dataset_id=dataset_id)
+    except LiveApisError as exc:
+        if exc.code in _DATASET_UNHELD:
+            logger.warning("dfo-apis holds no dataset %s: %s", dataset_id, exc.code)
+            return None
+        return _unread_code(exc, f"the dataset {dataset_id}")
+    return _Stated(window=requested_window(definition.get("window")))
 
 
 # A dataset's `spec_` id passed with no version, whose newest version the platform draws.
@@ -1232,16 +1274,17 @@ class RollingCards:
         # The code a failed dfo-apis read refuses with, when nothing else states the window.
         unread: str | None = None
         if record is not None or not derived:
-            named = record.dataset.spec_id if record is not None else spec_id
-            identity = await self._definition(named)
-            if identity is None and record is not None:
-                # Only a record names the dataset version whose manifest states it.
-                read = await _apis_definition(record.dataset)
-                identity, unread = (None, read) if isinstance(read, str) else (read, None)
-            if identity is False:
+            stated = (
+                await self._dataset_window(spec_id)
+                if record is None
+                else await self._recorded_window(record)
+            )
+            if isinstance(stated, _Stated):
+                return stated.window
+            if stated is False:
                 failed = True
-            elif identity is not None:
-                return identity_window(identity)
+            elif isinstance(stated, str):
+                unread = stated
         if record is not None and isinstance(scoped := record.scope.get("window"), Mapping):
             return scoped
         code = unread or (_INTEGRITY_FAILED if failed else _FRAME_UNAVAILABLE)
@@ -1249,24 +1292,64 @@ class RollingCards:
 
     async def _bare_window(self, spec_id: str) -> Mapping[str, Any] | None:
         """The window of the dataset `spec_id` passed with no version, from its own
-        definition in the definition store. A store miss leaves no version to ask dfo-apis
-        for, so the window is unknown and the card is written as asked.
+        definition (`_dataset_window`). With none held there is no version to ask
+        dfo-apis for, so the window is unknown and the card is written as asked.
 
         Raises:
-            WindowUnread: The definition fails its check (`frame_integrity_failed`), or the
-                store could not be read (`service_unavailable`).
+            WindowUnread: The definition fails its check (`frame_integrity_failed`), or a
+                store or dfo-apis read failed (`_dataset_window`'s code).
         """
-        identity = await self._definition(spec_id)
-        if identity is False:
+        stated = await self._dataset_window(spec_id)
+        if stated is False:
             raise WindowUnread(_INTEGRITY_FAILED, f"the definition {spec_id} fails its check")
-        if identity is None:
+        if isinstance(stated, str):
+            raise WindowUnread(stated, f"the definition {spec_id} was not read")
+        if stated is None:
             logger.warning(
                 "a card stating a relative period on %s with no version is written as asked: "
                 "no definition is held",
                 spec_id,
             )
             return None
-        return identity_window(identity)
+        return stated.window
+
+    @classmethod
+    async def _dataset_window(cls, spec_id: str) -> _Stated | str | Literal[False] | None:
+        """The window the definition of the dataset `spec_id` states: the identity the
+        definition store holds under it, else the `/v2` definition dfo-apis stores for
+        it (`_stored_dataset_window`). `False` when the stored identity fails its check;
+        a refusal code when dfo-apis' read failed; `None` when neither holds one.
+
+        Raises:
+            WindowUnread: The definition store could not be read.
+        """
+        identity = await cls._definition(spec_id)
+        if identity is False:
+            return False
+        if identity is not None:
+            return _Stated(window=identity_window(identity))
+        return await _stored_dataset_window(spec_id)
+
+    @classmethod
+    async def _recorded_window(cls, record: MintRecord) -> _Stated | str | Literal[False] | None:
+        """The window the definition of the dataset version `record` names states: the
+        identity the definition store holds under its dataset, else the one dfo-apis'
+        manifest of the version states (`_apis_definition`). `False` when the stored
+        identity fails its check; a refusal code when dfo-apis' read failed; `None` when
+        neither holds one.
+
+        Raises:
+            WindowUnread: The definition store could not be read.
+        """
+        identity = await cls._definition(record.dataset.spec_id)
+        if identity is False:
+            return False
+        if identity is None:
+            read = await _apis_definition(record.dataset)
+            if read is None or isinstance(read, str):
+                return read
+            identity = read
+        return _Stated(window=identity_window(identity))
 
     @staticmethod
     async def _definition(spec_id: str) -> Mapping[str, Any] | Literal[False] | None:

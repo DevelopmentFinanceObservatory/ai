@@ -1,6 +1,7 @@
 """The process-wide materialisation store shared by every analysis-mcp and data-mcp
 tool, built on `common.service.holder.Holder`. `frame_mint_record` reads a frame's mint
-record from it, or from dfo-apis when the store holds none. Closing the store
+record from it, or from dfo-apis when the store holds none; `stored_mint_record` reads
+the store alone. Closing the store
 (`aclose_store`, logged at INFO) clears the holder, so the next `get_store()` builds an
 empty in-memory store."""
 
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from pydantic import ValidationError
 
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import (
     FrameNotNamed,
     NamedRecord,
@@ -86,6 +88,20 @@ async def frame_mint_record(
     `record_verdict.verdict_of` says what each reader does with each outcome. Only a
     `spec_` pair reads the store, so any other pair builds no default store.
     """
+    stored = await stored_mint_record(spec_id, content_version, logger=logger)
+    if stored is not None:
+        return stored
+    return await named_record(
+        FrameRef(spec_id=spec_id, content_version=content_version), logger=logger
+    )
+
+
+async def stored_mint_record(
+    spec_id: str, content_version: str, *, logger: logging.Logger
+) -> MintRecord | FrameNotNamed | StoreUnread | RecordUndecodable | None:
+    """`frame_mint_record`'s outcome for the frame `{spec_id, content_version}` from the
+    process's store alone: `None` where the store holds no record of a storable `spec_`
+    pair, which `frame_mint_record` then asks dfo-apis to name."""
     if not spec_id.startswith("spec_"):
         return FrameNotNamed()
     try:
@@ -93,7 +109,7 @@ async def frame_mint_record(
     except ValidationError:
         return FrameNotNamed()
     try:
-        record = await get_store().get_mint_record(ref)
+        return await get_store().get_mint_record(ref)
     except FrameIntegrityError as exc:
         logger.warning("mint record of %s/%s undecodable: %s", spec_id, content_version, exc.reason)
         return RecordUndecodable(reason=exc.reason)
@@ -101,6 +117,3 @@ async def frame_mint_record(
         # Broad on purpose: the store's failures belong to its backend.
         logger.warning("mint record of %s/%s unreadable", spec_id, content_version, exc_info=True)
         return StoreUnread()
-    if record is not None:
-        return record
-    return await named_record(ref, logger=logger)
