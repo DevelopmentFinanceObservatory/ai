@@ -271,7 +271,7 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 from harness.turn.slots.searches import conversation_readings
-from harness.turn.slots.units import definitions_on_record
+from harness.turn.slots.units import compiled_counts, definitions_on_record
 
 logger = logging.getLogger(__name__)
 
@@ -409,6 +409,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                     and isinstance(pin := requirement.get("source_spec_id"), str)
                 ],
                 definitions=definitions_on_record(view.state),
+                compiled=compiled_counts(view.state),
             ),
             propose=proposer.call,
         ) or _invalid_data(exc, proposer)
@@ -618,6 +619,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
             and requirement.source_spec_id is not None
         ],
         definitions=definitions_on_record(view.state),
+        compiled=compiled_counts(view.state),
     )
     priced = prices_decisions(
         chosen,
