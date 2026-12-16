@@ -418,7 +418,7 @@ async def test_a_window_copy_not_stored_just_now_or_on_this_deployment_is_not_he
     """Route 5 or route 6 is unavailable just now, or the deployment mounts no route 5:
     the proposal is refused `surface_unavailable` naming the requirement and
     dfo-apis' code, and no copy is held, so a later proposal asks for it again. The
-    deployment's fault is logged as an error."""
+    deployment's fault is logged as an error, and its refusal asks for another plan."""
     apis = _Route5(refused=refused, definition_refused=definition_refused)
     apis.part = {**_WHOLE_PART, "dataset": {"id": _COPY_ID, "href": f"/v2/datasets/{_COPY_ID}"}}
     state = cast(SessionState, {})
@@ -447,6 +447,9 @@ async def test_a_window_copy_not_stored_just_now_or_on_this_deployment_is_not_he
     assert MINTED_WINDOWS_SLOT.read(state) == {}
     errors = [record for record in caplog.records if record.levelname == "ERROR"]
     assert bool(errors) == (code == "route_group_absent")
+    # A deployment fault meets the same refusal on every proposal, so only a
+    # refusal that can pass later invites the same plan again.
+    assert ("propose it again" in str(refusal["message"])) == (code != "route_group_absent")
 
 
 _ORIGIN_ID = f"spec_{'0' * 32}"

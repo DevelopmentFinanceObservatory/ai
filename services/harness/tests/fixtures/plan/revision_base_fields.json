@@ -240,6 +240,10 @@
     "input_id",
     "entity"
   ],
+  "PartyTotalsCopy": [
+    "copy_id",
+    "origin_id"
+  ],
   "RollingCopy": [
     "copy_id",
     "origin_id"
