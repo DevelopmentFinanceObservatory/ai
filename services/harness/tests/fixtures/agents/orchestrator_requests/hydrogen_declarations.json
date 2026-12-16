@@ -273,6 +273,19 @@
     "name": "fetch",
     "parameters_json_schema": {
       "$defs": {
+        "Binding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Node"
+            },
+            {
+              "$ref": "#/$defs/NodeSet"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "Breakdown": {
           "additionalProperties": false,
           "description": "One code axis to total by, at one level.",
@@ -297,18 +310,77 @@
           "title": "Breakdown",
           "type": "object"
         },
-        "FetchScope": {
+        "ClearPath": {
+          "pattern": "^(roles|open_roles|facets)\\.[A-Za-z0-9_]+$",
+          "type": "string"
+        },
+        "CurrencyRole": {
           "additionalProperties": false,
-          "description": "Replaces searched entities, window or facets.",
+          "description": "A currency, or a unit facet, named by the role whose national currency it is.",
           "properties": {
-            "entities": {
+            "role": {
+              "enum": [
+                "provider",
+                "recipient",
+                "place"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          "required": [
+            "role"
+          ],
+          "title": "CurrencyRole",
+          "type": "object"
+        },
+        "EditFacets": {
+          "additionalProperties": false,
+          "description": "Axis -> node id, e.g. {\"provenance\": \"...\"}.",
+          "properties": {
+            "provenance": {
+              "$ref": "#/$defs/Binding",
+              "default": null,
+              "description": "The provenance node."
+            },
+            "measurement_method": {
+              "$ref": "#/$defs/Binding",
+              "default": null,
+              "description": "The measurement method node."
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Binding"
+                },
+                {
+                  "$ref": "#/$defs/NationalCurrency"
+                }
+              ],
+              "default": null,
+              "description": "The unit node.",
+              "title": "Unit"
+            }
+          },
+          "title": "EditFacets",
+          "type": "object"
+        },
+        "EditSet": {
+          "additionalProperties": false,
+          "description": "Replaces the roles and facet axes it names; the rest stay.",
+          "properties": {
+            "roles": {
               "anyOf": [
                 {
                   "additionalProperties": {
                     "items": {
-                      "type": "string"
+                      "$ref": "#/$defs/Node"
                     },
                     "type": "array"
+                  },
+                  "maxProperties": 16,
+                  "propertyNames": {
+                    "$ref": "#/$defs/RoleName"
                   },
                   "type": "object"
                 },
@@ -317,40 +389,271 @@
                 }
               ],
               "default": null,
-              "description": "Role -> names, e.g. {\"recipient\": [\"Togo\"]}.",
-              "title": "Entities"
+              "description": "Role -> node ids from a search, e.g. {\"recipient\": [\"country/GHA\"]}.",
+              "title": "Roles"
+            },
+            "open_roles": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/RoleName"
+                  },
+                  "maxItems": 16,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The roles listed member by member; replaces the base's whole.",
+              "title": "Open Roles"
             },
             "window": {
               "anyOf": [
                 {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/$defs/EditWindow"
                 },
                 {
                   "type": "null"
                 }
               ],
               "default": null,
-              "description": "e.g. {\"kind\": \"range\", \"start_year\": 2015}.",
-              "title": "Window"
+              "description": "Replaces the years, e.g. {\"kind\": \"range\", \"from\": 2015}."
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EditUnit"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The unit, replacing the base's."
             },
             "facets": {
               "anyOf": [
                 {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/$defs/EditFacets"
                 },
                 {
                   "type": "null"
                 }
               ],
               "default": null,
-              "description": "Axis -> {\"ref\": \"...\"}, e.g. provenance.",
-              "title": "Facets"
+              "description": "Axis -> node id, e.g. {\"provenance\": \"...\"}."
+            },
+            "party_totals": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "left_out",
+                    "kept"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Whether a group's published totals are kept.",
+              "title": "Party Totals"
             }
           },
-          "title": "FetchScope",
+          "title": "EditSet",
           "type": "object"
+        },
+        "EditUnit": {
+          "additionalProperties": false,
+          "description": "A definition's unit: a currency, or the role whose national currency it is, at\ncurrent or constant prices, constant prices with their base year.",
+          "properties": {
+            "currency": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Z]{3}$",
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/CurrencyRole"
+                }
+              ],
+              "title": "Currency"
+            },
+            "prices": {
+              "enum": [
+                "current",
+                "constant"
+              ],
+              "title": "Prices",
+              "type": "string"
+            },
+            "base_year": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Base Year"
+            }
+          },
+          "required": [
+            "currency",
+            "prices"
+          ],
+          "title": "EditUnit",
+          "type": "object"
+        },
+        "EditWindow": {
+          "additionalProperties": false,
+          "description": "Replaces the years, e.g. {\"kind\": \"range\", \"from\": 2015}.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "all",
+                "latest",
+                "range"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "from": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "From"
+            },
+            "to": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "To"
+            },
+            "include": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "partial",
+                      "projected"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The held-back years served: partial for partly reported years the user named, projected for a question about what comes next.",
+              "title": "Include"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "title": "EditWindow",
+          "type": "object"
+        },
+        "FetchEdit": {
+          "additionalProperties": false,
+          "description": "Reads a copy with other places, years or facets.",
+          "properties": {
+            "set": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EditSet"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Replaces the roles and facet axes it names; the rest stay."
+            },
+            "clear": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/ClearPath"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Paths to unstate, e.g. roles.donor.",
+              "title": "Clear"
+            }
+          },
+          "title": "FetchEdit",
+          "type": "object"
+        },
+        "NationalCurrency": {
+          "additionalProperties": false,
+          "description": "A unit facet bound to a role's national currency.",
+          "properties": {
+            "national_currency": {
+              "$ref": "#/$defs/CurrencyRole"
+            }
+          },
+          "required": [
+            "national_currency"
+          ],
+          "title": "NationalCurrency",
+          "type": "object"
+        },
+        "Node": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "NodeSet": {
+          "additionalProperties": false,
+          "description": "A facet bound to any of several nodes.",
+          "properties": {
+            "set": {
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "maxItems": 1024,
+              "minItems": 1,
+              "title": "Set",
+              "type": "array"
+            }
+          },
+          "required": [
+            "set"
+          ],
+          "title": "NodeSet",
+          "type": "object"
+        },
+        "RoleName": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "pattern": "^[^:\\s]+$",
+          "type": "string"
         }
       },
       "properties": {
@@ -358,10 +661,10 @@
           "title": "Spec Id",
           "type": "string"
         },
-        "scope": {
+        "edit": {
           "anyOf": [
             {
-              "$ref": "#/$defs/FetchScope"
+              "$ref": "#/$defs/FetchEdit"
             },
             {
               "type": "null"
