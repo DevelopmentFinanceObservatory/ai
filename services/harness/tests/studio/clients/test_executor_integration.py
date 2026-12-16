@@ -133,8 +133,10 @@ _clean_env = clean_env(("DATABASE_URL", "PORT"))
 # The executor reads each retrieval's `/v2` version result (`harness.pipeline.surface.
 # retrieved.Retrieved`). An analysis step over the version's frame, and a retrieval that
 # sums or breaks down, need a derived dataset (route 5 derive, then the version request):
-# dfo-apis' v1 analysis door answers 404 `snapshot_not_found` for a `/v2` version pair, and
-# its mint door 409 `spec_not_exportable` for a `/v2` dataset id.
+# analysis-mcp refuses a `/v2` version's frame `derived_dataset_unavailable`
+# (`analysis_mcp.runner.tree.root_node`), as dfo-apis' v1 analysis door answers 404
+# `snapshot_not_found` for its pair, and the mint door answers 409 `spec_not_exportable`
+# for a `/v2` dataset id.
 _NEEDS_A_DERIVED_DATASET = pytest.mark.xfail(
     strict=True,
     reason="derived datasets (route 5 derive): analysis over a /v2 version pair, or a "
@@ -293,6 +295,7 @@ def _approved_plan(
     )
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -650,6 +653,7 @@ def _share_approved_plan(decision: Callable[..., Decision], schemas: dict[str, A
     )
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -911,6 +915,7 @@ def _rank_approved_plan(decision: Callable[..., Decision], schemas: dict[str, An
     )
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -1114,6 +1119,7 @@ def _top_donors_approved_plan(decision: Callable[..., Decision], schemas: dict[s
     )
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -1305,6 +1311,7 @@ def _years_apart_approved_plan(decision: Callable[..., Decision], schemas: dict[
     )
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_range(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -1594,6 +1601,7 @@ def run_rolling_plan(
     return _run
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_rolling_plan_runs_from_the_newest_year_half_of_the_series_hold(
     run_rolling_plan: Callable[..., Any],
 ) -> None:
@@ -1937,6 +1945,7 @@ async def _no_search(**_kwargs: Any) -> dict[str, Any]:
     raise AssertionError("these tests search for nothing")
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_charts_of_two_donors_are_drawn_on_a_frame_of_their_own_latest_year(
     studio: _Studio,
 ) -> None:
@@ -1977,6 +1986,7 @@ async def test_charts_of_two_donors_are_drawn_on_a_frame_of_their_own_latest_yea
     ] * 2
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_charts_of_the_plans_own_donors_are_drawn_on_the_runs_frame(
     studio: _Studio,
 ) -> None:
@@ -1987,6 +1997,7 @@ async def test_charts_of_the_plans_own_donors_are_drawn_on_the_runs_frame(
     assert [intent["frame_ref"] for intent in studio.platform.created()] == [studio.run_frame]
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_replay_still_pending_draws_no_chart_on_the_runs_frame(studio: _Studio) -> None:
     usa, germany = (donor.ref for donor in TOP_DONORS[:2])
     studio.pending.append(True)
@@ -2003,6 +2014,7 @@ async def test_a_replay_still_pending_draws_no_chart_on_the_runs_frame(studio: _
     assert len(studio.replays) == 1
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_revise_to_other_donors_is_refused_and_its_card_rebuilt_on_their_frame(
     studio: _Studio,
 ) -> None:
@@ -2392,6 +2404,7 @@ async def test_a_typed_read_after_a_plain_read_of_the_same_version_holds_its_typ
     assert types["Earth"] == GDP_BY_PLACE["Earth"][0]
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_plain_total_after_a_typed_read_of_the_same_version_reads_no_type_column(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
@@ -2739,6 +2752,7 @@ def _converted_sum_plan(
 
 
 @pytest.mark.parametrize("right_spec", [CRS_SPEC, IDS_SPEC], ids=["donor-donor", "donor-recipient"])
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_sum_of_converted_frames_pairs_one_deflation_basis_and_refuses_two(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],

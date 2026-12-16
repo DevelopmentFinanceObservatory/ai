@@ -34,9 +34,11 @@ from common.http import default_sleep, parse_problem_json
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, verdict_of
 from common.materialisation.rendering import record_bare_read
-from common.materialisation.store import PERMANENT_STORE_ERRORS, FrameExpired
-from common.materialisation.stores.holder import get_store, stored_mint_record
-from common.materialisation.trace import MaterialisationTrace
+from common.materialisation.stores.holder import (
+    StoreUnread,
+    stored_mint_record,
+    stored_version,
+)
 from common.mcp.refusal import RetryMode
 from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller_headers
 from opentelemetry import trace
@@ -878,29 +880,21 @@ class PlatformAssembler:
     @staticmethod
     async def _version_pair(spec_id: str, content_version: str) -> Sent | Refusal:
         """The pair of the `/v2` dataset version the frame `{spec_id, content_version}` was
-        read from, as the trace the frame store keeps with it states
-        (`MaterialisationTrace.dataset_content_version`): the frame's own pair for a
-        version's canonical frame, the version's for a rendering of it, such as one read
-        with `place_types`. A frame the store does not hold, or holds a trace naming no
-        version of, goes as given, and the platform answers for the pair. A store that
-        failed the read refuses retryably."""
-        ref = FrameRef(spec_id=spec_id, content_version=content_version)
+        read from (`common.materialisation.stores.holder.stored_version`). A frame the
+        store does not hold, or holds a trace naming no version of, goes as given, and
+        the platform answers for the pair. A store that failed the read refuses
+        retryably."""
         given = Sent(
             pair=(spec_id, content_version), read=RecordVerdict(verdict=Verdict.SEND_AS_GIVEN)
         )
-        try:
-            trace = await get_store().get_trace(ref)
-        except (*PERMANENT_STORE_ERRORS, FrameExpired):
-            return given
-        except Exception:
-            # Broad on purpose: the store's failures belong to its backend.
-            logger.warning("frame %s/%s unreadable", spec_id, content_version, exc_info=True)
+        version = await stored_version(spec_id, content_version, logger=logger)
+        if isinstance(version, StoreUnread):
             return retry_shortly(
                 f"The frame {spec_id}, {content_version} could not be read just now."
             )
-        if not isinstance(trace, MaterialisationTrace) or trace.dataset_content_version is None:
+        if version is None:
             return given
-        return replace(given, pair=(spec_id, trace.dataset_content_version))
+        return replace(given, pair=(version.spec_id, version.content_version))
 
     async def request(
         self,

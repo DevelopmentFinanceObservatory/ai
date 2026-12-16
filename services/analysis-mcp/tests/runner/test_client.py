@@ -38,6 +38,7 @@ from common.materialisation.rendering import record_bare_read
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, MOVES_META_KEY, RESULT_CAVEATS_META_KEY
 from common.mcp.refusal import SERVICE_FAILURE
 from common.moves.jev import jev_settings, start_next_line
@@ -730,6 +731,47 @@ async def test_a_frame_fetched_with_an_option_the_runner_does_not_read_refuses_b
     assert result.structured_content is not None
     assert result.structured_content["code"] == "rendering_not_recorded"
     assert result.structured_content["fix"]["options"] == ["currency"]
+    assert runner.requests == []
+
+
+@pytest.mark.parametrize(
+    ("trace", "code"),
+    [
+        (
+            MaterialisationTrace(
+                upstream_trace={},
+                spec_id=_SPEC,
+                content_version=_CV,
+                dataset_content_version=_DATASET_CV,
+            ),
+            "derived_dataset_unavailable",
+        ),
+        (OSError("storage unreachable"), "service_unavailable"),
+    ],
+    ids=["v2-version", "store-unread"],
+)
+async def test_a_frame_read_from_a_v2_version_refuses_before_any_call(
+    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    trace: MaterialisationTrace | Exception,
+    code: str,
+) -> None:
+    """A frame the store holds with no mint record under a trace naming a `/v2`
+    version is one `get_data` read from that version, which the runner's route does
+    not read, so the verb refuses without a runner call; a failed read of the frame
+    refuses retryably."""
+
+    async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        if isinstance(trace, Exception):
+            raise trace
+        return trace
+
+    monkeypatch.setattr(store, "get_trace", get_trace)
+    runner = _install(_problem(422, "op_spec_invalid"))
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == code
     assert runner.requests == []
 
 

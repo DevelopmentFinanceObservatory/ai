@@ -1,0 +1,265 @@
+"""Tests for `export_data` on a frame a dfo-apis `/v2` dataset version holds."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from typing import Any
+
+import httpx2
+import pytest
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
+from common.mcp.frame_line import frame_line
+from common.mcp.meta_keys import EXPORT_META_KEY
+from data_mcp.server import mcp
+from data_mcp.upstream import holder as client_holder
+from fastmcp import Client
+from fastmcp.client.client import CallToolResult
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
+
+from ..support.upstream_client import SyncHandler, _client, _settings, text_of
+
+SITE = "https://developmentfinance.org"
+DATASET = "spec_" + "1" * 32
+VERSION = "cv_" + "2" * 32
+# The pair `get_data` registers a version's frame read with the places' types under.
+RENDERING = "cv_" + "3" * 32
+VERSION_PATH = f"/v2/datasets/{DATASET}/versions/{VERSION}"
+SIGNED = "https://storage.googleapis.com/working/cv.csv?X-Goog-Signature=secret"
+
+
+def _facts(*, pending: bool = False) -> dict[str, Any]:
+    """Version facts in the shape dfo-apis' route 10 answers, files from route 8 with
+    their `state` when `pending` is set for the xlsx and bundle files."""
+    files: dict[str, dict[str, Any]] = {
+        "csv": {"href": f"{VERSION_PATH}/data?format=csv", "bytes": 1895, "sha256": "a" * 64},
+        "parquet": {
+            "href": f"{VERSION_PATH}/data?format=parquet",
+            "bytes": 4201,
+            "sha256": "b" * 64,
+        },
+        "xlsx": {"href": f"{VERSION_PATH}/data?format=xlsx"},
+        "bundle": {"href": f"{VERSION_PATH}/data?format=bundle"},
+    }
+    if pending:
+        for key, entry in files.items():
+            entry.update(
+                {"state": "pending", "ready_in": 8}
+                if key in ("xlsx", "bundle")
+                else {"state": "stored"}
+            )
+    return {
+        "id": VERSION,
+        "dataset": DATASET,
+        "built_at": "2026-12-16T11:00:41Z",
+        "coverage": {"to": 2022, "from": 2018, "rows": 5, "places": 1, "series": 1},
+        "citation": [
+            {
+                "url": "https://data-explorer.oecd.org/vis?tm=dac2a",
+                "source": "OECD DAC2A",
+                "licence": "OECD Terms and Conditions",
+            }
+        ],
+        "rows_sha256": "c" * 64,
+        "files": files,
+    }
+
+
+_RETENTION = {"kept": False, "permanent": False, "expires_at": "2027-01-15T11:00:41Z"}
+
+
+def _v2_door(
+    requests: list[httpx2.Request], *, version: dict[str, Any] | None = None
+) -> SyncHandler:
+    """dfo-apis serving the `/v2` version `VERSION` on routes 8, 9 and 10, which
+    answers `version` on route 10 when given; every other path fails the test."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        path = request.url.path
+        if (request.method, path) == ("GET", VERSION_PATH):
+            return httpx2.Response(200, json=version or _facts())
+        if (request.method, path) == ("GET", f"/v2/datasets/{DATASET}/versions"):
+            assert request.url.params["version"] == VERSION
+            return httpx2.Response(
+                200, json={"items": [{"version": VERSION, **_RETENTION, "href": VERSION_PATH}]}
+            )
+        if (request.method, path) == ("POST", f"/v2/datasets/{DATASET}/versions"):
+            return httpx2.Response(200, json={**_facts(pending=True), **_RETENTION})
+        if path.endswith("/data"):
+            return httpx2.Response(302, headers={"Location": SIGNED})
+        raise AssertionError(f"unexpected {request.method} {path}")
+
+    return handler
+
+
+@pytest.fixture
+async def store() -> AsyncIterator[InMemoryMaterialisationStore]:
+    held = InMemoryMaterialisationStore()
+    set_store(held)
+    yield held
+    set_store(None)
+
+
+def _holds(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, *, rendering: str
+) -> None:
+    """The store holds `{DATASET, rendering}` with no mint record, under the trace
+    `get_data` writes for a frame it read from `VERSION`."""
+
+    async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        if ref != FrameRef(spec_id=DATASET, content_version=rendering):
+            return None
+        return MaterialisationTrace(
+            upstream_trace={},
+            spec_id=DATASET,
+            content_version=rendering,
+            dataset_content_version=VERSION,
+        )
+
+    monkeypatch.setattr(store, "get_trace", get_trace)
+
+
+async def _call(handler: SyncHandler, arguments: dict[str, Any]) -> CallToolResult:
+    async with _client(handler, settings=_settings(dfo_site_origin=SITE)) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp) as client:
+            return await client.call_tool("export_data", arguments, raise_on_error=False)
+
+
+@pytest.mark.parametrize(
+    ("file_format", "bundle", "key", "name", "size"),
+    [
+        ("csv", False, "csv", f"{VERSION}.csv", 1895),
+        ("parquet", False, "parquet", f"{VERSION}.parquet", 4201),
+        ("xlsx", False, "xlsx", f"{VERSION}.xlsx", None),
+        ("csv", True, "bundle", f"{VERSION}.zip", None),
+    ],
+)
+@pytest.mark.parametrize("rendering", [RENDERING, VERSION], ids=["rendering", "canonical"])
+async def test_a_frame_read_from_a_version_exports_the_link_to_its_stored_file(
+    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    rendering: str,
+    file_format: str,
+    bundle: bool,
+    key: str,
+    name: str,
+    size: int | None,
+) -> None:
+    """A frame `get_data` read from a `/v2` version, held with no mint record, exports
+    the route 11 link of the version its trace names, on the public site, read from
+    routes 10 and 9 alone: no version 1 exports door, no file request."""
+    _holds(store, monkeypatch, rendering=rendering)
+    requests: list[httpx2.Request] = []
+    frame = {"spec_id": DATASET, "content_version": rendering}
+
+    result = await _call(
+        _v2_door(requests), {"frame_ref": frame, "format": file_format, "bundle": bundle}
+    )
+
+    assert not result.is_error, text_of(result)
+    assert [(r.method, r.url.path) for r in requests] == [
+        ("GET", VERSION_PATH),
+        ("GET", f"/v2/datasets/{DATASET}/versions"),
+    ]
+    url = f"{SITE}{VERSION_PATH}/data?format={key}"
+    exported = {"spec_id": DATASET, "content_version": VERSION}
+    structured = result.structured_content
+    assert structured is not None
+    assert {k: structured[k] for k in ("url", "file_name", "bytes", "rows", "expires_at")} == {
+        "url": url,
+        "file_name": name,
+        "bytes": size,
+        "rows": 5,
+        "expires_at": _RETENTION["expires_at"],
+    }
+    assert (structured["frame_ref"], structured["exported_frame_ref"]) == (frame, exported)
+    assert result.meta is not None
+    assert result.meta[EXPORT_META_KEY]["link"]["uri"] == url
+    digest = text_of(result)
+    assert frame_line(**exported) in digest
+    assert SIGNED not in json.dumps([digest, structured, result.meta])
+
+
+async def test_a_bare_spec_id_exports_its_latest_version_and_says_a_file_is_being_written(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """A bare `spec_id` exports the latest version the version request (route 8) names,
+    and a file its facts mark pending says so."""
+    requests: list[httpx2.Request] = []
+
+    result = await _call(_v2_door(requests), {"frame_ref": {"spec_id": DATASET}, "format": "xlsx"})
+
+    assert not result.is_error, text_of(result)
+    assert [(r.method, r.url.path) for r in requests] == [
+        ("POST", f"/v2/datasets/{DATASET}/versions")
+    ]
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["state"], structured["frame_ref"]) == (
+        "pending",
+        {"spec_id": DATASET, "content_version": VERSION},
+    )
+    assert "still being written" in text_of(result)
+
+
+async def test_a_version_pair_the_store_does_not_hold_exports_that_version(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """The pair dfo-apis names a version by, passed as the frame, exports that version."""
+    requests: list[httpx2.Request] = []
+    frame = {"spec_id": DATASET, "content_version": VERSION}
+
+    result = await _call(_v2_door(requests), {"frame_ref": frame})
+
+    assert not result.is_error, text_of(result)
+    structured = result.structured_content
+    assert structured is not None
+    assert structured["exported_frame_ref"] == frame
+
+
+@pytest.mark.parametrize("code", ["version_expired", "not_found"])
+async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_frame_unavailable(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    """A frame the store names a version for, which dfo-apis answers as gone or
+    unknown, refuses `frame_unavailable` with dfo-apis' code, and no version 1 door is
+    asked."""
+    _holds(store, monkeypatch, rendering=RENDERING)
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        status = 410 if code == "version_expired" else 404
+        return httpx2.Response(status, json={"code": code, "action": "fix", "status": status})
+
+    result = await _call(handler, {"frame_ref": {"spec_id": DATASET, "content_version": RENDERING}})
+
+    assert result.is_error
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "frame_unavailable"
+    assert result.structured_content["upstream_code"] == code
+    assert [r.url.path for r in requests] == [VERSION_PATH]
+
+
+async def test_a_failed_frame_read_refuses_retryably_without_a_call(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        raise OSError("storage unreachable")
+
+    monkeypatch.setattr(store, "get_trace", get_trace)
+    requests: list[httpx2.Request] = []
+
+    result = await _call(
+        _v2_door(requests), {"frame_ref": {"spec_id": DATASET, "content_version": RENDERING}}
+    )
+
+    assert result.is_error
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "service_unavailable"
+    assert requests == []

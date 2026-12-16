@@ -58,6 +58,15 @@ _POPULATIONS = [{"spec_id": SPEC, "bindings": {}}]
 
 _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
+# Each recipe here starts from an analysis over a frame `get_data` read from a `/v2`
+# version, which analysis-mcp refuses `derived_dataset_unavailable`
+# (`analysis_mcp.runner.tree.root_node`) until a route derives from one.
+_NEEDS_A_DERIVED_DATASET = pytest.mark.xfail(
+    strict=True,
+    reason="derived datasets (route 5 derive): analysis over a /v2 version's frame is "
+    "refused derived_dataset_unavailable",
+)
+
 
 @pytest.fixture(autouse=True)
 async def _reset_data_mcp_client() -> AsyncIterator[None]:
@@ -139,6 +148,7 @@ def definitions() -> Iterator[InMemoryDefinitionStore]:
 
 
 @pytest.mark.parametrize("flow", [False, True], ids=["place", "flow-definition"])
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
     services: Services, definitions: InMemoryDefinitionStore, flow: bool
 ) -> None:
@@ -208,6 +218,7 @@ async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
     assert services.upstream.version_requests == requested + 1
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_rolling_recipe_keeps_its_latest_year_until_half_the_series_hold_the_next(
     services: Services,
 ) -> None:
@@ -288,6 +299,7 @@ async def test_a_rolling_recipe_keeps_its_latest_year_until_half_the_series_hold
     )
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_rolling_step_is_replayed_with_the_anchor_roots_the_runner_stored(
     services: Services, runner: Any
 ) -> None:
@@ -346,6 +358,7 @@ _GROWN_AGAIN = {
 }
 
 
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_growth_holds_one_scale_across_its_answer_its_frame_and_a_replayed_filter(
     services: Services, runner: Any
 ) -> None:

@@ -1,7 +1,8 @@
 """The process-wide materialisation store shared by every analysis-mcp and data-mcp
 tool, built on `common.service.holder.Holder`. `frame_mint_record` reads a frame's mint
 record from it, or from dfo-apis when the store holds none; `stored_mint_record` reads
-the store alone. Closing the store
+the store alone; `stored_version` reads the `/v2` dataset version a frame was read from
+off the trace the store keeps with it. Closing the store
 (`aclose_store`, logged at INFO) clears the holder, so the next `get_store()` builds an
 empty in-memory store."""
 
@@ -19,8 +20,14 @@ from common.materialisation.records.record_lookup import (
     NamedRecord,
     named_record,
 )
-from common.materialisation.store import FrameIntegrityError, MaterialisationStore
+from common.materialisation.store import (
+    PERMANENT_STORE_ERRORS,
+    FrameExpired,
+    FrameIntegrityError,
+    MaterialisationStore,
+)
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from common.service.holder import Holder
 
 logger = logging.getLogger(__name__)
@@ -117,3 +124,39 @@ async def stored_mint_record(
         # Broad on purpose: the store's failures belong to its backend.
         logger.warning("mint record of %s/%s unreadable", spec_id, content_version, exc_info=True)
         return StoreUnread()
+
+
+async def stored_version(
+    spec_id: str, content_version: str, *, logger: logging.Logger
+) -> FrameRef | StoreUnread | None:
+    """The `/v2` dataset version pair the store's frame `{spec_id, content_version}` was
+    read from, as the trace the store keeps with it states
+    (`MaterialisationTrace.dataset_content_version`): the frame's own pair for a
+    version's canonical frame, the version's for a rendering of it, such as one read
+    with `place_types`.
+
+    `get_data` registers a frame read from a `/v2` version with no mint record
+    (`data_mcp.get_data.version_path`), so a reader that finds no record of a `spec_`
+    pair asks this to tell a `/v2` frame from a pair the store does not hold.
+    `None` for a pair that is no storable `spec_` pair, a frame the store does not hold
+    or holds under a trace naming no version, and one whose stored object fails the
+    store's integrity, size or age checks; `StoreUnread`, logged on the caller's
+    `logger`, for a failed read, which a retry may mend.
+    """
+    if not spec_id.startswith("spec_"):
+        return None
+    try:
+        ref = FrameRef(spec_id=spec_id, content_version=content_version)
+    except ValidationError:
+        return None
+    try:
+        trace = await get_store().get_trace(ref)
+    except (*PERMANENT_STORE_ERRORS, FrameExpired):
+        return None
+    except Exception:
+        # Broad on purpose: the store's failures belong to its backend.
+        logger.warning("frame %s/%s unreadable", spec_id, content_version, exc_info=True)
+        return StoreUnread()
+    if not isinstance(trace, MaterialisationTrace) or trace.dataset_content_version is None:
+        return None
+    return FrameRef(spec_id=spec_id, content_version=trace.dataset_content_version)

@@ -1731,7 +1731,7 @@ _BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
         {"intent": {**LINE_CHART_INTENT, "frame_ref": {"spec_id": _SEARCHED_SPEC}}},
         "/api/presentation/components",
     ),
-    "export_data": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/api/datasets/exports"),
+    "export_data": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/v2/datasets/"),
 }
 
 

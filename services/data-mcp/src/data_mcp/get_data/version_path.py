@@ -141,7 +141,7 @@ storage_transport: httpx2.AsyncBaseTransport | None = None
 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 
-class _Refused(Exception):  # noqa: N818 -- carries a refusal, not an error of this module
+class Refused(Exception):  # noqa: N818 -- carries a refusal, not an error of this module
     """Ends the version read with `refusal`."""
 
     def __init__(self, refusal: ToolRefusal) -> None:
@@ -205,7 +205,7 @@ def refusal_for_problem(
     )
 
 
-def _problem_of(exc: UpstreamError) -> Mapping[str, Any] | None:
+def problem_of(exc: UpstreamError) -> Mapping[str, Any] | None:
     """The `/v2` problem `exc` answered: a JSON object with a string `code` and an
     `action`, read off its body. `UpstreamClient` parses only problems that carry
     `retryable`, which a `/v2` problem has no member for, so it leaves this one's
@@ -239,17 +239,17 @@ def _refusal_from(
 def _refusal_for_error(exc: UpstreamError, *, dataset_id: str) -> ToolRefusal:
     """`refusal_for_problem` of a problem dfo-apis answered, or `from_upstream_error`'s
     refusal of a call no `/v2` problem answered."""
-    problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
+    problem = None if isinstance(exc, UpstreamTransportError) else problem_of(exc)
     if problem is None:
         return from_upstream_error(exc, tool="get_data")
     return _refusal_from(problem, dataset_id=dataset_id, status=exc.status)
 
 
-def _unusable(detail: str) -> _Refused:
-    return _Refused(ToolRefusal.upstream_response_unusable(detail=detail))
+def _unusable(detail: str) -> Refused:
+    return Refused(ToolRefusal.upstream_response_unusable(detail=detail))
 
 
-def _json_object(response: httpx2.Response, *, what: str) -> dict[str, Any]:
+def json_object(response: httpx2.Response, *, what: str) -> dict[str, Any]:
     try:
         body = response.json()
     except ValueError as exc:
@@ -266,7 +266,7 @@ def _location(response: httpx2.Response, *, what: str) -> str:
     return location
 
 
-def _api_path(location: str, *, what: str) -> str:
+def api_path(location: str, *, what: str) -> str:
     """`location`, a dfo-apis `/v2/datasets/` path a redirect or a link named, or a
     refusal for one elsewhere, so no call follows a link off the dfo-apis origin."""
     if not location.startswith(_DATASETS_PATH):
@@ -315,7 +315,7 @@ async def _post_version_request(
             redirects=True,
         )
         if response.status_code == 308:
-            path = _api_path(_location(response, what="version request"), what="version request")
+            path = api_path(_location(response, what="version request"), what="version request")
             continue
         if response.status_code in (200, 201, 202):
             return response
@@ -328,7 +328,7 @@ def _retry_after_s(response: httpx2.Response) -> float:
     return float(header) if header is not None and header.isdigit() else DEADLINE_RETRY_AFTER_S
 
 
-async def _request_version(
+async def request_version(
     client: UpstreamClient, dataset_id: str, *, deadline: CallDeadline, follow_job: bool = True
 ) -> dict[str, Any]:
     """The facts of the dataset's latest version: the version request's own when it
@@ -342,8 +342,8 @@ async def _request_version(
         client, dataset_id, wait_s=_wait_s(deadline), deadline=deadline
     )
     if response.status_code in (200, 201):
-        return _json_object(response, what="version facts")
-    job = _json_object(response, what="version request's job")
+        return json_object(response, what="version facts")
+    job = json_object(response, what="version request's job")
     if not follow_job and job.get("status") in ("queued", "running"):
         job_id = job.get("id")
         if not isinstance(job_id, str):
@@ -354,7 +354,7 @@ async def _request_version(
             )
         )
     cv, dataset = await _follow_job(client, job, dataset_id=dataset_id, deadline=deadline)
-    return await _read_version(client, dataset, cv, deadline=deadline)
+    return await read_version(client, dataset, cv, deadline=deadline)
 
 
 async def _follow_job(
@@ -382,7 +382,7 @@ async def _follow_job(
             if not isinstance(problem, Mapping) or not isinstance(problem.get("code"), str):
                 raise _unusable(f"the failed job {job_id} names no problem")
             status_code = problem.get("status")
-            raise _Refused(
+            raise Refused(
                 _refusal_from(
                     problem,
                     dataset_id=dataset_id,
@@ -393,7 +393,7 @@ async def _follow_job(
             raise _unusable(f"the job {job_id} reports status {status!r}")
         wait = _wait_s(deadline)
         if wait < 1:
-            raise _Refused(
+            raise Refused(
                 ToolRefusal.operation_still_processing(
                     operation_id=job_id,
                     last_status=str(status),
@@ -412,9 +412,9 @@ async def _follow_job(
                 deadline=deadline,
             )
         except UpstreamError as exc:
-            problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
+            problem = None if isinstance(exc, UpstreamTransportError) else problem_of(exc)
             if problem is not None and problem["action"] != "retry":
-                raise _Refused(_refusal_for_error(exc, dataset_id=dataset_id)) from exc
+                raise Refused(_refusal_for_error(exc, dataset_id=dataset_id)) from exc
             last_error = problem["code"] if problem is not None else "a transport error"
             await _pause(deadline)
             continue
@@ -422,7 +422,7 @@ async def _follow_job(
         if "Preference-Applied" not in response.headers:
             # dfo-apis answered at once, so the next read waits here instead.
             await _pause(deadline)
-        job = {**_json_object(response, what="job"), "id": job_id}
+        job = {**json_object(response, what="job"), "id": job_id}
 
 
 async def _pause(deadline: CallDeadline) -> None:
@@ -431,13 +431,13 @@ async def _pause(deadline: CallDeadline) -> None:
     await sleep(min(DEADLINE_RETRY_AFTER_S, max(deadline.remaining() - 1.0, 0.0)))
 
 
-async def _read_version(
+async def read_version(
     client: UpstreamClient, dataset: str, cv: str, *, deadline: CallDeadline
 ) -> dict[str, Any]:
     response = await client.request(
         "GET", VERSION_ROUTE.format(id=dataset, cv=cv), route=VERSION_ROUTE, deadline=deadline
     )
-    return _json_object(response, what="version facts")
+    return json_object(response, what="version facts")
 
 
 def _file_link(facts: Mapping[str, Any], file_format: str, *, dataset: str, cv: str) -> str:
@@ -447,7 +447,7 @@ def _file_link(facts: Mapping[str, Any], file_format: str, *, dataset: str, cv: 
     entry = files.get(file_format) if isinstance(files, Mapping) else None
     href = entry.get("href") if isinstance(entry, Mapping) else None
     if isinstance(href, str):
-        return _api_path(href, what=f"version facts' {file_format} link")
+        return api_path(href, what=f"version facts' {file_format} link")
     return f"{ROWS_ROUTE.format(id=dataset, cv=cv)}?format={file_format}"
 
 
@@ -471,7 +471,7 @@ async def _fetch_file(
         ) as storage:
             stored = await storage.get(url)
     except httpx2.HTTPError as exc:
-        raise _Refused(
+        raise Refused(
             ToolRefusal.service_unavailable(
                 service="the file store",
                 detail=f"the version's {what} could not be read: {exc}",
@@ -479,7 +479,7 @@ async def _fetch_file(
             )
         ) from exc
     if not stored.is_success:
-        raise _Refused(
+        raise Refused(
             ToolRefusal.service_unavailable(
                 service="the file store",
                 detail=f"the version's {what} answered {stored.status_code}",
@@ -509,7 +509,7 @@ def with_place_types(frame: Frame, data: bytes) -> tuple[Frame, tuple[str, ...]]
     `UNTYPED`, as `data_mcp.frames.parse` reads a v1 artifact's.
 
     Raises:
-        _Refused: `upstream_response_unusable` when the CSV does not parse, or its rows
+        Refused: `upstream_response_unusable` when the CSV does not parse, or its rows
             do not line up with the frame's.
     """
     roles = list(observed_shape(frame)[0])
@@ -574,7 +574,7 @@ async def _register(
     except pa.ArrowException as exc:
         raise _unusable(f"the Parquet file did not parse: {exc}") from exc
     if row_count > settings.max_frame_rows:
-        raise _Refused(
+        raise Refused(
             ToolRefusal.over_ceiling(
                 detail=f"the data holds {row_count:,} rows, over the "
                 f"{settings.max_frame_rows:,} this service reads"
@@ -583,7 +583,7 @@ async def _register(
     try:
         claim = row_budget().claim(row_count)
     except RowBudgetExhausted as exc:
-        raise _Refused(
+        raise Refused(
             ToolRefusal.row_budget_full(
                 requested=exc.requested, free=exc.free, max_rows=exc.max_rows
             )
@@ -632,7 +632,7 @@ async def _register(
                     get_store().put(ref, frame=frame, trace=trace, writer=writer)
                 )
         except TimeoutError as exc:
-            raise _Refused(
+            raise Refused(
                 ToolRefusal.service_unavailable(
                     service="the frame store",
                     detail=f"the frame of {ref.spec_id} was not stored inside this call's deadline",
@@ -665,7 +665,7 @@ def _digest(facts: Mapping[str, Any], *, ref: FrameRef, stat_var_count: int) -> 
         lines.append("\n".join(series))
     elif (split := _split_line(facts, stat_var_count=stat_var_count)) is not None:
         lines.append(split)
-    if (source := _source_line(facts)) is not None:
+    if (source := source_line(facts)) is not None:
         lines.append(source)
     held_back = coverage.get("held_back")
     if isinstance(held_back, list) and held_back:
@@ -805,7 +805,7 @@ def _split_line(facts: Mapping[str, Any], *, stat_var_count: int) -> str | None:
     )
 
 
-def _source_line(facts: Mapping[str, Any]) -> str | None:
+def source_line(facts: Mapping[str, Any]) -> str | None:
     """The facts' cited sources as the mint digest's Source line (`citation_line`)."""
     citation = facts.get("citation")
     entries = citation if isinstance(citation, list) else []
@@ -859,13 +859,13 @@ async def _read_frame(
     read, the file read, the parse and the store write share.
 
     Raises:
-        _Refused: The read refused.
+        Refused: The read refused.
         _Pending: With `follow_job` false, the version request answered a job that had
             not ended.
         UpstreamError: A dfo-apis call failed.
     """
     waits_until = deadline.reserving(current_call_budget().post_mint_reserve_s)
-    facts = await _request_version(client, dataset_id, deadline=waits_until, follow_job=follow_job)
+    facts = await request_version(client, dataset_id, deadline=waits_until, follow_job=follow_job)
     try:
         ref = FrameRef.model_validate(
             {"spec_id": facts.get("dataset"), "content_version": facts.get("id")}
@@ -921,7 +921,7 @@ async def read_stored_version(
             deadline=deadline,
             place_types=place_types,
         )
-    except _Refused as refused:
+    except Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
         return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
@@ -1008,7 +1008,7 @@ async def request_in_background(
     from that job or the version it built. Reads no file and registers no frame."""
     try:
         response = await _post_version_request(client, dataset_id, wait_s=0, deadline=deadline)
-    except _Refused as refused:
+    except Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
         return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))
@@ -1085,7 +1085,7 @@ async def read_recorded_root(
         )
     except _Pending as pending:
         return pending.pending
-    except _Refused as refused:
+    except Refused as refused:
         return to_tool_result(refused.refusal)
     except UpstreamError as exc:
         return to_tool_result(_refusal_for_error(exc, dataset_id=dataset_id))

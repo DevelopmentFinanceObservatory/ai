@@ -97,8 +97,9 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     """`get_data`, called on the Studio surface the composed app builds, reads the
     dataset's stored version and registers its frame in the shared
     `common.materialisation` store; a `filter` call on the same surface then resolves
-    that exact `{spec_id, content_version}` pair -- the actual boundary this test
-    proves, across the servers' own lifespans in the real composition, not two
+    that exact `{spec_id, content_version}` pair in the same store, and refuses it as a
+    `/v2` version's frame, which no analysis route reads yet -- the actual boundary this
+    test proves, across the servers' own lifespans in the real composition, not two
     services' own unit tests asserting compatible shapes in isolation.
 
     The signed storage URL the rows route redirects to is read through
@@ -142,7 +143,9 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
             arguments={"frame_ref": {"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION}},
         )
 
-    # The one assertion that proves the boundary: a genuine `frame_not_held` would mean the
-    # store `data_mcp.get_data` wrote into and the store this `filter` call
-    # resolved against were never actually the same store.
-    assert filter_result.is_error is False, filter_result.text
+    # The one assertion that proves the boundary: `filter` refuses the frame as one read
+    # from a `/v2` version (`analysis_mcp.runner.tree.root_node`) only by reading the
+    # trace `data_mcp.get_data` stored with it, so both servers resolve one store. A
+    # `frame_not_held` would mean they never shared it.
+    assert filter_result.is_error is True
+    assert (filter_result.structured_content or {}).get("code") == "derived_dataset_unavailable"

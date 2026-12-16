@@ -29,7 +29,10 @@ takes what a Spec root takes. A record that names the file its frame was read fr
 pins the file: dfo-apis reads that file or refuses `artifact_expired`, so a file a later
 render linked in its place never answers for the frame. A record of the version's own
 frame names no file and its root pins none. A `spec_` pair neither the store nor dfo-apis names is
-sent as a version read with no columns, and an INFO line names the pair: a canonical
+sent as a version read with no columns, and an INFO line names the pair, unless the
+store holds it as a frame read from a dfo-apis `/v2` dataset version
+(`common.materialisation.stores.holder.stored_version`), which refuses
+`derived_dataset_unavailable`, since the runner reads version 1 frames alone: a canonical
 frame's pair is its own dataset version, and dfo-apis refuses any other pair it does not
 hold, which the runner client reads as the frame not held. Every other verdict of the
 record read (`common.materialisation.records.record_verdict.Verdict`) refuses as `_refused` says: a record that
@@ -99,7 +102,7 @@ from common.materialisation.records.anchor_record import AnchorRecordIntegrityEr
 from common.materialisation.records.mint_record import MintRecord, read_mint_record
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.materialisation.rendering import root_rendering, write_mint_record
-from common.materialisation.stores.holder import get_store
+from common.materialisation.stores.holder import StoreUnread, get_store, stored_version
 from dfo_analysis_engine.vocabulary.place_type import (
     PLACE_ROLE,
     TYPED_ROLES,
@@ -196,6 +199,26 @@ def _refused(ref: FrameRef, read: RecordVerdict, *, rebuilding: bool) -> ToolRef
             return ToolRefusal.frame_revoked(spec_id=spec_id, content_version=content_version)
 
 
+async def _version_refusal(ref: FrameRef) -> ToolRefusal | None:
+    """The refusal of the `spec_` frame `ref` no record names when the store holds it as
+    a frame read from a dfo-apis `/v2` dataset version
+    (`common.materialisation.stores.holder.stored_version`), which the runner does not
+    read, or when the store failed the read; `None` for a frame it does not hold."""
+    version = await stored_version(ref.spec_id, ref.content_version, logger=logger)
+    if isinstance(version, StoreUnread):
+        return ToolRefusal.frame_store_unavailable(
+            spec_id=ref.spec_id,
+            content_version=ref.content_version,
+            retry_after_s=DEFAULT_RETRY_AFTER_S,
+            service="frame-store",
+        )
+    if version is None:
+        return None
+    return ToolRefusal.derived_dataset_unavailable(
+        spec_id=ref.spec_id, content_version=ref.content_version
+    )
+
+
 async def root_node(
     ref: FrameRef, *, default_enrichment: bool = False
 ) -> tuple[dict[str, Any], Pair] | ToolRefusal:
@@ -211,6 +234,8 @@ async def root_node(
         return refusal
     record = read.record
     if record is None:
+        if (refusal := await _version_refusal(ref)) is not None:
+            return refusal
         logger.info(
             "no mint record for %s/%s; sending the frame pair as its dataset version",
             ref.spec_id,

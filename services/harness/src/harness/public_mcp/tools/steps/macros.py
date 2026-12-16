@@ -60,6 +60,7 @@ from typing import Any
 from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
 from common.apis.move_facts import MoveFacts
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
+from common.materialisation.stores.holder import stored_version
 from common.mcp.refusal import RetryMode
 from common.reading.breakdown_labels import label_cells
 from common.reading.role_nouns import role_nouns
@@ -116,7 +117,10 @@ async def stated_facts(
       record names. A frame `get_data` fetched is held under a pair dfo-apis never
       stored, so its record names the version and the file. A pair neither the store
       nor dfo-apis names (`Verdict.SEND_AS_GIVEN`) states no facts, and is read as given,
-      as every verb sends it (`analysis_mcp.runner.tree.root_node`).
+      as every verb sends it (`analysis_mcp.runner.tree.root_node`), unless the store
+      holds it as a frame read from a `/v2` dataset version
+      (`common.materialisation.stores.holder.stored_version`), which is not read and
+      which every verb refuses `derived_dataset_unavailable`.
 
     `FrameNotHeld` when dfo-apis answers 404 for the pair a verb would send it: an `ops_`
     frame's derived manifest, or a pair nothing names read as given. A verb over that
@@ -152,6 +156,11 @@ async def _spec_facts(
     if read.verdict in REFUSING_VERDICTS:
         return read
     if read.verdict is Verdict.SEND_AS_GIVEN:
+        if await stored_version(spec_id, content_version, logger=logger) is not None:
+            # A frame `get_data` read from a `/v2` version, or one the store could not
+            # read: a verb refuses it (`analysis_mcp.runner.tree.root_node`), and no
+            # version 1 snapshot states its facts.
+            return None
         # Neither the store nor dfo-apis names the pair, so every verb sends it to
         # dfo-apis as given (`analysis_mcp.runner.tree.root_node`), which reads it or
         # refuses it as not held. The read here asks dfo-apis the same question.
