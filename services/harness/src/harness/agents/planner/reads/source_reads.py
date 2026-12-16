@@ -21,7 +21,13 @@ from datetime import datetime
 from typing import Any, NamedTuple, cast
 
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import IdentityUnusable, windowed_identity
+from data_mcp.definitions.writes import (
+    Copy,
+    NeedsServer,
+    WindowEditNeedsServer,
+    edit_of,
+    unapplied_window,
+)
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.bases import (
@@ -148,19 +154,23 @@ async def read_full_history(
     read the translator makes for a pin's copy
     (`harness.pipeline.translation.discovery.resolution.resolve_definition`): data-mcp posts the
     identity to Search once and stores the definition it answers. `None` when Search
-    does not answer with that one dataset, `identity` is a version 2 identity
-    (`IdentityUnusable`: its unwindowed copy is Search's to issue), or its
-    answer states no first year (`harness.plan.state.plan_slots.full_history`). The window is read for its first
-    year only and is never retrieved.
+    does not answer with that one dataset, or its answer states no first year
+    (`harness.plan.state.plan_slots.full_history`). The window is read for its first
+    year only and is never retrieved. The window is the edit
+    `data_mcp.definitions.writes.edit_of` gives, and the edit of a version 2
+    identity goes to its one handler, `unapplied_window`.
 
     Raises:
+        WindowEditNeedsServer: If `identity` is version 2, from `unapplied_window`.
         DefinitionNotResolvedError: If the call did not complete, or did not
             answer within `deadline_s`, and can succeed later (`retryable`).
     """
-    try:
-        spec_id, unwindowed = windowed_identity(identity, {"kind": "all"})
-    except IdentityUnusable:
-        return None
+    match edit_of({**identity, "requested_window": {"kind": "all"}}):
+        case Copy() as edit:
+            spec_id, unwindowed = edit.spec_id, edit.identity
+        case NeedsServer() as edit:
+            copy = unapplied_window(edit)
+            spec_id, unwindowed = copy.spec_id, copy.identity
     try:
         async with asyncio.timeout(deadline_s):
             # Read for its first year alone; its block is never held.
@@ -200,6 +210,23 @@ def _first_year_unreadable(
         "one year cannot, so drop `rolling` and `period_end_open` there for fixed years.",
         outcome=Outcome.REFUSED,
         detail=detail,
+    )
+
+
+def _window_edit_refused(
+    refused: Mapping[str, object], exc: WindowEditNeedsServer
+) -> dict[str, object]:
+    """Return the `WINDOW_EDIT_NEEDS_SERVER` problem for a first-year read of a version 2
+    identity, whose unwindowed copy only Search can issue (`unapplied_window`).
+    `refused` is the `first_year_unknown` refusal the read was made for, whose
+    requirements and dataset carry over."""
+    return problem(
+        ProblemCode.WINDOW_EDIT_NEEDS_SERVER,
+        f"The first year {cast('Mapping[str, object]', refused['detail'])['spec_id']} holds "
+        f"could not be read: {exc}. State fixed years: drop `period_end_open` and every "
+        "`rolling` reading it.",
+        outcome=Outcome.INVALID_INPUT,
+        detail=cast("Mapping[str, JsonValue]", refused["detail"]),
     )
 
 
@@ -1069,6 +1096,8 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
                 history = await read_full_history(surface, identity)
             except DefinitionNotResolvedError as exc:
                 return _first_year_unreadable(result, exc)
+            except WindowEditNeedsServer as exc:
+                return _window_edit_refused(result, exc)
             save_full_history(state, pin, history)
             continue
         unpinned = unpinned_wanted(result)

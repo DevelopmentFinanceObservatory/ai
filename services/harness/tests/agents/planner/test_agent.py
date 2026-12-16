@@ -34,7 +34,11 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
+from data_mcp.definitions.writes import (
+    MAX_IDENTITY_BYTES,
+    WindowEditNeedsServer,
+    windowed_identity,
+)
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.answers import RevisionSession
@@ -3273,57 +3277,45 @@ def aid_v2_on_record() -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("aid_v2_on_record")
-def test_a_version_2_pin_keeps_its_own_window_where_the_plan_period_asks_for_a_copy(
+@pytest.mark.parametrize("open_end", [False, True], ids=["fixed-years", "no-end-year"])
+def test_a_version_2_pin_whose_period_asks_for_a_copy_refuses_window_edit_needs_server(
     pinning_decision: Callable[..., Decision],
     requirement: Callable[..., DatasetRequirement],
+    open_end: bool,
 ) -> None:
-    """A version 2 pin has no local copy over the plan's period: the proposal is
-    taken with the pin as stated, as for a pin with no identity on record."""
+    """A version 2 pin has no local copy over the plan's period, and the proposal is
+    refused rather than taken with the pin's own window."""
     tools = planner_tools()
     ctx = _FakeToolContext()
+    if open_end:
+        dataset = requirement(source_spec_id=_AID_V2_SPEC, period_end_open=True)
+        steps = [
+            dataset.model_dump(mode="json"),
+            _growth_as_written(dataset, start=2015, rolling=_ROLLS_AT_ITS_END),
+        ]
+    else:
+        steps = [requirement(source_spec_id=_AID_V2_SPEC, period=Period(start=2024, end=2024))]
 
     result = _propose_pinned(
         tools,
         ctx,
         pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT),
-        [requirement(source_spec_id=_AID_V2_SPEC, period=Period(start=2024, end=2024))],
+        steps,
     )
 
-    assert result["outcome"] == Outcome.OK.value, result
-    assert _source_pin(load_plan(ctx.state)) == _AID_V2_SPEC
+    assert result["outcome"] == Outcome.INVALID_INPUT.value, result
+    assert result["code"] == ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value
     assert WINDOWED_PINS_SLOT.read(ctx.state) == {}
 
 
-@pytest.mark.usefixtures("aid_v2_on_record")
-def test_a_version_2_pin_of_a_period_with_no_end_year_is_refused_as_having_no_identity(
-    pinning_decision: Callable[..., Decision],
-    requirement: Callable[..., DatasetRequirement],
-) -> None:
-    tools = planner_tools()
-    ctx = _FakeToolContext()
-    dataset = requirement(source_spec_id=_AID_V2_SPEC, period_end_open=True)
+async def test_a_first_year_read_of_a_version_2_identity_refuses_window_edit_needs_server() -> None:
+    """Search issues a version 2 identity's unwindowed copy, so the read refuses and
+    makes no call."""
+    with pytest.raises(WindowEditNeedsServer) as refused:
+        async with asyncio.timeout(1.0):
+            await read_full_history(_SilentSurface(), _AID_V2_IDENTITY)
 
-    result = _propose_pinned(
-        tools,
-        ctx,
-        pinning_decision(_AID_V2_SPEC, resolved_by=ResolvedBy.PLANNER_DEFAULT),
-        [
-            dataset.model_dump(mode="json"),
-            _growth_as_written(dataset, start=2015, rolling=_ROLLS_AT_ITS_END),
-        ],
-    )
-
-    assert _rolling_issue(result) == (
-        "rolling_needs_open_period",
-        "no_source_on_record",
-        [dataset.id],
-    )
-
-
-async def test_a_first_year_read_of_a_version_2_identity_is_not_served() -> None:
-    """Search issues a version 2 identity's unwindowed copy, so the read makes no call."""
-    async with asyncio.timeout(1.0):
-        assert await read_full_history(_SilentSurface(), _AID_V2_IDENTITY) is None
+    assert refused.value.code == "window_edit_needs_server"
 
 
 @pytest.mark.usefixtures("aid_on_record")

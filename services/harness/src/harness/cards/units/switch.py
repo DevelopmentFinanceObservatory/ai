@@ -17,7 +17,8 @@ identity, whose edit only Search can make (`data_mcp.definitions.writes.EditNeed
 
 `scope_years` reads, the same way, the years a spec holds over other places
 than its Search block names, with the facets and window the card reads,
-which a card whose places changed offers.
+which a card whose places changed offers. The window edit of a version 2 identity goes
+to its one handler, `data_mcp.definitions.writes.unapplied_window`.
 """
 
 from __future__ import annotations
@@ -27,7 +28,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from data_mcp.definitions.writes import EditNeedsServer, edited_spec_id, unit_identity
+from data_mcp.definitions.writes import (
+    Copy,
+    EditNeedsServer,
+    NeedsServer,
+    edit_of,
+    unapplied_window,
+    unit_identity,
+)
 
 from harness.cards.records.text import SearchReading
 from harness.cards.units.changes import years_held
@@ -175,14 +183,18 @@ async def scope_years(
     (`harness.cards.units.changes.years_identity`), and the years between with none,
     as Search states them (`resolve_definition`, read as
     `harness.cards.units.changes.years_held` reads a block): one Search read. `None`
-    when Search refuses, or states no years, or `identity` is a version 2
-    identity (`data_mcp.definitions.writes.EditNeedsServer`)."""
-    scoped = dict(identity)
-    try:
-        spec_id = edited_spec_id(scoped)
-    except EditNeedsServer:
-        logger.info("years over the card's places not read: a version 2 identity")
-        return None
+    when Search refuses, or states no years.
+
+    Raises:
+        WindowEditNeedsServer: If `identity` is a version 2 identity, whose edit
+            only Search can make (`data_mcp.definitions.writes.unapplied_window`).
+    """
+    match edit_of(identity):
+        case Copy() as edit:
+            spec_id, scoped = edit.spec_id, edit.identity
+        case NeedsServer() as edit:
+            copy = unapplied_window(edit)
+            spec_id, scoped = copy.spec_id, copy.identity
     try:
         # Read for its years alone; its block is never held.
         part = await resolve_definition(surface, spec_id=spec_id, identity=scoped, named_by=None)

@@ -9,7 +9,12 @@ from datetime import datetime
 from typing import Any, Final, NamedTuple, Protocol
 
 from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
+from data_mcp.definitions.writes import (
+    Copy,
+    IdentityUnusable,
+    caller_definition,
+    windowed_identity,
+)
 from pydantic import Field
 
 from harness.plan.model.asks import AskBreakdown
@@ -504,9 +509,15 @@ def windowed_pin(
 ) -> WindowedPin:
     """The dataset `spec_id`, whose definition is `recorded`, over `window` in place of its own years."""
     copy_id, copied = windowed_identity(recorded.identity, window)
+    return pinned_copy(spec_id, recorded, Copy(spec_id=copy_id, identity=copied))
+
+
+def pinned_copy(spec_id: str, recorded: RecordedDefinition, copy: Copy) -> WindowedPin:
+    """The dataset `spec_id`, whose definition is `recorded`, as the window edit `copy`
+    (`data_mcp.definitions.writes.window_edit`)."""
     return WindowedPin(
-        spec_id=copy_id,
-        identity=copied,
+        spec_id=copy.spec_id,
+        identity=copy.identity,
         windowed_from=spec_id,
         groups=recorded.groups,
         resolved_sources=getattr(recorded, "resolved_sources", ()),

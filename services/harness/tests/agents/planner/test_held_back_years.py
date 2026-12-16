@@ -95,10 +95,14 @@ _SEARCHED = {
     },
 }
 _SEARCHED_SPEC = spec_id_for(canonicalize(_SEARCHED))
+# The same search answered with a version 2 identity, whose window only Search edits.
+_SEARCHED_V2 = {**_SEARCHED, "identity_version": 2}
+_SEARCHED_V2_SPEC = "spec_" + "cd" * 16
 _IDENTITIES = (
     (_FIXED_SPEC, _FIXED),
     (_OPEN_SPEC, _OPEN),
     (_SEARCHED_SPEC, _SEARCHED),
+    (_SEARCHED_V2_SPEC, _SEARCHED_V2),
 )
 
 
@@ -254,32 +258,40 @@ def test_a_partly_reported_year_the_user_did_not_name_is_refused(
     )
 
 
+@pytest.mark.parametrize("spec", [_SEARCHED_SPEC, _SEARCHED_V2_SPEC], ids=["v1", "v2"])
 def test_a_partial_year_a_model_written_search_served_is_refused_and_re_pinned_without_it(
-    decision: Callable[..., Decision],
+    decision: Callable[..., Decision], spec: str
 ) -> None:
     """With the orchestrator's search time "2023 to 2025", Search served 2025
     and says so (`served`). The user named no year, so the plan reading 2025 is
-    refused, and its change reads 2023 to 2024 from a copy with no `include`."""
+    refused, and its change reads 2023 to 2024 from a copy with no `include`. A
+    version 2 pin has no local copy, so the change is refused
+    `window_edit_needs_server` and no retrieval reads the window holding 2025."""
     state: dict[str, Any] = {}
     kwargs: dict[str, Any] = {"held_back": [{**_CRS_PARTIAL, "served": True}], "state": state}
 
-    refused = _propose(
-        [_aid(Period(start=2023, end=2025), spec=_SEARCHED_SPEC)], [decision()], **kwargs
-    )
-
-    _refused(
-        refused,
-        ProblemCode.PERIOD_PARTIAL_UNNAMED,
-        _gap(
-            "partial",
-            period=(2023, 2025),
-            newest=2024,
-            change={"period": {"start": 2023, "end": 2024}},
-        ),
-    )
-    changed = _propose(
-        [_aid(Period(start=2023, end=2024), spec=_SEARCHED_SPEC)], [decision()], **kwargs
-    )
+    refused = _propose([_aid(Period(start=2023, end=2025), spec=spec)], [decision()], **kwargs)
+    if spec == _SEARCHED_V2_SPEC:
+        # The pin's window opts into 2025, so its own period has no local copy either.
+        assert refused["code"] == ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value, refused
+    else:
+        _refused(
+            refused,
+            ProblemCode.PERIOD_PARTIAL_UNNAMED,
+            _gap(
+                "partial",
+                period=(2023, 2025),
+                newest=2024,
+                change={"period": {"start": 2023, "end": 2024}},
+            ),
+        )
+    changed = _propose([_aid(Period(start=2023, end=2024), spec=spec)], [decision()], **kwargs)
+    if spec == _SEARCHED_V2_SPEC:
+        assert changed["outcome"] == Outcome.INVALID_INPUT.value, changed
+        assert changed["code"] == ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value
+        assert WINDOWED_PINS_SLOT.read(state) == {}
+        assert load_plan(state) is None
+        return
     assert changed["outcome"] == Outcome.OK.value, changed
     copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
     assert copy.identity["requested_window"] == _range(2023, 2024)

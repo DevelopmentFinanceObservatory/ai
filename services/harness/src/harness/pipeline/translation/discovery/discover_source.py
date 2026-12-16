@@ -102,7 +102,13 @@ from typing import Any, cast
 from weakref import WeakValueDictionary
 
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import IdentityUnusable, windowed_identity
+from data_mcp.definitions.writes import (
+    Copy,
+    NeedsServer,
+    Same,
+    unapplied_window,
+    window_edit,
+)
 from pydantic import JsonValue
 
 from harness.pipeline.evidence.check import sets_on_role
@@ -644,9 +650,13 @@ async def _licensed_outcome(
     requirement's words in the first answer (`named_by_part`, `_bound_refs`),
     and the source mentions it confirmed (`resolved_sources`,
     `_resolved_sources`), since an identity has no words. Any other answer is
-    returned as it is.
+    returned as it is. The licensed window is the window edit
+    `data_mcp.definitions.writes.window_edit` gives, and the edit of a version 2
+    identity goes to its one handler, `unapplied_window`.
 
     Raises:
+        WindowEditNeedsServer: If the source's identity is version 2, from
+            `unapplied_window`.
         DefinitionNotResolvedError: If data-mcp's `resolve_definition` call did
             not complete.
         PartNotResolvedError: If Search did not answer the licensed window with
@@ -671,17 +681,16 @@ async def _licensed_outcome(
             granted := include_for(*years, licence=licence, runs=pin_block_held_back(block))
         ):
             licensed["include"] = list(granted)
-        if licensed == window:
-            sources.append(source)
-            blocks.append(block)
-            continue
-        try:
-            spec_id, windowed = windowed_identity(identity, licensed)
-        except IdentityUnusable:
-            # A version 2 identity is windowed by Search: the answer stands as it is.
-            sources.append(source)
-            blocks.append(block)
-            continue
+        match window_edit(identity, licensed):
+            case Same():
+                sources.append(source)
+                blocks.append(block)
+                continue
+            case Copy() as edit:
+                spec_id, windowed = edit.spec_id, edit.identity
+            case NeedsServer() as edit:
+                copy = unapplied_window(edit)
+                spec_id, windowed = copy.spec_id, copy.identity
         # The source's rows and entity refs are carried after the resolve
         # (`named_by_part`), which `with_origin_showing_keys` does not carry.
         part = await resolve_definition(

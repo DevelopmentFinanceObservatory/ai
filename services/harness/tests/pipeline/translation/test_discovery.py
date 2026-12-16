@@ -21,7 +21,7 @@ from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable
-from data_mcp.definitions.writes import windowed_identity
+from data_mcp.definitions.writes import WindowEditNeedsServer, windowed_identity
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
@@ -1700,13 +1700,14 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     assert source_from_spec_block(block).resolved_sources == searched.sources[0].resolved_sources
 
 
-async def test_a_version_2_source_is_not_resolved_again_over_licensed_years(
+async def test_a_version_2_source_over_unlicensed_years_refuses_window_edit_needs_server(
     draft: DraftFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    """Search windows a version 2 identity, so a source of one stays as Search
-    answered it, with no second resolve."""
+    """Search windows a version 2 identity, so a source of one whose window opts into
+    a year the user's words do not license refuses, with no second resolve, rather
+    than keep the window Search answered."""
     crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
     years = {"kind": "range", "start_year": 2015, "end_year": 2025}
     part = {
@@ -1736,12 +1737,10 @@ async def test_a_version_2_source_is_not_resolved_again_over_licensed_years(
     assert isinstance(pinless, DatasetRequirement)
     resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[_over(years, crs)])
 
-    outcome = await _licensed_outcome(
-        resolving, searched, plan=plan, requirement=pinless, entities=()
-    )
+    with pytest.raises(WindowEditNeedsServer) as refused:
+        await _licensed_outcome(resolving, searched, plan=plan, requirement=pinless, entities=())
 
-    assert outcome.sources == searched.sources
-    assert outcome.blocks == searched.blocks
+    assert refused.value.code == "window_edit_needs_server"
     assert resolving.calls == []
 
 

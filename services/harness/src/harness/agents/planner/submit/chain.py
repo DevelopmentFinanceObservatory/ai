@@ -52,7 +52,14 @@ from itertools import chain
 from typing import Annotated, Any, NamedTuple, cast
 
 from common.reading.lists import joined
-from data_mcp.definitions.writes import IdentityUnusable
+from data_mcp.definitions.writes import (
+    Copy,
+    NeedsServer,
+    Same,
+    WindowEditNeedsServer,
+    unapplied_window,
+    window_edit,
+)
 from data_mcp.settings import settings as data_mcp_settings
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
@@ -242,7 +249,7 @@ from harness.plan.state.plan_slots import (
     identity_or_refusal,
     load_refused_specs,
     period_window,
-    windowed_pin,
+    pinned_copy,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources, include_block
@@ -1101,6 +1108,13 @@ def _rule_refused(raised: object, proposer: Proposer) -> dict[str, object] | Non
             refused = _share_whole_unstated(raised)
         case RollingPlanError():
             refused = _rolling_refused(raised)
+        case WindowEditNeedsServer():
+            refused = problem(
+                ProblemCode.WINDOW_EDIT_NEEDS_SERVER,
+                f"Invalid plan data: {raised}. Search again for the years the requirement "
+                "reads, and pin that search's spec_id.",
+                outcome=Outcome.INVALID_INPUT,
+            )
         case _:
             refused = None
     return refused
@@ -1948,7 +1962,10 @@ def _window_pins(
     pin compiled in code is on record (`identity_on_record`).
     One of a `latest` window is copied like any other: the copy replaces the
     window whole, as `get_data`'s scope surgery does, and the translator
-    confirms the copy through Search before it is retrieved.
+    confirms the copy through Search before it is retrieved. The copy is the
+    window edit `data_mcp.definitions.writes.window_edit` gives, and the edit
+    of a version 2 identity goes to its one handler, `unapplied_window`,
+    which refuses the plan `window_edit_needs_server`.
 
     The pin of a requirement in `narrowed` answers a narrower question than
     the one asked (`_pin_verdicts`) and keeps its own window, since the
@@ -2027,21 +2044,15 @@ def _window_pins(
             window = _open_window(requirement, whole_history=whole_history)
         else:
             window = period_window(requirement.period, include=include)
-        if recorded.identity.get("requested_window") == window:
-            pinning[requirement.id] = pin
-            retrieved[requirement.id] = pin
-            continue
-        try:
-            copy = windowed_pin(pin, recorded, window)
-        except IdentityUnusable as exc:
-            # A version 2 identity is windowed by Search, so it has no copy
-            # here: it is refused as a pin with no identity on record.
-            if requirement.period_end_open:
-                raise _no_source_on_record(requirement.id, pin, cause=str(exc)) from exc
-            logger.debug(
-                "pin not windowed, identity unusable: requirement=%s pin=%s", requirement.id, pin
-            )
-            continue
+        match window_edit(recorded.identity, window):
+            case Same():
+                pinning[requirement.id] = pin
+                retrieved[requirement.id] = pin
+                continue
+            case Copy() as edit:
+                copy = pinned_copy(pin, recorded, edit)
+            case NeedsServer() as edit:
+                copy = pinned_copy(pin, recorded, unapplied_window(edit))
         pinning[requirement.id] = pin
         retrieved[requirement.id] = copy.spec_id
         # A copy that is a dataset on record is that dataset, not a copy.

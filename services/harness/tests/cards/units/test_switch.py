@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.definitions.writes import EditNeedsServer, unit_identity
+from data_mcp.definitions.writes import EditNeedsServer, WindowEditNeedsServer, unit_identity
 from data_mcp.search.scope import ScopeEntry
 from harness.cards.records.text import SearchReading
 from harness.cards.units.series import Refused, resolve_series, series_identity
@@ -214,13 +214,14 @@ def test_a_version_2_series_bound_to_a_unit_facet_needs_the_server() -> None:
         series_identity(_V2_IDENTITY, facets=None, unit={"state": "value", "ref": "USD"})
 
 
-async def test_the_years_of_a_version_2_identity_are_not_read_under_a_local_id() -> None:
+async def test_the_years_of_a_version_2_identity_refuse_window_edit_needs_server() -> None:
     search = _Search()
 
-    years = await scope_years(
-        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
-        identity=_V2_IDENTITY,
-    )
+    with pytest.raises(WindowEditNeedsServer) as refused:
+        await scope_years(
+            search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+            identity=_V2_IDENTITY,
+        )
 
-    assert years is None
+    assert refused.value.code == "window_edit_needs_server"
     assert search.posted == []

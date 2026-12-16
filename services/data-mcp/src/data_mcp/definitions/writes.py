@@ -9,12 +9,16 @@ Search itself, as the apis service's registry takes it, and `windowed_identity`
 computes an identity over other years and `unit_identity` one in another unit, each with
 the spec_id it hashes to (`edited_spec_id`). An edit of a version 2 identity raises
 `EditNeedsServer`: apis hashes those under rules this service does not hold.
+
+`window_edit` is the window edit a caller acts on, as a closed result: `Same`, `Copy`, or
+`NeedsServer` for a version 2 identity, whose one handler is `unapplied_window`.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import rfc8785
@@ -204,3 +208,73 @@ def unit_identity(
     }
     edited = {**identity, "facets": facets}
     return edited_spec_id(edited), edited
+
+
+@dataclass(frozen=True)
+class Same:
+    """A window edit that changes nothing: the identity already states the window, so the
+    caller keeps the spec_id it holds."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Copy:
+    """A window edit this service made: `identity` over the window, and the `spec_id` it
+    hashes to (`edited_spec_id`)."""
+
+    spec_id: str
+    identity: dict[str, Any]
+
+
+@dataclass(frozen=True, kw_only=True)
+class NeedsServer:
+    """A window edit of a version 2 identity: `identity` is the edited identity, whose
+    spec_id only apis can compute. `unapplied_window` is its one handler."""
+
+    identity: dict[str, Any]
+
+
+type WindowEdit = Same | Copy | NeedsServer
+
+# The code a window edit `unapplied_window` cannot make refuses with.
+WINDOW_EDIT_NEEDS_SERVER = "window_edit_needs_server"
+
+
+class WindowEditNeedsServer(ValueError):  # noqa: N818 -- named for its code, `window_edit_needs_server`
+    """A window edit of a version 2 identity, refused by `unapplied_window`. `code` is
+    `WINDOW_EDIT_NEEDS_SERVER` and `edit` the edit refused."""
+
+    code = WINDOW_EDIT_NEEDS_SERVER
+
+    def __init__(self, edit: NeedsServer) -> None:
+        super().__init__(
+            "the window of a version 2 identity can only be changed by Search, which issues "
+            "its spec_id"
+        )
+        self.edit = edit
+
+
+def edit_of(edited: Mapping[str, Any]) -> Copy | NeedsServer:
+    """The edit that ends in `edited`, an identity whose window a caller changed: a `Copy`
+    under the spec_id it hashes to, or `NeedsServer` for a version 2 identity."""
+    if identity_version(edited) == 2:
+        return NeedsServer(identity=dict(edited))
+    return Copy(spec_id=edited_spec_id(edited), identity=dict(edited))
+
+
+def window_edit(identity: Mapping[str, Any], window: Mapping[str, Any]) -> WindowEdit:
+    """`identity` over `window` in place of its own years, as `windowed_identity` edits it:
+    `Same` when it already states `window`, else `edit_of` the edited identity."""
+    if identity.get("requested_window") == window:
+        return Same()
+    return edit_of({**identity, "requested_window": dict(window)})
+
+
+def unapplied_window(edit: NeedsServer) -> Copy:
+    """The one handler of a `NeedsServer` window edit. It refuses, so the plan, discovery
+    or read that asked for the edit stops, and no caller goes on with the identity's own
+    window.
+
+    Raises:
+        WindowEditNeedsServer: Always.
+    """
+    raise WindowEditNeedsServer(edit)
