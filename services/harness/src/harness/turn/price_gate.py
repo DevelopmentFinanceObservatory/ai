@@ -1017,6 +1017,8 @@ def _series_wanted(
     Raises:
         ValueError: If no reading is offered in `unit` and the source states
             no identity, or `unit` is not one Search states.
+        WindowEditNeedsServer: If the identity is version 2, whose window only
+            Search edits (`data_mcp.definitions.writes.unapplied_window`).
     """
     identity = read.source.identity or {}
     window: Any = identity.get("requested_window")
@@ -1067,6 +1069,8 @@ async def _series_source(
             read, unit, decision, searched, by_request=by_request
         )
     except ValueError as exc:
+        # `WindowEditNeedsServer` is one: a version 2 series over the read's window is
+        # not served here, and the requirement is refused, never read over its own window.
         return _not_served(read, unit, because, str(exc), by_request=by_request)
     held = own_block(state, spec_id)
     source: SelectedSource | None = None

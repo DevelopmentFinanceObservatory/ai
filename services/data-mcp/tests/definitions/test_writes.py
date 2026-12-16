@@ -17,6 +17,7 @@ from data_mcp.definitions.writes import (
     MAX_IDENTITY_BYTES,
     EditNeedsServer,
     IdentityUnusable,
+    WindowEditNeedsServer,
     caller_definition,
     put_definitions,
     stored_definition,
@@ -278,15 +279,23 @@ _V2_IDENTITY: dict[str, Any] = {
 
 
 @pytest.mark.parametrize(
-    "edit",
+    ("edit", "refused"),
     [
-        lambda: windowed_identity(
-            _V2_IDENTITY, {"kind": "range", "start_year": 2020, "end_year": 2022}
+        (
+            lambda: windowed_identity(
+                _V2_IDENTITY, {"kind": "range", "start_year": 2020, "end_year": 2022}
+            ),
+            WindowEditNeedsServer,
         ),
-        lambda: unit_identity(_V2_IDENTITY, {"currency": "EUR", "prices": "current"}),
+        (
+            lambda: unit_identity(_V2_IDENTITY, {"currency": "EUR", "prices": "current"}),
+            EditNeedsServer,
+        ),
     ],
     ids=["window", "unit"],
 )
-def test_an_edit_of_a_version_2_identity_needs_the_server(edit: Any) -> None:
-    with pytest.raises(EditNeedsServer):
+def test_an_edit_of_a_version_2_identity_needs_the_server(
+    edit: Any, refused: type[ValueError]
+) -> None:
+    with pytest.raises(refused):
         edit()

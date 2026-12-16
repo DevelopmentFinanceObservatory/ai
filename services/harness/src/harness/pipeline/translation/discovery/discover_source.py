@@ -106,6 +106,7 @@ from data_mcp.definitions.writes import (
     Copy,
     NeedsServer,
     Same,
+    WindowEditNeedsServer,
     unapplied_window,
     window_edit,
 )
@@ -1604,6 +1605,21 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
             )
             outcome = await _licensed_outcome(
                 surface, read, plan=plan, requirement=requirement, entities=entities
+            )
+        except WindowEditNeedsServer as exc:
+            # A version 2 source whose window opts into years the words do not license
+            # has no local copy over the licensed ones, so the answer is spent and never
+            # selected, and the plan reads another source.
+            log = await _finish(record.model_copy(update={"detail": str(exc)}))
+            return problem(
+                ProblemCode.WINDOW_EDIT_NEEDS_SERVER,
+                f"Search answered {requirement.id!r} with a dataset whose years only Search "
+                f"can change to the ones the user's words license: {exc}",
+                outcome=Outcome.REFUSED,
+                detail={
+                    "requirement_id": requirement.id,
+                    "budget_remaining": DISCOVERY_CALL_BUDGET - log.calls(revision),
+                },
             )
         except (DefinitionNotResolvedError, PartNotResolvedError, ValueError) as exc:
             # An answer read but not licensed may serve years the user's words do

@@ -1651,6 +1651,47 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
     assert set(load_log(context.state).sources["annual_debt_service"]) == {licensed["spec_id"]}
 
 
+async def test_a_version_2_search_opting_into_an_unnamed_year_refuses_window_edit_needs_server(
+    draft: DraftFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+) -> None:
+    """As above, with Search answering a version 2 identity, which has no local copy
+    over the licensed years: discovery refuses `window_edit_needs_server`, resolves
+    nothing again, and keeps no source over the window holding 2025."""
+    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
+    years = {"kind": "range", "start_year": 2015, "end_year": 2025}
+    searched = _over({**years, "include": ["partial"]}, {**crs, "served": True})
+    searched["definition"]["identity"]["identity_version"] = 2
+    context = context_holding(
+        draft(
+            evidence_requirements=[
+                requirement(period=Period(start=2015, end=2025)),
+                derived_requirement(),
+            ],
+            named_years=(2015,),
+        )
+    )
+    resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[])
+    surface = _SearchAnswering(
+        {
+            "schema_version": 1,
+            "status": "definite",
+            "parts": [{"status": "definite", "spec": searched}],
+        },
+        resolving,
+    )
+
+    result = await _discover(surface, context)
+
+    assert result["outcome"] == "refused", result
+    assert result["code"] == ProblemCode.WINDOW_EDIT_NEEDS_SERVER.value
+    assert result["detail"]["requirement_id"] == "annual_debt_service"
+    assert resolving.calls == []
+    assert not load_log(context.state).sources.get("annual_debt_service")
+
+
 async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_search_bound(
     draft: DraftFactory,
     requirement: RequirementFactory,

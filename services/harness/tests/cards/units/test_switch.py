@@ -11,10 +11,13 @@ from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import EditNeedsServer, WindowEditNeedsServer, unit_identity
 from data_mcp.search.scope import ScopeEntry
 from harness.cards.records.text import SearchReading
+from harness.cards.units.card import ScopeYears, UnitCard
 from harness.cards.units.series import Refused, resolve_series, series_identity
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.scope_choices import PartScope, ScopeDefinition
+from harness.studio.edit import reads
+from harness.studio.edit.reads import Read
 from harness.wire.units import UnitChoice
 
 _RECORDED = json.loads(
@@ -225,3 +228,33 @@ async def test_the_years_of_a_version_2_identity_refuse_window_edit_needs_server
 
     assert refused.value.code == "window_edit_needs_server"
     assert search.posted == []
+
+
+async def test_a_version_2_card_offers_no_years_over_other_places(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The years a version 2 spec holds over other places are Search's to read, so the
+    card offers none, says why in the log, and asks Search nothing."""
+    search = _Search()
+    places = {"recipient": ["country/UGA"]}
+    monkeypatch.setattr(reads, "scope_needs_years", lambda card, block: places)
+    monkeypatch.setattr(reads, "years_identity", lambda card, block: dict(_V2_IDENTITY))
+    spec_id = _V2_BLOCK["spec_id"]
+    card = UnitCard(
+        spec_id=spec_id,
+        args={},
+        years=ScopeYears(spec_id=spec_id, entities={"recipient": ["country/KEN"]}, first=1, last=2),
+    )
+    read = Read(spec_id=spec_id, scope=None, specs={spec_id: _V2_BLOCK}, readings=[], phrase="")
+
+    with caplog.at_level("INFO", logger=reads.__name__):
+        held = await reads.with_years(
+            search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
+            None,  # ty: ignore[invalid-argument-type] -- the block is in `read.specs`
+            card,
+            read,
+        )
+
+    assert held.years is None
+    assert search.posted == []
+    assert "version 2 identity" in caplog.text

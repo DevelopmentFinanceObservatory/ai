@@ -163,13 +163,15 @@ def windowed_identity(
     under; `tests/definitions/test_writes.py` pins that against recorded dev
     answers. A served identity is already in the identity core's normal form,
     and a range window of two whole years is too, so hashing it as it stands
-    is hashing what apis hashes.
+    is hashing what apis hashes. The edit of a version 2 identity goes to its one
+    handler, `unapplied_window`.
 
     Raises:
-        EditNeedsServer: If `identity` is a version 2 identity.
+        WindowEditNeedsServer: If `identity` is a version 2 identity.
     """
-    windowed = {**identity, "requested_window": dict(window)}
-    return edited_spec_id(windowed), windowed
+    edit = edit_of({**identity, "requested_window": dict(window)})
+    copy = edit if isinstance(edit, Copy) else unapplied_window(edit)
+    return copy.spec_id, copy.identity
 
 
 def unit_identity(
