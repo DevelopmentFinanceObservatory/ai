@@ -4,17 +4,19 @@ the tools tests and the Studio price and unit tests share."""
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
+import httpx2
+from common.apis.client import LiveApisClient
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.records.record_lookup import set_record_lookup
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.refusals.codes import ToolErrorCode
-from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.state.plan_slots import current_earlier_blocks, current_recorded_identity
 from harness.tools.build import build_orchestrator_tools
@@ -25,14 +27,19 @@ from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY
 from testkit.harness.data_mcp_definitions import (
     DataMcpDefinitions,
-    SearchStub,
     StubDataset,
     described_part,
     problem,
 )
 
 from .. import drawn_cards
-from ..agents.route5_wholes import described, stored_definition
+from ..agents.route5_wholes import (
+    Route5Edits,
+    described,
+    edited_definition,
+    minted_id,
+    stored_definition,
+)
 
 SPEC_LIFE = "spec_" + "b" * 32
 REF = {"spec_id": SPEC_LIFE, "content_version": "cv_1"}
@@ -214,23 +221,60 @@ def describing(*envelopes: Mapping[str, Any]) -> DataMcpDefinitions:
     )
 
 
-# dev Search's block for US total ODA, net disbursements, 2010 to 2023, in
-# current US dollars, converting into constant US dollars at a base year from
-# 1960 to 2025 that completes to 2024 (`fixtures/turn/share_wholes_through_search.json`).
-_US_TOTAL = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
-    ).read_text()
-)["us_total"]["part"]
+# The definition dfo-apis stores for US total ODA, net disbursements of official
+# development assistance from the United States, 2010 to 2023, served in current US
+# dollars (route 6), and the id it stores it under.
+US_TOTAL_DEFINITION: dict[str, Any] = {
+    "family": "provenance/OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {"provider": ["country/USA"]},
+    "shape": {
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+            "dac1AidType": "DAC1AidType1010",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net",
+        },
+        "stat_type": "measuredValue",
+    },
+    "window": {"from": 2010, "kind": "range", "to": 2023},
+}
+_US_TOTAL_ID = "spec_0aca559d012e59097f96e6052e97c2ce"
+US_TOTAL_SENTENCE = (
+    "USA's net disbursements for official development assistance, 2010 to 2023. "
+    "Current US dollars · OECD DAC1."
+)
 
 
-_US_TOTAL_ID = _US_TOTAL["spec_id"]
+# US bilateral ODA, the same flow over the same years with the bilateral aid type.
+US_BILATERAL_DEFINITION: dict[str, Any] = {
+    **US_TOTAL_DEFINITION,
+    "shape": {
+        **US_TOTAL_DEFINITION["shape"],
+        "slots": {**US_TOTAL_DEFINITION["shape"]["slots"], "dac1AidType": "DAC1AidType1015"},
+    },
+}
+US_BILATERAL_ID = "spec_89401d90207efbb3bfb94d8d09009ea8"
+US_BILATERAL_SENTENCE = (
+    "USA's net disbursements for bilateral ODA, 2010 to 2023. Current US dollars · OECD DAC1."
+)
 
 
 _TREND = {"window": {"kind": "range", "start_year": 2010, "end_year": 2022}}
 
 
+_CONSTANT_2022 = {"currency": "USD", "prices": "constant", "base_year": 2022}
+
+
 _CONSTANT_2024 = {"currency": "USD", "prices": "constant", "base_year": 2024}
+
+
+# The base years dfo-apis converts US dollar flows to constant prices at, and the one an
+# unnamed base year completes to.
+_BASE_YEARS = {"from": 1960, "to": 2025}
+_DEFAULT_BASE_YEAR = 2024
 
 
 def _unit_ref(unit: Mapping[str, Any]) -> str:
@@ -240,25 +284,35 @@ def _unit_ref(unit: Mapping[str, Any]) -> str:
     return f"Currency{unit['currency']}"
 
 
-def us_total_part(
-    dataset_id: str, *, unit_ref: str = "CurrencyUSD", provider: str = "country/USA"
+def oda_part(
+    dataset_id: str,
+    *,
+    sentence: str = US_TOTAL_SENTENCE,
+    unit_ref: str = "CurrencyUSD",
+    provider: str = "country/USA",
+    years: tuple[int, int] = (2010, 2023),
 ) -> dict[str, Any]:
-    """The route 4 part describing `dataset_id` as `_US_TOTAL`'s series, one StatVar it
-    serves, its unit the node `unit_ref` names and its provider `provider`, listing on
-    its unit axis the unit it is served in, then current and constant 2024 US dollars
-    where it is served in neither (`_unit_rows`)."""
-    part = described_part(
-        dataset_id, _US_TOTAL["resolved"]["rendered_sentence"], rows=14, years=(2010, 2023)
-    )
+    """The route 4 part describing `dataset_id` with `sentence` over `years`, one
+    StatVar it serves, its unit the node `unit_ref` names and its provider `provider`,
+    listing on its unit axis the unit it is served in, then current and constant 2024
+    US dollars where it is served in neither (`_unit_rows`)."""
+    part = described_part(dataset_id, sentence, rows=years[1] - years[0] + 1, years=years)
     part["members"] = {"count": 1, "exact": True, "served": 1}
-    # The provider's label is the one `_US_TOTAL`'s recorded entity states, its country code.
     label = provider.removeprefix("country/")
     part["names"] = [
         {"about": "origin:", "kind": "provider", "label": label, "node": provider, "role": "asked"},
         {"about": "unit:", "kind": "unit", "label": unit_ref, "node": unit_ref, "role": "asked"},
     ]
-    part["alternatives"] = [*part.get("alternatives", ()), *_unit_rows(dataset_id, unit_ref)]
+    part["alternatives"] = _unit_rows(dataset_id, unit_ref)
     return part
+
+
+def us_total_part(
+    dataset_id: str, *, unit_ref: str = "CurrencyUSD", provider: str = "country/USA"
+) -> dict[str, Any]:
+    """`oda_part` describing `dataset_id` as US total ODA, 2010 to 2023, in the unit
+    `unit_ref` names, from `provider`."""
+    return oda_part(dataset_id, unit_ref=unit_ref, provider=provider)
 
 
 def _ref_unit(unit_ref: str) -> dict[str, Any]:
@@ -302,95 +356,105 @@ def _unit_rows(dataset_id: str, unit_ref: str) -> list[dict[str, Any]]:
     return rows
 
 
-def _block_provider(block: Mapping[str, Any]) -> str:
-    """The provider `block`, a resolve envelope's spec block, binds on its origin side."""
-    identity = (block.get("definition") or {}).get("identity") or {}
-    origin = (identity.get("entities") or {}).get("origin") or ["country/USA"]
-    return str(origin[0])
+def _usd_currency(
+    dataset_id: str, unit_ref: str, *, years: tuple[int, int] = (2010, 2023)
+) -> dict[str, Any]:
+    """Route 7's `role=currency` item for US dollars of `dataset_id`, served in the unit
+    `unit_ref` names over `years`: the price basis in force active with no edit, the
+    other with the ready route 5 edit storing the dataset in it, constant prices over
+    `_BASE_YEARS`, completing an unnamed base year to `_DEFAULT_BASE_YEAR`."""
+    served = _ref_unit(unit_ref)
+    current = {"currency": "USD", "prices": "current"}
+    constant = {"currency": "USD", "prices": "constant", "base_year": _DEFAULT_BASE_YEAR}
 
+    def basis(unit: Mapping[str, Any]) -> dict[str, Any]:
+        active = served["prices"] == unit["prices"]
+        stated: dict[str, Any] = {"coverage": {"from": years[0], "to": years[1]}, "active": active}
+        if not active:
+            stated["edit"] = {"base": dataset_id, "set": {"unit": dict(unit)}}
+        return stated
 
-def _v2_window(window: Mapping[str, Any]) -> dict[str, Any]:
-    """`window`, a resolve identity's `requested_window`, as a `/v2` definition states it."""
-    if window.get("kind") == "range":
-        stated = {"kind": "range", "from": window.get("start_year")}
-        return stated | ({"to": window["end_year"]} if window.get("end_year") is not None else {})
-    return {"kind": window.get("kind") or "all"}
-
-
-# The `/v2` role noun of each resolve identity's entity column.
-_V2_ROLES = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
-
-
-def _facts(definition: Mapping[str, Any]) -> dict[str, Any]:
-    """`definition`, a held dataset's, as a `/v2` definition states it: its facets as
-    `{axis: ref}`, its unit and its window. A resolve block's definition is read from its
-    identity, whose facets bind refs by value, whose unit facet's request is the unit,
-    whose `requested_window` is the window and whose `entities` are the roles, each
-    under its `/v2` noun (`_V2_ROLES`)."""
-    identity = definition.get("identity")
-    if not isinstance(identity, Mapping):
-        return dict(definition)
-    stated_facets = identity.get("facets") or {}
-    facets = {
-        axis: facet["ref"]
-        for axis, facet in stated_facets.items()
-        if isinstance(facet, Mapping) and facet.get("ref")
+    return {
+        "id": "USD",
+        "label": "US dollars",
+        "current": basis(current),
+        "constant": {
+            **basis(constant),
+            "base_years": dict(_BASE_YEARS),
+            "base_year": _DEFAULT_BASE_YEAR,
+        },
     }
-    kept = {
-        key: value
-        for key, value in identity.items()
-        if key not in ("facets", "requested_window", "identity_version", "entities")
-    }
-    stated = {**kept, "identity_version": 2, "facets": facets}
-    if entities := identity.get("entities"):
-        stated["roles"] = {_V2_ROLES.get(role, role): list(refs) for role, refs in entities.items()}
-    if isinstance(request := (stated_facets.get("unit") or {}).get("request"), Mapping):
-        stated["unit"] = dict(request)
-    if isinstance(window := identity.get("requested_window"), Mapping):
-        stated["window"] = _v2_window(window)
-    return stated
 
 
-def _edited(base: Mapping[str, Any], edit_set: Mapping[str, Any]) -> dict[str, Any]:
-    """The definition route 5 stores for an edit setting `edit_set` on a dataset whose
-    definition is `base`: each facet set replaces the base's, and a unit set replaces
-    the base's unit facet."""
-    stated = _facts(base)
-    facets = {**(stated.get("facets") or {}), **(edit_set.get("facets") or {})}
-    if "unit" in edit_set:
-        facets.pop("unit", None)
-    kept = {key: value for key, value in edit_set.items() if key != "facets"}
-    return {**stated, **kept, "facets": facets}
+def oda_dataset(
+    dataset_id: str,
+    definition: Mapping[str, Any],
+    *,
+    sentence: str = US_TOTAL_SENTENCE,
+    unit_ref: str = "CurrencyUSD",
+    provider: str = "country/USA",
+    years: tuple[int, int] = (2010, 2023),
+    made_by: tuple[Mapping[str, Any], ...] = (),
+) -> StubDataset:
+    """The `/v2` dataset `dataset_id` whose definition is `definition`: described as
+    `oda_part` states it, and converting to US dollars as `_usd_currency` lists them."""
+    return StubDataset(
+        part=oda_part(
+            dataset_id, sentence=sentence, unit_ref=unit_ref, provider=provider, years=years
+        ),
+        definition=dict(definition),
+        made_by=made_by,
+        currencies=(_usd_currency(dataset_id, unit_ref, years=years),),
+    )
 
 
-def _stored_id(definition: Mapping[str, Any]) -> str:
-    """The id the double stores a dataset whose definition is `definition` under: a hash
-    of the definition, so two edits storing one definition store one dataset."""
-    digest = hashlib.sha256(json.dumps(definition, sort_keys=True).encode()).hexdigest()
-    return f"spec_{digest[:32]}"
+def _set_on(definition: Mapping[str, Any], edit_set: Mapping[str, Any]) -> dict[str, Any]:
+    """The definition route 5 stores for the edit setting `edit_set` on a dataset whose
+    definition is `definition`, as the contract's `DefinitionSet` states it: `facets`
+    merge by axis, `window` and `unit` replace the base's whole."""
+    whole = {key: value for key, value in edit_set.items() if key != "facets"}
+    edited = edited_definition(definition, whole)
+    if facets := edit_set.get("facets"):
+        edited["facets"] = {**(definition.get("facets") or {}), **facets}
+    return edited
 
 
-def _block_unit_ref(block: Mapping[str, Any]) -> str:
-    """The unit node `block`, a resolve envelope's spec block or definition, binds."""
-    identity = block.get("identity") or (block.get("definition") or {}).get("identity") or {}
-    unit = (identity.get("facets") or {}).get("unit") or {}
-    if isinstance(unit.get("request"), Mapping):
-        return _unit_ref(unit["request"])
-    facet = ((block.get("resolved") or {}).get("facets") or {}).get("unit") or {}
-    return str(unit.get("ref") or facet.get("ref") or "CurrencyUSD")
+def in_unit(definition: Mapping[str, Any], unit: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The id and definition of the dataset route 5 stores for `definition` read in
+    `unit` (`edited_definition`), one id per definition (`minted_id`)."""
+    edited = edited_definition(definition, {"unit": unit})
+    return minted_id(edited), edited
 
 
-class _UnitSearch:
+def over_window(
+    definition: Mapping[str, Any], years: tuple[int, int]
+) -> tuple[str, dict[str, Any]]:
+    """The id and definition of the dataset route 5 stores for `definition` over
+    `years`."""
+    window = {"kind": "range", "from": years[0], "to": years[1]}
+    edited = edited_definition(definition, {"window": window})
+    return minted_id(edited), edited
+
+
+# US total ODA in constant 2022 US dollars, a dataset of its own (`in_unit`).
+US_TOTAL_2022_ID, US_TOTAL_2022_DEFINITION = in_unit(US_TOTAL_DEFINITION, _CONSTANT_2022)
+
+
+class _UnitSearch(Route5Edits):
     """data-mcp's `resolve_definition` for a part read in another unit, run in process
-    (`DataMcpDefinitions`) over dfo-apis' `/v2` routes (`SearchStub`).
+    (`DataMcpDefinitions`) over dfo-apis' `/v2` routes (`SearchStub`), which also serve
+    the process's own reads of dfo-apis (`set_record_lookup`) from construction until
+    the test ends.
 
-    Route 4 describes each block held (`hold`), `_US_TOTAL` and the constant reading
-    `_sibling_part` offers among them, as `us_total_part` in the unit the block binds.
-    Route 5 stores each edit of a held dataset (`{base, set: {unit?, facets?}}`) as the
-    dataset of the definition it makes (`_edited`), under that definition's hash, so two
-    edits making one definition store one dataset, described as `_US_TOTAL`'s series in
-    the unit it sets, else its base's, or refuses an edit setting a unit with `refusal` (`{"code", "retryable"?}`)
-    as a problem; a call raises `raises` before reaching data-mcp.
+    The routes hold US total ODA (`_US_TOTAL_ID`) and its copy in constant 2022 US
+    dollars (`US_TOTAL_2022_ID`), and each dataset a test holds (`hold`). Route 5 stores
+    each edit setting a window, a unit or facets on a held dataset as the definition it
+    makes (`_set_on`), one id per definition (`minted_id`), described as `oda_part`
+    describes its base, in the unit it sets, else its base's, over the years its window
+    keeps, with route 7 listing US dollars for it in that unit, and answers each other
+    edit as `Route5Edits` does; or refuses an edit setting a unit with `refusal` (`{"code", "retryable"?}`) as
+    a problem, where `refuses` says so of the definition it would store (each, unset). A
+    call raises `raises` before reaching data-mcp.
 
     `posted` holds each call's arguments, `stored` the id route 5 stored for each edit,
     in order, and `search` the routes' own record (`SearchStub.posted`)."""
@@ -398,69 +462,86 @@ class _UnitSearch:
     def __init__(
         self, *, refusal: dict[str, Any] | None = None, raises: Exception | None = None
     ) -> None:
+        super().__init__()
         self.refusal = refusal
-        # Which unit edits `refusal` refuses, by the definition each would store; all
-        # when unset.
         self.refuses: Callable[[Mapping[str, Any]], bool] | None = None
         self.raises = raises
         self.stored: list[str] = []
-        self.search = SearchStub(edits=self._edit)
         self._surface = DataMcpDefinitions(search=self.search)
-        self.hold(_US_TOTAL)
-        self.hold(_sibling_part())
+        set_record_lookup(
+            LiveApisClient(
+                base_url="http://apis.test",
+                transport=httpx2.MockTransport(self.search),
+                max_attempts=1,
+            )
+        )
+        self.hold(oda_dataset(_US_TOTAL_ID, US_TOTAL_DEFINITION))
+        self.hold(
+            oda_dataset(
+                US_TOTAL_2022_ID,
+                US_TOTAL_2022_DEFINITION,
+                sentence=US_TOTAL_SENTENCE.replace("Current", "Constant 2022"),
+                unit_ref=_unit_ref(_CONSTANT_2022),
+            )
+        )
 
-    def hold(self, block: Mapping[str, Any]) -> None:
-        """Hold `block`'s dataset, and each other measure it offers, for route 4 to
-        describe in the unit each binds."""
-        offered = (block.get("resolved") or {}).get("alternative_measures") or ()
-        held = [block, *offered]
-        for one in held:
-            definition = one.get("definition") or {}
-            spec_id = one.get("spec_id") or definition.get("spec_id")
-            if spec_id and spec_id not in self.search.datasets:
-                part = us_total_part(
-                    spec_id, unit_ref=_block_unit_ref(one), provider=_block_provider(one)
-                )
-                self.search.hold(StubDataset(part=part, definition=_facts(definition)))
+    def hold(self, dataset: StubDataset) -> str:
+        """Hold `dataset` for the routes to serve. Returns its id."""
+        self.search.hold(dataset)
+        return dataset.id
 
     def definition(self, dataset_id: str) -> dict[str, Any]:
-        """The definition the dataset `dataset_id` states, as `_facts` reads it."""
-        return _facts(self.search.datasets[dataset_id].definition)
+        """The definition route 6 serves for the held dataset `dataset_id`."""
+        return dict(self.search.datasets[dataset_id].definition)
 
     def would_store(self, dataset_id: str, edit_set: Mapping[str, Any]) -> dict[str, Any]:
         """The definition an edit setting `edit_set` on `dataset_id` would store."""
-        return _edited(self.search.datasets[dataset_id].definition, edit_set)
+        return edited_definition(self.search.datasets[dataset_id].definition, edit_set)
 
     @property
     def posted(self) -> list[dict[str, Any]]:
         return self._surface.calls
 
-    def _edit(self, body: Mapping[str, Any]) -> StubDataset | dict[str, Any] | None:
+    @override
+    def __call__(self, body: Mapping[str, Any]) -> StubDataset | Mapping[str, Any] | None:
         edit_set = body.get("set") or {}
         unit = edit_set.get("unit")
-        base = self.search.datasets[str(body["base"])]
-        definition = _edited(base.definition, edit_set)
-        if (
-            isinstance(unit, Mapping)
-            and self.refusal is not None
-            and (self.refuses is None or self.refuses(definition))
-        ):
-            retryable = self.refusal.get("retryable") is True or (
-                self.refusal.get("retry_mode") == "retry_after_delay"
-            )
-            return problem(
-                503 if retryable else 422,
-                str(self.refusal["code"]),
-                "retry" if retryable else "fix",
-                str(self.refusal.get("message") or "Search does not serve this unit here."),
-            )
+        base = self.search.datasets.get(str(body.get("base")))
+        if base is None:
+            return None
+        if isinstance(unit, Mapping) and self.refusal is not None:
+            definition = edited_definition(base.definition, edit_set)
+            if self.refuses is None or self.refuses(definition):
+                retryable = self.refusal.get("retryable") is True or (
+                    self.refusal.get("retry_mode") == "retry_after_delay"
+                )
+                return problem(
+                    503 if retryable else 422,
+                    str(self.refusal["code"]),
+                    "retry" if retryable else "fix",
+                    str(self.refusal.get("message") or "Search does not serve this unit here."),
+                )
+        if set(body) != {"base", "set"}:
+            return super().__call__(body)
+        if not edit_set or not set(edit_set) <= {"window", "unit", "facets"}:
+            return None
+        definition = _set_on(base.definition, edit_set)
         names = {name["kind"]: name["node"] for name in base.part["names"]}
         unit_ref = _unit_ref(unit) if isinstance(unit, Mapping) else names["unit"]
-        stored = _stored_id(definition)
-        self.stored.append(stored)
-        return StubDataset(
-            part=us_total_part(stored, unit_ref=unit_ref, provider=names["provider"]),
-            definition=definition,
+        coverage = base.part["coverage"]
+        years = (coverage["from"], coverage["to"])
+        window = edit_set.get("window")
+        if isinstance(window, Mapping) and window.get("kind") == "range":
+            years = (max(years[0], window["from"]), min(years[1], window.get("to") or years[1]))
+        dataset = minted_id(definition)
+        self.stored.append(dataset)
+        return oda_dataset(
+            dataset,
+            definition,
+            sentence=str(base.part["sentence"]),
+            unit_ref=unit_ref,
+            provider=names["provider"],
+            years=years,
             made_by=(dict(body),),
         )
 
@@ -473,27 +554,37 @@ class _UnitSearch:
         return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
+def search_answer(search: _UnitSearch, *datasets: str) -> dict[str, Any]:
+    """Route 4's answer to a question `search`'s held `datasets` each answer a part of,
+    in order."""
+    parts = [{**search.search.datasets[one].part, "index": i} for i, one in enumerate(datasets)]
+    return {"status": "definite", "release": "b" * 64, "parts": parts}
+
+
+def _answering(answer: Mapping[str, Any]):
+    """A `harness.tools.search.Resolver` answering every search with `answer`, a `/v2`
+    answer, read with the definitions and currencies dfo-apis stores for its datasets
+    (`recorded_answer_digest`)."""
+
+    async def resolve(**kwargs: Any) -> dict[str, Any]:
+        resolve.calls.append(kwargs)
+        return await recorded_answer_digest(answer, skill_descriptions={})
+
+    resolve.calls = []
+    return resolve
+
+
 async def _searched_parts(
-    definition_surface: _UnitSearch,
-    *blocks: dict[str, Any],
-    executor: FakeExecutor | None = None,
+    search: _UnitSearch, *datasets: str, executor: FakeExecutor | None = None
 ) -> tuple[dict[str, Any], OrchestratorCall, FakeExecutor]:
-    """The tools, calling `get_data` on `executor`, after one search
-    answered by a part for each of `blocks`."""
+    """The tools, calling `get_data` on `executor` and reading definitions through
+    `search`, after one search answered by a part for each of `datasets`, held
+    datasets of `search`."""
     executor = executor or FakeExecutor()
-    for block in blocks:
-        definition_surface.hold(block)
-    envelope = {
-        "status": "resolved",
-        "parts": [
-            {"status": "definite", "variable_text": "US total ODA", "spec": block}
-            for block in blocks
-        ],
-    }
     tools = build_orchestrator_tools(
-        resolver=_resolver(resolver_digest(envelope)),
+        resolver=_answering(search_answer(search, *datasets)),
         executor=executor,
-        definition_surface=definition_surface,
+        definition_surface=search,
     )
     by_name = {fn.__name__: fn for fn in tools}
     ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
@@ -503,7 +594,7 @@ async def _searched_parts(
 
 def _unit_requests(search: _UnitSearch) -> list[dict[str, Any]]:
     """The route 5 edits `search` was posted that set a unit: a part read in another
-    unit, apart from a definition on record described again."""
+    unit."""
     return [body for body in search.search.edited() if (body.get("set") or {}).get("unit")]
 
 
@@ -526,10 +617,21 @@ def _next_turn(conversation: ConversationState, state: Any, turn: int) -> Orches
     )
 
 
+# dev Search's version 1 block for US total ODA, 2010 to 2023, in current US dollars
+# (`fixtures/turn/share_wholes_through_search.json`): a reading stored before Studio
+# read `/v2` answers, which the price key rewrite tests read.
+_US_TOTAL_V1 = json.loads(
+    (
+        Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
+    ).read_text()
+)["us_total"]["part"]
+
+
 def _sibling_part() -> dict[str, Any]:
-    """`_US_TOTAL` served in constant prices only as another reading Search
-    offered beside it, whose unit id names constant 2022 US dollars."""
-    block = copy.deepcopy(_US_TOTAL)
+    """`_US_TOTAL_V1` served in constant prices only as another reading Search
+    offered beside it, whose unit id names constant 2022 US dollars: a stored version 1
+    reading."""
+    block = copy.deepcopy(_US_TOTAL_V1)
     block["resolved"].pop("unit_conversion")
     block["resolved"]["price_bases"] = [
         {"prices": "current", "via": "served"},
