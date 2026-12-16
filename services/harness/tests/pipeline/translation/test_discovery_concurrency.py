@@ -51,6 +51,7 @@ from harness.plan.terms.workflow import SelectedSource
 from ...support.pipeline.described_nodes import stat_var_node
 from ...support.plan.requirement_builders import aggregate_of
 from ...support.search_results import search_result_parts
+from .conftest import answer, answer_part
 
 SPEC = "spec_" + "a" * 32
 
@@ -61,27 +62,9 @@ ContextHolding = Callable[[Plan], Any]
 N_CONCURRENT = 12
 
 
-def _spec() -> dict[str, Any]:
-    return {
-        "spec_id": SPEC,
-        "resolved": {
-            "rendered_sentence": "debt service paid by Kenya",
-            "confidence": "high",
-            "coverage": {
-                "kind": "exact",
-                "has_data": True,
-                "window": {"start_year": 2010, "end_year": 2024},
-            },
-            "stat_vars": {"member_count": 1, "member_count_exact": True, "served_count": 1},
-            "entities": [{"role": "recipient", "label": "Kenya", "ref": "country/KEN"}],
-            "facets": {"unit": {"basis": "declared_default", "ref": "usd", "label": "US dollars"}},
-        },
-        "definition": {
-            "schema_version": 1,
-            "spec_id": SPEC,
-            "identity": {"shape": {"kind": "stat_var", "id": "DebtServicePaid"}},
-        },
-    }
+def _answer() -> dict[str, Any]:
+    """Route 4's answer naming `SPEC`, debt service paid by Kenya."""
+    return answer(answer_part(SPEC, "debt service paid by Kenya"))
 
 
 def _slow_server(*, calls: list[dict[str, Any]], concurrency: list[int]) -> FastMCP:
@@ -102,14 +85,7 @@ def _slow_server(*, calls: list[dict[str, Any]], concurrency: list[int]) -> Fast
         concurrency.append(in_flight)
         await asyncio.sleep(0.02)
         in_flight -= 1
-        envelope = {
-            "schema_version": 1,
-            "status": "definite",
-            "parts": [
-                {"status": "definite", "variable_text": "asked", "warnings": [], "spec": _spec()}
-            ],
-        }
-        return ToolResult(content="digest", **search_result_parts(envelope))
+        return ToolResult(content="digest", **search_result_parts(_answer()))
 
     @server.tool(name="describe")
     async def describe(ids: list[str]) -> ToolResult:
@@ -182,14 +158,7 @@ def _fast_search_hangs_describe_server() -> FastMCP:
 
     @server.tool(name="search")
     async def search(parts: list[dict[str, Any]]) -> ToolResult:
-        envelope = {
-            "schema_version": 1,
-            "status": "definite",
-            "parts": [
-                {"status": "definite", "variable_text": "asked", "warnings": [], "spec": _spec()}
-            ],
-        }
-        return ToolResult(content="digest", **search_result_parts(envelope))
+        return ToolResult(content="digest", **search_result_parts(_answer()))
 
     @server.tool(name="describe")
     async def describe(ids: list[str]) -> ToolResult:
@@ -404,14 +373,7 @@ class _RaisesNTimesThenAnswers:
         self.calls += 1
         if self.calls <= self._n:
             raise RuntimeError("boom")
-        envelope = {
-            "schema_version": 1,
-            "status": "definite",
-            "parts": [
-                {"status": "definite", "variable_text": "asked", "warnings": [], "spec": _spec()}
-            ],
-        }
-        return ToolCallResult(is_error=False, **search_result_parts(envelope))
+        return ToolCallResult(is_error=False, **search_result_parts(_answer()))
 
 
 async def test_a_reservation_is_released_when_the_search_raises(
@@ -524,8 +486,8 @@ async def test_a_timed_out_search_is_counted_against_the_budget(
 async def test_fetch_definitions_records_a_timed_out_describe_without_raising(
     context_holding: ContextHolding,
 ) -> None:
-    # A real search finds `DebtServicePaid`, so there is a source to
-    # describe; only `describe` hangs, and only its deadline ends the call.
+    # A real search finds the source, read as pinning `DebtServicePaid`, so there is
+    # a StatVar to describe; only `describe` hangs, and only its deadline ends the call.
     # `fetch_definitions` runs as plain code, so this exercises the deadline
     # alone.
     surface = ParentSurface(
@@ -543,7 +505,11 @@ async def test_fetch_definitions_records_a_timed_out_describe_without_raising(
 
     await discover_source(requirement_id="annual_debt_service", state=context.state)
     log = load_log(context.state)
-    source = log.sources["annual_debt_service"][SPEC]
+    # The source as an identity pinning the StatVar `describe` names; a `/v2`
+    # definition pins none.
+    source = log.sources["annual_debt_service"][SPEC].model_copy(
+        update={"identity": {"shape": {"kind": "stat_var", "id": "DebtServicePaid"}}}
+    )
 
     pairs = await fetch_definitions(
         surface,

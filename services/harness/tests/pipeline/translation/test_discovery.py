@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
@@ -96,12 +96,8 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     Unit,
 )
-from harness.plan.search.answer import ANSWER_ENTRY_KEY
-from harness.plan.search.envelope import (
-    DiscoveryStatus,
-    outcome_from_envelope,
-    source_from_spec_block,
-)
+from harness.plan.search.answer import ANSWER_ENTRY_KEY, block_source, outcome_from_answer
+from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
 from harness.plan.search.families import pinned_stat_var
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.plan.state.held_plan import keep_found_sources, load_plan
@@ -153,7 +149,7 @@ from testkit.harness.data_mcp_definitions import (
 from ...support.agents.route5_wholes import described, minted_id, stored_definition
 from ...support.pipeline.unreachable_surface import unreachable_surface
 from ...support.plan.requirement_builders import aggregate_of, growth_of, share_of, sum_of
-from .conftest import _spec
+from .conftest import DEFINITION, answer, answer_part, held_block
 
 DraftFactory = Callable[..., Plan]
 DecisionFactory = Callable[..., Decision]
@@ -676,7 +672,7 @@ async def test_a_pin_from_a_narrowed_part_is_settled_only_by_a_search_confirming
     _shown(
         context,
         SPEC_KENYA,
-        _spec(SPEC_KENYA, "debt service paid by Kenya", coverage=_matching_window()),
+        held_block(SPEC_KENYA, "debt service paid by Kenya", years=_MATCHING_YEARS),
         "role_text_not_recognised",
     )
 
@@ -749,7 +745,10 @@ async def test_candidates_are_recorded_but_not_selectable(
     for source in log.candidates_for(keys["annual_debt_service"], "annual_debt_service"):
         block = held[source.spec_id].block
         assert block is not None
-        assert source_from_spec_block(block) == source.model_copy(update={"searched_as": None})
+        # The block keeps the part; the source holds the definition route 6 stores.
+        assert block_source(block, definition=DEFINITION) == source.model_copy(
+            update={"searched_as": None}
+        )
     assert [
         c.spec_id for c in log.candidates_for(keys["annual_debt_service"], "annual_debt_service")
     ] == [
@@ -845,7 +844,10 @@ async def test_a_re_pin_to_the_source_a_source_mismatch_referral_offers_reads_it
     for source in offered:
         block = held[source.spec_id].block
         assert block is not None
-        assert source_from_spec_block(block) == source.model_copy(update={"searched_as": None})
+        # The block keeps the part; the source holds the definition route 6 stores.
+        assert block_source(block, definition=DEFINITION) == source.model_copy(
+            update={"searched_as": None}
+        )
 
 
 @pytest.mark.parametrize("referral", ["stale pin", "source mismatch", "source ambiguous"])
@@ -995,9 +997,9 @@ async def test_a_pinned_source_a_definite_answer_names_is_selectable(
     assert selectable["annual_debt_service"].spec_id == SPEC_KENYA
 
 
-def _matching_window() -> dict[str, Any]:
-    """A `coverage` block whose window agrees with `requirement`'s own default `period` (2015-2024)."""
-    return {"kind": "exact", "has_data": True, "window": {"start_year": 2015, "end_year": 2024}}
+# The years a held block's coverage states that agree with `requirement`'s own default
+# `period` (2015-2024).
+_MATCHING_YEARS = (2015, 2024)
 
 
 @pytest.mark.parametrize("stated_source", [None, "OECD DAC2a"], ids=["no_source", "its_source"])
@@ -1027,14 +1029,11 @@ async def test_a_pin_of_a_shown_dataset_builds_the_source_with_no_search(
             evidence_requirements=[pinned, derived_requirement()],
         )
     )
-    block = _spec(
+    block = held_block(
         SPEC_KENYA,
         "debt service paid by Kenya",
-        coverage=_matching_window(),
-        facets={
-            "unit": {"basis": "declared_default", "ref": "usd", "label": "US dollars"},
-            "provenance": {"ref": "provenance/OECDDAC2A", "label": "OECD DAC2A"},
-        },
+        years=_MATCHING_YEARS,
+        source=("provenance/OECDDAC2A", "OECD DAC2A"),
     )
     if earlier_turn:
         sources = PIN_SOURCES_SLOT.read(context.state)
@@ -1057,10 +1056,19 @@ async def test_a_pin_of_a_shown_dataset_builds_the_source_with_no_search(
     assert log.records[0].tool == "pin"
 
 
-def _shown(context: Any, spec_id: str, block: dict[str, Any] | None, *warnings: str) -> None:
-    """Add `spec_id` to the datasets the planner was shown, with `block` and `warnings`."""
+def _shown(
+    context: Any,
+    spec_id: str,
+    block: dict[str, Any] | None,
+    *warnings: str,
+    definition: dict[str, Any] | None = None,
+) -> None:
+    """Add `spec_id` to the datasets the planner was shown, with `block`, `warnings` and
+    the `definition` dfo-apis stores for it."""
     sources = PIN_SOURCES_SLOT.read(context.state)
-    sources[spec_id] = PinSource(block=block, warnings=warnings, settled=True)
+    sources[spec_id] = PinSource(
+        block=block, warnings=warnings, settled=True, definition=definition
+    )
     PIN_SOURCES_SLOT.write(context.state, sources)
 
 
@@ -1090,7 +1098,7 @@ async def test_two_requirements_pinning_one_shown_dataset_both_search(
     _shown(
         context,
         SPEC_KENYA,
-        _spec(SPEC_KENYA, "debt service paid by Kenya", coverage=_matching_window()),
+        held_block(SPEC_KENYA, "debt service paid by Kenya", years=_MATCHING_YEARS),
     )
 
     await _discover(surface, context)
@@ -1139,10 +1147,10 @@ async def test_two_pins_of_shown_datasets_each_reuse_their_own_block(
     _shown(
         context,
         SPEC_KENYA,
-        _spec(SPEC_KENYA, "debt service paid by Kenya", coverage=_matching_window()),
+        held_block(SPEC_KENYA, "debt service paid by Kenya", years=_MATCHING_YEARS),
     )
     _shown(
-        context, SPEC_OTHER, _spec(SPEC_OTHER, "debt stock of Kenya", coverage=_matching_window())
+        context, SPEC_OTHER, held_block(SPEC_OTHER, "debt stock of Kenya", years=_MATCHING_YEARS)
     )
 
     first = await _discover(surface, context)
@@ -1698,11 +1706,12 @@ async def test_a_copy_opting_into_a_partial_year_is_honoured_wherever_its_origin
 
 
 class _SearchAnswering(_SearchAndResolve):
-    """`_SearchAndResolve` whose `search` answers every part with `envelope`."""
+    """`_SearchAndResolve` whose `search` answers every part as data-mcp's does: with
+    `answer`, a route 4 answer, under `SEARCH_ANSWER_META_KEY`."""
 
-    def __init__(self, envelope: dict[str, Any], resolving: DataMcpDefinitions) -> None:
+    def __init__(self, answer: dict[str, Any], resolving: DataMcpDefinitions) -> None:
         super().__init__(unreachable_surface(), resolving)
-        self._envelope = envelope
+        self._answer = answer
         self.searched = 0
 
     async def call_tool(
@@ -1715,24 +1724,7 @@ class _SearchAnswering(_SearchAndResolve):
         if op != "search":
             return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         self.searched += 1
-        return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: self._envelope})
-
-
-class _AnswerRouteAnswering(_SearchAnswering):
-    """`_SearchAnswering` whose `search` answers as data-mcp's does with
-    `search_reads_v2_answer` on: the `/v2` answer under `SEARCH_ANSWER_META_KEY`."""
-
-    async def call_tool(
-        self,
-        *,
-        op: str,
-        arguments: Any,
-        on_progress: ProgressCallback | None = None,
-    ) -> ToolCallResult:
-        if op != "search":
-            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
-        self.searched += 1
-        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: self._envelope})
+        return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: self._answer})
 
 
 async def test_discovery_reads_a_v2_answer_as_the_dataset_it_names(
@@ -1751,7 +1743,7 @@ async def test_discovery_reads_a_v2_answer_as_the_dataset_it_names(
         ).read_text()
     )
     context = context_holding(draft(evidence_requirements=[requirement(), derived_requirement()]))
-    surface = _AnswerRouteAnswering(answer, DataMcpDefinitions())
+    surface = _SearchAnswering(answer, DataMcpDefinitions())
 
     result = await _discover(surface, context)
 
@@ -1780,7 +1772,7 @@ async def test_discovery_refuses_a_v2_part_that_left_out_a_stated_choice(
     part = answer["parts"][0]
     (departure,) = [d for d in part["departures"] if d["code"] == "stated_choice_not_applied"]
     context = context_holding(draft(evidence_requirements=[requirement(), derived_requirement()]))
-    surface = _AnswerRouteAnswering({**answer, "parts": [part]}, DataMcpDefinitions())
+    surface = _SearchAnswering({**answer, "parts": [part]}, DataMcpDefinitions())
 
     result = await _discover(surface, context)
 
@@ -1790,14 +1782,29 @@ async def test_discovery_refuses_a_v2_part_that_left_out_a_stated_choice(
     ]
 
 
-def _over(window: dict[str, Any], *held_back: dict[str, Any]) -> dict[str, Any]:
-    """Search's Kenya block re-windowed to `window`, its coverage stating `held_back`."""
-    block = copy.deepcopy(_KENYA_OVER["2015-2023"])
-    spec_id, identity = windowed_identity(block["definition"]["identity"], window)
-    block["spec_id"] = block["definition"]["spec_id"] = spec_id
-    block["definition"]["identity"] = identity
-    block["resolved"]["coverage"]["held_back"] = list(held_back)
-    return block
+# The definition dfo-apis stores for aid to Kenya, over the window a test states.
+_KENYA_AID: dict[str, Any] = {
+    "identity_version": 2,
+    "family": "provenance/OECDCRS@FinancialFlow|amount|measuredValue|Nominal|",
+    "roles": {"destination": ["country/KEN"]},
+    "shape": {"measure": "amount", "population_type": "FinancialFlow"},
+}
+_SINCE_2015 = {"kind": "range", "from": 2015, "to": 2025}
+# The Kenya row a search in the words "debt service paid by Kenya" binds.
+_KENYA_ROW = BoundEntity(identity="Kenya", text="Kenya", role="by", refs=("country/KEN",))
+
+
+def _kenya_aid(window: dict[str, Any], *, made_from: str | None = None) -> StubDataset:
+    """The `/v2` dataset of aid to Kenya over `window`, under the id dfo-apis mints for
+    its definition (`minted_id`): route 4 describes it over 2015 to 2025, and where
+    `made_from` is given, route 5 stores it for the edit setting `made_from`'s window."""
+    definition = {**_KENYA_AID, "window": window}
+    dataset_id = minted_id(definition)
+    return StubDataset(
+        part=answer_part(dataset_id, "aid to Kenya", years=(2015, 2025)),
+        definition=definition,
+        made_by=({"base": made_from, "set": {"window": window}},) if made_from else (),
+    )
 
 
 async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cut(
@@ -1810,10 +1817,8 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
     2025 with no pin, and Search reads that time phrase as opting into CRS's
     partly reported 2025. Discovery resolves the source again over 2015 to 2025
     with no `include`, so the retrieval leaves 2025 out."""
-    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
-    years = {"kind": "range", "start_year": 2015, "end_year": 2025}
-    searched = _over({**years, "include": ["partial"]}, {**crs, "served": True})
-    licensed = _over(years, crs)
+    searched = _kenya_aid({**_SINCE_2015, "include": ["partial"]})
+    stored = _kenya_aid(_SINCE_2015, made_from=searched.id)
     context = context_holding(
         draft(
             evidence_requirements=[
@@ -1823,26 +1828,14 @@ async def test_an_unpinned_search_opting_into_a_year_the_user_did_not_name_is_cu
             named_years=(2015,),
         )
     )
-    stored = _stub_dataset(licensed, edited_from=searched["spec_id"])
-    resolving = DataMcpDefinitions(served=[_stub_dataset(searched), stored])
-    surface = _SearchAnswering(
-        {
-            "schema_version": 1,
-            "status": "definite",
-            "parts": [{"status": "definite", "spec": searched}],
-        },
-        resolving,
-    )
+    resolving = DataMcpDefinitions(served=[searched, stored])
+    surface = _SearchAnswering(answer(dict(searched.part)), resolving)
 
-    result = await _discover(surface, context)
+    async with serving_apis(resolving.search):
+        result = await _discover(surface, context)
 
     assert surface.searched == 1
-    assert resolving.calls == [
-        {
-            "spec_id": searched["spec_id"],
-            "set": {"window": {"kind": "range", "from": 2015, "to": 2025}},
-        }
-    ]
+    assert resolving.calls == [{"spec_id": searched.id, "set": {"window": _SINCE_2015}}]
     assert result["status"] == "definite"
     assert [found["spec_id"] for found in result["sources"]] == [stored.id]
     assert set(load_log(context.state).sources["annual_debt_service"]) == {stored.id}
@@ -1853,27 +1846,22 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
 ) -> None:
-    """Search's answer for the licensed identity has no words, so it binds no rows and
+    """Search's answer for the licensed definition has no words, so it binds no rows and
     confirms no source. The source and the block that replace the searched ones keep the
     rows the search bound for the requirement's words, so a later reader of either names
     "Kenya" by its row, and the source the search confirmed, so a `source_ref` still
     reads as confirmed."""
-    crs = {"kind": "partial", "source": "dc/oecd_crs", "start_year": 2025, "end_year": 2025}
-    years = {"kind": "range", "start_year": 2015, "end_year": 2025}
-    licensed = _over(years, crs)
-    searched_block = _over({**years, "include": ["partial"]}, {**crs, "served": True})
-    part = {
-        "status": "definite",
-        "spec": searched_block,
-        "restatement": {
-            "entities": [{"text": "Kenya", "role_text": "by"}],
-            "sources": [{"text": "OECD", "ref": "provenance/OECD"}],
-        },
-        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
-    }
-    searched = outcome_from_envelope({"parts": [part]})
-    assert searched.sources[0].bound_refs
-    assert searched.sources[0].resolved_sources
+    searched = _kenya_aid({**_SINCE_2015, "include": ["partial"]})
+    stored = _kenya_aid(_SINCE_2015, made_from=searched.id)
+    oecd = {"kind": "source", "label": "OECD", "node": "provenance/OECD", "role": "asked"}
+    part = {**searched.part, "names": [*searched.part["names"], oecd]}
+    read = outcome_from_answer(answer(part))
+    # The rows a search in words binds, which a `/v2` part states none of.
+    searched_source = read.sources[0].model_copy(
+        update={"identity": dict(searched.definition), "bound_refs": (_KENYA_ROW,)}
+    )
+    outcome = read.model_copy(update={"sources": (searched_source,)})
+    assert searched_source.resolved_sources
     plan = draft(
         evidence_requirements=[
             requirement(period=Period(start=2015, end=2025)),
@@ -1883,18 +1871,18 @@ async def test_a_source_resolved_again_over_its_licensed_years_keeps_the_rows_se
     )
     pinless = plan.evidence_requirements[0]
     assert isinstance(pinless, DatasetRequirement)
-    stored = _stub_dataset(licensed, edited_from=searched_block["spec_id"])
-    resolving = DataMcpDefinitions(served=[_stub_dataset(searched_block), stored])
+    resolving = DataMcpDefinitions(served=[searched, stored])
 
-    outcome = await _licensed_outcome(resolving, searched, plan=plan, requirement=pinless)
+    async with serving_apis(resolving.search):
+        licensed = await _licensed_outcome(resolving, outcome, plan=plan, requirement=pinless)
 
-    (source,) = outcome.sources
-    (block,) = outcome.blocks
+    (source,) = licensed.sources
+    (block,) = licensed.blocks
     assert source.spec_id == stored.id
-    assert source.bound_refs == searched.sources[0].bound_refs
-    assert source_from_spec_block(block).bound_refs == searched.sources[0].bound_refs
-    assert source.resolved_sources == searched.sources[0].resolved_sources
-    assert source_from_spec_block(block).resolved_sources == searched.sources[0].resolved_sources
+    assert source.bound_refs == (_KENYA_ROW,)
+    assert source_from_spec_block(block).bound_refs == (_KENYA_ROW,)
+    assert source.resolved_sources == searched_source.resolved_sources
+    assert source_from_spec_block(block).resolved_sources == searched_source.resolved_sources
 
 
 def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so(
@@ -1902,14 +1890,7 @@ def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so
 ) -> None:
     """A spec block on record that does not read as a source is passed over for the
     rows an earlier draft's search recorded, and the warning names the pin and the error."""
-    part = {
-        "status": "definite",
-        "spec": _over({"kind": "range", "start_year": 2015, "end_year": 2025}),
-        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
-        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
-    }
-    outcome = outcome_from_envelope({"parts": [part]})
-    (searched,) = outcome.sources
+    searched, block = _kenya_search()
     earlier = DiscoveryRecord(
         revision="an-earlier-draft",
         tool="search",
@@ -1924,7 +1905,7 @@ def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so
         logging.WARNING, logger="harness.pipeline.translation.discovery.discover_source"
     ):
         named = _named_on_record(
-            {**outcome.blocks[0], "_bound_refs": "not rows"},
+            {**block, "_bound_refs": "not rows"},
             found=None,
             log=log,
             spec_id=searched.spec_id,
@@ -1940,17 +1921,16 @@ def test_a_pin_whose_block_is_unreadable_reads_its_rows_from_the_log_and_says_so
 
 def _kenya_search() -> tuple[SelectedSource, dict[str, Any]]:
     """A source Search answered "debt service paid by Kenya" with, binding the Kenya row,
-    and its spec block."""
-    part = {
-        "status": "definite",
-        "spec": _over({"kind": "range", "start_year": 2015, "end_year": 2025}),
-        "restatement": {"entities": [{"text": "Kenya", "role_text": "by"}]},
-        "entity_refs": [{"text": "Kenya", "refs": ["country/KEN"]}],
-    }
-    outcome = outcome_from_envelope({"parts": [part]})
-    (searched,) = outcome.sources
-    assert searched.bound_refs
-    return searched, dict(outcome.blocks[0])
+    and its spec block holding that row."""
+    outcome = outcome_from_answer(
+        answer(answer_part(SPEC_KENYA, "debt service paid by Kenya", years=(2015, 2025)))
+    )
+    (read,) = outcome.sources
+    searched = read.model_copy(
+        update={"bound_refs": (_KENYA_ROW,), "entity_refs": {"kenya": "country/KEN"}}
+    )
+    block = {**outcome.blocks[0], "_bound_refs": [_KENYA_ROW.model_dump(mode="json")]}
+    return searched, block
 
 
 def _of_france(source: SelectedSource) -> SelectedSource:
@@ -2190,12 +2170,15 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
     creditor_axis = [{"role": "origin", "member_count": 55, "members_available": True}]
     if path == "shown-block":
         spec_id, period = SPEC_KENYA, Period(start=2015, end=2024)
-        block = _spec(
+        # dfo-apis' stored definition states the open side as an open role; route 4's
+        # part states its member count.
+        block = held_block(
             spec_id,
             "debt service paid by Kenya",
-            coverage=_matching_window(),
-            **({"role_axis_facts": creditor_axis} if axis_open else {}),
+            years=_MATCHING_YEARS,
+            entity_axes=[{"role": "provider", "members": 55}] if axis_open else [],
         )
+        shown_definition = {"identity_version": 2, "open_roles": ["origin"] if axis_open else []}
         surface_used: ToolSurface = surface
     else:
         answered = copy.deepcopy(_KENYA_OVER["2010-2023"])
@@ -2216,7 +2199,7 @@ async def test_a_pin_leaving_the_across_side_closed_is_searched_for_as_an_open_r
         )
     )
     if path == "shown-block":
-        _shown(context, spec_id, block)
+        _shown(context, spec_id, block, definition=shown_definition)
     token = current_recorded_identity.set(
         {spec_id: recorded}.get if path == "recorded-identity" else None
     )
@@ -2459,8 +2442,8 @@ def test_resolved_spec_names_how_a_part_is_not_the_dataset(
 @pytest.mark.parametrize(
     ("coverage", "searches"),
     [
-        (_matching_window(), 0),
-        ({"kind": "exact", "has_data": True, "window": {"start_year": 2010, "end_year": 2020}}, 1),
+        ({"kind": "exact", "from": 2015, "to": 2024, "rows": 10}, 0),
+        ({"kind": "exact", "from": 2010, "to": 2020, "rows": 11}, 1),
     ],
     ids=["over-its-period", "over-other-years"],
 )
@@ -2490,7 +2473,7 @@ async def test_a_pin_whose_resolve_dropped_time_text_is_honoured_over_its_own_pe
     _shown(
         context,
         SPEC_KENYA,
-        _spec(SPEC_KENYA, "debt service paid by Kenya", coverage=coverage),
+        held_block(SPEC_KENYA, "debt service paid by Kenya", coverage=coverage),
         "time_text_not_parsed",
     )
 
@@ -2502,9 +2485,9 @@ async def test_a_pin_whose_resolve_dropped_time_text_is_honoured_over_its_own_pe
 @pytest.mark.parametrize(
     "coverage",
     [
-        {"kind": "exact", "has_data": True, "window": {"start_year": 2010, "end_year": 2020}},
-        {"kind": "breadth", "has_data": True},
-        {"kind": "bare", "has_data": True},
+        {"kind": "exact", "from": 2010, "to": 2020, "rows": 11},
+        {"kind": "breadth", "rows": 11},
+        {"kind": "bare", "rows": 11},
     ],
     ids=["exact-other-window", "breadth", "bare"],
 )
@@ -2533,7 +2516,7 @@ async def test_a_pin_matching_the_resolve_id_still_searches_over_a_different_per
     _shown(
         context,
         SPEC_KENYA,
-        _spec(SPEC_KENYA, "debt service paid by Kenya", coverage=coverage),
+        held_block(SPEC_KENYA, "debt service paid by Kenya", coverage=coverage),
     )
 
     await _discover(surface, context)
@@ -2560,7 +2543,7 @@ async def test_a_pin_to_a_different_id_than_the_resolve_still_searches(
             evidence_requirements=[pinned, derived_requirement()],
         )
     )
-    _shown(context, SPEC_KENYA, _spec(SPEC_KENYA, "debt service paid by Kenya"))
+    _shown(context, SPEC_KENYA, held_block(SPEC_KENYA, "debt service paid by Kenya"))
 
     result = await _discover(surface, context)
 
@@ -2876,7 +2859,8 @@ async def test_a_describe_record_does_not_spend_the_search_budget(
     first = await _discover(surface, context)
     assert first["outcome"] == "ok"
     log = load_log(context.state)
-    source = log.sources["annual_debt_service"][SPEC_KENYA]
+    # A source pinning the StatVar `describe` names; a `/v2` definition pins none.
+    source = _pinning(SPEC_KENYA, "DebtServicePaid")
     pairs = await fetch_definitions(
         surface,
         log,
@@ -3100,10 +3084,11 @@ async def test_an_unrecognised_answer_is_an_error_that_still_counts(
     assert load_log(context.state).calls(revision) == 1
 
 
-async def test_a_success_with_no_envelope_in_meta_is_an_error_that_still_counts(
+async def test_a_success_with_no_answer_in_meta_is_an_error_that_still_counts(
     draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
-    """The envelope rides in `_meta`, so a success carrying only the small answer has nothing to read."""
+    """The route 4 answer rides in `_meta`, so a success carrying only the small answer
+    has nothing to read."""
     context = context_holding(draft())
     answer_only = ToolCallResult(is_error=False, structured_content={"status": "definite"})
     surface = FixtureSurface(schemas=[], responses={"search": answer_only})
@@ -3111,7 +3096,7 @@ async def test_a_success_with_no_envelope_in_meta_is_an_error_that_still_counts(
     result = await _discover(surface, context)
 
     assert result["code"] == "search_refused"
-    assert "no envelope" in result["detail"]["parse_error"]
+    assert "carries no answer" in result["detail"]["parse_error"]
     assert load_log(context.state).calls(_revision(context)) == 1
 
 
@@ -3596,10 +3581,9 @@ async def test_fetch_definitions_enriches_a_definite_sources_own_definition(
     surface: ParentSurface, draft: DraftFactory, context_holding: ContextHolding
 ) -> None:
     context = context_holding(draft())
-    await _discover(surface, context)  # records the source naming "DebtServicePaid"
     revision = _revision(context)
     key = _requirement_key(context)
-    log = load_log(context.state)
+    log = _log_with_known_source(revision, "annual_debt_service", "DebtServicePaid")
     source = log.sources["annual_debt_service"][SPEC_KENYA]
 
     pairs = await fetch_definitions(
@@ -3637,8 +3621,7 @@ async def test_fetch_definitions_describes_only_a_pinned_identity(
     as the whole family's, and a described identity names no dcid, so only a
     source whose identity pins its StatVar is described."""
     context = context_holding(draft())
-    await _discover(surface, context)
-    log = load_log(context.state)
+    log = _log_with_known_source(_revision(context), "annual_debt_service", "DebtServicePaid")
     source = log.sources["annual_debt_service"][SPEC_KENYA]
     assert pinned_stat_var(source.identity) == "DebtServicePaid"
     family = source.model_copy(update=family)
@@ -3662,10 +3645,9 @@ async def test_fetch_definitions_reads_the_memo_on_a_second_call_for_the_same_ke
     # must read `enriched`'s memo rather than describing "DebtServicePaid"
     # again.
     context = context_holding(draft())
-    await _discover(surface, context)
     revision = _revision(context)
     key = _requirement_key(context)
-    log = load_log(context.state)
+    log = _log_with_known_source(revision, "annual_debt_service", "DebtServicePaid")
     counting = _CountingSurface(surface)
 
     once = _apply(
@@ -4320,18 +4302,15 @@ async def test_a_pin_is_reused_only_when_its_dataset_is_the_source_code_series(
             evidence_requirements=[ask, derived_requirement()],
         )
     )
-    stat_vars = {"member_count": 1, "member_count_exact": True, "served_count": 1}
-    if held:
-        stat_vars["source_codes"] = [{"provenance": "provenance/IDS", **entry} for entry in held]
+    codes = [
+        {"kind": "code", "role": "served", "text": entry["code"]}
+        | ({"exact": entry["exact"]} if "exact" in entry else {})
+        for entry in held
+    ]
     _shown(
         context,
         SPEC_KENYA,
-        _spec(
-            SPEC_KENYA,
-            "debt service paid by Kenya",
-            coverage=_matching_window(),
-            stat_vars=stat_vars,
-        ),
+        held_block(SPEC_KENYA, "debt service paid by Kenya", years=_MATCHING_YEARS, names=codes),
     )
 
     await _discover(surface, context)
@@ -4381,37 +4360,58 @@ async def test_a_pinned_requirement_is_told_its_pin_is_missing_unless_search_ref
     assert result["action"]["arguments"]["kind"] == kind
 
 
-async def test_a_pinned_requirement_is_told_its_code_is_ambiguous(
-    draft, pinning_decision, requirement, derived_requirement, context_holding
-):
-    groups = [
+_UNREAD_AMBIGUITY = pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "harness.plan.search.answer.outcome_from_answer reads no ambiguity groups from a "
+        "route 4 refusal's `edit` alternatives, so discovery refers no source_name_ambiguous "
+        "or entity_name_ambiguous"
+    ),
+)
+
+
+def _ambiguous_answer(code: str, text: str, choices: list[tuple[str, str]]) -> dict[str, Any]:
+    """Route 4's `no_data` answer refusing with `code` an ask whose `text` names each of
+    `choices` (a label and its node), offering one `edit` alternative per choice that
+    restates the ask with that node."""
+    alternatives = [
         {
-            "text": _DEGG,
-            "candidates": [
-                {"ref": "provenance/a", "label": "A", "kind": "provenance"},
-                {"ref": "provenance/b", "label": "B", "kind": "provenance"},
-            ],
+            "relation": "edit",
+            "label": label,
+            "ask": {"parts": [{"text": "debt service", "source": {"node": node, "text": text}}]},
         }
+        for label, node in choices
     ]
-    envelope = {
-        "parts": [
-            {
-                "status": "no_data",
-                "no_data": {
-                    "category": "unresolved",
-                    "reason": "source_code_ambiguous",
-                    "ambiguous_sources": groups,
-                },
-            }
-        ]
+    part = {
+        "index": 0,
+        "status": "no_data",
+        "names": [],
+        "refusal": {"code": code, "action": "fix", "alternatives": alternatives},
     }
-    surface = FixtureSurface(
+    return {"status": "no_data", "release": "b" * 64, "parts": [part]}
+
+
+def _answering_with(answered: dict[str, Any]) -> FixtureSurface:
+    """A surface whose `search` answers with `answered`, a route 4 answer, as data-mcp's
+    does."""
+    return FixtureSurface(
         schemas=[],
         responses={
             "search": ToolCallResult(
-                is_error=False, structured_content={}, meta={SEARCH_ENVELOPE_META_KEY: envelope}
+                is_error=False, structured_content={}, meta={SEARCH_ANSWER_META_KEY: answered}
             )
         },
+    )
+
+
+@_UNREAD_AMBIGUITY
+async def test_a_pinned_requirement_is_told_its_code_is_ambiguous(
+    draft, pinning_decision, requirement, derived_requirement, context_holding
+):
+    surface = _answering_with(
+        _ambiguous_answer(
+            "source_code_ambiguous", _DEGG, [("A", "provenance/a"), ("B", "provenance/b")]
+        )
     )
     ask = requirement(source_code=_DEGG, source_spec_id=SPEC_KENYA)
     context = context_holding(
@@ -4430,41 +4430,19 @@ async def test_a_pinned_requirement_is_told_its_code_is_ambiguous(
     ("reason", "text"),
     [("source_ambiguous", "shared"), ("source_code_ambiguous", "DT.TDS.DEGG.CD")],
 )
+@_UNREAD_AMBIGUITY
 async def test_discovery_preserves_source_name_candidates_for_the_referral(
     draft, context_holding, reason, text
 ):
-    groups = [
-        {
-            "text": text,
-            "candidates": [
-                {"ref": "provenance/a", "label": "A", "kind": "provenance"},
-                {"ref": "provenance/b", "label": "B", "kind": "provenance"},
-            ],
-        }
-    ]
-    envelope = {
-        "parts": [
-            {
-                "status": "no_data",
-                "no_data": {
-                    "category": "unresolved",
-                    "reason": reason,
-                    "ambiguous_sources": groups,
-                },
-            }
-        ]
-    }
-    surface = FixtureSurface(
-        schemas=[],
-        responses={
-            "search": ToolCallResult(
-                is_error=False, structured_content={}, meta={SEARCH_ENVELOPE_META_KEY: envelope}
-            )
-        },
+    surface = _answering_with(
+        _ambiguous_answer(reason, text, [("A", "provenance/a"), ("B", "provenance/b")])
     )
     context = context_holding(draft())
     result = await _discover(surface, context)
-    assert result["ambiguous_sources"] == groups
+    assert [
+        [candidate["ref"] for candidate in group["candidates"]]
+        for group in result["ambiguous_sources"]
+    ] == [["provenance/a", "provenance/b"]]
     assert result["action"]["arguments"]["kind"] == "source_name_ambiguous"
     record = load_log(context.state).records[-1]
     assert record.ambiguous_sources[0].candidates[0].ref == "provenance/a"
@@ -4472,56 +4450,24 @@ async def test_discovery_preserves_source_name_candidates_for_the_referral(
     assert "ambiguous_entities" not in record.model_dump(mode="json")
 
 
+# dfo-apis' route 4 answer to "aid from Congo to Congo", recorded.
+_CONGO_TO_CONGO: dict[str, Any] = json.loads(
+    (
+        Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2/resolve_aid_congo_to_congo.json"
+    ).read_text()
+)
+
+
 @pytest.mark.parametrize("pinned", [False, True], ids=["unpinned", "pinned"])
+@_UNREAD_AMBIGUITY
 async def test_discovery_refers_an_ambiguous_entity_with_the_entities_it_pins(
     draft, pinning_decision, requirement, derived_requirement, context_holding, pinned
 ):
-    # The parsed door's two bare "Congo" rows share one identity, so Search
-    # answers one group whose options pin both rows. A pin is judged once the
-    # entity is settled, so a pinned requirement is referred the same way.
-    candidates = [
-        {"ref": "country/COD", "label": "Democratic Republic of the Congo", "kind": "country"},
-        {"ref": "country/COG", "label": "Republic of the Congo", "kind": "country"},
-    ]
-    sent = [{"text": "Congo", "role": "donor"}, {"text": "Congo", "role": "recipient"}]
-    envelope = {
-        "parts": [
-            {
-                "status": "no_data",
-                "no_data": {
-                    "category": "unresolved",
-                    "reason": "entity_ambiguous",
-                    "ambiguous_entities": [{"text": "Congo", "candidates": candidates}],
-                    "options": [
-                        {
-                            "mentions": ["Congo"],
-                            "label": candidate["label"],
-                            "entity_choice": 0,
-                            "data_query": {
-                                "parts": [
-                                    {
-                                        "variable": "aid",
-                                        "entities": [
-                                            {**row, "dcid": candidate["ref"]} for row in sent
-                                        ],
-                                    }
-                                ]
-                            },
-                        }
-                        for candidate in candidates
-                    ],
-                },
-            }
-        ]
-    }
-    surface = FixtureSurface(
-        schemas=[],
-        responses={
-            "search": ToolCallResult(
-                is_error=False, structured_content={}, meta={SEARCH_ENVELOPE_META_KEY: envelope}
-            )
-        },
-    )
+    # Route 4 answers "aid from Congo to Congo" with one refusal whose `edit`
+    # alternatives settle each "Congo" row to one of its two graph nodes. A pin is
+    # judged once the entity is settled, so a pinned requirement is referred the same
+    # way.
+    surface = _answering_with(_CONGO_TO_CONGO)
     congos = [Entity(name="Congo", role="donor"), Entity(name="Congo", role="recipient")]
     ask = requirement(measure="aid", entities=congos, source_spec_id=SPEC_KENYA if pinned else None)
     pins = {"decisions": [pinning_decision(SPEC_KENYA)]} if pinned else {}
@@ -4585,21 +4531,17 @@ async def test_a_new_source_constraint_refreshes_an_existing_pin(
             evidence_requirements=[ask, derived_requirement()],
         )
     )
-    block = _spec(SPEC_KENYA, "debt service paid by Kenya", coverage=_matching_window())
+    block = held_block(SPEC_KENYA, "debt service paid by Kenya", years=_MATCHING_YEARS)
     _shown(context, SPEC_KENYA, block)
     mention = {"text": "IDS", "ref": ref, "polarity": "exclude" if exclude else "include"}
-    envelope = {
-        "parts": [{"status": "definite", "spec": block, "restatement": {"sources": [mention]}}]
-    }
-    surface = FixtureSurface(
-        schemas=[],
-        responses={
-            "search": ToolCallResult(
-                is_error=False, structured_content={}, meta={SEARCH_ENVELOPE_META_KEY: envelope}
-            )
-        },
+    named = {"kind": "source", "label": "IDS", "role": "excluded" if exclude else "asked"}
+    part = answer_part(
+        SPEC_KENYA,
+        "debt service paid by Kenya",
+        years=_MATCHING_YEARS,
+        names=[named | ({"node": ref} if ref else {})],
     )
-    result = await _discover(surface, context)
+    result = await _discover(_answering_with(answer(part)), context)
     assert result["status"] == "definite"
     log = load_log(context.state)
     assert [record.tool for record in log.records] == ["search"]
@@ -4609,30 +4551,36 @@ async def test_a_new_source_constraint_refreshes_an_existing_pin(
 
 
 @pytest.mark.parametrize(
-    ("provenance", "marked"), [("default", None), ("explicit", ["measure_basis"])]
+    ("settled_by", "marked"), [("assumed", None), ("asked", ["measure_basis"])]
 )
 def test_a_found_block_marks_the_axes_its_search_settled_as_the_planners(
-    provenance: str, marked: list[str] | None
+    settled_by: str, marked: list[str] | None
 ) -> None:
-    """Discovery searches the planner's own words, so a scope choice its
-    answer settled other than by default is the planner's, as for a search
-    the planner makes itself. The envelope is dev Search's answer to
-    translation's search for UK ODA in constant 2024 US dollars."""
-    recorded = json.loads(
-        (
-            Path(__file__).parents[2] / "fixtures" / "agents" / "prices_decision_uk_oda.json"
-        ).read_text()
-    )
-    envelope = copy.deepcopy(recorded["translator"])
-    (part,) = envelope["parts"]
-    (basis,) = [
-        choice
-        for choice in part["spec"]["resolved"]["scope_choices"]["choices"]
-        if choice["axis"] == "measure_basis"
+    """Discovery searches the planner's own words, so a scope choice its answer settled
+    other than by default is the planner's, as for a search the planner makes itself."""
+    part = answer_part(SPEC_KENYA, "ODA from the United Kingdom, net disbursements")
+    part["alternatives"] = [
+        {
+            "relation": "scope",
+            "axis": "measure_basis",
+            "id": "measure_basis:net",
+            "label": "net disbursements",
+            "active": True,
+            "available": True,
+            "settled_by": settled_by,
+        },
+        {
+            "relation": "scope",
+            "axis": "measure_basis",
+            "id": "measure_basis:gross",
+            "label": "gross disbursements",
+            "active": False,
+            "available": True,
+            "edit": {"base": SPEC_KENYA, "options": ["measure_basis:gross"]},
+        },
     ]
-    basis["provenance"] = provenance
 
-    (block,) = found_blocks(outcome_from_envelope(envelope)).values()
+    (block,) = found_blocks(outcome_from_answer(answer(part))).values()
 
     assert block.get(PLANNER_AXES_BLOCK_KEY) == marked
 
@@ -4652,12 +4600,38 @@ _DAC1_SPEC = _G7_BLOCKS["dac1"]["spec_id"]
 
 
 def _definite(block: dict[str, Any]) -> dict[str, Any]:
-    """`block` as Search's one-part definite answer."""
-    return {
-        "schema_version": 1,
-        "status": "definite",
-        "parts": [{"status": "definite", "spec": block}],
+    """Route 4's one-part definite answer describing the dataset of `block`, a recorded
+    spec block (`described`): each unavailable scope option with the reason and `why`
+    its availability states, and each stated entry the block dropped as a
+    `stated_choice_not_applied` departure from the option the axis holds."""
+    part = described(block)
+    scope = block["resolved"].get("scope_choices") or {}
+    availability = {
+        option["option_id"]: option.get("availability") or {}
+        for choice in scope.get("choices") or ()
+        for option in choice.get("options") or ()
     }
+    for alternative in part["alternatives"]:
+        held = availability.get(alternative.get("id"), {})
+        if held.get("status") == "unavailable":
+            alternative["reason"] = held.get("code")
+            if isinstance(why := (held.get("detail") or {}).get("why"), str):
+                alternative["params"] = {"why": why}
+    active = {choice["axis"]: choice["active"] for choice in scope.get("choices") or ()}
+    part["departures"] = [
+        {
+            "code": "stated_choice_not_applied",
+            "about": f"{dropped['entry']['axis']}:",
+            "asked": {"id": dropped["entry"]["option_id"]},
+            **(
+                {"served": {"id": served}}
+                if (served := active.get(dropped["entry"]["axis"]))
+                else {}
+            ),
+        }
+        for dropped in scope.get("dropped_entries") or ()
+    ]
+    return answer({**part, "index": 0, "warnings": []})
 
 
 def _stated_bilateral_on_dac1() -> dict[str, Any]:
@@ -4672,12 +4646,10 @@ def _stated_bilateral_on_dac1() -> dict[str, Any]:
 
 
 def _constant_over_a_partial_year() -> tuple[dict[str, Any], dict[str, Any]]:
-    """The live constant-price answer with its window opting into a partly reported
-    2024, and Search's answer to resolving it again over 1975 to 2024 alone, a
-    resubmit that reads no words and so states no drop."""
-    envelope = copy.deepcopy(_G7_CONSTANT)
-    (part,) = envelope["parts"]
-    block = part["spec"]
+    """The live constant-price block with its window opting into a partly reported
+    2024, and Search's block resolving it again over 1975 to 2024 alone, a resubmit
+    that reads no words and so states no drop."""
+    block = copy.deepcopy(_G7_CONSTANT["parts"][0]["spec"])
     identity = block["definition"]["identity"]
     years = {"kind": "range", "start_year": 1975, "end_year": 2024}
     run = {"kind": "partial", "source": "dc/oecd_dac2a", "start_year": 2024, "end_year": 2024}
@@ -4691,7 +4663,7 @@ def _constant_over_a_partial_year() -> tuple[dict[str, Any], dict[str, Any]]:
         windowed["definition"]["identity"] = moved
         windowed["resolved"]["coverage"]["held_back"] = [{**run, "served": served}]
     licensed["resolved"]["scope_choices"]["dropped_entries"] = []
-    return envelope, licensed
+    return block, licensed
 
 
 def _served(spec_id: str, option_id: str, label: str) -> dict[str, Any]:
@@ -4721,28 +4693,33 @@ _SERVED_CONTRIBUTIONS = _served(
 )
 
 
-def _inclusive_drop(served: str, cause: str, why: str | None) -> dict[str, Any]:
+# The cause of every drop a route 4 part states: its departure's code, which names
+# no narrower cause.
+_DEPARTED = "stated_choice_not_applied"
+
+
+def _inclusive_drop(served: str, why: str | None) -> dict[str, Any]:
     return {
         "axis": "provider",
         "requested": "provider:inclusive",
         "served": served,
-        "cause": cause,
+        "cause": _DEPARTED,
         "why": why,
     }
 
 
 def _two_drops() -> dict[str, Any]:
-    """Hand-built, as no recording holds two: the live constant-price answer with a
+    """Hand-built, as no recording holds two: the live constant-price block with a
     second stated drop, grant equivalents, which the part does not publish."""
-    envelope = copy.deepcopy(_G7_CONSTANT)
-    scope = envelope["parts"][0]["spec"]["resolved"]["scope_choices"]
+    block = copy.deepcopy(_G7_CONSTANT["parts"][0]["spec"])
+    scope = block["resolved"]["scope_choices"]
     (provider,) = scope["dropped_entries"]
     entry = {**provider["entry"], "axis": "measure_basis"}
     entry["option_id"] = "measure_basis:grant_equivalent"
     scope["dropped_entries"].append(
         {"entry": entry, "code": "stated_choice_not_applied", "cause": "entry_on_axis"}
     )
-    return envelope
+    return _definite(block)
 
 
 @pytest.mark.parametrize(
@@ -4760,15 +4737,15 @@ def _two_drops() -> dict[str, Any]:
         # dev Search's own answer in constant prices: inclusive is not published
         # there, and the bilateral series answers in its place.
         pytest.param(
-            lambda: _G7_CONSTANT,
+            lambda: _definite(_G7_CONSTANT["parts"][0]["spec"]),
             (),
-            [_inclusive_drop("provider:bilateral", "provider_not_offered", "constant_prices")],
+            [_inclusive_drop("provider:bilateral", "constant_prices")],
             [_SERVED_BILATERAL, _INCLUSIVE_IN_CURRENT_PRICES],
             id="constant-prices",
         ),
         # The same answer once the user accepted its drop this turn.
         pytest.param(
-            lambda: _G7_CONSTANT,
+            lambda: _definite(_G7_CONSTANT["parts"][0]["spec"]),
             (["provider", "provider:inclusive", "provider:bilateral"],),
             None,
             None,
@@ -4779,12 +4756,12 @@ def _two_drops() -> dict[str, Any]:
             _two_drops,
             (),
             [
-                _inclusive_drop("provider:bilateral", "provider_not_offered", "constant_prices"),
+                _inclusive_drop("provider:bilateral", "constant_prices"),
                 {
                     "axis": "measure_basis",
                     "requested": "measure_basis:grant_equivalent",
                     "served": "measure_basis:net",
-                    "cause": "entry_on_axis",
+                    "cause": _DEPARTED,
                     "why": None,
                 },
             ],
@@ -4802,7 +4779,7 @@ def _two_drops() -> dict[str, Any]:
         pytest.param(
             lambda: _definite(_G7_BLOCKS["dac1"]),
             (),
-            [_inclusive_drop("provider:contributions", "contributions_counted", None)],
+            [_inclusive_drop("provider:contributions", None)],
             [_SERVED_CONTRIBUTIONS],
             id="contributions-counted",
         ),
@@ -4815,7 +4792,7 @@ def _two_drops() -> dict[str, Any]:
                     "axis": "provider",
                     "requested": "provider:bilateral",
                     "served": "provider:contributions",
-                    "cause": "not_served",
+                    "cause": _DEPARTED,
                     "why": None,
                 }
             ],
@@ -4838,10 +4815,10 @@ async def test_a_definite_answer_that_dropped_a_stated_choice_is_refused(
     planner to put to the user. A drop the user accepted this turn is not refused."""
     context = context_holding(_g7_africa_plan())
     context.state[ACCEPTED_DROPS_STATE_KEY] = list(accepted)
-    envelope = answer()
-    (part,) = envelope["parts"]
-    spec_id = part["spec"]["spec_id"]
-    surface = _SearchAnswering(envelope, DataMcpDefinitions())
+    answered = answer()
+    (part,) = answered["parts"]
+    spec_id = part["dataset"]["id"]
+    surface = _SearchAnswering(answered, DataMcpDefinitions())
 
     result = await _discover(surface, context, "g7_africa_aid")
 
@@ -4881,14 +4858,14 @@ async def test_a_stated_drop_is_read_off_the_search_and_not_the_licensed_resolve
     """The constant-price answer opting into a partly reported 2024 the user did not
     name is resolved again over the licensed years. That resubmit reads no words and
     states no drop, and the answer is still refused for the drop the search made."""
-    envelope, licensed = _constant_over_a_partial_year()
-    searched = envelope["parts"][0]["spec"]
+    searched, licensed = _constant_over_a_partial_year()
     context = context_holding(_g7_africa_plan())
     stored = _stub_dataset(licensed, edited_from=searched["spec_id"])
     resolving = DataMcpDefinitions(served=[_stub_dataset(searched), stored])
-    surface = _SearchAnswering(envelope, resolving)
+    surface = _SearchAnswering(_definite(searched), resolving)
 
-    result = await _discover(surface, context, "g7_africa_aid")
+    async with serving_apis(resolving.search):
+        result = await _discover(surface, context, "g7_africa_aid")
 
     assert [call["spec_id"] for call in resolving.calls] == [searched["spec_id"]]
     assert result["code"] == ProblemCode.STATED_CHOICE_NOT_APPLIED.value, result

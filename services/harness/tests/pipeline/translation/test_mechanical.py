@@ -101,7 +101,7 @@ from ...support.plan.requirement_builders import (
     quotient_of,
     share_of,
 )
-from .conftest import FakeCall, _spec
+from .conftest import DEFINITION, FakeCall, held_block
 
 RequirementFactory = Callable[..., DatasetRequirement]
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
@@ -523,7 +523,8 @@ async def test_run_translate_closes_an_ambiguous_requirement_on_its_candidates(
     `population_gtm` resolves clean, `gdp_gtm` comes back with two
     candidates and no pin. The one translation closes on a
     `choice_required` referral carrying both, each with the spec_id and
-    coverage the planner chooses by, and nothing ranks them.
+    sentence the planner chooses by (a route 4 candidate states no coverage), and
+    nothing ranks them.
     """
     population = requirement(id="population_gtm", measure="population total")
     population_total = derived_requirement(id="population_total", input_id="population_gtm")
@@ -547,7 +548,7 @@ async def test_run_translate_closes_an_ambiguous_requirement_on_its_candidates(
         "gdp_gtm",
     )
     assert {c["spec_id"] for c in referral["candidates"]} == {SPEC_OTHER, SPEC_THIRD}
-    assert all(c["coverage_window"] for c in referral["candidates"])
+    assert {c["sentence"] for c in referral["candidates"]} == {"aid from France", "aid to Togo"}
     assert "recommendation" not in referral
 
 
@@ -1100,17 +1101,16 @@ async def test_a_reused_block_whose_entities_miss_the_requirement_is_refused_at_
             evidence_requirements=[requirement(source_spec_id=SPEC_KENYA), derived_requirement()],
         )
     )
-    block = _spec(
+    block = held_block(
         SPEC_KENYA,
         f"debt service paid by {entity}",
-        coverage={
-            "kind": "exact",
-            "has_data": True,
-            "window": {"start_year": 2015, "end_year": 2024},
-        },
-        entities=[{"role": "recipient", "label": entity, "ref": "country/X"}],
+        years=(2015, 2024),
+        places=[(entity, "country/X")],
     )
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(
+        context.state,
+        {SPEC_KENYA: PinSource(block=block, definition=DEFINITION, settled=True)},
+    )
 
     result = await run_translate(context.state, core=core)
 
@@ -1144,25 +1144,19 @@ async def test_a_pin_listing_a_shared_code_ends_in_the_refusal_the_code_search_r
             ],
         )
     )
-    block = _spec(
+    block = held_block(
         SPEC_KENYA,
         "debt service paid by Kenya",
-        coverage={
-            "kind": "exact",
-            "has_data": True,
-            "window": {"start_year": 2015, "end_year": 2024},
-        },
-        stat_vars={
-            "member_count": 1,
-            "member_count_exact": True,
-            "served_count": 1,
-            "source_codes": [
-                {"provenance": "provenance/IDS", "code": "DT.NFL.MIDA.CD"},
-                {"provenance": "provenance/IDS", "code": "DT.NFL.IMFC.CD"},
-            ],
-        },
+        years=(2015, 2024),
+        names=[
+            {"kind": "code", "role": "served", "text": "DT.NFL.MIDA.CD"},
+            {"kind": "code", "role": "served", "text": "DT.NFL.IMFC.CD"},
+        ],
     )
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(
+        context.state,
+        {SPEC_KENYA: PinSource(block=block, definition=DEFINITION, settled=True)},
+    )
 
     result = await run_translate(context.state, core=core)
 
@@ -1196,17 +1190,16 @@ async def test_a_name_the_block_labels_otherwise_compiles_by_the_ref_the_graph_r
             evidence_requirements=[requirement(source_spec_id=SPEC_KENYA), derived_requirement()],
         )
     )
-    block = _spec(
+    block = held_block(
         SPEC_KENYA,
         "debt service paid by the Republic of Kenya",
-        coverage={
-            "kind": "exact",
-            "has_data": True,
-            "window": {"start_year": 2015, "end_year": 2024},
-        },
-        entities=[{"role": "recipient", "label": "Republic of Kenya", "ref": "country/KEN"}],
+        years=(2015, 2024),
+        places=[("Republic of Kenya", "country/KEN")],
     )
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_KENYA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(
+        context.state,
+        {SPEC_KENYA: PinSource(block=block, definition=DEFINITION, settled=True)},
+    )
 
     result = await run_translate(context.state, core=core)
 

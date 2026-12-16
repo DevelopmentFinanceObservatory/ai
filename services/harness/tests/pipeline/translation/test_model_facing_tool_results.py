@@ -6,7 +6,7 @@ the model with one of `harness.pipeline.results`' shapes (`ok`, `problem`,
 `referred`): a flat `outcome` plus named fields.
 
 `harness.pipeline.translation.discovery.discover_source` is where an upstream envelope actually
-arrives and is read by code: `outcome_from_envelope` over the envelope in
+arrives and is read by code: `outcome_from_answer` over the route 4 answer in
 `answer.meta` turns a `search` answer into a `DiscoveryOutcome`, and the tool
 answers the model with `compact_source`'s own field set, one entry per source,
 and with a typed `problem` on a refusal. A `describe` answer never reaches a
