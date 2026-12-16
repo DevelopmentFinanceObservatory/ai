@@ -21,7 +21,7 @@ import httpx
 import jsonschema
 import pytest
 import tiktoken
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from evals.planner_entry import (
     attribution,
     entry,
@@ -94,6 +94,7 @@ from ...support.agents.planner_entry import (
     MALAWI,
     MALAWI_PROGRAM,
     MALAWI_SPEC,
+    RERECORD,
     base_program,
     run_minimal,
 )
@@ -155,6 +156,7 @@ def _answers(request: Any) -> list[dict[str, Any]]:
     ]
 
 
+@RERECORD
 async def test_a_program_with_three_faults_gets_three_problems_in_one_answer() -> None:
     faulty = {
         "steps": [
@@ -177,6 +179,7 @@ async def test_a_program_with_three_faults_gets_three_problems_in_one_answer() -
     assert all(problem["say"] for problem in run.fields["problems"][0])
 
 
+@RERECORD
 async def test_the_problems_counted_by_code_are_those_the_answer_listed() -> None:
     faulty = {
         "steps": [
@@ -194,6 +197,7 @@ async def test_the_problems_counted_by_code_are_those_the_answer_listed() -> Non
     assert run.fields["problems_by_code"] == dict(Counter(p["code"] for p in answer["problems"]))
 
 
+@RERECORD
 async def test_a_second_plan_call_in_one_generation_is_a_plan_call_refused() -> None:
     unlowered = {"steps": [{"id": "top", "op": "top_n", "of": "nowhere", "by": "donor"}]}
     run, model = await run_minimal([[("plan", unlowered), ("plan", MALAWI_PROGRAM)], []])
@@ -210,6 +214,7 @@ async def test_a_second_plan_call_in_one_generation_is_a_plan_call_refused() -> 
     assert run.fields["problems_by_code"]["one_plan_a_turn"] == 1
 
 
+@RERECORD
 async def test_a_generation_that_calls_no_tool_is_told_once_to_call_plan() -> None:
     run, model = await run_minimal([[], [("plan", MALAWI_PROGRAM)]])
 
@@ -218,6 +223,7 @@ async def test_a_generation_that_calls_no_tool_is_told_once_to_call_plan() -> No
     assert (model.requests[1].contents[-1].role, nudge.text) == ("user", NO_CALL_NUDGE)
 
 
+@RERECORD
 async def test_two_generations_that_call_no_tool_end_the_run() -> None:
     run, model = await run_minimal([[], []])
 
@@ -288,6 +294,7 @@ def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     return ends
 
 
+@RERECORD
 async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -304,6 +311,7 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
     assert ends[-1].not_ready["detail"] == {"last_refusal": counted}
 
 
+@RERECORD
 async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -323,6 +331,7 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     assert ends[-1].not_ready["detail"] == {"last_refusal": last}
 
 
+@RERECORD
 async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> None:
     faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
     run, model = await run_minimal([[("plan", faulty)]] * 4)
@@ -332,6 +341,7 @@ async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> 
     assert len(model.requests) == 3
 
 
+@RERECORD
 async def test_a_compiled_program_ends_the_run_and_a_skill_read_records_its_generation() -> None:
     run, model = await run_minimal(
         [[("get_skill", {"skill_id": "oda-dac2a"})], [("plan", MALAWI_PROGRAM)]]
@@ -353,6 +363,7 @@ async def test_a_compiled_program_ends_the_run_and_a_skill_read_records_its_gene
     assert run.fields["skills_offered"] == ["oda-dac2a"]
 
 
+@RERECORD
 async def test_a_skill_read_sends_data_mcp_the_arguments_as_validated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -375,6 +386,7 @@ async def test_a_skill_read_sends_data_mcp_the_arguments_as_validated(
     [({"offset": "the second page"}, "offset"), ({"page": 2}, "page")],
     ids=["offset", "unknown"],
 )
+@RERECORD
 async def test_a_skill_read_data_mcp_would_refuse_is_a_bad_field(
     stated: dict[str, Any], field: str
 ) -> None:
@@ -385,6 +397,7 @@ async def test_a_skill_read_data_mcp_would_refuse_is_a_bad_field(
     assert run.fields["skill_reads"] == []
 
 
+@RERECORD
 async def test_the_model_sees_the_instruction_three_tools_and_the_brief() -> None:
     run, model = await run_minimal([[("plan", MALAWI_PROGRAM)]])
 
@@ -395,6 +408,7 @@ async def test_the_model_sees_the_instruction_three_tools_and_the_brief() -> Non
     assert message.parts[0].text == run.output["brief"]
 
 
+@RERECORD
 async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored() -> None:
     """The same readings, searched this turn or in an earlier one whose blocks the
     conversation holds, lower alike."""
@@ -422,6 +436,7 @@ async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored(
     assert later.readings == now.readings
 
 
+@RERECORD
 async def test_the_entry_reads_earlier_turns_blocks_through_the_conversation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -442,6 +457,7 @@ async def test_the_entry_reads_earlier_turns_blocks_through_the_conversation(
     assert seen[0] is not None
 
 
+@RERECORD
 async def test_a_candidate_the_user_picked_is_a_reading_on_resume() -> None:
     """A part that offered its source only as a candidate: once the user picks it,
     the candidate reads as the reading Search's block for it states, years and all."""
@@ -479,6 +495,7 @@ async def test_a_candidate_the_user_picked_is_a_reading_on_resume() -> None:
     assert lowered["source_spec_id"] == spec_id
 
 
+@RERECORD
 async def test_an_amendment_drafts_the_whole_program_again_from_the_prior_one() -> None:
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     run, model = await run_minimal([[("plan", await base_program(task_id))]], task_id=task_id)
@@ -491,6 +508,7 @@ async def test_an_amendment_drafts_the_whole_program_again_from_the_prior_one() 
     assert run.fields["replanned"] is False
 
 
+@RERECORD
 async def test_a_prior_plan_the_draft_cannot_state_is_rebuilt_from_its_card_steps() -> None:
     task_id = "amend-new-question-after-a-change-malawi"
     run, model = await run_minimal([[("plan", MALAWI_PROGRAM)]], task_id=task_id)
@@ -503,6 +521,7 @@ async def test_a_prior_plan_the_draft_cannot_state_is_rebuilt_from_its_card_step
     assert not any(section.startswith("Program to change:") for section in sections)
 
 
+@RERECORD
 async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -539,6 +558,7 @@ async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered
     [(1, ("ok", None)), (0, ("invalid_input", "decline_unearned"))],
     ids=["carried", "new-same-code"],
 )
+@RERECORD
 async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
     monkeypatch: pytest.MonkeyPatch, prior_declined: int, outcome: tuple[str, str | None]
 ) -> None:
@@ -594,6 +614,7 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
         assert load_plan(states[-1]) == Plan.model_validate(prior)
 
 
+@RERECORD
 async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_asks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -628,6 +649,7 @@ async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_ask
     assert (plan.declined, [a.ask for a in plan.answered]) == ((), [0, 1])
 
 
+@RERECORD
 async def test_a_removed_ask_patches_the_prior_plan_and_shows_as_removed_by_the_user() -> None:
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
@@ -656,6 +678,7 @@ async def test_a_removed_ask_patches_the_prior_plan_and_shows_as_removed_by_the_
     ],
     ids=["amendment", "answer"],
 )
+@RERECORD
 async def test_a_new_question_hands_back_the_words_of_the_message_the_entry_read(
     task_id: str, script: list[Any], named: str
 ) -> None:
@@ -679,6 +702,7 @@ async def test_a_new_question_hands_back_the_words_of_the_message_the_entry_read
     ],
     ids=["the-shown-specs", "an-unshown-spec"],
 )
+@RERECORD
 async def test_a_sum_of_the_shown_provider_flows_is_admitted_unasked(
     oof: str, first: str | None
 ) -> None:
@@ -699,6 +723,7 @@ async def test_a_sum_of_the_shown_provider_flows_is_admitted_unasked(
     assert (answer["outcome"] == Outcome.OK.value) is (first is None)
 
 
+@RERECORD
 async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -752,6 +777,7 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     ]
 
 
+@RERECORD
 async def test_an_ask_resumes_once_on_the_answer_the_task_scripts() -> None:
     task_id = "amend-new-question-by-answer-malawi"
     question = {"questions": [{"question": "Which question do you want answered?"}]}
@@ -781,6 +807,7 @@ async def test_an_ask_resumes_once_on_the_answer_the_task_scripts() -> None:
     ],
     ids=["first-closed", "both-closed"],
 )
+@RERECORD
 async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_reported(
     monkeypatch: pytest.MonkeyPatch,
     closes: tuple[StopCode | None, StopCode | None],
@@ -812,8 +839,8 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
 
 def _search_answering(window: bool) -> Any:
     """A tools surface over the recording's that answers `search` with the Malawi
-    task's recorded envelope, whose source holds 1960 to 2024, or with a refusal."""
-    envelope = recordings.load_recording(MALAWI)["searches"][0]["envelope"]
+    task's recorded route 4 answer, whose dataset covers 1960 to 2024, or with a refusal."""
+    answer = recordings.load_recording(MALAWI)["searches"][0]["answer"]
 
     class Surface:
         def __init__(self, recorded: Any, recording: Mapping[str, Any]) -> None:
@@ -833,7 +860,7 @@ def _search_answering(window: bool) -> Any:
             self.searched.append(arguments)
             if not window:
                 return ToolCallResult(is_error=True, text="no data")
-            return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+            return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: answer})
 
     return Surface
 
@@ -848,6 +875,7 @@ def _search_answering(window: bool) -> Any:
     ],
     ids=["found", "to-latest", "from-latest-n", "not_found"],
 )
+@RERECORD
 async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
     window: bool, years: dict[str, str], period: dict[str, int] | None
 ) -> None:
@@ -949,6 +977,7 @@ def test_a_field_that_fails_validation_is_named_where_the_call_sent_it(
     ]
 
 
+@RERECORD
 async def test_an_unpinned_read_no_requirement_states_is_a_bad_field_not_missing_data() -> None:
     """A read naming a party its own `across` covers lowers to no dataset requirement;
     the model is told why, and Search is not asked."""
@@ -1075,6 +1104,7 @@ def test_a_candidate_is_offered_for_ask_user_and_a_read_of_one_is_told_to_ask() 
     assert (step, code) == ("oda", "unknown_spec") and "ask_user" in say
 
 
+@RERECORD
 async def test_the_brief_lists_sector_among_a_crs_readings_open_sides() -> None:
     run, _ = await run_minimal([], task_id="series-oda-by-sector-kenya")
 
@@ -1283,6 +1313,7 @@ def test_an_unmapped_code_is_told_apart() -> None:
     assert UNMAPPED_REPAIR in repair["say"]
 
 
+@RERECORD
 async def test_a_run_states_how_its_first_plan_landed_and_translates_again() -> None:
     refused = {
         "steps": [
@@ -1340,6 +1371,7 @@ async def _compiled_then_raises(translate: Any, call: Any) -> dict[str, object]:
     ],
     ids=["raised", "cancelled", "raised-after-saving"],
 )
+@RERECORD
 async def test_a_translation_that_raises_leaves_its_plan_to_the_translate_stage(
     monkeypatch: pytest.MonkeyPatch, step: Translating, error: str
 ) -> None:
@@ -1403,6 +1435,7 @@ def _watch(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("first", [_transient, _failed_call], ids=["outcome", "watched-call"])
+@RERECORD
 async def test_a_fault_in_a_translation_before_the_last_is_the_drafts(
     monkeypatch: pytest.MonkeyPatch, first: Translating
 ) -> None:
@@ -1425,6 +1458,7 @@ async def test_a_fault_in_a_translation_before_the_last_is_the_drafts(
     assert attribution.observed_fault(faults=faults["draft"])
 
 
+@RERECORD
 async def test_a_run_cut_off_by_the_time_limit_keeps_its_plan_calls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1440,6 +1474,7 @@ async def test_a_run_cut_off_by_the_time_limit_keeps_its_plan_calls(
     assert run.first_outcome == "ok"
 
 
+@RERECORD
 async def test_the_entrys_time_includes_the_hand_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """As a served turn's (`minimal_entry.served_run`), the clock starts before `plan_start`."""
     opened = minimal_entry.plan_start
@@ -1456,6 +1491,7 @@ async def test_the_entrys_time_includes_the_hand_off(monkeypatch: pytest.MonkeyP
     assert run.draft_s >= 0.3 and run.wall_s >= 0.3
 
 
+@RERECORD
 async def test_draft_and_translation_seconds_add_up_to_the_final_translations_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1493,6 +1529,7 @@ async def test_draft_and_translation_seconds_add_up_to_the_final_translations_en
     assert run.wall_s == 1.75
 
 
+@RERECORD
 async def test_a_run_ending_on_a_failed_plan_call_holds_no_earlier_program(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1522,6 +1559,7 @@ def _missing_then_refused(translate: Any, call: Any) -> Awaitable[dict[str, obje
     return answer()
 
 
+@RERECORD
 async def test_a_translation_before_the_last_leaves_its_misses_out_of_the_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1533,6 +1571,7 @@ async def test_a_translation_before_the_last_leaves_its_misses_out_of_the_record
     assert (run.stop_reason, run.translation_misses, run.compiled) == ("accepted", [], True)
 
 
+@RERECORD
 async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> None:
     """The model's read states no unit; lowering writes the reading's current US
     dollars on the dataset requirement, and the summary counts each apart, as on a task
@@ -1561,6 +1600,7 @@ async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> Non
     assert (reduced.unit_stated, reduced.datasets) == (1, 1)
 
 
+@RERECORD
 async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
     unlowered = {"steps": [{"id": "top", "op": "top_n", "of": "nowhere", "by": "donor"}]}
 
@@ -1605,6 +1645,7 @@ async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
     assert summarise._plan_kinds(ending) == {"dataset", "rank"}
 
 
+@RERECORD
 async def test_a_refused_change_removing_an_ask_records_no_plan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1622,6 +1663,7 @@ async def test_a_refused_change_removing_an_ask_records_no_plan(
     assert run.fields["plan_kinds"] is None
 
 
+@RERECORD
 async def test_a_session_state_the_store_refuses_leaves_the_plan_untranslated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1643,6 +1685,7 @@ async def test_a_session_state_the_store_refuses_leaves_the_plan_untranslated(
     assert run.plan is not None and run.plan_calls == 1
 
 
+@RERECORD
 async def test_a_compiled_plan_the_execution_gate_holds_says_the_gates_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
