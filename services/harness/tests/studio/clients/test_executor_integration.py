@@ -32,14 +32,13 @@ from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.service.call_limit import CallDeadline
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.frames.series_statistics import series_statistics_table
 from data_mcp.get_data.manifest import SeriesStatisticsModel
 from data_mcp.get_data.mint import RootMint
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
 from harness.agents.host.surface import child_executor
 from harness.cards.frames.derived import derived_recipe
-from harness.cards.frames.provenance import ProvenanceStore, data_artifact
+from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.rolling.cards import RollingCards
 from harness.cards.rolling.recipe_replay import Pending, Replayed, replay_recipe
 from harness.cards.rolling.recipe_replay import Refused as ReplayRefused
@@ -110,6 +109,7 @@ from harness.turn.slots.frames import frame_id_for, register_frames
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from testkit.env import clean_env
 
+from ...support.pipeline.version_results import stub_frame_series_statistics
 from ...support.replay_support import FakeApis, data_mcp_client
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import result_table
@@ -132,15 +132,15 @@ IDENTITY: dict[str, Any] = {
 
 _clean_env = clean_env(("DATABASE_URL", "PORT"))
 
-# A retrieval the executor runs writes no scope (`harness.pipeline.compilation.program.
-# arguments`), so `get_data` reads the stored version through dfo-apis' `/v2` version
-# routes, whose result holds the version's facts and no manifest. The executor reads
-# every retrieval's result as a manifest (`harness.pipeline.execution.artifacts.
-# parse_manifest`), so it refuses the step `step_result_unusable`.
-_EXECUTOR_READS_A_MANIFEST = pytest.mark.xfail(
+# The executor reads each retrieval's `/v2` version result (`harness.pipeline.surface.
+# retrieved.Retrieved`). An analysis step over the version's frame, and a retrieval that
+# sums or breaks down, need a derived dataset (route 5 derive, then the version request):
+# dfo-apis' v1 analysis door answers 404 `snapshot_not_found` for a `/v2` version pair, and
+# its mint door 409 `spec_not_exportable` for a `/v2` dataset id.
+_NEEDS_A_DERIVED_DATASET = pytest.mark.xfail(
     strict=True,
-    reason="executor_reads_version_result_as_manifest: an unscoped retrieval's /v2 "
-    "version result holds no manifest, which parse_manifest requires",
+    reason="derived datasets (route 5 derive): analysis over a /v2 version pair, or a "
+    "sum or breakdown of one, is refused by dfo-apis' v1 analysis and mint doors",
 )
 
 
@@ -172,33 +172,20 @@ def _stats_registry() -> _StatsRegistry:
 def _stub_fetch_series_statistics(
     monkeypatch: pytest.MonkeyPatch, _stats_registry: _StatsRegistry
 ) -> None:
-    """Stand in for `fetch_series_statistics` and `fetch_series_statistics_table`, reading `_stats_registry`
-    (`_register_statistics` populates it) instead of a real signed-URL Parquet fetch. Two
-    call sites reach it in this suite's real servers, called in process -- the harness's own
-    `harness.pipeline.evidence.series` (the evidence check) and, since `_mint_response`'s own
-    `series_count` makes `get_data`'s digest fetch it too, `data_mcp.get_data.tool` -- so both
-    module
-    bindings are patched, the same way `data_mcp.frames.fetch.fetch_artifact_bytes` already
-    is for the frame artifact. This suite proves the executor's evidence-check wiring across
-    the real child servers, not the artifact-fetch mechanics themselves -- those are
-    `test_series_statistics.py`'s.
+    """Read per-series statistics from `_stats_registry` (`_register_statistics` populates
+    it) in both places this suite's real servers read them, called in process: the
+    harness's evidence check, which reads a retrieval's from its frame
+    (`stub_frame_series_statistics`), and data-mcp's mint digest, which fetches a mint's
+    statistics artifact. This suite proves the executor's evidence-check wiring across the
+    real child servers, not how the statistics are read.
     """
-
-    def _models(subject_id: str, content_version: str) -> list[SeriesStatisticsModel]:
-        rows = _stats_registry.get((subject_id, content_version), [])
-        return [SeriesStatisticsModel.model_validate(row) for row in rows]
 
     async def _stub(*, subject_id: str, content_version: str, artifact: Any, **_: Any) -> Any:
         del artifact
-        return _models(subject_id, content_version)
+        rows = _stats_registry.get((subject_id, content_version), [])
+        return [SeriesStatisticsModel.model_validate(row) for row in rows]
 
-    async def _table_stub(*, subject_id: str, content_version: str, artifact: Any, **_: Any) -> Any:
-        del artifact
-        return series_statistics_table(_models(subject_id, content_version))
-
-    monkeypatch.setattr(
-        "harness.pipeline.execution.statistics.fetch_series_statistics_table", _table_stub
-    )
+    stub_frame_series_statistics(monkeypatch, _stats_registry)
     monkeypatch.setattr("data_mcp.get_data.mint.fetch_series_statistics", _stub)
 
 
@@ -336,7 +323,7 @@ def _approved_plan(
     )
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -386,6 +373,83 @@ async def test_an_approved_plan_runs_end_to_end_through_the_in_process_services(
     assert evidence.window == Period(start=2015, end=2024)
     assert [gap.code.value for gap in evidence.gaps] == ["unit_price_basis_unverified"]
     assert evidence.citation.startswith("World Bank")
+
+
+async def test_an_approved_retrieval_reads_its_stored_version_through_the_in_process_services(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    decision: Callable[..., Decision],
+    requirement: Callable[..., DatasetRequirement],
+    _stats_registry: _StatsRegistry,
+    publisher: ResultPublisher,
+    pg_database_url: str,
+) -> None:
+    """A plan that only retrieves: data-mcp reads the dataset's latest version through
+    the `/v2` version routes and registers its frame, and the executor reads the version
+    result as the step's frame, its evidence and its citation."""
+    _register_statistics(_stats_registry, _mint_response())
+    versions = stored_versions(monkeypatch)
+    versions.add(spec_id=SPEC_ID, frame_file=_parquet_bytes(), citation=("World Bank",))
+
+    def unexpected(request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError(f"unexpected call to {request.url.path}")
+
+    client_holder.set_client(data_mcp_client(versions.around(unexpected)))
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
+
+    async with running_lifespan(app):
+        surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=child_executor)
+        schemas = {schema.name: schema for schema in await surface.list_tools()}
+        source = SelectedSource(
+            spec_id=SPEC_ID,
+            sentence="external debt service paid by Kenya, 2015 to 2024",
+            has_data=True,
+            served_count=1,
+            shape_member_digest=member_digest(["DebtServicePaid"]),
+            entities=(ResolvedEntity(role="recipient", ref="country/KEN", label="Kenya"),),
+            unit_ref="USD",
+            unit_label="US dollars",
+            coverage_window=Period(start=2015, end=2024),
+            identity=IDENTITY,
+        )
+        draft = Plan(
+            question="How much has Kenya paid to service its debt each year since 2015?",
+            decisions=[decision()],
+            evidence_requirements=[requirement()],
+            status=PlanStatus.DRAFT,
+        )
+        translation = Translation(
+            operations=[
+                RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC_ID)
+            ],
+            terminal=["debt"],
+        )
+        compiled = compile_plan(
+            plan=draft,
+            translation=translation,
+            schemas=schemas,
+            discovered={"annual_debt_service": source},
+        )
+        assert compiled.workflow is not None, compiled.issues
+        approved = draft.with_translation(
+            translation=translation, workflow=compiled.workflow
+        ).approve(at=datetime.now(UTC))
+
+        finished, outcome = await execute_approved_plan(
+            approved, surface=surface, publisher=publisher
+        )
+
+    assert isinstance(outcome, Accepted), outcome
+    assert finished.status is PlanStatus.COMPLETED
+    (step,) = outcome.steps
+    assert (step.frame_ref.spec_id, step.frame_ref.content_version) == (SPEC_ID, CONTENT_VERSION)
+    (evidence,) = outcome.evidence
+    assert evidence.spec_id == SPEC_ID
+    assert evidence.stat_vars == ("DebtServicePaid",)
+    assert evidence.window == Period(start=2015, end=2024)
+    assert evidence.citation == "World Bank"
+    # Only the version routes were called, and the Parquet file read once.
+    assert versions.read == ["parquet"]
 
 
 HEALTH_SPEC = "spec_" + "7" * 32
@@ -617,7 +681,7 @@ def _share_approved_plan(decision: Callable[..., Decision], schemas: dict[str, A
     )
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_the_keyed_share_chain_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -881,7 +945,7 @@ def _rank_approved_plan(decision: Callable[..., Decision], schemas: dict[str, An
     )
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_kenyas_rank_series_runs_end_to_end_through_the_in_process_services(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -1086,7 +1150,7 @@ def _top_donors_approved_plan(decision: Callable[..., Decision], schemas: dict[s
     )
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_top_three_rank_keeps_three_donors_and_reports_the_rest(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -1279,7 +1343,7 @@ def _years_apart_approved_plan(decision: Callable[..., Decision], schemas: dict[
     )
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_years_asked_for_apart_run_and_chart_as_the_listed_years_of_a_range(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -1571,7 +1635,7 @@ def run_rolling_plan(
     return _run
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_rolling_plan_runs_from_the_newest_year_half_of_the_series_hold(
     run_rolling_plan: Callable[..., Any],
 ) -> None:
@@ -1916,7 +1980,7 @@ async def _no_search(**_kwargs: Any) -> dict[str, Any]:
     raise AssertionError("these tests search for nothing")
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_charts_of_two_donors_are_drawn_on_a_frame_of_their_own_latest_year(
     studio: _Studio,
 ) -> None:
@@ -1957,7 +2021,7 @@ async def test_charts_of_two_donors_are_drawn_on_a_frame_of_their_own_latest_yea
     ] * 2
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_charts_of_the_plans_own_donors_are_drawn_on_the_runs_frame(
     studio: _Studio,
 ) -> None:
@@ -1968,7 +2032,7 @@ async def test_charts_of_the_plans_own_donors_are_drawn_on_the_runs_frame(
     assert [intent["frame_ref"] for intent in studio.platform.created()] == [studio.run_frame]
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_replay_still_pending_draws_no_chart_on_the_runs_frame(studio: _Studio) -> None:
     usa, germany = (donor.ref for donor in TOP_DONORS[:2])
     studio.pending.append(True)
@@ -1985,7 +2049,7 @@ async def test_a_replay_still_pending_draws_no_chart_on_the_runs_frame(studio: _
     assert len(studio.replays) == 1
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_revise_to_other_donors_is_refused_and_its_card_rebuilt_on_their_frame(
     studio: _Studio,
 ) -> None:
@@ -2025,7 +2089,7 @@ async def test_a_revise_to_other_donors_is_refused_and_its_card_rebuilt_on_their
     assert rebuilt["component"]["provenance"]["inputs"][0] == moved
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_chart_of_fetched_data_counts_its_period_back_from_the_latest_data(
     studio: _Studio,
 ) -> None:
@@ -2070,7 +2134,7 @@ async def test_a_chart_of_fetched_data_counts_its_period_back_from_the_latest_da
     assert studio.replays == []
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_chart_counting_back_on_data_fetched_to_a_stated_end_year_is_refused(
     studio: _Studio,
 ) -> None:
@@ -2265,7 +2329,7 @@ def _top_countries_by_gdp_plan(decision: Callable[..., Decision], schemas: dict[
     )
 
 
-@_EXECUTOR_READS_A_MANIFEST
+@_NEEDS_A_DERIVED_DATASET
 async def test_a_place_less_rank_keeps_the_countries_before_ranking_them(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -2405,65 +2469,6 @@ async def test_a_plain_total_after_a_typed_read_of_the_same_version_reads_no_typ
 
     assert not plain_total.is_error, plain_total.text
     assert plain_content["role_keys"] == ["observationAbout"]
-
-
-# A window the GDP definition does not state, so `get_data` mints the definition
-# through `/api/datasets` rather than reading its stored version.
-_GDP_2023 = {"window": {"kind": "range", "start_year": 2023, "end_year": 2023}}
-
-
-@pytest.mark.parametrize("typed", [False, True], ids=["plain", "typed"])
-async def test_a_reads_freshness_date_is_its_own_renderings_beside_a_sibling(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    _stats_registry: _StatsRegistry,
-    typed: bool,
-    pg_database_url: str,
-) -> None:
-    """The harness dates a scoped retrieval by its manifest's data artifact
-    (`harness.cards.frames.provenance.data_artifact`). A plain mint's manifest lists the
-    typed rendering first with its own `created_at`, and get_data's manifest keeps only
-    the requested one."""
-    renderings = {
-        place_types: _register_statistics(
-            _stats_registry, _gdp_mint_response(place_types=place_types)
-        )
-        for place_types in (False, True)
-    }
-    data_artifacts = {
-        place_types: response["artifacts"][0] for place_types, response in renderings.items()
-    }
-    # A plain mint lists the typed rendering first. A mint asking for the default
-    # enrichment lists the rendering it resolved to alone, as apis' mint lists only the
-    # requested one.
-    renderings[False]["artifacts"].insert(0, data_artifacts[True])
-    typed_by_digest = {
-        artifact["artifact_digest"]: place_types for place_types, artifact in data_artifacts.items()
-    }
-
-    async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
-        return _gdp_parquet_bytes(place_types=typed_by_digest[artifact_digest])
-
-    def mint_handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            asked = "enrichment" in json.loads(request.content)["options"]
-            return httpx2.Response(200, json=renderings[asked])
-        raise AssertionError(f"unexpected call to {request.url.path}")
-
-    serve_canonical_frames(monkeypatch, fake_fetch)
-    client_holder.set_client(data_mcp_client(mint_handler))
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with running_lifespan(app):
-        surface = _gdp_surface()
-        read = await surface.call_tool(
-            op=_GET_DATA,
-            arguments={"spec_id": GDP_SPEC, "scope": _GDP_2023, "place_types": typed},
-        )
-
-    assert not read.is_error, read.text
-    artifacts = (read.structured_content or {})["artifacts"]
-    assert data_artifact(artifacts)["created_at"] == _GDP_CREATED_AT[typed]
 
 
 def _gdp_surface() -> ParentSurface:

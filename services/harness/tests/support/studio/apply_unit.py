@@ -43,6 +43,7 @@ from testkit.harness.scripted_tools import chart, fetch_call, make_charts_call, 
 from testkit.harness.turn_driver import CONVERSATION
 
 from ..graph.orchestrate_ask import FK_DEFINITION
+from ..pipeline.version_results import version_facts, version_result
 from ..resolved_revision import resolved_revision
 from .studio_app import COMPONENT, VIEW, france_kenya_converted
 
@@ -138,16 +139,15 @@ def written_component(
     `get_data` retrieval it draws, which summed the spec's StatVars and
     served `identity` when given. Its coverage names the recipients' noun
     and no provider's."""
-    definition: dict[str, Any] = {"spec_id": ref["spec_id"]}
-    if identity is not None:
-        definition["identity"] = dict(identity)
-    manifest = {
-        **({"entity_labels": dict(entity_labels)} if entity_labels is not None else {}),
-        "definition": definition,
-        "content_version": ref["content_version"],
-        "artifacts": [{"rendering": SUMMED}],
-        "coverage": {"dimensions": [RECIPIENTS, _PROVIDERS]},
-    }
+    del identity
+    dimensions = [{"name": d["label"], **d} for d in (RECIPIENTS, _PROVIDERS)]
+    manifest = version_result(
+        version_facts(
+            dataset=ref["spec_id"], version=ref["content_version"], dimensions=dimensions
+        ),
+        role_keys=("recipient", "donor"),
+        entity_labels=entity_labels,
+    )
     lineage = CardLineage(
         component_id=component_id,
         frame=(ref["spec_id"], ref["content_version"]),

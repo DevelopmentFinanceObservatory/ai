@@ -37,7 +37,7 @@ from harness.turn.node import NodeCtx
 from testkit.harness.scripted_plan import (
     SCRIPTED_TOOL_SCHEMAS,
     scripted_aggregate_result,
-    scripted_manifest,
+    scripted_version_result,
     scripted_plan,
 )
 
@@ -423,7 +423,7 @@ class ScriptedSurface:
             spec_id = str(arguments.get("spec_id") or "")
             return ToolCallResult(
                 is_error=False,
-                structured_content=scripted_manifest(spec_id),
+                structured_content=scripted_version_result(spec_id),
                 text="scripted get_data result",
             )
         if op == "aggregate":

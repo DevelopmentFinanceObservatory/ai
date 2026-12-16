@@ -39,7 +39,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
 from harness.agents.host.events import StepSettled
 from harness.cards.frames.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
 from harness.pipeline.evidence.series import series_rank
-from harness.pipeline.execution.artifacts import declared_shape, parse_manifest
+from harness.pipeline.execution.artifacts import declared_shape, read_retrieval
 from harness.pipeline.execution.ledger import RunLedger, store_faults
 from harness.pipeline.execution.outcomes import (
     Accepted,
@@ -1456,7 +1456,7 @@ def _family_name(manifest: Mapping[str, Any], source: SelectedSource | None) -> 
         return label
     if source is not None and source.provenance_label:
         return source.provenance_label
-    return parse_manifest(manifest).citation.text
+    return read_retrieval(manifest).citation_text
 
 
 def _totals_across_recipients(
@@ -1472,7 +1472,7 @@ def _totals_across_recipients(
     how the answer reads a role column of the retrieval's frame. The answer
     combines recipients when the frame carries a role column on the
     recipient axis (its declared `role_keys`, each placed on its axis by the
-    manifest's coverage dimensions) that the answer does not keep, and the
+    version's dimensions) that the answer does not keep, and the
     source resolves no recipient, so the frame held every recipient the
     source reports. `None` when it keeps them, and when either frame's role
     keys are unknown.
@@ -1482,10 +1482,10 @@ def _totals_across_recipients(
         return None
     if source is not None and any(entity.role == _RECIPIENT_AXIS for entity in source.entities):
         return None
-    for dimension in parse_manifest(manifest).coverage.dimensions:
-        if dimension.axis != _RECIPIENT_AXIS or dimension.label not in role_keys:
+    for dimension in read_retrieval(manifest).version.dimensions:
+        if dimension.axis != _RECIPIENT_AXIS or dimension.name not in role_keys:
             continue
-        answer = reads(dimension.label)
+        answer = reads(dimension.name)
         if answer is not MembersAnswer.EACH:
             return answer
     return None

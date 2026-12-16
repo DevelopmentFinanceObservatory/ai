@@ -23,7 +23,7 @@ from common.reading.held_note import (
 from common.reading.periods import period_year
 
 from harness.cards.frames.derived import derived_warnings
-from harness.cards.frames.provenance import Lineage, data_artifact
+from harness.cards.frames.provenance import Lineage, lineage_retrieval_date
 from harness.cards.rolling.cards import CardWithheld, WindowUnread, axis_window
 from harness.pipeline.contracts import (
     REFUSAL_ORIGIN_SERVICE,
@@ -420,12 +420,6 @@ def _endpoint_periods(component: dict[str, Any]) -> dict[str, dict[str, str]]:
     return periods
 
 
-def manifest_stat_vars(manifest: dict[str, Any] | None) -> list[str]:
-    """The distinct StatVar refs the manifest resolved (manifests may repeat one)."""
-    entries = ((manifest or {}).get("trace") or {}).get("resolved_stat_vars") or []
-    return list(dict.fromkeys(str(entry["ref"]) for entry in entries if entry.get("ref")))
-
-
 def _platform_source(platform_facts: dict[str, Any]) -> str | None:
     for entry in platform_facts.get("series") or []:
         source = (entry.get("coordinates") or {}).get("provenance")
@@ -572,20 +566,22 @@ def wire_provenance(
     drawn: Mapping[str, Any] | None = None,
     frame_warnings: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
-    """Wire provenance built from the manifests actually linked to `frame_ref`.
+    """Wire provenance built from the version results linked to `frame_ref`.
 
     `lineage` is never empty and `manifest` is `merged_manifest(lineage)`.
     `_assemble_component` calls this only for a frame that has a lineage,
     since a card that states a source it does not have is worse than no card.
 
-    A frame resting on one retrieval lists itself as the one input, and a
-    manifest with no creation time gets today's date as `last_refreshed`. A
-    frame resting on several lists itself first, then each retrieval it rests
-    on. Its `last_refreshed` is `""` when any retrieval's manifest states no
-    creation time, as `data_through` is `""` when the end year is missing.
+    A frame resting on one retrieval lists itself as the one input. A frame
+    resting on several lists itself first, then each retrieval it rests on.
+    `last_refreshed` is the date the retrievals' data was retrieved, the oldest
+    version's `built_at` (`lineage_retrieval_date`). One retrieval whose lineage
+    states none gets today's date; several get `""` when any states none, as
+    `data_through` is `""` when the end year is missing.
 
-    Each source's `licence` is the `license` its manifest citation states, or
-    `LICENCE_NOT_STATED` when the field is absent or blank.
+    `sources` and `citation` are the cited sources and citation text of the versions
+    the lineage read (`merged_manifest`). Each source's `licence` is the licence its
+    version's citation states, or `LICENCE_NOT_STATED` when it states none.
 
     A retrieval, the card's own frame among them, is listed under
     `ProvenanceInput.served_ref`, the pair the datasets door serves, while the
@@ -617,9 +613,9 @@ def wire_provenance(
                 inputs.append(member_ref)
     citation = manifest.get("citation") or {}
     held = _held_periods(lineage, drawn=drawn or {})
-    created_at = data_artifact(manifest.get("artifacts") or []).get("created_at")
-    if created_at:
-        last_refreshed = str(created_at).split("T", maxsplit=1)[0]
+    retrieved_on = lineage_retrieval_date(lineage)
+    if retrieved_on is not None:
+        last_refreshed = retrieved_on.isoformat()
     elif len(lineage) > 1:
         last_refreshed = ""
     else:

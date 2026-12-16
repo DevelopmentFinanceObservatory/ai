@@ -135,6 +135,7 @@ from ...support.cards.turn_records import (
     served_identity,
     served_manifest,
 )
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.studio.stand_in_child import serve_children
 
@@ -676,8 +677,7 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
     """A retrieval read with place types is held under a `content_version` of its own,
-    which the datasets door does not serve. The card lists the pair its manifest was
-    minted as."""
+    which the version routes do not serve. The card lists the version's own pair."""
     minted = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     typed = {"spec_id": minted["spec_id"], "content_version": "cv_" + "2" * 32}
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=typed)
@@ -685,10 +685,7 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
     store = ProvenanceStore()
     store.put(
         conversation=current_conversation_id.get(),
-        manifest={
-            "definition": {"spec_id": minted["spec_id"]},
-            "content_version": minted["content_version"],
-        },
+        manifest=_cited(minted, "World Bank") | {"frame_ref": typed},
         **typed,
     )
     executor = McpExecutor(settings=Settings(), provenance=store)
@@ -703,18 +700,13 @@ async def test_a_card_on_a_retrieval_read_with_place_types_lists_the_pair_dfo_ap
 async def test_a_card_on_a_fetched_place_types_retrieval_is_drawn_on_the_pair_dfo_apis_serves(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """`get_data` names a retrieval read with place types by its manifest's own pair,
-    beside the pair the store holds it under, and a card drawn on the manifest's
+    """`get_data` names a retrieval read with place types by its version's own pair,
+    beside the pair the store holds it under, and a card drawn on the version's
     pair finds the retrieval's lineage. The turn hears the spec fetched, then
     drawn."""
     minted = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     typed = {"spec_id": minted["spec_id"], "content_version": "cv_" + "2" * 32}
-    manifest = {
-        "definition": {"spec_id": minted["spec_id"]},
-        "content_version": minted["content_version"],
-        "trace": {},
-        "frame_ref": typed,
-    }
+    manifest = _cited(minted, "World Bank") | {"frame_ref": typed}
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=minted)
     scripted_presentation_client([_tool_result(manifest), _write_result(envelope)])
     store = ProvenanceStore()
@@ -1147,6 +1139,14 @@ _KEY_F = (_FRAME_F["spec_id"], _FRAME_F["content_version"])
 _FRAME_G = {"spec_id": "ops_" + "b" * 32, "content_version": "ocv_" + "b" * 32}
 
 
+def _cited(ref: Mapping[str, str], source: str) -> dict[str, Any]:
+    """`get_data`'s result for the version `ref` names, cited to `source`."""
+    facts = version_facts(
+        dataset=ref["spec_id"], version=ref["content_version"], citation=[{"source": source}]
+    )
+    return version_result(facts)
+
+
 def _drawn_on_f() -> ProvenanceStore:
     """A store holding frame F, resting on two retrievals whose step declared one StatVar."""
     conversation = current_conversation_id.get()
@@ -1154,8 +1154,7 @@ def _drawn_on_f() -> ProvenanceStore:
     sources = []
     for n in (7, 8):
         ref = {"spec_id": "spec_" + str(n) * 32, "content_version": "cv_" + str(n) * 32}
-        citation = {"text": f"src:{n}", "sources": [{"ref": f"src:{n}", "label": f"src:{n}"}]}
-        store.put(conversation=conversation, manifest={"citation": citation}, **ref)
+        store.put(conversation=conversation, manifest=_cited(ref, f"src:{n}"), **ref)
         sources.append((ref["spec_id"], ref["content_version"]))
     assert store.alias(conversation=conversation, **_FRAME_F, sources=sources, stat_var_count=1)
     return store
@@ -1539,13 +1538,7 @@ async def test_a_card_on_a_retrieval_served_under_another_pair_restores_by_eithe
     pair restores the card's lineage."""
     served = {"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "9" * 32}
     named = {"spec_id": served["spec_id"], "content_version": "cv_" + "a" * 32}
-    citation = {"text": "src:9", "sources": [{"ref": "src:9", "label": "src:9"}]}
-    manifest = {
-        "definition": {"spec_id": served["spec_id"]},
-        "content_version": served["content_version"],
-        "frame_ref": named,
-        "citation": citation,
-    }
+    manifest = _cited(served, "src:9") | {"frame_ref": named}
 
     def written(component_id: str) -> SimpleNamespace:
         return _component_result(
@@ -1649,8 +1642,7 @@ async def test_a_rolling_recreate_on_a_fresh_executor_states_the_first_draws_sou
     sources = []
     for n in (4, 5):
         ref = {"spec_id": "spec_" + str(n) * 32, "content_version": "cv_" + str(n) * 32}
-        citation = {"text": f"src:{n}", "sources": [{"ref": f"src:{n}", "label": f"src:{n}"}]}
-        drawn.put(conversation=conversation, manifest={"citation": citation}, **ref)
+        drawn.put(conversation=conversation, manifest=_cited(ref, f"src:{n}"), **ref)
         sources.append((ref["spec_id"], ref["content_version"]))
     assert drawn.alias(conversation=conversation, **named, sources=sources, stat_var_count=1)
     lineages = _CardLineages()
@@ -1921,12 +1913,14 @@ async def test_an_early_mint_answer_leaves_one_tool_result_and_no_fetched_spec(
 def _assembled_summary(
     *, drawn: int, resolved: int, series_cut: int
 ) -> tuple[ProvenanceStore, dict[str, Any], dict[str, Any]]:
-    """Assemble a card over a manifest of `resolved` StatVars whose chart
-    draws the first `drawn`; returns the store, the envelope and the platform facts."""
+    """Assemble a card over a retrieval whose frame carries `resolved` StatVars and
+    whose chart draws the first `drawn`; returns the store, the envelope and the
+    platform facts."""
     refs = [f"dcid:Count_{i}" for i in range(resolved)]
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     store = ProvenanceStore()
-    manifest = {"trace": {"resolved_stat_vars": [{"ref": ref, "roles": []} for ref in refs]}}
+    facts = version_facts(dataset=frame_ref["spec_id"], version=frame_ref["content_version"])
+    manifest = version_result(facts, stat_var_count=resolved)
     store.put(conversation=current_conversation_id.get(), manifest=manifest, **frame_ref)
     envelope = resolved_revision(
         "line_chart", component_id="cmp_1", revision=1, frame_ref=frame_ref
@@ -1992,6 +1986,14 @@ _COVERAGE_GAP = {"code": "coverage_gap", "severity": "warn", "message": "2023 is
 _READ_FAILS = DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
 
 
+def _warned(ref: Mapping[str, str], warnings: list[dict[str, Any]]) -> dict[str, Any]:
+    """`get_data`'s result for the version `ref` names, raising `warnings`."""
+    facts = version_facts(
+        dataset=ref["spec_id"], version=ref["content_version"], warnings=warnings
+    )
+    return version_result(facts)
+
+
 @pytest.mark.parametrize(
     ("retrieval_warnings", "recorded", "served", "codes"),
     [
@@ -2038,7 +2040,9 @@ async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serv
     derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
     store = ProvenanceStore()
     conversation = current_conversation_id.get()
-    store.put(conversation=conversation, manifest={"warnings": retrieval_warnings}, **retrieval)
+    store.put(
+        conversation=conversation, manifest=_warned(retrieval, retrieval_warnings), **retrieval
+    )
     assert store.alias(
         conversation=conversation,
         sources=[(retrieval["spec_id"], retrieval["content_version"])],
@@ -2076,7 +2080,7 @@ async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(
     store = ProvenanceStore()
     store.put(
         conversation=current_conversation_id.get(),
-        manifest={"warnings": [_COVERAGE_GAP]},
+        manifest=_warned(retrieval, [_COVERAGE_GAP]),
         **retrieval,
     )
 
@@ -2136,7 +2140,7 @@ async def test_a_card_drawn_from_a_derived_frame_names_the_retrieval_behind_it(
 async def test_a_card_over_a_derived_frame_counts_that_frames_stat_vars() -> None:
     """A family frame of 461 StatVars filtered to one: the card over the
     derived frame counts the one StatVar its producing step declared, and a
-    card over the retrieval's own frame counts the manifest's 461."""
+    card over the retrieval's own frame counts the 461 its version result states."""
     store, root_envelope, facts = _assembled_summary(drawn=1, resolved=461, series_cut=0)
     root = root_envelope["provenance"]["inputs"][0]
     derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
@@ -2167,6 +2171,11 @@ async def test_a_card_over_a_derived_frame_counts_that_frames_stat_vars() -> Non
     assert over_root["fact_summary"]["attribution"]["indicator_count"] == 461
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="derived datasets (route 5 derive): a version result states no sum, so a card "
+    "over a summed retrieval counts the StatVars its frame carries",
+)
 async def test_a_card_over_a_summed_family_counts_the_stat_vars_the_sum_added() -> None:
     """A summed retrieval of 74 StatVars, with the apis service's trace still naming
     all 80 the definition resolved, and its frame aggregated by period: a
@@ -2702,15 +2711,12 @@ def _presentation_refusal(
 async def test_the_executor_retries_a_get_data_refusal_that_asks_for_a_delay(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    # A frame minted with extra columns is held under a content_version of its own,
-    # which `get_data` states as `frame_ref` beside the manifest. The result names the
-    # manifest's own pair, which apis serves to describe_frame and charts.
-    frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_typed"}
-    manifest = {
-        "definition": {"spec_id": "spec_" + "1" * 32},
-        "content_version": "cv_1",
-        "frame_ref": frame_ref,
-    }
+    # A frame read with its places' types is held under a content_version of its own,
+    # which `get_data` states as `frame_ref` beside the version. The result names the
+    # version's own pair, which apis serves to describe_frame and charts.
+    version = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
+    frame_ref = {"spec_id": version["spec_id"], "content_version": "cv_" + "2" * 32}
+    manifest = _cited(version, "World Bank") | {"frame_ref": frame_ref}
     client = scripted_presentation_client(
         [_data_refusal("retry_after_delay"), _tool_result(manifest)]
     )
@@ -2723,7 +2729,7 @@ async def test_the_executor_retries_a_get_data_refusal_that_asks_for_a_delay(
     )
 
     assert result["outcome"] == "ok"
-    assert result["frame_refs"] == [{"spec_id": "spec_" + "1" * 32, "content_version": "cv_1"}]
+    assert result["frame_refs"] == [version]
     assert client.calls == ["get_data", "get_data"]
     (delay,) = sleeps.delays
     # At least the named 2s, and at most twice it.

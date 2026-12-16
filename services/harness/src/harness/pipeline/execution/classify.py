@@ -244,6 +244,10 @@ STOP_CODES = frozenset(
         # pair, a code it cannot decode, sources that disagree). `do_not_retry`
         # on the wire; reading the family separately is a different plan.
         "rollup_not_summable",
+        # On `/v2` a summed, broken-down, party-cut or scoped `get_data` reads a
+        # derived dataset, which data-mcp refuses before any request. `do_not_retry`
+        # on the wire; a plain read of the dataset is a different plan.
+        "derived_dataset_unavailable",
         # The skill tools' own refusals. No workflow step calls those tools
         # (`harness.pipeline.surface.capabilities.EXCLUDED_TOOLS`).
         "skill_not_found",

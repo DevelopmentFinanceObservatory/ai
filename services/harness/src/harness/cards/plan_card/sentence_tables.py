@@ -860,6 +860,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "join_output_collision",
             "grain_ambiguous",
             "spec_not_exportable",
+            "derived_dataset_unavailable",
             "step_result_unusable",
             "shape_mismatch",
             "column_unbound",

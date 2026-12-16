@@ -18,11 +18,12 @@ def frame_arguments(rendering: Mapping[str, Any]) -> dict[str, Any] | None:
     of `get_data` sends.
 
     `get_data` sends the default options (`DEFAULT_MINT_OPTIONS`), a groupby
-    for `stat_vars: "sum"` or for a `breakdown`, the kind columns for
-    `without_party_totals` and that option itself, and an enrichment for
+    for `stat_vars: "sum"` or for a `breakdown`, and an enrichment for
     `place_types`, which the rendering names by the columns apis resolved it
-    to: any column beyond the kind columns. A rendering apis linked after a
-    failed metadata read (`metadata: "incomplete"`) maps as its complete one."""
+    to: any column beyond the kind columns. A rendering that left out the party
+    totals (`without_party_totals`) maps to `None`: a dataset without them is a
+    copy of its own, read as stored. A rendering apis linked after a failed
+    metadata read (`metadata: "incomplete"`) maps as its complete one."""
     rest = complete_rendering(rendering)
     for key, value in DEFAULT_MINT_OPTIONS.items():
         if rest.pop(key, None) != value:
@@ -36,19 +37,15 @@ def frame_arguments(rendering: Mapping[str, Any]) -> dict[str, Any] | None:
         if breakdown is None:
             return None
         args["breakdown"] = breakdown
-    without_totals = rest.pop(WITHOUT_PARTY_TOTALS, False)
-    if without_totals not in (True, False):
+    if rest.pop(WITHOUT_PARTY_TOTALS, False) is not False:
         return None
-    if without_totals:
-        args["without_party_totals"] = True
     columns = rest.pop("columns", None)
     if columns is not None:
         if not isinstance(columns, list) or not all(isinstance(c, str) for c in columns):
             return None
-        if not set(columns) <= set(KIND_COLUMNS):
-            args["place_types"] = True
-        elif not without_totals:
+        if set(columns) <= set(KIND_COLUMNS):
             return None
+        args["place_types"] = True
     return None if rest else args
 
 

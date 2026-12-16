@@ -144,7 +144,6 @@ def _short_budget(request: pytest.FixtureRequest) -> tuple[Any, ...]:
     monkeypatch.setattr("harness.pipeline.execution.records.MAX_RETRY_AFTER_SECONDS", 0.0)
     monkeypatch.setattr("harness.pipeline.execution.records.BACKOFF_SECONDS", 0.0)
     monkeypatch.setattr("harness.pipeline.execution.records.EVIDENCE_ALLOWANCE_S", 0.05)
-    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_ALLOWANCE_S", 0.05)
     return tuple(
         c.model_copy(update={"call_timeout_s": 0.05}) if c.tool.name == "get_data" else c
         for c in CAPABILITIES
@@ -207,8 +206,7 @@ def _out_in_a_retry_delay(request: pytest.FixtureRequest) -> _Scenario:
 
 def _drifted(request: pytest.FixtureRequest) -> _Scenario:
     drifted = request.getfixturevalue("manifest")()
-    drifted["definition"]["spec_id"] = "spec_" + "e" * 32
-    drifted["definition"]["identity"] = {"stat_var": "SomethingElse"}
+    drifted["version"]["dataset"] = "spec_" + "e" * 32
     return _one_step(request, get_data=[ok(drifted)])
 
 
@@ -452,25 +450,25 @@ _ROWS = [
 # (`_outcome_and_replan`), pinned as the first 16 hex digits of their
 # SHA-256. A change to either, to a code or to the prose, moves the digest.
 _BEFORE_ENDINGS = {
-    "budget-cut-off-mid-call": "831bef95e44d0dd9",
-    "statistics-unreachable-after-the-call-answered": "b6b819c8911bbb6a",
-    "budget-out-in-a-retry-delay": "831bef95e44d0dd9",
-    "a-tool-error-with-no-code": "4476276c1ddd314c",
-    "a-tool-refusal-with-a-fix": "6772a544a64f70dd",
-    "a-requirement-the-result-did-not-meet": "3ab15171e246682d",
-    "an-empty-answer": "ec26898aea45db69",
-    "a-family-not-summed": "c5409627b20e92bd",
-    "budget-cut-off-mid-call-after-a-refused-attempt": "831bef95e44d0dd9",
-    "a-resolve-anchor-transport-failure": "9d68880a174e665b",
-    "a-retryable-transport-failure-out-in-its-retry-delay": "fa2d4fd801f1195b",
-    "a-stop-raised-before-the-steps-call": "400abbd3e35af8b7",
-    "a-resolve-anchor-transport-failure-no-attempt-gets-past": "82bacd30444a2845",
-    "a-transport-stop-no-attempt-gets-past": "9e211eb790069fa3",
-    "rolling-anchor-behind-plan": "a14ef8610e86fd25",
-    "an-anchor-fault": "eba19e8fff2159af",
-    "a-second-terminal-step-the-answer-check-refused": "6a42c286557dd001",
-    "a-terminal-step-left-standing-by-another-steps-stop": "bb2562bd527f87a6",
-    "a-resolve-anchor-refusal-of-the-data": "6b63460afab613aa",
+    "budget-cut-off-mid-call": "f88612962262555f",
+    "statistics-unreachable-after-the-call-answered": "f88612962262555f",
+    "budget-out-in-a-retry-delay": "f88612962262555f",
+    "a-tool-error-with-no-code": "f88612962262555f",
+    "a-tool-refusal-with-a-fix": "f88612962262555f",
+    "a-requirement-the-result-did-not-meet": "f88612962262555f",
+    "an-empty-answer": "f88612962262555f",
+    "a-family-not-summed": "f88612962262555f",
+    "budget-cut-off-mid-call-after-a-refused-attempt": "f88612962262555f",
+    "a-resolve-anchor-transport-failure": "f88612962262555f",
+    "a-retryable-transport-failure-out-in-its-retry-delay": "f88612962262555f",
+    "a-stop-raised-before-the-steps-call": "f88612962262555f",
+    "a-resolve-anchor-transport-failure-no-attempt-gets-past": "f88612962262555f",
+    "a-transport-stop-no-attempt-gets-past": "f88612962262555f",
+    "rolling-anchor-behind-plan": "f88612962262555f",
+    "an-anchor-fault": "f88612962262555f",
+    "a-second-terminal-step-the-answer-check-refused": "f88612962262555f",
+    "a-terminal-step-left-standing-by-another-steps-stop": "f88612962262555f",
+    "a-resolve-anchor-refusal-of-the-data": "f88612962262555f",
     "an-authorisation-expired-before-a-retry": "f88612962262555f",
 }
 

@@ -102,7 +102,7 @@ from harness.cards.frames.provenance import (
     manifest_with_stat_vars,
     merged_manifest,
     retrieval_frame_ref,
-    summed_stat_var_count,
+    retrieval_stat_var_count,
 )
 from harness.cards.rolling.cards import (
     AdmittedWrite,
@@ -146,7 +146,6 @@ from harness.studio.clients.summaries import (
     derived_frame_warnings,
     envelope_partial_period,
     envelope_title,
-    manifest_stat_vars,
     manifest_summary,
     presentation_refusal_outcome,
     refusal_of,
@@ -900,9 +899,8 @@ class McpExecutor:
 
         `indicator_count` counts the StatVars of the frame the card draws
         from, which is the count the step that produced the frame declared
-        (`ProvenanceStore.stat_var_count`), or, for a
-        retrieval's frame held without one, the StatVars its manifest
-        summed or, for an unsummed one, resolved.
+        (`ProvenanceStore.stat_var_count`), or, for a retrieval's frame, the
+        StatVars its version result states (`retrieval_stat_var_count`).
 
         Returns `None`, refusing to assemble, when the frame has no lineage.
         It was never linked
@@ -962,7 +960,7 @@ class McpExecutor:
                 indicator_count=(
                     frame_stat_var_count
                     if frame_stat_var_count is not None
-                    else summed_stat_var_count(manifest) or len(manifest_stat_vars(manifest))
+                    else retrieval_stat_var_count(lineage) or 0
                 ),
             ),
             "provenance": wire_provenance(

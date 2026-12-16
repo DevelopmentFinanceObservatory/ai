@@ -99,6 +99,7 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
 from pydantic import JsonValue
 
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.runner_frames import hold_root, result_table
 from .conftest import ScriptedSurface, ok, refusal
 
@@ -135,8 +136,6 @@ DIMENSIONS_WITHOUT_AXES = [{"label": d["label"], "count": d["count"]} for d in D
 # a filter from 2005 keeps two of the three.
 FAMILY = ("OdaGrants", "OdaLoans", "OdaEquity")
 _LAST_YEAR = {"OdaEquity": 2004}
-
-_STATISTICS_DIGEST = "sha256:" + "8" * 64
 
 PlanFactory = Callable[..., Plan]
 Retrieved = Callable[..., Awaitable[dict[str, Any]]]
@@ -317,10 +316,9 @@ def retrieved(
     default the donors `source` names, unless `frame` gives another.
     `role_keys` and `stat_var_count` are read off the frame the way `get_data`
     reads them (`data_mcp.frames.parse.observed_shape`), and
-    `dimensions` are what apis reports. `role_keys` overrides the
-    reported keys. `frame_read=False` leaves both out, as `get_data` does
-    when it could not read the frame. `statistics` replaces the per-series
-    statistics, one per provider and recipient by default.
+    `dimensions` are what apis reports, each named by its `label`. `role_keys`
+    overrides the reported keys. `statistics` replaces the per-series statistics, one
+    per provider and recipient by default.
     """
 
     async def _retrieved(
@@ -331,7 +329,6 @@ def retrieved(
         recipients: Sequence[ResolvedEntity] = (KENYA,),
         role_keys: Sequence[str] | None = None,
         dimensions: list[dict[str, Any]] | None = None,
-        frame_read: bool = True,
         statistics: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if providers is None:
@@ -373,39 +370,25 @@ def retrieved(
             for recipient in recipients
         ]
         _stats_by_manifest[(source.spec_id, CONTENT_VERSION)] = statistics
-        result: dict[str, Any] = {
-            "schema_version": 1,
-            "definition": {
-                "schema_version": 1,
-                "spec_id": source.spec_id,
-                "identity": dict(source.identity or {}),
-            },
-            "content_version": CONTENT_VERSION,
-            "coverage": {
-                "rows": held.num_rows,
-                "dimensions": DIMENSIONS if dimensions is None else dimensions,
-            },
-            "citation": {"text": "OECD, Creditor Reporting System", "sources": []},
-            "trace": trace,
-            "warnings": [],
-            "artifacts": [
-                {
-                    "artifact_digest": _STATISTICS_DIGEST,
-                    "rendering": {"statistics": "series"},
-                    "bytes": 512,
-                    "media_type": "application/vnd.apache.parquet",
-                    "created_at": "2026-10-01T00:00:00+00:00",
-                    "tier": "working",
-                }
+        facts = version_facts(
+            dataset=source.spec_id,
+            version=CONTENT_VERSION,
+            rows=held.num_rows,
+            citation=[{"source": "OECD, Creditor Reporting System"}],
+            dimensions=[
+                {"name": dimension["label"]}
+                | {key: dimension[key] for key in ("axis", "count") if key in dimension}
+                for dimension in (DIMENSIONS if dimensions is None else dimensions)
             ],
-            "series_count": len(statistics),
-            "frame_ref": ref.model_dump(),
-        }
-        if frame_read:
-            frame_role_keys, stat_var_count = observed_shape(held)
-            result["role_keys"] = list(frame_role_keys if role_keys is None else role_keys)
-            result["stat_var_count"] = stat_var_count
-        return result
+            series_total=len(statistics),
+        )
+        frame_role_keys, stat_var_count = observed_shape(held)
+        return version_result(
+            facts,
+            frame_ref=ref.model_dump(),
+            role_keys=frame_role_keys if role_keys is None else role_keys,
+            stat_var_count=stat_var_count,
+        )
 
     return _retrieved
 
@@ -1901,26 +1884,6 @@ async def test_a_verb_declaring_a_reserved_role_key_is_refused_not_raised(
     assert "not valid role columns" in outcome.detail
 
 
-async def test_a_retrieval_reporting_no_role_keys_keeps_the_plans_own_spelling(
-    plan_for: PlanFactory,
-    decision: Callable[..., Decision],
-    retrieved: Retrieved,
-    surface_for: Callable[..., FrameSurface],
-) -> None:
-    # The frame carries no `origin` column, so the real `aggregate` would
-    # refuse the plan's own spelling; its answer is scripted to read the call.
-    surface = surface_for(
-        get_data=[ok(await retrieved(_source(), frame_read=False))],
-        aggregate=[ok(_scripted_result("destination", "origin"))],
-    )
-
-    outcome = await _run(_aggregate_plan(plan_for, decision), surface)
-
-    assert isinstance(outcome, Accepted), outcome
-    ((_, aggregate_call),) = [call for call in surface.calls if call[0] == "aggregate"]
-    assert aggregate_call["group_by"] == ["origin", "destination", "time_period"]
-
-
 # --- StatVars: a family frame holds several, and each verb's count follows its input ---
 
 
@@ -1961,25 +1924,6 @@ async def test_a_filter_declaring_more_stat_vars_than_its_input_holds_is_a_shape
     assert outcome.refusal is RefusalKind.SHAPE_MISMATCH
     assert outcome.step_id == "since_op"
     assert "declared 4 distinct stat_vars over an input declaring 3" in outcome.detail
-
-
-async def test_a_filter_over_a_frame_of_unknown_stat_var_count_declares_its_own(
-    plan_for: PlanFactory, retrieved: Retrieved, surface_for: Callable[..., FrameSurface]
-) -> None:
-    # `get_data` did not read the frame, so the filter's count has no bound
-    # above and its role keys are the plan's own. The real filter declares
-    # the frame's columns, so its answer is scripted.
-    source = _source(entities=_GERMANY_ONLY)
-    frame = _family_frame(stat_vars=FAMILY, providers=_GERMANY_ONLY)
-    surface = surface_for(
-        get_data=[ok(await retrieved(source, frame=frame, frame_read=False))],
-        filter=[ok(_scripted_result("origin", stat_var_count=2))],
-    )
-
-    outcome = await _run(_since_2005_plan(plan_for, source), surface)
-
-    assert isinstance(outcome, Accepted), outcome
-    assert [step.stat_var_count for step in outcome.steps] == [None, 2]
 
 
 _SINGLE_STAT_VAR_PLANS: dict[str, tuple[Callable[..., Plan], str]] = {

@@ -897,6 +897,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "spec_not_exportable": Remedy.REPLAN,
     "member_not_resolvable": Remedy.REPLAN,
     "rollup_not_summable": Remedy.REPLAN,
+    "derived_dataset_unavailable": Remedy.REPLAN,
     # A member-cardinality or candidate-window ceiling is fixed by the spec's
     # own definition, so the user narrows the topic or names a breakdown. A
     # ceiling a narrower request avoids is a method choice.

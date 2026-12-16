@@ -248,13 +248,11 @@ ignore_imports = [
     "harness.** -> data_mcp.definitions.identity",
     "harness.** -> data_mcp.definitions.protocol",
     "harness.** -> data_mcp.definitions.writes",
-    "harness.** -> data_mcp.export.artifact_resource",
     "harness.** -> data_mcp.frames.parse",
     "harness.** -> data_mcp.frames.register",
     "harness.** -> data_mcp.frames.series_statistics",
     "harness.** -> data_mcp.frames.stat_var_list",
     "harness.** -> data_mcp.get_data.admission",
-    "harness.** -> data_mcp.get_data.manifest",
     "harness.** -> data_mcp.get_data.mint",
     "harness.** -> data_mcp.get_data.models",
     "harness.** -> data_mcp.refusals.codes",
@@ -286,6 +284,14 @@ ignore_imports = [
     "harness.** -> presentation_mcp.settings",
     "harness.** -> presentation_mcp.tools",
 ]
+
+[[tool.importlinter.contracts]]
+name = "harness reads get_data's version result, not a v1 manifest"
+type = "forbidden"
+source_modules = ["harness"]
+forbidden_modules = ["data_mcp.get_data.manifest"]
+# The service modules harness imports read manifests themselves; harness does not.
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "studio interior"
