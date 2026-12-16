@@ -146,18 +146,6 @@ from ...support.agents.route5_wholes import (
 )
 from ...support.agents.stated_drop_answers import stated_drop_answer, stated_drop_part
 
-# A program read of a published group total lowers to a requirement naming no party.
-_TOTAL_PARTY_UNBOUND = pytest.mark.xfail(
-    strict=True,
-    reason="total_party_unbound: a /v2 part names a published group total (DAC countries, "
-    "G7) with total_of, which plan.search.answer._entities leaves out of "
-    "SelectedSource.entities as the contract's Name.total_of says, and "
-    "agents.planner.draft.model._source_parties states a group's party only beside an "
-    "entity of its role, so a program read of the total lowers to a dataset requirement "
-    "naming no entity and propose_plan refuses it invalid_plan",
-)
-
-
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
 # The ranking of the top five, as a redraft keeping the card pick of "5" states it.
@@ -2517,7 +2505,6 @@ def _searched(block: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-@_TOTAL_PARTY_UNBOUND
 async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_same() -> None:
     """G7 aid to Africa, read from the turn's reading, as a share of G7 aid to
     developing countries, which pins no dataset. Search answers the denominator in the

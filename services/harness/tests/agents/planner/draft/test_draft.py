@@ -64,7 +64,7 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
-from harness.plan.terms.workflow import Workflow
+from harness.plan.terms.workflow import ResolvedEntity, ResolvedGroup, SelectedSource, Workflow
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
@@ -416,6 +416,33 @@ def test_a_pinned_read_takes_its_parties_from_the_reading() -> None:
         "source_spec_id": "spec_00000000000000000000000000000000",
     }
     assert lowered.evidence_requirements[0]["entities"] == [{"name": "Kenya", "role": "recipient"}]
+
+
+@pytest.mark.parametrize(
+    ("entities", "parties"),
+    [
+        ((), [Party(name="DAC countries", role="donor")]),
+        (
+            (ResolvedEntity(role="destination", ref="country/KEN", label="Kenya"),),
+            [Party(name="Kenya", role="recipient"), Party(name="DAC countries", role="donor")],
+        ),
+    ],
+    ids=["total-alone", "total-beside-an-entity"],
+)
+def test_a_published_group_total_is_a_party_of_its_reading(
+    source: Callable[..., SelectedSource],
+    entities: tuple[ResolvedEntity, ...],
+    parties: list[Party],
+) -> None:
+    """A `/v2` part names a published group total (`Name.total_of`) as no entity, so
+    the source binds the set's total and no entity on its column. The reading names
+    the set as its one party there, so a read of it names a party."""
+    dac = ResolvedGroup(role="origin", label="DAC countries", ref="DAC", total="DAC")
+    held = source(entities=entities, groups=(dac,))
+    assert (
+        list(draft_module._source_parties(held, {"origin": "donor", "destination": "recipient"}))
+        == parties
+    )
 
 
 @pytest.mark.parametrize("text", ["ODA to Kenya", None], ids=["measure-named", "no-measure"])

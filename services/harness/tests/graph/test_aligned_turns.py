@@ -94,18 +94,6 @@ from ..support.graph.graph_runs import (
 from ..support.graph.plan_cards import _Planner
 from ..support.graph.plan_turns import approve_answer
 
-# A program read of a published group total lowers to a requirement naming no party.
-_TOTAL_PARTY_UNBOUND = pytest.mark.xfail(
-    strict=True,
-    reason="total_party_unbound: a /v2 part names a published group total (DAC countries, "
-    "G7) with total_of, which plan.search.answer._entities leaves out of "
-    "SelectedSource.entities as the contract's Name.total_of says, and "
-    "agents.planner.draft.model._source_parties states a group's party only beside an "
-    "entity of its role, so a program read of the total lowers to a dataset requirement "
-    "naming no entity and propose_plan refuses it invalid_plan",
-)
-
-
 _FRANCE = _french_dac1(_US_MULTILATERAL)
 _MULTILATERAL = _US_MULTILATERAL["spec_id"]
 _TOTAL = _US_TOTAL["spec_id"]
@@ -298,7 +286,6 @@ async def _turn_one_closed(decision: DecisionFactory) -> dict[str, Any]:
     return prior
 
 
-@_TOTAL_PARTY_UNBOUND
 async def test_an_aligned_inputs_loose_stated_series_keeps_its_note(
     decision: DecisionFactory,
 ) -> None:
@@ -319,7 +306,6 @@ async def test_an_aligned_inputs_loose_stated_series_keeps_its_note(
     assert note.startswith('The closest series to "US ODA" is a loose match')
 
 
-@_TOTAL_PARTY_UNBOUND
 async def test_an_aligned_input_is_counted_on_its_compiles_basis(
     decision: DecisionFactory,
 ) -> None:
@@ -341,7 +327,6 @@ async def test_an_aligned_input_is_counted_on_its_compiles_basis(
     )
 
 
-@_TOTAL_PARTY_UNBOUND
 async def test_an_aligned_inputs_count_states_how_its_compile_was_served(
     decision: DecisionFactory,
 ) -> None:
@@ -396,7 +381,6 @@ async def test_an_aligned_inputs_count_states_how_its_compile_was_served(
     )
 
 
-@_TOTAL_PARTY_UNBOUND
 async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_marks(
     decision: DecisionFactory,
 ) -> None:
@@ -448,7 +432,6 @@ async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_mark
     assert planner_axes(direct.spec_block(_MULTILATERAL)) == frozenset()
 
 
-@_TOTAL_PARTY_UNBOUND
 async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
     decision: DecisionFactory, caplog: pytest.LogCaptureFixture
 ) -> None:

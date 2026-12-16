@@ -665,7 +665,9 @@ def _party_words(definition: Mapping[str, Any] | None) -> dict[str, str]:
 def _source_parties(source: SelectedSource | None, words: Mapping[str, str]) -> tuple[Party, ...]:
     """The parties `source` binds: a named set once by its label, with `members` when
     it binds the set's members rather than its total, else each entity by label. A
-    place a measure is about takes no role."""
+    set read as its published total (`ResolvedGroup.total`) is a party even where
+    the source binds no entity on its column, as a `/v2` part names a total
+    (`Name.total_of`) as no entity. A place a measure is about takes no role."""
     if source is None:
         return ()
     groups = {group.role: group for group in source.groups}
@@ -679,6 +681,11 @@ def _source_parties(source: SelectedSource | None, words: Mapping[str, str]) -> 
                 parties.append(Party(name=group.label, role=role, members=group.total is None))
             continue
         parties.append(Party(name=entity.label, role=role))
+    parties.extend(
+        Party(name=group.label, role=words.get(group.role))
+        for group in source.groups
+        if group.total is not None and group.role not in grouped
+    )
     return tuple(parties)
 
 
