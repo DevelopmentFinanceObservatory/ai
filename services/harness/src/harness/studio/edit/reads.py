@@ -310,8 +310,9 @@ async def with_years(
     copy binds other places than the spec's block and the card holds none for them.
 
     They are the years route 4 stated for the copy the change read (`read.copy`) where
-    that copy is the card's spec with those places set and nothing else changed
-    (`_scope_copy`), so the change's one route 5 edit serves both. Otherwise Search is
+    that copy is the card's spec with those places set and nothing else changed, by the
+    spec's definition on record (`_scope_copy`) or else by the edit the copy was stored
+    for (`_placed_copy`), so the change's one route 5 edit serves both. Otherwise Search is
     read for them (`harness.cards.units.switch.scope_years`): one route 5 edit of the
     card's spec setting those places as its roles, described on route 4. A read that
     fails leaves the card with no years, and it offers none
@@ -332,7 +333,9 @@ async def with_years(
         == {r: sorted(v) for r, v in entities.items()}
     ):
         return card
-    copy = _scope_copy(read.copy, conversation.held_definition(card.spec_id), entities)
+    copy = _scope_copy(
+        read.copy, conversation.held_definition(card.spec_id), entities
+    ) or _placed_copy(read.copy, read.edit, card.spec_id, entities)
     if copy is not None and copy.block is not None:
         held_years = years_held(copy.block)
         years = (
@@ -372,6 +375,33 @@ def _scope_copy(
     }
     expected = {k: v for k, v in definition.items() if k != "roles"}
     return copy if stored == expected and stored_roles == roles else None
+
+
+def _placed_copy(
+    copy: WindowedPin | None,
+    edit: Mapping[str, Any] | None,
+    base: str,
+    entities: Mapping[str, list[str]],
+) -> WindowedPin | None:
+    """`copy` where route 5 stored it for `edit`, an edit of `base` (`EDIT_ARG`) that
+    sets the places on roles and the facets the card was drawn in and nothing else, and
+    it binds the places `entities` on each of their roles: the dataset `scope_years`
+    would post for, read with no definition of `base` on record. `None` otherwise."""
+    if copy is None or copy.windowed_from != base or not edit:
+        return None
+    edit_set = edit.get("set")
+    if set(edit) != {"set"} or not isinstance(edit_set, Mapping):
+        return None
+    if "roles" not in edit_set or set(edit_set) - {"roles", "facets"}:
+        return None
+    bound = {
+        definition_role(r): sorted(refs) for r, refs in (copy.identity.get("roles") or {}).items()
+    }
+    return (
+        copy
+        if all(bound.get(definition_role(r)) == sorted(refs) for r, refs in entities.items())
+        else None
+    )
 
 
 def carried_edit(drawn: Mapping[str, Any]) -> dict[str, Any] | None:

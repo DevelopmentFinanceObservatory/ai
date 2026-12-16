@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from harness.cards.units.card import UnitCard
+from harness.cards.units.changes import card_unit_change
 from harness.cards.units.offer import served_unit, unit_offer, unit_phrase, unit_words, whole_units
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import HeldCurrencies, held_currency_map
@@ -297,3 +299,21 @@ def test_whole_units_offer_both_bases_the_start_s_basis_first(
     offer = UnitOffer(currencies=currencies, presets=[c.code for c in currencies], start=start)
 
     assert list(whole_units(offer)) == options
+
+
+def test_a_card_drawing_a_copy_offers_the_currencies_route_7_gives_for_the_copy() -> None:
+    """A card moved from Kenya to Uganda draws a copy of its spec. Its unit offer lists
+    the currencies route 7 gives for that copy, not the spec's Kenyan shillings."""
+    block, _ = _holding()
+    held = held_currency_map(
+        {
+            "spec_a": [_held("USD", "US dollars"), _held("KES", "Kenyan shillings")],
+            "spec_copy": [_held("USD", "US dollars"), _held("UGX", "Ugandan shillings")],
+        }
+    )
+    card = UnitCard(spec_id="spec_a", args={}, dataset_id="spec_copy")
+
+    change = card_unit_change(card, block, currencies=held)
+
+    assert change is not None
+    assert [c.code for c in change.offer.currencies] == ["USD", "UGX"]

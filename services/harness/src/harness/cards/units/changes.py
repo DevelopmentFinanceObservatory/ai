@@ -47,6 +47,15 @@ def card_unit_change(
     change would redraw the card on the retrieval and not on its sum."""
     if block is None or card.total is not None:
         return None
+    # A card drawing a copy offers the currencies route 7 gives for that copy, whose
+    # places can hold other currencies than its spec's.
+    spec_id = block.get("spec_id")
+    if (
+        card.dataset_id is not None
+        and isinstance(spec_id, str)
+        and (drawn := currencies.get(card.dataset_id)) is not None
+    ):
+        currencies = {**currencies, spec_id: drawn}
     offer = unit_offer([block], currencies=currencies)
     served = served_unit(block)
     if offer is None or served is None or offered_unit_refusal(offer, served) is not None:
