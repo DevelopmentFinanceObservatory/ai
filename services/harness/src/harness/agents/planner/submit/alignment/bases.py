@@ -317,7 +317,7 @@ def _answer_source(
     """The source `part`, a `/v2` part whose dataset's stored definition is `definition`,
     states; `None`, logged, when it is not readable."""
     try:
-        return source_of_answer(part, part=part, definition=definition)
+        return source_of_answer(part, definition=definition)
     except ValueError as exc:
         logger.warning("a /v2 part shown to the planner is not readable as a source: %s", exc)
         return None

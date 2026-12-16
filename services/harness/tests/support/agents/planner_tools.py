@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import inspect
-from collections.abc import Callable, Coroutine, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, fields
 from typing import Any
@@ -54,13 +54,16 @@ GET_SKILL = "get_skill"
 @dataclass(frozen=True)
 class PlannerTool:
     """A planner tool a test calls by `name`, over the `translate`, `surface` and
-    `stated_scope` the served planner hands its function."""
+    `stated_scope` the served planner hands its function. With `apis` off a call
+    installs no dfo-apis client (`route5_wholes`): the process holds only the one the
+    test installed, if any."""
 
     name: str
     translate: Translate | None = None
     surface: ToolSurface | None = None
     stated_scope: StatedScopeReader | None = None
     mints_windows: bool = True
+    apis: bool = True
 
 
 def planner_tools(
@@ -69,6 +72,7 @@ def planner_tools(
     surface: ToolSurface | None = None,
     stated_scope: StatedScopeReader | None = None,
     mints_windows: bool = True,
+    apis: bool = True,
 ) -> dict[str, PlannerTool]:
     """Each planner tool by its name, over `translate`, `surface` and `stated_scope`.
 
@@ -76,7 +80,8 @@ def planner_tools(
     sources through `surface` and the stated scope through `stated_scope` when given
     either, and otherwise only records it, its call answering at once once route 5
     answered the windowed copies it asks for, or with the refusal asking for them where
-    `mints_windows` is off. `get_skill` needs a `surface`."""
+    `mints_windows` is off. With `apis` off no call installs a dfo-apis client, so a
+    test can state that the process holds none. `get_skill` needs a `surface`."""
     return {
         name: PlannerTool(
             name,
@@ -84,6 +89,7 @@ def planner_tools(
             surface=surface,
             stated_scope=stated_scope,
             mints_windows=mints_windows,
+            apis=apis,
         )
         for name in (PLANNER_ASK, PROPOSE_PLAN, GET_SKILL)
     }
@@ -143,10 +149,13 @@ def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any)
     if tool.name == PLANNER_ASK:
         return planner_functions.ask_user(call, end_run, **{**_ASK_DEFAULTS, **arguments})
     if tool.name == PROPOSE_PLAN:
+        served = (
+            (lambda answer: through_route5(tool.surface, tool_context.state, answer))
+            if tool.apis
+            else _unserved
+        )
         if tool.translate is not None:
-            return through_route5(
-                tool.surface,
-                tool_context.state,
+            return served(
                 planner_functions.propose_and_translate(
                     call,
                     end_run,
@@ -154,20 +163,18 @@ def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any)
                     translate=tool.translate,
                     surface=tool.surface,
                     stated_scope=tool.stated_scope,
-                ),
+                )
             )
         if tool.surface is not None or tool.stated_scope is not None:
             # A declared whole is route 5's: served from the surface's resolve-route
             # double of Search's `whole` request (`route5_wholes`).
-            return through_route5(
-                tool.surface,
-                tool_context.state,
+            return served(
                 planner_functions.propose_reading_sources(
                     call, arguments, surface=tool.surface, stated_scope=tool.stated_scope
-                ),
+                )
             )
         result = planner_functions.propose(call, arguments)
-        if not tool.mints_windows or not windows_wanted(result):
+        if not tool.apis or not tool.mints_windows or not windows_wanted(result):
             return result
         return _run(_proposed_with_windows(call, arguments, state=tool_context.state))
     if tool.name == GET_SKILL:
@@ -179,6 +186,11 @@ def _call(tool: PlannerTool, arguments: Mapping[str, Any], *, tool_context: Any)
         }
         return read_skill_page(tool.surface, read)
     raise AssertionError(f"no planner tool is named {tool.name!r}")
+
+
+async def _unserved[T](answer: Awaitable[T]) -> T:
+    """`answer` awaited with no dfo-apis client installed for it."""
+    return await answer
 
 
 def _run[T](coroutine: Coroutine[Any, Any, T]) -> T:

@@ -193,7 +193,7 @@ def _held(spec_id: str, *, warnings: tuple[str, ...] = ()) -> PinSource:
     held = held_part(_block(spec_id))
     part = {**(held.answer or {})}
     part["alternatives"] = [*part["alternatives"], *_unit_axis(spec_id)]
-    block = spec_block_view(part, part=part)
+    block = spec_block_view(part)
     if PLANNER_AXES_BLOCK_KEY in (held.block or {}):
         block[PLANNER_AXES_BLOCK_KEY] = (held.block or {})[PLANNER_AXES_BLOCK_KEY]
     return held.model_copy(
@@ -781,9 +781,7 @@ def test_a_comparison_whose_other_input_carries_no_choice_reads_no_candidate() -
         ctx.state,
         {
             **shown,
-            _IDRC: shown[_IDRC].model_copy(
-                update={"answer": part, "block": spec_block_view(part, part=part)}
-            ),
+            _IDRC: shown[_IDRC].model_copy(update={"answer": part, "block": spec_block_view(part)}),
         },
     )
     comparison = {
@@ -829,7 +827,7 @@ def test_a_candidate_with_no_dfo_apis_to_read_it_asks_for_another_pin() -> None:
     so proposing the same plan again would be refused again. The refusal
     asks for the share's input pinned otherwise."""
     _, ctx = after_hand_back(answer=as_candidates())
-    propose = planner_tools()["propose_plan"]
+    propose = planner_tools(apis=False)["propose_plan"]
 
     answer = call_planner_tool(propose, **_re_pin(), tool_context=ctx)
 

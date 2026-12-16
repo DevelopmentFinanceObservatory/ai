@@ -143,6 +143,27 @@ def test_a_no_data_part_it_read_reads_as_unsupported_with_its_reason() -> None:
     assert summary["warnings"][-1]["code"] == NO_DATA_WARNING
 
 
+@pytest.mark.parametrize("sent", [False, True], ids=["rows-of-the-re-asks", "rows-sent"])
+def test_an_entity_ambiguous_part_lists_each_end_s_readings(sent: bool) -> None:
+    """ "Aid from Congo to Congo": each end's words could mean either Congo, so the part
+    lists two entities, one per row, each with the label and dcid of both readings, its
+    words and role those the row was sent with."""
+    answer = json.loads((_FIXTURES / "resolve_aid_congo_to_congo.json").read_text())
+    rows = [{"text": "Congo", "role": "from"}, {"text": "Congo", "role": "to"}]
+    request = [{"text": "aid", "entities": rows}] if sent else None
+
+    (summary,) = answer_digest(answer, skill_descriptions={}, request_parts=request)["part_digests"]
+
+    readings = [
+        {"label": "Congo [DRC]", "dcid": "country/COD"},
+        {"label": "Congo [Republic]", "dcid": "country/COG"},
+    ]
+    roles = ("from", "to") if sent else ("provider", "recipient")
+    assert summary["ambiguous_entities"] == [
+        {"text": "Congo", "role": role, "candidates": readings} for role in roles
+    ]
+
+
 def test_an_unsupported_part_warns_with_its_refusal_detail() -> None:
     answer = {
         "status": "unsupported",

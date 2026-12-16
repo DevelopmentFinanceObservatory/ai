@@ -159,7 +159,7 @@ def converted_block(block: Mapping[str, Any]) -> dict[str, Any]:
     block of the part route 4 describes its imported dataset with (`described_part`),
     keeping the old block's record of the search that served it (`SHOWING_KEYS`)."""
     part = described_part(block)
-    converted = spec_block_view(part, part=part)
+    converted = spec_block_view(part)
     for key in SHOWING_KEYS:
         if key in block:
             converted[key] = block[key]

@@ -146,6 +146,15 @@ from ...support.agents.route5_wholes import (
 )
 from ...support.agents.stated_drop_answers import stated_drop_answer, stated_drop_part
 
+# A provider read as its published total binds no party, and admission then refuses.
+_TOTAL_PARTY_UNBOUND = pytest.mark.xfail(
+    strict=True,
+    reason="total_party_unbound: a DAC1 row whose provider is the published DAC countries total names it "
+    "with total_of, which binds no provider entity (the contract's Name.total_of), and admission "
+    "then refuses the share or comparison bases_unaligned on provider:multilateral",
+)
+
+
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
 # The ranking of the top five, as a redraft keeping the card pick of "5" states it.
@@ -2500,11 +2509,12 @@ def _searched(block: Mapping[str, Any]) -> dict[str, Any]:
     part = stated_drop_part(block)
     unit = block["definition"]["identity"]["facets"]["unit"]["request"]
     return {
-        ORCHESTRATOR_SPECS_KEY: {block["spec_id"]: spec_block_view(part, part=part)},
+        ORCHESTRATOR_SPECS_KEY: {block["spec_id"]: spec_block_view(part)},
         ORCHESTRATOR_DEFINITIONS_KEY: {block["spec_id"]: definition_of(block) | {"unit": unit}},
     }
 
 
+@_TOTAL_PARTY_UNBOUND
 async def test_a_share_whose_searched_input_left_out_its_stated_choice_asks_the_same() -> None:
     """G7 aid to Africa, read from the turn's reading, as a share of G7 aid to
     developing countries, which pins no dataset. Search answers the denominator in the

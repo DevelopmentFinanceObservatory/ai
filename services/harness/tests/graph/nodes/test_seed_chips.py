@@ -107,7 +107,7 @@ async def _chip_turn(
     scope = _hashed_scope()
     pin = scope["compiled"]["spec_id"]
     part = search.datasets[pin].part
-    block = spec_block_view(part, part=part)
+    block = spec_block_view(part)
     reading = SearchReading.from_part(
         {"variable": "health aid", "status": "definite", "spec_id": pin, **reading_facts(block)}
     ).model_dump(mode="json")

@@ -131,7 +131,7 @@ def held_block(
         names=names,
         entity_axes=entity_axes,
     )
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 # The reason the canned search refuses each `source_code` with: IDS files one

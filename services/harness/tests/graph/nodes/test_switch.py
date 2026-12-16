@@ -155,7 +155,6 @@ from ...support.agents.route5_wholes import (
     Route5Wholes,
     definition_of,
     described,
-    described_v1,
 )
 from ...support.agents.session_events import one_answer, turn_pause, user_answer
 from ...support.graph.graph_turns import given, opening_graph
@@ -1861,8 +1860,8 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     bilateral, inclusive = _dac2a_provider_blocks()
     pin = bilateral["spec_id"]
     # The card's pin is the `/v2` part route 4 describes the bilateral dataset with.
-    shown = described_v1(bilateral)
-    source = PinSource(block=spec_block_view(shown, part=shown), answer=shown, settled=True)
+    shown = described(bilateral)
+    source = PinSource(block=spec_block_view(shown), answer=shown, settled=True)
     scoped = scope_choice_decisions({pin: source})[pin]
     measure = Decision(
         slot="measure",
@@ -1928,7 +1927,7 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     edit = {"base": pin, "options": ["provider:inclusive"]}
     # The mint adds the lines of the two StatVars it serves (`sums_components`).
     inclusive_part = {
-        **described_v1(inclusive),
+        **described(inclusive),
         "warnings": [{"code": "sums_components"}],
     }
     switched = StubDataset(
@@ -1997,7 +1996,7 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
     # Route 4 answers the search with the inclusive dataset the switch stored.
     answered = {
         "status": "definite",
-        "parts": [{**described_v1(inclusive), "index": 0}],
+        "parts": [{**described(inclusive), "index": 0}],
     }
     posted: list[dict[str, Any]] = []
 
@@ -2561,7 +2560,7 @@ def _held(*datasets: str) -> dict[str, Any]:
     route 7 currencies dfo-apis stores for its dataset."""
     held = [_UNIT_DATASETS[one] for one in datasets]
     return {
-        ORCHESTRATOR_SPECS_KEY: {one.id: spec_block_view(one.part, part=one.part) for one in held},
+        ORCHESTRATOR_SPECS_KEY: {one.id: spec_block_view(one.part) for one in held},
         ORCHESTRATOR_DEFINITIONS_KEY: {one.id: dict(one.definition) for one in held},
         ORCHESTRATOR_CURRENCIES_KEY: {
             one.id: currency_items(
@@ -2889,7 +2888,7 @@ def _dac_donors(spec_id: str) -> dict[str, Any]:
     members as its providers in place of France (`_dac_member_names`)."""
     part = copy.deepcopy(dict(_UNIT_DATASETS[spec_id].part))
     _dac_member_names(part)
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 class _DacUnitSearch(UnitSearch):
@@ -3274,7 +3273,7 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
     state = _unit_state(plan, parts=(FK_GROSS,))
     # The net count the read names beside it is served in the read's unit.
     read = _offering_count(_UNIT_DATASETS[_READ_RECENT], _READ_RECENT_NET)
-    state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT] = spec_block_view(read.part, part=read.part)
+    state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT] = spec_block_view(read.part)
     search = UnitSearch()
     search.hold(read)
     search.hold(_UNIT_DATASETS[_READ_RECENT_NET])

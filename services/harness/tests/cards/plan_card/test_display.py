@@ -148,7 +148,7 @@ from harness.plan.terms.workflow import (
 from pydantic import BaseModel
 from testkit.harness.scripted_plan import scripted_plan
 
-from ...support.agents.route5_wholes import described_v1
+from ...support.agents.route5_wholes import described
 from ...support.cards.plan_display import (
     CRS_TABLES,
     HEALTH_SOURCE_SENTENCE,
@@ -3780,12 +3780,12 @@ def test_a_recorded_plan_from_before_searchs_labels_reads_the_labels_search_comp
 
 def _v2_view(block: dict[str, Any]) -> dict[str, Any]:
     """The spec block of the `/v2` part route 4 describes the dataset of `block`, a
-    recorded version 1 spec block, with (`described_v1`), naming the measure its shape
+    recorded version 1 spec block, with (`described`), naming the measure its shape
     label states."""
-    part = described_v1(block)
+    part = described(block)
     label = block["resolved"]["shape"]["label"]
     part["names"].append({"kind": "measure", "label": label, "role": "served"})
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 @pytest.mark.parametrize("derived", [True, False], ids=["whole-answer", "other-answer"])
@@ -4821,7 +4821,7 @@ _MOVED_PART = {
             id="a-stored-source-stating-its-concept",
         ),
         pytest.param(
-            source_from_spec_block(spec_block_view(_MOVED_PART, part=_MOVED_PART)),
+            source_from_spec_block(spec_block_view(_MOVED_PART)),
             _RECORDED_SECTOR_LABEL,
             id="a-v2-part",
         ),

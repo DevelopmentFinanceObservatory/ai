@@ -80,4 +80,4 @@ def v2_block(
             *options,
         ],
     }
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)

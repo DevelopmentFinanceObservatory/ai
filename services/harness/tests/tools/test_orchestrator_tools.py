@@ -171,7 +171,7 @@ from testkit.harness.chart_limits import LIMITS, admit
 from testkit.harness.turn_driver import unconnected_store
 
 from ..support import drawn_cards
-from ..support.agents.route5_wholes import described_v1, minted_id, stored_definition
+from ..support.agents.route5_wholes import described, minted_id, stored_definition
 from ..support.cards import row_binding
 from ..support.cards.rolling_cards import (
     Platform,
@@ -270,7 +270,7 @@ SPEC_AID = "spec_" + "a" * 32
 
 def _block_of(part: dict[str, Any]) -> dict[str, Any]:
     """The spec block a search keeps of the `/v2` part `part` (`spec_block_view`)."""
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 # The spec block of a `/v2` part that `harness.plan.search.envelope.source_from_spec_block`
@@ -1108,8 +1108,8 @@ def _digest_of(*parts: dict[str, Any], **asked: Any) -> dict[str, Any]:
 
 def _definite_part(question: str = "education aid", **fields: Any) -> dict[str, Any]:
     """The recorded definite part, education aid to Kenya with every donor open, as
-    route 4 describes its dataset (`described_v1`), asked as `question`."""
-    return {**described_v1(ROLE_OPEN_SPEC), "question": question, **fields}
+    route 4 describes its dataset (`described`), asked as `question`."""
+    return {**described(ROLE_OPEN_SPEC), "question": question, **fields}
 
 
 _LIFE_CANDIDATE = {"dataset": _dataset(SPEC_LIFE), "sentence": "Life expectancy in Nigeria"}
@@ -1628,7 +1628,7 @@ def _role_open_block(
     block["spec_id"] = spec_id
     block["definition"]["identity"].update(identity)
     _DEFINITIONS[spec_id] = stored_definition(block)
-    part = described_v1(block)
+    part = described(block)
     if held_back:
         runs = [
             {key: value for key, value in run.items() if key != "kind"}
@@ -1636,7 +1636,7 @@ def _role_open_block(
             for run in held_back
         ]
         part["coverage"] = {**part.get("coverage", {}), "held_back_runs": runs}
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 GHANA = {"entities": {"destination": ["country/GHA"]}}
@@ -1683,7 +1683,7 @@ def _v2_block(spec_id: str) -> dict[str, Any]:
     )
     (part,) = answer["parts"]
     part = {**part, "dataset": {**part["dataset"], "id": spec_id}}
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 def _v2_definitions(
@@ -8825,7 +8825,7 @@ async def test_a_refusal_on_another_limit_is_relayed_as_the_platform_gave_it(
 
 
 # US total ODA's `/v2` part as the readers that read blocks hold it.
-_US_TOTAL = spec_block_view(us_total_part(_US_TOTAL_ID), part=us_total_part(_US_TOTAL_ID))
+_US_TOTAL = spec_block_view(us_total_part(_US_TOTAL_ID))
 
 
 def _hold_us_bilateral(search: _UnitSearch) -> str:

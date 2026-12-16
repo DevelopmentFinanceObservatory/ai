@@ -380,7 +380,7 @@ class _Moves:
         """The block of the part `spec_id` was imported to, keeping `block`'s record of
         the search that served it."""
         part = self.imported[spec_id].part
-        view = spec_block_view(part, part=part)
+        view = spec_block_view(part)
         kept = {key: self.value(block[key]) for key in SHOWING_KEYS if key in block}
         return {**view, **kept}
 

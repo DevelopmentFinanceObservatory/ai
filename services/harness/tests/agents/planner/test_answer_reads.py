@@ -38,7 +38,7 @@ from harness.plan.search.alternatives import (
     answered_part,
     part_alternatives,
 )
-from harness.plan.search.answer import dataset_id, spec_block_view
+from harness.plan.search.answer import dataset_id, offered_block_view, spec_block_view
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
@@ -175,7 +175,7 @@ def test_a_v2_pin_states_a_scope_decision_per_rule_axis_with_other_options() -> 
 def test_an_axis_a_switch_moved_is_the_users_choice_on_the_plan() -> None:
     part = _scenario_part("choose-part-by-mention.exchanges_1")
     spec_id = part["dataset"]["id"]
-    block = {**spec_block_view(part, part=part), SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
+    block = {**spec_block_view(part), SETTLED_AXES_BLOCK_KEY: {"provider": SWITCHED}}
 
     decisions = scope_choice_decisions({spec_id: PinSource(block=block, settled=True)})
 
@@ -461,10 +461,8 @@ def test_a_definite_part_states_its_scope_and_an_entry_it_offers_does_not() -> N
     (part,) = answer["parts"]
     entry = {"dataset": dict(part["dataset"])}
 
-    assert SCOPE_UNREAD_BLOCK_KEY not in scope_unread(spec_block_view(part, part=part))
-    assert scope_unread(spec_block_view(entry, part={"status": "candidates"}))[
-        SCOPE_UNREAD_BLOCK_KEY
-    ]
+    assert SCOPE_UNREAD_BLOCK_KEY not in scope_unread(spec_block_view(part))
+    assert scope_unread(offered_block_view(entry))[SCOPE_UNREAD_BLOCK_KEY]
 
 
 async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
@@ -473,7 +471,7 @@ async def test_a_candidate_pin_is_read_by_describing_its_dataset() -> None:
     with no other call, and the described part stands in its block, unmarked."""
     candidate_id = f"spec_{'c' * 32}"
     entry = {"dataset": {"id": candidate_id, "href": f"/v2/datasets/{candidate_id}"}}
-    block = scope_unread(spec_block_view(entry, part={"status": "candidates"}))
+    block = scope_unread(offered_block_view(entry))
     described = json.loads(json.dumps(_definite(stated_drop=False)))
     (part,) = described["parts"]
     part["dataset"] = dict(entry["dataset"])

@@ -145,7 +145,7 @@ def test_a_readable_source_is_none_with_a_warning_for_an_unusable_block(
     """A caller naming by the source reads an unusable block, one keeping no `/v2`
     part, as none, logged once, and a usable one as `source_from_spec_block` reads it."""
     part = _definite()
-    block = spec_block_view(part, part=part)
+    block = spec_block_view(part)
     assert readable_source(block) == source_from_spec_block(block)
     with caplog.at_level("WARNING", logger="harness.plan.search.envelope"):
         assert readable_source({"spec_id": SPEC_KENYA, "resolved": {}}) is None
@@ -159,7 +159,7 @@ def test_a_block_carries_its_rows_back_into_the_source() -> None:
     ]
     part = _definite()
     block = {
-        **spec_block_view(part, part=part),
+        **spec_block_view(part),
         "_bound_refs": [row.model_dump(mode="json") for row in rows],
     }
 
@@ -169,7 +169,7 @@ def test_a_block_carries_its_rows_back_into_the_source() -> None:
 def test_a_block_holding_bound_refs_by_text_is_not_usable() -> None:
     part = _definite()
     block = {
-        **spec_block_view(part, part=part),
+        **spec_block_view(part),
         "_bound_refs": {"congo": ["country/COD", "country/COG"]},
     }
 

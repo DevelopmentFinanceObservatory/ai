@@ -32,7 +32,7 @@ from ...support.agents.planner_agent import (
     _pins,
     _SearchRefused,
     _share,
-    _show_blocks,
+    show_parts,
 )
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
 
@@ -95,7 +95,7 @@ async def test_the_share_of_us_oda_going_to_multilaterals_compiles_on_each_rows_
     each on its own pin, and a share of one over the other."""
     blocks = {"first": _US_MULTILATERAL, "second": _US_TOTAL}
     ctx = _FakeToolContext()
-    _show_blocks(ctx, *blocks.values())
+    show_parts(ctx, *blocks.values())
 
     result = await call_planner_tool(
         planner_tools(surface=cast(ToolSurface, _SearchRefused()))["propose_plan"],

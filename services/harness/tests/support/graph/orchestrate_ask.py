@@ -206,9 +206,7 @@ class UnitSearch(_UnitSearch):
         `text` over the years its part covers."""
         held = [self.search.datasets[one] for one in datasets]
         return {
-            ORCHESTRATOR_SPECS_KEY: {
-                one.id: spec_block_view(one.part, part=one.part) for one in held
-            },
+            ORCHESTRATOR_SPECS_KEY: {one.id: spec_block_view(one.part) for one in held},
             ORCHESTRATOR_DEFINITIONS_KEY: {one.id: dict(one.definition) for one in held},
             ORCHESTRATOR_CURRENCIES_KEY: {
                 one.id: currency_items(
