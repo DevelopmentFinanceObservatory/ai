@@ -739,11 +739,16 @@ class ResolvedSourceMention(StrictModel):
 
 
 class SourceNameCandidate(StrictModel):
-    """An admitted source reference offered for ambiguous source wording."""
+    """An admitted source reference offered for ambiguous source wording.
+
+    `kind` is what the reference names (a provenance, a catalogue dataset or a
+    publishing source), where Search states it; a route 4 answer states none, and it is
+    left out of a dump while unset.
+    """
 
     ref: str
     label: str
-    kind: str
+    kind: str | None = Field(default=None, exclude_if=lambda kind: kind is None)
 
 
 class AmbiguousSourceReading(StrictModel):

@@ -1028,7 +1028,8 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
     for group in reading.ambiguous_sources:
         lines.append(f"   source {group.text!r} could mean:")
         lines.extend(
-            f"   {candidate.label} [{candidate.ref}] ({candidate.kind})"
+            f"   {candidate.label} [{candidate.ref}]"
+            + (f" ({candidate.kind})" if candidate.kind else "")
             for candidate in group.candidates
         )
     facts = _reading_facts(reading)

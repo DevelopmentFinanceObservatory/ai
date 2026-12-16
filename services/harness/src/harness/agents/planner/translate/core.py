@@ -40,7 +40,6 @@ from harness.pipeline.translation.discovery.definitions import (
     ResolveEntities,
     apply_definitions,
     fetch_code_paths,
-    fetch_definitions,
     graph_describe,
     graph_resolve,
     resolve_entity_refs,
@@ -356,28 +355,8 @@ def build_translator_core(
                 across=across,
             )
 
-        # The log read that decides what to describe takes `discovery_lock`,
-        # the same discipline `discover_source`'s own body follows; the
-        # `describe` round trip `fetch_definitions` runs does not, so the
-        # lock is released for it and re-taken only to apply what it found.
         async with discovery_lock(state):
             log = load_log(state)
-            discovered = settled(log)
-            definite_ids = log.definite_source_ids(requirement_keys=requirement_keys, pinned=pinned)
-            definite_sources = {
-                requirement_id: source
-                for requirement_id, source in discovered.items()
-                if requirement_id in definite_ids
-            }
-        if definite_sources:
-            pairs = await fetch_definitions(
-                surface,
-                log,
-                revision=plan_revision(plan),
-                requirement_keys=requirement_keys,
-                sources=definite_sources,
-            )
-            log = await apply_definitions(state, pairs)
             discovered = settled(log)
         datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
         resolved = await resolve_entity_refs(

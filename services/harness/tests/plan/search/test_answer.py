@@ -260,8 +260,8 @@ def test_a_held_v2_block_reads_its_identity_open_roles_and_components_off_the_wi
     definition = {
         "identity_version": 2,
         "shape": {"measure": "amount"},
-        "roles": {"origin": ["country/GBR"]},
-        "open_roles": ["destination", "origin"],
+        "roles": {"provider": ["country/GBR"]},
+        "open_roles": ["provider", "recipient"],
         "window": {"kind": "all"},
     }
 
@@ -310,8 +310,8 @@ def test_a_part_states_its_served_series_open_axes_open_roles_members_and_provid
     (block,) = outcome_from_answer({**answer, "parts": [part]}).blocks
     definition = {
         "identity_version": 2,
-        "roles": {"origin": ["country/GBR"]},
-        "open_roles": ["destination", "observationAbout", "origin"],
+        "roles": {"provider": ["country/GBR"]},
+        "open_roles": ["place", "provider", "recipient"],
     }
 
     source = block_source(block, definition=definition)

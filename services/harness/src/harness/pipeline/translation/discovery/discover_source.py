@@ -2,9 +2,7 @@
 
 One tool, built over the same `ToolSurface` the compiler reads and the
 executor will call: `discover_source` wraps data-mcp's `search`, one part per
-call. `describe` is not a model tool; `fetch_definitions` calls it from code,
-enriching each source `propose_operations` is about to compile with its own
-definition before the plan reaches the user. Nothing here wraps `get_data`
+call. Nothing here wraps `get_data`
 or an analysis verb, so observations and computation are out of reach by
 construction rather than by instruction.
 
@@ -32,11 +30,10 @@ Every `search` call is counted against `DISCOVERY_CALL_BUDGET` for the plan
 *revision* it serves, and a second, narrower ceiling,
 `DISCOVERY_CALL_BUDGET_PER_REQUIREMENT`, bounds what any one requirement may
 spend of it, so a single requirement repeatedly searching cannot drain the
-budget a whole revision's several requirements share. A `describe` call is
-recorded the same way but does not count against either ceiling: it is
-`fetch_definitions` enriching a source the compile loop already chose, not a
-model spending the budget, and `_tried_source_ids` already stops it
-repeating for the same source. Both budgets reset together when the plan is
+budget a whole revision's several requirements share. A `resolve` or
+`code_paths` record does not count against either ceiling: it adds a fact to a
+source the compile loop already chose, not a model spending the budget. Both
+budgets reset together when the plan is
 amended into a fresh revision. Selectability and a requirement's candidates
 are scoped
 differently: by `requirement_revision`, a content hash of the requirement's
@@ -57,8 +54,8 @@ over one shared session state mapping, so two concurrent `discover_source`
 calls can each want to spend the same slice of `DISCOVERY_CALL_BUDGET` before
 either has written a record for it. `discovery_lock` serialises only the budget check,
 the reservation it makes, and the log's own read-modify-write; the `search`
-call to data-mcp, and `fetch_definitions`'s own `describe` round trip, both
-run with the lock released, so several calls reach the server at once. A
+call to data-mcp runs with the lock released, so several calls reach the server
+at once. A
 reservation is in-process bookkeeping, never persisted: it holds a caller's
 claim on the budget between the moment its check passes and the moment its
 record settles that claim, so a sibling's own check inside the same wave
@@ -68,14 +65,9 @@ place mid-turn session state already lives, so neither one serialises a
 call across processes. A call whose deadline elapses raises
 `ToolSurfaceUnavailableError` (`harness.pipeline.surface.tool_surface`'s per-tool timeout), and
 that call is always recorded, marked `transport_failed`, so a search can
-never make a source selectable that way and a describe never leaves a
-definition behind that way. A search's own timeout is counted against
-`DISCOVERY_CALL_BUDGET` exactly like an answered search, so a persistently
-slow server cannot buy the model unbounded retries; a describe's timeout is
-recorded the same way but, like every
-describe record, spends neither budget -- `_tried_source_ids` is what
-stops a failing describe being retried on every `COMPILE_FAILED` pass within
-the same revision. The worst case the lock and the search budget buy
+never make a source selectable that way. A search's own timeout is counted
+against `DISCOVERY_CALL_BUDGET` exactly like an answered search, so a
+persistently slow server cannot buy the model unbounded retries. The worst case the lock and the search budget buy
 together is one `search` deadline, 60 s (the `call_timeout_s` of the `search`
 capability row), per wave of concurrent calls
 the budget admits, rather than one deadline per call. A turn discovering
@@ -204,12 +196,13 @@ from harness.plan.state.standing import (
     include_block,
 )
 from harness.plan.terms.licence import Licence, closed_range, include_for
+from harness.plan.terms.records import EntityKey
 from harness.plan.terms.workflow import SelectedSource
 
 logger = logging.getLogger(__name__)
 
-# How many `search` calls one plan revision may make in total; a `describe`
-# record never spends this budget, only `search` does (`DiscoveryLog.calls`).
+# How many `search` calls one plan revision may make in total; only `search`
+# records spend this budget (`DiscoveryLog.calls`).
 # Typical plans carry one to three requirements, each needing one search, so
 # 8 leaves headroom for a requirement's own referral rounds -- a
 # `candidates`, `no_data` or `unsupported` answer sends the planner back to
@@ -1739,10 +1732,13 @@ async def _with_definitions(outcome: DiscoveryOutcome) -> DiscoveryOutcome:
     return outcome.model_copy(update={"sources": sources})
 
 
-async def _searched_outcome(meta: Mapping[str, object]) -> DiscoveryOutcome:
+async def _searched_outcome(
+    meta: Mapping[str, object], *, entities: Sequence[EntityKey]
+) -> DiscoveryOutcome:
     """What discovery's `search` answered, from the result's `_meta`: the `/v2` answer
-    under `SEARCH_ANSWER_META_KEY` (`outcome_from_answer`), each `definite` source with
-    its dataset's stored definition (`_with_definitions`).
+    under `SEARCH_ANSWER_META_KEY` (`outcome_from_answer`, its ambiguous rows read as
+    `entities`, the requirement's entity rows in the order the part sent them), each
+    `definite` source with its dataset's stored definition (`_with_definitions`).
 
     Raises:
         ValueError: If the result carries no answer, or the answer is not readable as an
@@ -1753,7 +1749,9 @@ async def _searched_outcome(meta: Mapping[str, object]) -> DiscoveryOutcome:
         raise ValueError(
             f"the search result carries no answer under _meta[{SEARCH_ANSWER_META_KEY!r}]"
         )
-    return await _with_definitions(outcome_from_answer(cast("Mapping[str, object]", answer)))
+    return await _with_definitions(
+        outcome_from_answer(cast("Mapping[str, object]", answer), entities=entities)
+    )
 
 
 def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
@@ -1940,7 +1938,12 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         read: DiscoveryOutcome | None = None
         dropped: StatedDropAnswer | None = None
         try:
-            read = await _searched_outcome(answer.meta or {})
+            read = await _searched_outcome(
+                answer.meta or {},
+                entities=[
+                    EntityKey(name=entity.name, role=entity.role) for entity in requirement.entities
+                ],
+            )
             # Read off the search's own blocks: a block resolved again over the
             # licensed window answers a resubmit, which reads no words, so it states
             # no drop of what the words asked for.

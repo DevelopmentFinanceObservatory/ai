@@ -1,27 +1,19 @@
-"""Fetching and applying the definitions, entity names and code paths a requirement is read against."""
+"""Fetching and applying the entity refs and code paths a requirement is read against."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from typing import Literal, cast
 
-from common.apis.dcid import bare_dcid
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
-from data_mcp.upstream.nodes import described_variable_text
 from pydantic import ValidationError
 
 from harness.pipeline.compilation.shapes import BREAKDOWN_CODE_SYSTEMS
 from harness.pipeline.evidence.entities import named_members
-from harness.pipeline.surface.tool_surface import (
-    ToolCallResult,
-    ToolSurface,
-    ToolSurfaceUnavailableError,
-)
 from harness.pipeline.translation.discovery.log import (
     DiscoveryLog,
     DiscoveryRecord,
@@ -30,222 +22,42 @@ from harness.pipeline.translation.discovery.log import (
     save_log,
 )
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.families import bound_codes, pinned_stat_var
+from harness.plan.search.families import bound_codes
 from harness.plan.state.plan_slots import discovery_time_left
 from harness.plan.state.slot import SessionState
 from harness.plan.terms.workflow import SelectedSource
 
 logger = logging.getLogger(__name__)
 
-DESCRIBE = "describe"
-
-# `describe`'s own batch cap: "one to eight identifiers" (data-mcp's node door).
-DESCRIBE_ID_BATCH_MAX = 8
-
 
 def _tried_source_ids(
-    log: DiscoveryLog,
-    requirement_key: str,
-    requirement_id: str,
-    *,
-    tool: Literal["describe", "resolve"],
-    counting_failed: bool,
+    log: DiscoveryLog, requirement_key: str, requirement_id: str
 ) -> frozenset[str]:
-    """The `spec_id`s `requirement_id` already tried a `tool` call for, at `requirement_key`.
-
-    With `counting_failed`, a failed or timed-out attempt counts the same as a
-    successful one: `fetch_definitions` tries each source once per
-    `requirement_key`, whatever the outcome, so a failing `describe` is not
-    re-hit on every `COMPILE_FAILED` retry `propose_operations` makes within
-    the same revision. Without it, a `transport_failed` attempt is left out, so
-    the next call tries again.
-    """
+    """The `spec_id`s `requirement_id` already resolved entity names for at
+    `requirement_key`. A `transport_failed` attempt is left out, so the next call tries
+    again."""
     return frozenset(
         spec_id
         for record in log.records
-        if record.tool == tool
+        if record.tool == "resolve"
         and record.requirement_id == requirement_id
         and record.requirement_key == requirement_key
-        and (counting_failed or not record.transport_failed)
+        and not record.transport_failed
         for spec_id in record.spec_ids
     )
-
-
-def _nodes_of(answer: ToolCallResult) -> Sequence[Mapping[str, object]]:
-    """`answer`'s own `nodes`, filtered to mappings; empty on a refusal or a malformed answer."""
-    if answer.is_error:
-        return ()
-    raw = (answer.structured_content or {}).get("nodes")
-    if not isinstance(raw, Sequence):
-        return ()
-    return cast("list[Mapping[str, object]]", [node for node in raw if isinstance(node, Mapping)])
-
-
-async def _describe_ids(
-    surface: ToolSurface, ids: Sequence[str]
-) -> tuple[Sequence[Mapping[str, object]], bool]:
-    """Call `describe` on `ids`, dropping an unheld dcid it names and retrying without it.
-
-    A chunk mixes dcids across several sources' and requirements' own
-    stat vars (`fetch_definitions`'s own docstring), so one unheld dcid must
-    not zero every other id's definition: `describe`'s own `node_not_held`
-    refusal carries `is_error=True` for the *whole* call
-    (`data_mcp.describe.tool.describe`) but names every offending dcid in
-    `structured_content["fix"]["dcids"]`
-    (`data_mcp.refusals.refusal.ToolRefusal.node_not_held`) -- read here and
-    retried without them, rather than left unread.
-
-    Bounded by `len(ids)` attempts: each retry drops at least one id, so the
-    remaining ids shrink to nothing within that many rounds even in the
-    worst case. A retry that names no offender not already dropped -- no
-    progress -- or that refuses any other way, stops immediately rather than
-    looping.
-
-    Returns the nodes a resolving call answered (empty if none ever did) and
-    whether the ids that never got an answer were refused rather than merely
-    named unheld; a caller reads that only to choose `DiscoveryRecord.detail`.
-    """
-    remaining = list(ids)
-    for _ in range(len(ids)):
-        if not remaining:
-            return (), True
-        answer = await surface.call_tool(op=DESCRIBE, arguments={"ids": remaining})
-        if not answer.is_error:
-            return _nodes_of(answer), False
-        structured = answer.structured_content or {}
-        if structured.get("code") != "node_not_held":
-            return (), True
-        fix = structured.get("fix")
-        raw_dcids = fix.get("dcids") if isinstance(fix, Mapping) else None
-        named = raw_dcids if isinstance(raw_dcids, Sequence) else ()
-        offenders = {bare_dcid(str(dcid)) for dcid in named}
-        retry = [dcid for dcid in remaining if bare_dcid(dcid) not in offenders]
-        if len(retry) == len(remaining):
-            return (), True
-        remaining = retry
-    return (), True
-
-
-def _definition_of(nodes: Sequence[Mapping[str, object]], dcid: str) -> str | None:
-    """`dcid`'s own planner line, read out of a `describe` answer's `nodes`; `None` if `dcid` is absent.
-
-    The line is the variable's description, else one composed from its definition
-    (`data_mcp.upstream.nodes.variable_text`). Reads by `ref`, `dcid:`-stripped, rather than by
-    position: `describe` may answer fewer ids than asked, or in a different order.
-    """
-    target = bare_dcid(dcid)
-    for node in nodes:
-        if bare_dcid(str(node.get("ref", ""))) == target:
-            return described_variable_text(node)
-    return None
 
 
 DescribedPair = tuple[DiscoveryRecord, tuple[SelectedSource, ...]]
 
 
-async def fetch_definitions(
-    surface: ToolSurface,
-    log: DiscoveryLog,
-    *,
-    revision: str,
-    requirement_keys: Mapping[str, str],
-    sources: Mapping[str, SelectedSource],
-) -> tuple[DescribedPair, ...]:
-    """Fetch each of `sources`' own `describe` definition, one pair per source described.
-
-    `sources` names, per requirement id, the one source to describe. The
-    caller chooses which sources those are -- `propose_operations` passes
-    `DiscoveryLog.definite_source_ids`'s narrowing of `selectable`'s own
-    output, so only a genuinely-`definite` answer is enriched -- and this
-    function enriches whichever ones it is handed, so that a caller wanting
-    definitions for a `candidates` answer's own entries can pass those
-    instead.
-
-    `log` is read only, for `_tried_source_ids`'s skip check: a source
-    already tried this revision's `requirement_key` is left out, success or
-    failure alike. This function neither reads nor writes session state and
-    takes no lock -- it returns the `(DiscoveryRecord, sources)` pair each
-    described source produced, in the order fetched, and it is the caller's
-    job to apply them with `apply_definitions`, under `discovery_lock`, the
-    same discipline `discover_source`'s own closing phase follows. Held apart
-    this way, the `describe` round trip below runs with the lock released.
-
-    Only a source whose identity pins one StatVar
-    (`harness.plan.search.families.pinned_stat_var`) is described: a family's definition
-    would be one member's and a model would read it as the family's, and a
-    described identity names no dcid to describe. Every
-    source still needing a fetch is batched into as few `describe` calls as
-    `DESCRIBE_ID_BATCH_MAX` allows, one call per chunk of the sources' own
-    stat var each, so a plan's single-digit definite-source count costs one
-    round trip rather than one per source.
-
-    A `describe` that times out, is refused, or never names a source's own
-    stat var leaves that source's `definition` unset (`None` on first
-    discovery): a missing or unusable description must not fail the compile
-    it enriches, so it is returned as tried and left at that.
-    """
-    pending = [
-        (requirement_id, requirement_keys[requirement_id], source, dcid)
-        for requirement_id, source in sources.items()
-        if requirement_id in requirement_keys
-        and (dcid := pinned_stat_var(source.identity)) is not None
-        and source.spec_id
-        not in _tried_source_ids(
-            log,
-            requirement_keys[requirement_id],
-            requirement_id,
-            tool="describe",
-            counting_failed=True,
-        )
-    ]
-    pairs: list[DescribedPair] = []
-    for start in range(0, len(pending), DESCRIBE_ID_BATCH_MAX):
-        chunk = pending[start : start + DESCRIBE_ID_BATCH_MAX]
-        ids = [dcid for _, _, _, dcid in chunk]
-        try:
-            nodes, refused = await _describe_ids(surface, ids)
-        except ToolSurfaceUnavailableError:
-            for requirement_id, key, source, _ in chunk:
-                pairs.append(
-                    (
-                        DiscoveryRecord(
-                            revision=revision,
-                            tool="describe",
-                            requirement_id=requirement_id,
-                            requirement_key=key,
-                            spec_ids=(source.spec_id,),
-                            transport_failed=True,
-                        ),
-                        (),
-                    )
-                )
-            continue
-        for requirement_id, key, source, dcid in chunk:
-            record = DiscoveryRecord(
-                revision=revision,
-                tool="describe",
-                requirement_id=requirement_id,
-                requirement_key=key,
-                spec_ids=(source.spec_id,),
-                detail="describe refused" if refused else None,
-            )
-            definition = _definition_of(nodes, dcid)
-            if definition is None:
-                pairs.append((record, ()))
-            else:
-                pairs.append((record, (source.model_copy(update={"definition": definition}),)))
-    return tuple(pairs)
-
-
 async def apply_definitions(state: SessionState, pairs: Sequence[DescribedPair]) -> DiscoveryLog:
-    """Reload the log fresh, apply every `fetch_definitions` pair, and save it.
+    """Reload the log fresh, apply every pair `resolve_entity_refs` or
+    `fetch_code_paths` returned, and save it.
 
-    The shared closing phase both `fetch_definitions` callers
-    (`propose_operations` and `_enrich_candidates`) run under
-    `discovery_lock`: reloading here rather than reusing whatever the caller
-    read before `fetch_definitions`'s own network calls, since a sibling may
-    have written its own record in between, and only a fresh read plus an
-    in-lock write keeps both.
+    `propose_operations` runs it under `discovery_lock`: reloading here rather
+    than reusing whatever the caller read before those reads' own network calls,
+    since a sibling may have written its own record in between, and only a fresh
+    read plus an in-lock write keeps both.
     """
     async with discovery_lock(state):
         log = load_log(state)
@@ -310,9 +122,8 @@ async def resolve_entity_refs(
     A resolve that fails, in transport or with a response of an unknown
     shape, is logged with the names and requirements, records the attempt as
     `transport_failed` with the error as its `detail`, and adds no ref; the
-    next translate asks again. Like `fetch_definitions`, this reads `log`
-    only and returns pairs for `apply_definitions` to apply under
-    `discovery_lock`.
+    next translate asks again. This reads `log` only and returns pairs for
+    `apply_definitions` to apply under `discovery_lock`.
     """
     pending = [
         (requirement, requirement_keys[requirement.id], source, names)
@@ -321,13 +132,7 @@ async def resolve_entity_refs(
         and (source := sources.get(requirement.id)) is not None
         and (names := _unmatched_names(requirement, source))
         and source.spec_id
-        not in _tried_source_ids(
-            log,
-            requirement_keys[requirement.id],
-            requirement.id,
-            tool="resolve",
-            counting_failed=False,
-        )
+        not in _tried_source_ids(log, requirement_keys[requirement.id], requirement.id)
     ]
     if not pending:
         return ()
