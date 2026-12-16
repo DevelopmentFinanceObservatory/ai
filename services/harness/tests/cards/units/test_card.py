@@ -48,6 +48,7 @@ from harness.wire.units import (
     UnitCurrency,
     UnitOffer,
     UnitPrices,
+    WindowChange,
     WindowOffer,
 )
 from opentelemetry import trace
@@ -1248,6 +1249,30 @@ async def test_the_picker_and_a_change_of_places_read_one_dataset(
     assert asked == [_PINNED]
     assert moved.edit.body() == _pick("country/UGA", base=_PINNED)
     assert moved.places == {"destination": ["country/UGA"], "origin": ["country/FRA"]}
+
+
+@pytest.mark.parametrize(("include", "refused"), [(["projected"], False), (["estimated"], True)])
+def test_a_years_change_keeps_the_include_on_record_or_is_refused(
+    include: list[str], refused: bool
+) -> None:
+    """A change of years keeps the window `include` the definition on record states. One
+    outside route 5's contract refuses the change, which the route answers as one not
+    offered, where it raised."""
+    card = card_unit.UnitCard(spec_id=_SPEC, args={})
+    offer = CardChanges(
+        spec_id=_SPEC,
+        window=WindowOffer(start_year=2015, end_year=2023, first_year=1978, last_year=2024),
+    )
+    definition = {"window": {"kind": "all", "include": include}}
+    change = WindowChange(kind="window", start_year=2010, end_year=2020)
+
+    edit, words = moves._window_move(card, definition, offer, change)
+
+    if refused:
+        assert (edit, words) == ("change_not_offered", "This card's years cannot change.")
+    else:
+        assert isinstance(edit, DatasetEdit)
+        assert edit.body()["set"]["window"]["include"] == include
 
 
 async def test_a_card_its_definition_states_lists_its_own_places_and_posts_nothing(

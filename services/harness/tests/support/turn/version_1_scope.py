@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -69,25 +70,39 @@ def v1_scoped_values() -> StoredValues:
     )
 
 
-def scope_search() -> SearchStub:
-    """A dfo-apis importing `V1_SCOPED` to the dataset its recorded answer names, whose
-    described part lists the record's options, each active one `held`."""
-    imported = recorded_import(_BLOCK["definition"]["identity"])
-    assert isinstance(imported, StubDataset)
-    part = {
-        **imported.part,
+def scoped_part(part: Mapping[str, Any], active: Mapping[str, str]) -> dict[str, Any]:
+    """`part`, a described part, listing the record's options, each option `active` names
+    for its axis, else the record's active one, active and `held`."""
+    choices = v1_scope()["choices"]
+    actives = {choice["axis"]: active.get(choice["axis"], choice["active"]) for choice in choices}
+    return {
+        **part,
         "alternatives": [
             {
                 "relation": "scope",
                 "axis": choice["axis"],
                 "id": option["option_id"],
                 "label": option["label"],
-                "active": option["option_id"] == choice["active"],
+                "active": option["option_id"] == actives[choice["axis"]],
                 "available": option["availability"]["status"] != "unavailable",
             }
-            | ({"settled_by": "held"} if option["option_id"] == choice["active"] else {})
-            for choice in v1_scope()["choices"]
+            | ({"settled_by": "held"} if option["option_id"] == actives[choice["axis"]] else {})
+            for choice in choices
             for option in choice["options"]
         ],
     }
-    return SearchStub(imports={V1_SCOPED: StubDataset(part=part, definition=imported.definition)})
+
+
+def scope_search(also: Mapping[str, StubDataset] | None = None) -> SearchStub:
+    """A dfo-apis importing `V1_SCOPED` to the dataset its recorded answer names, whose
+    described part lists the record's options, each active one `held`, and each version
+    1 id of `also` to the dataset given there."""
+    imported = recorded_import(_BLOCK["definition"]["identity"])
+    assert isinstance(imported, StubDataset)
+    part = scoped_part(imported.part, {})
+    return SearchStub(
+        imports={
+            V1_SCOPED: StubDataset(part=part, definition=imported.definition),
+            **(also or {}),
+        }
+    )

@@ -121,25 +121,37 @@ class FetchEdit(BaseModel):
 
 
 def _edit_arg(edit: FetchEdit, definition: Mapping[str, Any] | None) -> dict[str, Any]:
-    """`edit` as a `get_data` call's edit (`EDIT_ARG`): each role keyed by the noun a
-    `/v2` definition names it under (`definition_role`), and each role it binds that
-    `definition`, the dataset's stored definition, holds open also cleared from
-    `open_roles`, as route 5 asks."""
+    """`edit` as a `get_data` call's edit (`EDIT_ARG`): each role it sets, lists open or
+    clears keyed by the noun a `/v2` definition names it under (`definition_role`).
+    Unless the edit states the open roles itself, which replaces them whole, each role
+    it binds is also cleared from `open_roles`, as route 5 asks, where `definition`, the
+    dataset's stored definition, holds it open or could not be read (a clear of a role
+    not open leaves the dataset as it stands)."""
     stated = edit.model_dump(mode="json", by_alias=True, exclude_unset=True)
     edit_set = dict(stated.get("set") or {})
     if roles := edit_set.get("roles"):
         edit_set["roles"] = {definition_role(role): refs for role, refs in roles.items()}
+    if (open_roles := edit_set.get("open_roles")) is not None:
+        edit_set["open_roles"] = list(dict.fromkeys(definition_role(r) for r in open_roles))
+    if edit_set:
         stated["set"] = edit_set
-        held_open = set((definition or {}).get("open_roles") or ())
-        opened: list[str] = list(stated.get("clear") or ())
-        opened += [
-            path
+    cleared = [_definition_path(path) for path in stated.get("clear") or ()]
+    if edit_set.get("roles") and "open_roles" not in edit_set:
+        held_open = None if definition is None else set(definition.get("open_roles") or ())
+        cleared += [
+            f"open_roles.{role}"
             for role in edit_set["roles"]
-            if role in held_open and (path := f"open_roles.{role}") not in opened
+            if held_open is None or role in held_open
         ]
-        if opened:
-            stated["clear"] = opened
+    if cleared:
+        stated["clear"] = list(dict.fromkeys(cleared))
     return stated
+
+
+def _definition_path(path: str) -> str:
+    """`path`, a clear path, with a role it names keyed as `_edit_arg` keys the set's."""
+    member, name = path.split(".", 1)
+    return f"{member}.{definition_role(name)}" if member in ("roles", "open_roles") else path
 
 
 def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:

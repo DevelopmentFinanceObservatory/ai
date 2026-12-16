@@ -4895,7 +4895,11 @@ async def test_a_place_change_of_a_card_fetched_over_facets_keeps_its_series(
 
     resolves = [posted["set"]["facets"] for posted in _resolves(search)]
     assert [facets["provenance"] for facets in resolves] == ["provenance/ONEDAC2a"]
-    assert [fetched["spec_id"] for fetched in changer.asked()] == [series, series]
+    moved_fetch, again_fetch = changer.asked()
+    assert [moved_fetch["spec_id"], again_fetch["spec_id"]] == [series, series]
+    # The change of years edits the copy the change of places drew, so Uganda stays.
+    assert again_fetch["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
+    assert again_fetch["scope"]["window"] == {"kind": "range", "start_year": 2010, "end_year": 2024}
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     (link,) = conversation.unit_defaults()[series]
     assert (link["part"], link["facets"]) == (SPEC, _PROVENANCE)

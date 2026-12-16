@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -9,6 +10,7 @@ from typing import Any
 
 from common.apis.edit import DatasetEdit
 from common.reading.lists import joined
+from pydantic import ValidationError
 
 from harness.cards.records.text import SearchReading
 from harness.cards.units.card import (
@@ -49,6 +51,8 @@ from harness.wire.units import (
     UnitPrices,
     WindowChange,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -343,7 +347,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     return replace(moved, drawn=drawn) if isinstance(moved, ChangeMove) else moved
 
 
-def _window_move(
+def _window_move(  # noqa: PLR0911 -- one refusal per way a change of years cannot apply
     card: UnitCard,
     definition: Mapping[str, Any] | None,
     offer: CardChanges,
@@ -366,7 +370,12 @@ def _window_move(
     if all(year in missing for year in range(start, end + 1)):
         return "change_no_data", f"The data holds no figures from {start} to {end}."
     window = {"kind": "range", "from": start, "to": end, **window_include(definition)}
-    edit = DatasetEdit.model_validate({"base": card.drawn, "set": {"window": window}})
+    try:
+        edit = DatasetEdit.model_validate({"base": card.drawn, "set": {"window": window}})
+    except ValidationError as exc:
+        # The definition on record keeps a window `include` outside route 5's contract.
+        logger.warning("years change refused: the edit is outside route 5's contract: %s", exc)
+        return "change_not_offered", "This card's years cannot change."
     return edit, f"{start} to {end}"
 
 

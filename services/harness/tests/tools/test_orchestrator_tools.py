@@ -1673,6 +1673,57 @@ async def test_fetch_of_the_same_data_twice_in_a_turn_retrieves_it_once(
     assert again.get("same_data_as") == (SPEC_AID if calls == 1 else None)
 
 
+# A definition holding the recipient open, as route 6 stores it.
+_RECIPIENT_OPEN = {"roles": {"provider": ["country/USA"]}, "open_roles": ["recipient"]}
+
+
+@pytest.mark.parametrize(
+    ("edit", "definition", "posted"),
+    [
+        pytest.param(
+            {"clear": ["roles.origin"]},
+            _RECIPIENT_OPEN,
+            {"clear": ["roles.provider"]},
+            id="clear-keyed-as-set",
+        ),
+        pytest.param(
+            {"set": {"roles": {"destination": ["country/GHA"]}}},
+            _RECIPIENT_OPEN,
+            {"set": {"roles": {"recipient": ["country/GHA"]}}, "clear": ["open_roles.recipient"]},
+            id="bound-role-leaves-open-roles",
+        ),
+        pytest.param(
+            {"set": {"roles": {"recipient": ["country/GHA"]}, "open_roles": ["origin"]}},
+            _RECIPIENT_OPEN,
+            {"set": {"roles": {"recipient": ["country/GHA"]}, "open_roles": ["provider"]}},
+            id="stated-open-roles-take-no-clear",
+        ),
+        pytest.param(
+            {"set": {"roles": {"recipient": ["country/GHA"]}}},
+            None,
+            {"set": {"roles": {"recipient": ["country/GHA"]}}, "clear": ["open_roles.recipient"]},
+            id="definition-unread",
+        ),
+        pytest.param(
+            {"set": {"roles": {"provider": ["country/FRA"]}}},
+            _RECIPIENT_OPEN,
+            {"set": {"roles": {"provider": ["country/FRA"]}}},
+            id="role-not-open",
+        ),
+    ],
+)
+def test_a_fetch_edit_is_posted_as_route_5_reads_it(
+    edit: dict[str, Any], definition: dict[str, Any] | None, posted: dict[str, Any]
+) -> None:
+    """A fetch's edit keys every role it sets, lists open or clears by the definition's
+    noun, and clears from `open_roles` a role it binds that the dataset holds open, or
+    may (its definition unread), unless it states the open roles itself, which route 5
+    refuses beside a clear of one."""
+    stated = fetch_._edit_arg(fetch_.FetchEdit.model_validate(edit), definition)
+
+    assert stated == posted
+
+
 def _v2_block(spec_id: str) -> dict[str, Any]:
     """The recorded route 4 part answering health aid, as the block a search holds,
     under the dataset id `spec_id`."""
