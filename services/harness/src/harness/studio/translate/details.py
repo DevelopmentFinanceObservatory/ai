@@ -132,13 +132,12 @@ def _rows_held(tool: str, result: Mapping[str, Any]) -> str | None:
 
 
 def result_detail(tool: str, result: Mapping[str, Any]) -> str | None:
-    """A successful call to `tool`'s `result`: its one-line summary, the
-    period note of a retrieval that carries one, and the rows an analysis
-    result holds. A card's line names its kind and title already
+    """A successful call to `tool`'s `result`: its one-line summary and the rows an
+    analysis result holds. A card's line names its kind and title already
     (`record_label`), so it carries none."""
     if tool == "write_component":
         return None
-    return facts(result.get("summary"), result.get("period_note"), _rows_held(tool, result))
+    return facts(result.get("summary"), _rows_held(tool, result))
 
 
 def _answer_refusal(answer: Mapping[str, Any]) -> Mapping[str, Any]:

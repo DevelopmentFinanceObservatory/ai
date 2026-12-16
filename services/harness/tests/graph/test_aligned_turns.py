@@ -17,7 +17,6 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.materialisation.frame_ref import FrameRef
 from data_mcp.server import mcp as data_mcp
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.surface import child_executor
@@ -26,11 +25,9 @@ from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.cards.records.chips import basis_line
 from harness.cards.records.plan import PlanRecord
 from harness.cards.records.text import SearchReading, loose_match_notes
-from harness.graph.nodes.execute import record_served_scopes
 from harness.graph.nodes.plan_done import record_plan
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.compilation.compile import compile_plan
-from harness.pipeline.execution.outcomes import Accepted, EvidenceRecord
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
@@ -85,7 +82,6 @@ from ..support.agents.planner_host import PlannerHarness, plan_call, served_plan
 from ..support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
 from ..support.agents.route5_wholes import definition_of, described, held_part, route5_wholes
 from ..support.graph.graph_runs import (
-    ManifestSurface,
     output_of,
     plan_runner,
     resume,
@@ -324,60 +320,6 @@ async def test_an_aligned_input_is_counted_on_its_compiles_basis(
     assert (
         line
         == "Counted as: gross disbursements, current USD · core contributions to multilaterals."
-    )
-
-
-async def test_an_aligned_inputs_count_states_how_its_compile_was_served(
-    decision: DecisionFactory,
-) -> None:
-    """The plan's retrieval of the compile the total was moved onto was served as
-    the OECD headline, net to 2017 and grant equivalents from 2018. No reading holds
-    the compile, yet the basis line states the served count in place of the
-    compile's gross option, as it does for a reading's retrieval."""
-    state, recorded = await _turn_one(decision)
-    frame = FrameRef(spec_id=_MULTILATERAL, content_version="cv_" + "1" * 32)
-    outcome = Accepted(
-        revision="rev",
-        evidence=(
-            EvidenceRecord(
-                requirement_id="second",
-                step_id="second_op",
-                frame_ref=frame,
-                spec_id=_MULTILATERAL,
-                stat_vars=(),
-                window=None,
-                gaps=(),
-                citation="DAC1",
-            ),
-        ),
-        steps=(),
-        results={},
-    )
-    identity = _US_MULTILATERAL["resolved"]["scope_choices"]["compiled"]["identity"]
-    manifest = {
-        "definition": {"schema_version": 1, "spec_id": _MULTILATERAL, "identity": identity},
-        "coverage": {"window": {"start_year": 2015, "end_year": 2024}},
-        "trace": {
-            "components": [
-                {"role": role, "periods": spans, "dropped_years": [], "rows": 10, "zero_rows": 0}
-                for role, spans in (
-                    ("headline_net", [[2015, 2017]]),
-                    ("headline_ge", [[2018, 2024]]),
-                )
-            ]
-        },
-    }
-    record_served_scopes(state, cast(Any, ManifestSurface(frame, manifest)), outcome)
-    record_plan(state, recorded)
-    (us,) = [r for r in state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] == _TOTAL]
-
-    line = basis_line(
-        [us], specs=state[ORCHESTRATOR_SPECS_KEY], plans=state[ORCHESTRATOR_PLAN_RECORDS_KEY]
-    )
-
-    assert line == (
-        "Counted as: net to 2017, grant equivalents from 2018 · "
-        "core contributions to multilaterals."
     )
 
 

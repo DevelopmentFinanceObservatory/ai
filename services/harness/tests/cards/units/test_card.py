@@ -2041,18 +2041,6 @@ _FACETS = {"provenance": "provenance/OECDDAC2A", "measurementMethod": "GrantEqui
             id="every-facet-bound",
         ),
         pytest.param(
-            card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS, continued=True),
-            _BASE_DEFINITION,
-            False,
-            id="continued",
-        ),
-        pytest.param(
-            card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS, continued=True),
-            {**_BASE_DEFINITION, "facets": {"measurementMethod": "GrantEquivalent"}},
-            True,
-            id="continued-method-bound-by-its-dataset",
-        ),
-        pytest.param(
             card_unit.UnitCard(spec_id="s", args={}, facets=_FACETS),
             {**_BASE_DEFINITION, "unit": {"currency": "USD", "prices": "constant"}},
             False,

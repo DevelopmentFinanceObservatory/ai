@@ -294,14 +294,7 @@ class UnitCard:
     (`drawn_facets`). A card on the retrieval's own frame then offers no
     change of years or places, since nothing would keep a change on those
     facets. A card on a sum reads them from its retrieval's frame when it
-    changes (`harness.studio.edit.change`).
-
-    `continued` marks a card whose retrieval the data API continued with its
-    source's estimates (`continues_estimates`). Such a series is counted
-    under the method it continues, and a fetch binding that method stops
-    the continuation, so a change binds every drawn facet but the method
-    (`bindable_facets`) and holds the redraw to it all the same
-    (`strayed_facets`)."""
+    changes (`harness.studio.edit.change`)."""
 
     spec_id: str
     args: dict[str, Any]
@@ -318,17 +311,6 @@ class UnitCard:
     nouns: dict[str, dict[str, str]] | None = None
     total: SummedFrame | None = None
     facets_unread: bool = False
-    continued: bool = False
-
-    @property
-    def bindable_facets(self) -> dict[str, str] | None:
-        """The drawn facets a change binds: all of them, but the method of a
-        card whose series the data API continued (`continued`)."""
-        if not self.facets or not self.continued:
-            return self.facets
-        return {
-            axis: ref for axis, ref in self.facets.items() if axis != "measurementMethod"
-        } or None
 
     def as_json(self) -> dict[str, Any]:
         stored: dict[str, Any] = {"spec_id": self.spec_id, "args": dict(self.args)}
@@ -356,8 +338,6 @@ class UnitCard:
             stored["nouns"] = {role: dict(forms) for role, forms in self.nouns.items()}
         if self.facets_unread:
             stored["facets_unread"] = True
-        if self.continued:
-            stored["continued"] = True
         if self.total is not None:
             stored["summed"] = {"args": stored.pop("args"), **self.total.as_json()}
         elif self.scope:
@@ -410,7 +390,6 @@ class UnitCard:
             nouns=_read_nouns(stored.get("nouns")),
             total=total,
             facets_unread=stored.get("facets_unread") is True,
-            continued=stored.get("continued") is True,
         )
 
     def fetch_args(
@@ -496,7 +475,7 @@ def bound_facets(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[s
     own = _ref_facets((definition or {}).get("facets"))
     if own is None:
         return None
-    refs = {**(card.bindable_facets or {}), **own}
+    refs = {**(card.facets or {}), **own}
     return {axis: {"ref": ref} for axis, ref in refs.items()} or None
 
 
@@ -932,16 +911,10 @@ def _retrieval_card(
         return None
     args = retrieval_arguments(retrieved)
     nouns = role_nouns(retrieved)
-    continued = continues_estimates(member.manifest)
     if blocks is None or blocks.get(spec_id) is not None:
-        return UnitCard(spec_id=spec_id, args=args, nouns=nouns, continued=continued)
+        return UnitCard(spec_id=spec_id, args=args, nouns=nouns)
     served_definition = blocks.definition(retrieved.version.dataset)
-    drawn = UnitCard(
-        spec_id=spec_id,
-        args=args,
-        facets=drawn_facets(fact_summary) or None,
-        continued=continued,
-    ).bindable_facets
+    drawn = drawn_facets(fact_summary) or None
 
     def scope_of(base_id: str, block: Mapping[str, Any] | None) -> dict[str, Any] | None:
         if block is None:
@@ -964,7 +937,7 @@ def _retrieval_card(
             if (scope := scope_of(base_id, block))
         ]
     if len(matched) != 1:
-        return UnitCard(spec_id=spec_id, args=args, nouns=nouns, continued=continued)
+        return UnitCard(spec_id=spec_id, args=args, nouns=nouns)
     ((base_id, scope),) = matched
     named = retrieved.entity_labels
     scoped = [
@@ -981,22 +954,6 @@ def _retrieval_card(
         scope=scope,
         labels=labels or None,
         nouns=nouns,
-        continued=continued,
-    )
-
-
-def continues_estimates(manifest: Mapping[str, Any]) -> bool:
-    """Whether the retrieval `manifest` describes continues a series with its
-    source's estimates: a dataset version's `trace.continuations`, or the
-    `continuations` a computed version holds, names a method
-    (dfo-data-tools' `materialise.continued_series`)."""
-    trace = manifest.get("trace")
-    entries = trace.get("continuations") if isinstance(trace, Mapping) else None
-    if entries is None:
-        entries = manifest.get("continuations")
-    return isinstance(entries, list) and any(
-        isinstance(entry, Mapping) and isinstance(entry.get("method"), str) and entry["method"]
-        for entry in entries
     )
 
 

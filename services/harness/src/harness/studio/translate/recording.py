@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from common.mcp.refusal import RetryMode, refusal_code
-from common.reading.period_note import period_note
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 
 from harness.agents.host.events import StepSettled
@@ -20,7 +19,6 @@ from harness.cards.frames.provenance import (
     CARD_LINEAGE_KEY,
     CardLineage,
     ProvenanceStore,
-    manifest_with_stat_vars,
     retrieval_frame_ref,
 )
 from harness.cards.plan_card.sentences import failure_sentence
@@ -425,9 +423,8 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
     """A `ToolCallResult` in the outcome grammar `Translator._drain_recorder` reads.
 
     A successful `get_data` call's summary is its version's one line, the
-    one a direct fetch shows (`harness.studio.clients.summaries.retrieval_summary`), beside
-    the `period_note` of its coverage (`common.reading.period_note.period_note`)
-    when there is one, as a direct fetch states it. Any other successful
+    one a direct fetch shows (`harness.studio.clients.summaries.retrieval_summary`). Any
+    other successful
     call has no summary, since its plan step's label already says what it
     did, and states the `rows` its result holds when its structured content
     counts them, as an analysis verb's does, with the `ranked_before_limit`
@@ -444,13 +441,7 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
     """
     body: dict[str, Any] = result.structured_content or {}
     if not result.is_error and tool == "get_data":
-        note = period_note(body.get("coverage") or {})
-        return {
-            "outcome": "ok",
-            "frame_refs": [],
-            "summary": retrieval_summary(body),
-            **({"period_note": note} if note else {}),
-        }
+        return {"outcome": "ok", "frame_refs": [], "summary": retrieval_summary(body)}
     if not result.is_error:
         counted: dict[str, int] = {}
         if isinstance(body.get("rows"), int):
@@ -542,9 +533,9 @@ class RecordingSurface:
             )
             raise
         if self._provenance is not None and op == "get_data" and not result.is_error:
-            manifest = await manifest_with_stat_vars(dict(result.structured_content or {}))
-            result = result.model_copy(update={"structured_content": manifest})
-            self._remember_manifest(manifest, requested_spec_id=arguments.get("spec_id"))
+            self._remember_manifest(
+                dict(result.structured_content or {}), requested_spec_id=arguments.get("spec_id")
+            )
         self._record(
             op,
             arguments,
@@ -597,8 +588,7 @@ class RecordingSurface:
 
     async def restore_retrievals(self, results: Sequence[Mapping[str, Any]]) -> None:
         """Write each `get_data` result in `results` into `provenance` as
-        `call_tool` writes a step's own, its long StatVar list read back
-        first. A run carried on from its record (`harness.graph.nodes.resume`)
+        `call_tool` writes a step's own. A run carried on from its record (`harness.graph.nodes.resume`)
         passes the results it sealed its inputs from
         (`harness.pipeline.execution.ledger.RunLedger.retrievals`), so its frames rest on the
         same lineage as a run that never left its turn. A no-op when
@@ -611,7 +601,7 @@ class RecordingSurface:
             held = self._provenance.get(conversation=conversation, **retrieval_frame_ref(result))
             if held is not None:
                 continue
-            self._remember_manifest(await manifest_with_stat_vars(dict(result)))
+            self._remember_manifest(dict(result))
 
     def link_evidence(
         self,

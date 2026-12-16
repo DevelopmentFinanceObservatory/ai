@@ -47,7 +47,7 @@ def call_outcome(
     if name == "search":
         return StepStatus.COMPLETE, search_detail(searched_for(args), answer)
     if name == "fetch":
-        return StepStatus.COMPLETE, facts(answer.get("summary"), answer.get("period_note"))
+        return StepStatus.COMPLETE, facts(answer.get("summary"))
     if name == "make_charts":
         return charts_outcome(args, answer)
     if name == "explain_dfo":

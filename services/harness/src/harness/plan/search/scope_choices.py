@@ -14,9 +14,10 @@ settled into the entries a later search posts as `carried_entries`. Search attac
 each to a part by axis and concept and reports those it drops in
 `PartScope.dropped_entries`; the harness never matches an entry to a part.
 
-`ServedScope` is how the figures a retrieval served were counted, read from
-its `get_data` manifest (`served_facts`): the entities bound on each role,
-the measure basis and the components. `harness.cards.records.chips.basis_line`
+`ServedScope` is how the figures a retrieval served were counted, as a stored search
+reading's fetch keeps it from a v1 mint manifest: the entities bound on each role, the
+measure basis and the components. A `/v2` version states none of these, so only a
+stored record holds one. `harness.cards.records.chips.basis_line`
 states the turn's choices in their options' labels, correcting each from
 it where the served figures hold another option, in the words
 `data_mcp.search.scope.REASON_COPY` gives each reason code, as the search digest does.
@@ -28,7 +29,7 @@ import logging
 from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
-from common.apis.composite import manifest_components, year_spans, years_of
+from common.apis.composite import year_spans, years_of
 from data_mcp.search.scope import (
     ChoiceProvenance,
     OptionId,
@@ -586,45 +587,6 @@ class ServedScope(StrictModel):
     netting_basis: str | None = None
     components: tuple[ServedComponent, ...]
 
-    @classmethod
-    def of(cls, facts: Mapping[str, Any], *, scope: PartScope | None) -> ServedScope:
-        """Compact `served_facts(...)` against the part's `scope`: a bound
-        entity is a residual when one of the scope's options adds it beside
-        the members (`EntitiesBinding.add`), and a member otherwise. A role
-        is narrowed when it leaves out a member the scope's compiled
-        identity binds on it (`CompiledScope.identity["entities"]`). A `/v2`
-        part holds no scope record (`scope` is `None`): every bound entity is a
-        member and no role is narrowed."""
-        residual_refs = {
-            ref
-            for choice in (scope.choices if scope is not None else ())
-            for option in choice.options
-            if isinstance(option.binding, EntitiesBinding)
-            for ref in option.binding.add
-        }
-        compiled = (scope.compiled.identity.get("entities") if scope is not None else None) or {}
-        roles = []
-        for role, refs in facts["entities"].items():
-            residuals = tuple(ref for ref in refs if ref in residual_refs)
-            members = {ref for ref in compiled.get(role) or () if ref not in residual_refs}
-            roles.append(
-                ServedRole(
-                    role=role,
-                    members=len(refs) - len(residuals),
-                    residuals=residuals,
-                    narrowed=not members <= set(refs),
-                )
-            )
-        return cls(
-            spec_id=facts["spec_id"],
-            roles=tuple(roles),
-            measured_property=facts.get("measured_property"),
-            netting_basis=facts.get("netting_basis"),
-            components=tuple(
-                ServedComponent.model_validate(component) for component in facts["components"]
-            ),
-        )
-
     def composite_clause(self) -> tuple[ScopeAxis, str] | None:
         """What a composite frame's served components count, as one basis-line clause, with
         the axis whose choice it speaks for; `None` for figures served whole.
@@ -665,60 +627,6 @@ def _years_text(years: list[int]) -> str:
     return ", ".join(
         str(first) if first == last else f"{first} to {last}" for first, last in year_spans(years)
     )
-
-
-_NETTING_SLOT = "nettingBasis"
-
-
-def served_facts(manifest: Mapping[str, Any]) -> dict[str, Any] | None:
-    """What a `get_data` manifest says the frame was counted as, for `ServedScope.of`.
-
-    Read from the minted definition's identity (`definition.identity`): the
-    refs bound on each entity role, the shape's measured property and the
-    `nettingBasis` slot's bound value. A composite frame's components are its
-    trace's (`common.apis.composite.manifest_components`), each role with the
-    years it serves; any other frame is one `whole` component over the
-    manifest's covered window (`coverage.window`). JSON only, so a `get_data`
-    result can carry it. `None` for a manifest naming no definition.
-    """
-    definition = manifest.get("definition") or {}
-    spec_id = definition.get("spec_id")
-    if not isinstance(spec_id, str):
-        return None
-    identity = definition.get("identity") or {}
-    shape = identity.get("shape") or {}
-    netting = next(
-        (
-            binding.get("ref")
-            for slot in identity.get("slots") or ()
-            if slot.get("property") == _NETTING_SLOT
-            and (binding := slot.get("binding") or {}).get("state") in ("value", "exact")
-        ),
-        None,
-    )
-    window = (manifest.get("coverage") or {}).get("window") or {}
-    start, end = window.get("start_year"), window.get("end_year")
-    periods = [[start, end]] if isinstance(start, int) and isinstance(end, int) else None
-    measured = shape.get("measured_property")
-    listed = manifest_components(manifest.get("trace") or {})
-    components = (
-        [
-            {"role": component.role, "periods": [list(span) for span in component.periods] or None}
-            for component in listed
-        ]
-        if listed
-        else [{"role": "whole", "periods": periods}]
-    )
-    return {
-        "spec_id": spec_id,
-        "entities": {
-            str(role): [str(ref) for ref in refs]
-            for role, refs in (identity.get("entities") or {}).items()
-        },
-        "measured_property": measured if isinstance(measured, str) else None,
-        "netting_basis": netting if isinstance(netting, str) else None,
-        "components": components,
-    }
 
 
 # What a basis line says when the served figures match no option of a choice.

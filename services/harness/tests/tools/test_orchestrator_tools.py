@@ -65,7 +65,6 @@ from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_
 from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.frames import derived as derived_frames
 from harness.cards.frames.derived import DerivedFile
-from harness.cards.records.chips import basis_line
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
 from harness.cards.rolling.cards import CardWithheld, RollingCards
@@ -101,7 +100,6 @@ from harness.plan.model.requirements import MAX_PLAN_ASKS, DatasetRequirement
 from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_block
-from harness.plan.search.scope_choices import served_facts
 from harness.plan.state.plan_slots import (
     SCOPE_UNREAD_BLOCK_KEY,
     current_earlier_blocks,
@@ -179,10 +177,7 @@ from ..support.cards.rolling_cards import (
     one_reporter_ahead,
 )
 from ..support.cards.turn_records import (
-    example_part,
     scoped_part,
-    served_identity,
-    served_manifest,
     top_donors_plan,
 )
 from ..support.pipeline.unreachable_surface import unreachable_surface
@@ -1731,55 +1726,6 @@ async def test_two_v2_datasets_whose_definitions_differ_in_the_scoped_window_fet
     assert again["same_data_as"] == SPEC_AID
 
 
-class _ServedExecutor(FakeExecutor):
-    """Answers every `get_data` with how its frame was served: the example
-    part's identity with its regional bucket left out."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.served = served_facts(served_manifest(served_identity(residuals=False)))
-
-    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        outcome = await super().__call__(tool=tool, args=args, on_progress=on_progress)
-        if tool == "get_data":
-            outcome["served"] = self.served
-        return outcome
-
-
-async def test_fetch_keeps_how_its_data_was_served_on_the_readings_and_from_the_turns_cache():
-    """A fetch keeps the served record on its spec_id's reading, and a fetch
-    of the same data again keeps the cached one, though `get_data` runs once
-    and the model reads none of it."""
-    executor = _ServedExecutor()
-    tools, ctx = _tools(executor=executor)
-    ctx.state["orchestrator:specs"] = {
-        SPEC_AID: _role_open_block(SPEC_AID),
-        SPEC_LIFE: _role_open_block(SPEC_LIFE, requested_window={"kind": "latest"}),
-    }
-    ctx.state["orchestrator:searches"] = [
-        SearchReading.from_part({**example_part(), "spec_id": spec_id}).model_dump(mode="json")
-        for spec_id in (SPEC_AID, SPEC_LIFE)
-    ]
-
-    first = await tools["fetch"](SPEC_AID, ctx, scope={"window": WINDOW_2023})
-    again = await tools["fetch"](SPEC_LIFE, ctx, scope={"window": WINDOW_2023})
-
-    readings = [SearchReading.model_validate(r) for r in ctx.state["orchestrator:searches"]]
-    assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
-    assert [
-        r.fetch.served.residuals("destination") for r in readings if r.fetch and r.fetch.served
-    ] == [
-        frozenset(),
-        frozenset(),
-    ]
-    assert "served" not in first and "served" not in again
-    assert basis_line(ctx.state["orchestrator:searches"], specs={}, plans=[]) == (
-        "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-        "Africa's countries only · "
-        "gross disbursements, current USD."
-    )
-
-
 _WINDOW_TO_2025 = {"kind": "range", "start_year": 2023, "end_year": 2025}
 _CRS_2025 = {"kind": "partial", "source": "dfo/crs", "start_year": 2025, "end_year": 2025}
 _IDS_2026 = {"kind": "projected", "source": "dfo/ids", "start_year": 2026, "end_year": 2030}
@@ -2089,44 +2035,6 @@ async def test_a_reader_fault_licenses_nothing_for_the_fetch_and_is_raised_to_th
     assert "window_note" in found
 
 
-class _ManifestSurface:
-    """Answers `retrieval_manifest` with `manifest` for every frame, as the
-    Studio surface recorder answers it for a frame `get_data` minted."""
-
-    def __init__(self, manifest: dict[str, Any]) -> None:
-        self.manifest = manifest
-
-    def retrieval_manifest(self, *, frame_ref: Mapping[str, str | None]) -> dict[str, Any] | None:
-        return self.manifest
-
-
-async def test_fetch_states_the_held_lines_of_the_manifest_it_read() -> None:
-    """A fetch with no search this turn reads a window ending in 2024 that left
-    the partly reported 2025 out: its result says 2025 is held and left out, in
-    the line the get_data digest gives, with no `include` hint, and the same
-    fetch again answers the same line. A projected run the window does not
-    reach is not named."""
-    manifest = {
-        "definition": {"spec_id": SPEC_AID},
-        "coverage": {
-            "window": {"start_year": 2015, "end_year": 2024},
-            "held_back": [_CRS_2025, {**_IDS_2026, "start_year": 2027}],
-        },
-    }
-    executor = FakeExecutor()
-    tools, ctx = _tools(executor=executor, surface=_ManifestSurface(manifest))
-    ctx.state["orchestrator:specs"] = {
-        SPEC_AID: _held_block(_CRS_2025, requested_window={"kind": "latest"})
-    }
-
-    found = await tools["fetch"](SPEC_AID, ctx)
-    again = await tools["fetch"](SPEC_AID, ctx)
-
-    assert found["held"] == ["held: 2025 partial, left out"]
-    assert again["held"] == found["held"]
-    assert len([tool for tool, _ in executor.calls if tool == "get_data"]) == 1
-
-
 async def test_fetch_of_a_dataset_with_no_definition_on_record_reads_with_no_window() -> None:
     executor = FakeExecutor()
     tools, ctx = _tools(executor=executor)
@@ -2176,51 +2084,6 @@ async def test_a_failed_read_of_the_turns_words_is_retried_once_and_licenses_not
     assert refusal is not None
     assert refusal["code"] == ProblemCode.STATED_SCOPE_UNAVAILABLE.value
     assert ctx.state[LICENCE_STATE_KEY] == held
-
-
-class _NotedExecutor(FakeExecutor):
-    """Answers every `get_data` with `note` as its period note, or with none."""
-
-    def __init__(self, note: str | None) -> None:
-        super().__init__()
-        self.note = note
-
-    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        outcome = await super().__call__(tool=tool, args=args, on_progress=on_progress)
-        if tool == "get_data" and self.note:
-            outcome["period_note"] = self.note
-        return outcome
-
-
-@pytest.mark.parametrize("searched", [True, False], ids=["after_a_search", "no_search_reading"])
-async def test_fetch_states_the_period_note_its_data_carries(searched: bool):
-    """The note travels with the retrieved data, so a fetch of a spec_id no
-    search read this turn states it as a fetch after a search does, and so
-    does the same fetch again from the turn's cache."""
-    tools, ctx = _tools(
-        _resolver(_digest_of(*_recorded_answer())), executor=_NotedExecutor("2025 has 9")
-    )
-    if searched:
-        await tools["search"](ctx, [{"variable": "education aid"}])
-    assert bool(ctx.state.get("orchestrator:searches")) is searched
-
-    found = await tools["fetch"](ROLE_OPEN_ID if searched else SPEC_LIFE, ctx)
-    again = await tools["fetch"](ROLE_OPEN_ID if searched else SPEC_LIFE, ctx)
-
-    assert found["period_note"] == "2025 has 9"
-    assert found["summary"] == "64 observations"
-    assert again["same_data_as"] == found["spec_id"]
-    assert again["period_note"] == "2025 has 9"
-
-
-async def test_fetch_of_data_with_nothing_to_note_has_no_period_note():
-    tools, ctx = _tools(executor=_NotedExecutor(None))
-
-    found = await tools["fetch"](SPEC_LIFE, ctx)
-    again = await tools["fetch"](SPEC_LIFE, ctx)
-
-    assert "period_note" not in found
-    assert "period_note" not in again
 
 
 async def test_fetch_of_one_spec_with_other_arguments_retrieves_again():
@@ -7654,8 +7517,8 @@ async def test_recall_is_limited_per_turn_and_unavailable_without_a_conversation
 
 
 class EmptyExecutor(FakeExecutor):
-    """get_data's outcome for apis' real zero-row mint (Kenya health spending,
-    1960-1970, on dev 2026-10-07): 200, `coverage.rows` 0 and an `empty_result` warning."""
+    """get_data's outcome for a version with no rows: `coverage.rows` 0 and an
+    `empty_result` warning."""
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool == "get_data":
@@ -7669,7 +7532,7 @@ class EmptyExecutor(FakeExecutor):
                     {
                         "code": "empty_result",
                         "severity": "warn",
-                        "message": "The materialised frame holds zero observations.",
+                        "detail": "The version holds zero observations.",
                     }
                 ],
             }
@@ -9939,7 +9802,7 @@ class _EmptyNaming(FakeExecutor):
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool == "get_data" and args["spec_id"] != self.part:
             self.calls.append((tool, args))
-            warning = {"code": "empty_result", "message": f"{args['spec_id']} holds nothing"}
+            warning = {"code": "empty_result", "detail": f"{args['spec_id']} holds nothing"}
             return {"outcome": "ok", "rows": 0, "warnings": [warning]}
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 

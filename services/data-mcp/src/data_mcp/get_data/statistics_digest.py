@@ -123,7 +123,7 @@ def compose_get_data_digest(
             code system at one hierarchy level. Renders a line after the lead naming
             the `stat_var_<code_system>` column a step filters on to pick codes.
         description: apis' description of the manifest's version
-            (`data_mcp.upstream.version_description.fetch_version_description`). Its
+            (`data_mcp.upstream.version_description.VersionDescription`). Its
             title and `about` block name the data in the lead, and its citation and
             caveats follow the series. `None` renders the manifest's citation line.
         summed: The family the frame summed (`summed_family`), `None` (the default) for

@@ -2028,30 +2028,17 @@ class _FacetedChanger(Changer):
     ids=["same-facets", "another-method"],
 )
 @pytest.mark.parametrize("change", [YEARS, UGANDA], ids=["years", "places"])
-@pytest.mark.parametrize("continued", [False, True], ids=["one-method", "continued"])
 async def test_a_change_keeps_the_facets_the_card_was_drawn_with(
     pg_engine: AsyncEngine,
     change: dict[str, Any],
     redrawn: dict[str, str],
     lands: bool,
-    continued: bool,
 ) -> None:
     """The fetch binds the source, method and unit the card was drawn with, so
     the data API elects none again. A redraw counting another one is refused,
-    and the card stays. A retrieval whose series the data API continued with
-    its source's estimates (`trace.continuations`) counts each such series
-    under the method it continues, and a bound method stops the continuation,
-    so its fetch leaves the method to the data API, and the redraw is held to
-    the method the card drew all the same."""
+    and the card stays."""
     first_results = first_turn_results()
     first_results[-1] = _faceted(first_results[-1], _ELECTED)
-    if continued:
-        (member,) = first_results[-1][CARD_LINEAGE_KEY].lineage
-        member.manifest["trace"] = {
-            "continuations": [
-                {"axis": "measurementMethod", "method": "Estimated", "periods": ["2024"]}
-            ]
-        }
     app = build_app(
         *first_turn(),
         resolver=Answers(),
@@ -2070,8 +2057,6 @@ async def test_a_change_keeps_the_facets_the_card_was_drawn_with(
 
     (fetched,) = changer.fetched()
     bound = {axis: {"ref": ref} for axis, ref in _ELECTED.items()}
-    if continued:
-        bound.pop("measurementMethod")
     assert fetched["scope"]["facets"] == bound
     created = [f for f in frames if f["event"] == "component.created"]
     assert bool(created) is lands

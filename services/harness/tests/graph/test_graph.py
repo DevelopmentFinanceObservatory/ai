@@ -17,7 +17,7 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -41,15 +41,12 @@ from harness.cards.charts.binding import (
 from harness.cards.plan_card.display import decision_option_id
 from harness.cards.plan_card.sentence_tables import FAILURE_SENTENCES, FailureClass
 from harness.cards.plan_card.sentences import failure_cause
-from harness.cards.records.chips import basis_line
-from harness.cards.records.text import SearchReading
 from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
 from harness.graph.nodes.execute import (
     _failed_step,
     _planner_refusal,
     _replan_refusal,
-    record_served_scopes,
 )
 from harness.graph.nodes.plan_done import authored_report, frame_unavailable_reason, plan_done_node
 from harness.graph.nodes.seed import seed_node
@@ -64,7 +61,6 @@ from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.outcomes import (
     ISSUE_REMEDIES,
     Accepted,
-    EvidenceRecord,
     MethodChoiceNeeded,
     RediscoveryNeeded,
     RefusalKind,
@@ -105,7 +101,7 @@ from harness.plan.model.requirements import (
     open_window,
 )
 from harness.plan.state.held_plan import save_decision_pick
-from harness.plan.state.plan_slots import ASKS_STATE_KEY, WINDOWED_PINS_STATE_KEY, WindowedPin
+from harness.plan.state.plan_slots import ASKS_STATE_KEY
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -140,7 +136,6 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_KEPT_ASKS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
     PICK_REPLAN_KEY,
 )
@@ -157,14 +152,8 @@ from testkit.harness.scripted_plan import scripted_fetch_series_stats
 from testkit.harness.scripted_tools import no_executor
 
 from ..support.agents.planner_host import node_ctx
-from ..support.cards.turn_records import (
-    example_part,
-    served_identity,
-    served_manifest,
-)
 from ..support.graph.graph_runs import (
     PAUSE_KINDS,
-    ManifestSurface,
     PlanTurn,
     output_of,
     plan_runner,
@@ -258,95 +247,6 @@ def handed_back(model: ScriptedGenai) -> tuple[str, dict[str, Any]]:
 
 
 # --- execute's served scopes ---------------------------------------------------
-
-
-def test_a_runs_retrieval_keeps_how_it_was_served_on_the_turns_scoped_reading() -> None:
-    """A plan step's retrieval is kept on the reading of its spec_id with
-    scope choices, as a fetch of it would be; a reading without any, and
-    state no retrieval touched, are left as they are."""
-    scoped = SearchReading.from_part({**example_part(), "spec_id": SPEC_A})
-    other = SearchReading(text="life", status="definite", spec_id="spec_" + "c" * 32)
-    frame = FrameRef(spec_id=SPEC_A, content_version="cv_" + "1" * 32)
-    outcome = Accepted(
-        revision="rev",
-        evidence=(
-            EvidenceRecord(
-                requirement_id="aid",
-                step_id="aid_op",
-                frame_ref=frame,
-                spec_id=SPEC_A,
-                stat_vars=(),
-                window=None,
-                gaps=(),
-                citation="CRS",
-            ),
-        ),
-        steps=(),
-        results={},
-    )
-    surface = ManifestSurface(frame, served_manifest(served_identity(residuals=False)))
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SEARCHES_KEY: [r.model_dump(mode="json") for r in (scoped, other)]
-    }
-    untouched: dict[str, Any] = {ORCHESTRATOR_SEARCHES_KEY: [other.model_dump(mode="json")]}
-
-    record_served_scopes(cast("Any", state), cast("Any", surface), outcome)
-    record_served_scopes(cast("Any", untouched), cast("Any", surface), outcome)
-
-    kept, unchanged = (SearchReading.model_validate(r) for r in state[ORCHESTRATOR_SEARCHES_KEY])
-    assert kept.fetch is not None and kept.fetch.served is not None
-    assert kept.fetch.served.residuals("destination") == frozenset()
-    assert unchanged == other
-    assert untouched == {ORCHESTRATOR_SEARCHES_KEY: [other.model_dump(mode="json")]}
-    assert basis_line(state[ORCHESTRATOR_SEARCHES_KEY], specs={}, plans=[]) == (
-        "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-        "Africa's countries only · "
-        "gross disbursements, current USD."
-    )
-
-
-def test_a_windowed_copys_retrieval_is_kept_on_the_reading_it_was_copied_from() -> None:
-    """A search over 2024 found the part; the plan reads 2015 to 2024 from
-    its windowed copy. The copy's retrieval is kept on the search's reading,
-    and the plan's source names the reading it was copied from, so the
-    basis line states how the copy's figures were counted."""
-    copy_id = "spec_" + "d" * 32
-    searched = SearchReading.from_part({**example_part(), "spec_id": SPEC_A})
-    frame = FrameRef(spec_id=copy_id, content_version="cv_" + "1" * 32)
-    outcome = Accepted(
-        revision="rev",
-        evidence=(
-            EvidenceRecord(
-                requirement_id="aid",
-                step_id="aid_op",
-                frame_ref=frame,
-                spec_id=copy_id,
-                stat_vars=(),
-                window=None,
-                gaps=(),
-                citation="CRS",
-            ),
-        ),
-        steps=(),
-        results={},
-    )
-    surface = ManifestSurface(
-        frame, served_manifest(served_identity(residuals=False), spec_id=copy_id)
-    )
-    pin = WindowedPin(spec_id=copy_id, identity={}, windowed_from=SPEC_A)
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SEARCHES_KEY: [searched.model_dump(mode="json")],
-        WINDOWED_PINS_STATE_KEY: [pin.model_dump(mode="json")],
-    }
-
-    record_served_scopes(cast("Any", state), cast("Any", surface), outcome)
-
-    plan = {"sources": [{"spec_id": copy_id, "windowed_from": SPEC_A}]}
-    assert basis_line(state[ORCHESTRATOR_SEARCHES_KEY], specs={}, plans=[plan]) == (
-        "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-        "Africa's countries only · "
-        "gross disbursements, current USD."
-    )
 
 
 # --- execute's run: progress relay and cancellation ---------------------------

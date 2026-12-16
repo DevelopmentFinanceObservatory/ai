@@ -11,7 +11,6 @@ from typing import Any
 import httpx2
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from common.mcp.refusal import RetryMode
-from common.reading.held_note import held_lines
 from mcp import MCPError
 
 from harness.cards.charts.rows import KindsUnread, member_kinds
@@ -22,7 +21,7 @@ from harness.pipeline.stated_scope import (
     settle_stated_scope_read,
     turn_licence,
 )
-from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
+from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.plan.search.answer import pin_block_held_back
 from harness.plan.terms.licence import Licence, closed_range, include_for
 from harness.tools.call import OrchestratorCall
@@ -54,34 +53,6 @@ def stated_frames(data: Mapping[str, Any]) -> list[tuple[dict[str, Any], dict[st
     store ref `None` where the executor states no `store_refs`."""
     refs = data.get("frame_refs") or []
     return list(zip(refs, data.get("store_refs") or [None] * len(refs), strict=True))
-
-
-def period_note_entry(held: Mapping[str, Any]) -> dict[str, str]:
-    """The `period_note` of a `get_data` outcome or an earlier `fetch` as the
-    entry a `fetch` result carries; empty when `held` states none."""
-    note = held.get("period_note")
-    return {"period_note": note} if note else {}
-
-
-def held_entry(surface: ToolSurface | None, data: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The `held` lines of a `get_data` outcome as the entry a `fetch` result
-    carries: one data line per partial or projected run the manifests of its
-    frames state that their windows reach (`common.reading.held_note.held_lines`), the
-    lines data-mcp's get_data digest shows, read from the manifests `surface`
-    recorded (`retrieval_manifest`). The line naming the `include` that serves
-    a run left out is not among them, since `fetch` sets `include` from the
-    user's words (`licensed_window`). Empty when no run is reached or
-    `surface` records no manifests."""
-    manifest_of = getattr(surface, "retrieval_manifest", None)
-    if manifest_of is None:
-        return {}
-    manifests = [
-        manifest
-        for ref in data.get("frame_refs") or ()
-        if (manifest := manifest_of(frame_ref=ref)) is not None
-    ]
-    lines = held_lines(manifests)
-    return {"held": lines} if lines else {}
 
 
 async def _turn_licence(call: OrchestratorCall, reader: StatedScopeReader | None) -> Licence:

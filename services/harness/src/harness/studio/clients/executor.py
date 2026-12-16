@@ -84,7 +84,6 @@ from common.mcp.meta_keys import (
     RESOLVED_PAYLOAD_META_KEY,
 )
 from common.mcp.refusal import RetryMode as WireRetryMode
-from common.reading.period_note import period_note
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from data_mcp.get_data.admission import BACKGROUND_ADMISSION, background_outcome
 from mcp.types import REQUEST_TIMEOUT, ErrorData
@@ -99,9 +98,7 @@ from harness.cards.frames.provenance import (
     CardLineages,
     Lineage,
     ProvenanceStore,
-    manifest_with_stat_vars,
     merged_manifest,
-    retrieval_frame_ref,
     retrieval_stat_var_count,
 )
 from harness.cards.rolling.cards import (
@@ -118,6 +115,7 @@ from harness.pipeline.contracts import PRESENTATION_TOOLS, HarnessCode, harness_
 from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from harness.pipeline.execution.completion import FramePublished, PublishFault
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
+from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
     ProgressReport,
@@ -125,9 +123,7 @@ from harness.pipeline.surface.tool_surface import (
     note_spec_use,
     record_tool_failure,
     record_tool_result,
-    stated_spec_id,
 )
-from harness.plan.search.scope_choices import served_facts
 from harness.settings import Settings
 from harness.studio.clients.resolver import (
     DESCRIBE_PENDING_MESSAGE,
@@ -711,7 +707,11 @@ class McpExecutor:
         result = await self._recorded_get_data(args, on_progress=on_progress)
         if result.is_error:
             return refusal_outcome(result.structured_content, fallback_text=result_text(result))
-        manifest = await manifest_with_stat_vars(result.structured_content or {})
+        manifest = dict(result.structured_content or {})
+        try:
+            retrieved = parse_retrieved(manifest)
+        except RetrievedError as exc:
+            return refusal_outcome(None, fallback_text=f"get_data answered {exc}")
         # The frame goes straight to describe_frame and charts, which read it from
         # apis under the pair `put_retrieval` returns. The materialisation
         # store holds it under the pair the result states as its `frame_ref`.
@@ -720,29 +720,17 @@ class McpExecutor:
             manifest=manifest,
             requested_spec_id=requested_spec(args),
         )
-        store_ref = retrieval_frame_ref(manifest)
-        coverage = manifest.get("coverage") or {}
-        if None in store_ref.values():
-            logger.warning(
-                "get_data for spec_id=%r states no complete frame_ref; the frame will be "
-                "opened in the materialisation store by the pair dfo-apis serves it under",
-                (manifest.get("definition") or {}).get("spec_id"),
-            )
-        # `served` is how the frame was counted (`served_facts`), which the
-        # `fetch` tool keeps on the readings of the spec_id; no model reads it.
         outcome = {
             "outcome": "ok",
             "frame_refs": [ref],
-            "store_refs": [store_ref],
+            "store_refs": [retrieved.frame_ref.model_dump(mode="json")],
             "summary": retrieval_summary(manifest),
-            "rows": coverage.get("rows"),
-            "warnings": manifest.get("warnings") or [],
-            **({"period_note": note} if (note := period_note(coverage)) else {}),
-            **({"served": served} if (served := served_facts(manifest)) is not None else {}),
+            "rows": retrieved.version.coverage.rows,
+            "warnings": [dict(warning) for warning in retrieved.version.warnings],
         }
         # Only a built outcome counts as the attempt's result: a retry the
         # budget cancels before this tells the turn of no fetched spec.
-        note_spec_use("fetched", stated_spec_id(manifest))
+        note_spec_use("fetched", retrieved.version.dataset)
         return outcome
 
     async def _described_frame(

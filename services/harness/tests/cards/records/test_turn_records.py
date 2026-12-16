@@ -23,6 +23,7 @@ from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.cards.records.search import refusals_in_force
 from harness.cards.records.text import (
     CandidateReading,
+    FetchReading,
     SearchReading,
     SiblingReading,
     WindowReading,
@@ -47,10 +48,6 @@ from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import held_currency_map
 from harness.plan.search.scope_choices import (
     SERVED_OTHERWISE,
-    ServedComponent,
-    ServedRole,
-    ServedScope,
-    served_facts,
 )
 from harness.plan.state.plan_slots import RefusedSpec
 from harness.wire.units import UnitChoice, UnitPrices
@@ -64,6 +61,7 @@ from ...support.cards.turn_records import (
     scoped_part,
     served_identity,
     served_manifest,
+    stored_served,
     switchable_scope,
     top_donors_plan,
 )
@@ -762,30 +760,6 @@ def test_each_scope_choice_renders_one_line_that_sheds_its_label_with_the_detail
     ]
 
 
-def test_a_fetch_keeps_how_its_figures_were_served_on_a_reading_with_scope_choices() -> None:
-    facts = served_facts(served_manifest(served_identity()))
-    assert facts is not None
-    scoped = SearchReading.from_part(example_part()).with_fetch({"summary": "30"}, served=facts)
-    unscoped = SearchReading.from_part({**example_part(), "scope": None}).with_fetch(
-        {"summary": "30"}, served=facts
-    )
-
-    assert scoped.fetch is not None
-    assert scoped.fetch.served == ServedScope(
-        spec_id="spec_served",
-        roles=(
-            ServedRole(role="origin", members=1),
-            ServedRole(role="destination", members=2, residuals=("DACAfricaUnallocated",)),
-        ),
-        measured_property="amount",
-        netting_basis="Gross",
-        components=(ServedComponent(role="whole", periods=((2015, 2024),)),),
-    )
-    assert SearchReading.model_validate_json(scoped.model_dump_json()) == scoped
-    assert unscoped.model_dump(mode="json")["fetch"] == {"summary": "30", "refusal_code": None}
-    assert served_facts({"coverage": {}}) is None
-
-
 @pytest.mark.parametrize(
     ("identity", "line"),
     [
@@ -838,13 +812,27 @@ def test_the_basis_line_states_each_label_as_search_wrote_it() -> None:
     )
 
 
+def _plan_step_served(reading: SearchReading, identity: dict[str, Any]) -> SearchReading:
+    """`reading` as a plan step's retrieval stored it, with the served record of a v1
+    retrieval of `identity` (`stored_served`)."""
+    served = stored_served(served_manifest(identity), scope=reading.scope)
+    return reading.model_copy(update={"fetch": FetchReading(plan_step=True, served=served)})
+
+
+def _fetched_served(reading: SearchReading, manifest: dict[str, Any]) -> SearchReading:
+    """`reading` after a fetch returned data, holding the served record a stored v1
+    retrieval of `manifest` keeps (`stored_served`)."""
+    fetched = reading.with_fetch({"summary": "30 observations"})
+    assert fetched.fetch is not None
+    served = stored_served(manifest, scope=fetched.scope)
+    return fetched.model_copy(update={"fetch": fetched.fetch.model_copy(update={"served": served})})
+
+
 def test_a_plan_steps_served_record_leaves_the_planners_ledger_text_as_it_was() -> None:
-    """A reading a plan step retrieved keeps its served record for the basis
+    """A reading a plan step retrieved holds its stored served record for the basis
     line, and the planner reads it as no fetch reached it."""
     searched = SearchReading.from_part(example_part())
-    retrieved = searched.with_served(
-        served_facts(served_manifest(served_identity(residuals=False)))
-    )
+    retrieved = _plan_step_served(searched, served_identity(residuals=False))
     planned = {"sources": [{"spec_id": searched.spec_id}]}
 
     assert retrieved.fetch is not None and retrieved.fetch.served is not None
@@ -906,9 +894,7 @@ def test_a_fetched_two_choice_reading_offers_a_chip_per_option_search_can_serve(
     scope["choices"] = [c for c in scope["choices"] if c["axis"] != "region"]
     part = {**scoped_part(), "scope": scope}
     searched = SearchReading.from_part(part)
-    facts = served_facts(served_manifest(served_identity()))
-    assert facts is not None
-    planned = searched.with_served(facts)
+    planned = _plan_step_served(searched, served_identity())
 
     chips = scope_chips([fetched_part(part)], specs={})
 
@@ -1193,24 +1179,6 @@ def _composite_manifest(identity: dict[str, Any], **periods: list[list[int]]) ->
     }
 
 
-def test_a_fetch_keeps_the_components_of_a_composite_frame() -> None:
-    # Minted by dfo-apis' `tests/datasets_api/test_mint_composite.py` client.
-    manifest = json.loads(
-        (
-            Path(__file__).parents[4]
-            / "data-mcp/tests/fixtures/get_data/mint_composite_kenya_education.json"
-        ).read_text()
-    )
-
-    facts = served_facts(manifest)
-
-    assert facts is not None
-    assert facts["components"] == [
-        {"role": "bilateral", "periods": [[2020, 2021]]},
-        {"role": "imputed", "periods": [[2020, 2021]]},
-    ]
-
-
 _INCLUSIVE = {
     "id": "spec_choice:provider",
     "axis": "provider",
@@ -1285,9 +1253,7 @@ def test_the_basis_line_states_a_composite_frame_from_its_served_components(
 ) -> None:
     part = example_part()
     part["scope"]["choices"].extend(copy.deepcopy(choices))
-    reading = SearchReading.from_part(part).with_fetch(
-        {"summary": "30 observations"}, served=served_facts(manifest)
-    )
+    reading = _fetched_served(SearchReading.from_part(part), manifest)
 
     assert basis_line([reading.model_dump(mode="json")], specs={}, plans=[]) == line
 
@@ -1326,9 +1292,7 @@ def test_figures_with_no_imputed_component_name_bilateral_only_when_nothing_else
         )
     part = example_part()
     part["scope"]["choices"].append(choice)
-    reading = SearchReading.from_part(part).with_fetch(
-        {"summary": "30 observations"}, served=served_facts(served_manifest(served_identity()))
-    )
+    reading = _fetched_served(SearchReading.from_part(part), served_manifest(served_identity()))
 
     line = basis_line([reading.model_dump(mode="json")], specs={}, plans=[])
 
