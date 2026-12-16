@@ -56,6 +56,7 @@ from harness.cards.units.offer import unit_words
 from harness.cards.units.price_decisions import merged_links
 from harness.cards.units.switch import UnitRefused
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.plan.search.dataset_definition import currency_items, read_currency_offer
 from harness.studio.edit.decide import EditDecided, redrawn
 from harness.studio.edit.events import ChangeRecorded, EditClosed, EditEvent, EditFailed, SwapLanded
 from harness.studio.edit.gate import (
@@ -74,6 +75,7 @@ from harness.studio.edit.reads import (
     CHART_TYPES,
     NO_DATA,
     SUM_UNREAD,
+    Read,
     basis_move,
     close,
     closing,
@@ -264,6 +266,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 yield event
             return
         fetched, read = gated
+        await _read_copy_currencies(conversation, read)
         card = gated_card(
             card,
             read,
@@ -517,3 +520,17 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         return False
 
     yield ChangeRecorded(closed=swap.closed, change=recorded, specs={spec_id: block})
+
+
+async def _read_copy_currencies(conversation: ConversationState, read: Read) -> None:
+    """The currencies dfo-apis converts the copy `read` drew to (route 7,
+    `read_currency_offer`), joined to the open turn's (`TurnDraft.currencies`) unless
+    the conversation holds them, so the redrawn card offers the copy's units."""
+    copy = read.copy
+    if copy is None or copy.spec_id in conversation.held_currencies():
+        return
+    if (currencies := await read_currency_offer(copy.spec_id)) is not None:
+        conversation.turn.currencies = {
+            **conversation.turn.currencies,
+            copy.spec_id: currency_items(currencies),
+        }

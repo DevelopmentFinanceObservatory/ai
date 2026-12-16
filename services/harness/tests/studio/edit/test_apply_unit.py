@@ -20,6 +20,7 @@ import re
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, override
 
 import httpx2
@@ -52,6 +53,7 @@ from harness.cards.units.place_options import (
 )
 from harness.cards.units.price_decisions import decided, part_identity
 from harness.cards.units.series import Served
+from harness.cards.units.switch import UnitResubmitted
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import (
@@ -6235,3 +6237,77 @@ async def test_a_changed_cards_retrieval_another_dataset_answers_records_no_read
     )
 
     assert read is None
+
+
+async def test_a_unit_change_of_a_card_drawing_an_unrecorded_copy_reads_its_definition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A card a change of a default's series redrew draws a copy whose definition the
+    turn keeps off its record. A unit change reads that definition from route 6 and
+    carries the copy's places onto the spec in the new unit, so the change posts its
+    edit instead of refusing the card."""
+    copy_id = "spec_" + "7" * 32
+    definition = {
+        "identity_version": 2,
+        "roles": {"provider": ["country/DEU"], "recipient": ["country/UGA"]},
+        "window": {"from": 2018, "to": 2022},
+    }
+    served: list[str] = []
+
+    async def stored_definition(dataset_id: str) -> dict[str, Any]:
+        served.append(dataset_id)
+        return dict(definition)
+
+    async def resubmit_unit(*_: Any, **__: Any) -> UnitResubmitted:
+        return UnitResubmitted(spec_id="spec_" + "8" * 32, part={}, spec={})
+
+    async def no_currencies(_: str) -> None:
+        return None
+
+    monkeypatch.setattr(gate, "stored_definition", stored_definition)
+    monkeypatch.setattr(gate, "resubmit_unit", resubmit_unit)
+    monkeypatch.setattr(gate, "read_currency_offer", no_currencies)
+    monkeypatch.setattr(gate, "unit_words", lambda *_: "Current US dollars")
+    move = SimpleNamespace(
+        card=SimpleNamespace(dataset_id=copy_id, facets=None),
+        unit=UnitChoice(currency="USD", prices="current"),
+        offer=None,
+        reading=None,
+        block={"spec_id": SPEC},
+        title="Aid to Uganda",
+    )
+    conversation = SimpleNamespace(
+        held_definition=lambda _: None,
+        held_currencies=dict,
+        turn=SimpleNamespace(currencies={}),
+    )
+
+    read = await gate.read_change(None, move, conversation)  # ty: ignore[invalid-argument-type] -- the members read_change reads
+
+    assert served == [copy_id]
+    assert isinstance(read, reads_.Read)
+    assert read.edit == {"set": {"roles": definition["roles"], "window": definition["window"]}}
+
+
+@pytest.mark.parametrize(
+    ("edit", "reused"),
+    [
+        ({"set": {"roles": {"recipient": ["country/UGA"]}}}, True),
+        ({"set": {"roles": {"recipient": ["country/UGA"]}, "unit": {"currency": "EUR"}}}, False),
+    ],
+    ids=["places-only", "another-unit"],
+)
+def test_a_copy_stored_for_a_places_edit_gives_its_years_with_no_definition_on_record(
+    edit: dict[str, Any], reused: bool
+) -> None:
+    """With no definition of the card's spec on record, a copy route 5 stored for an
+    edit of that spec setting places alone is the spec over those places, so its years
+    serve the card and no second edit is posted for them."""
+    stored = {
+        "identity_version": 2,
+        "roles": {"provider": ["country/DEU"], "recipient": ["country/UGA"]},
+    }
+    copy = WindowedPin(spec_id="spec_" + "1" * 32, identity=stored, windowed_from=SPEC, block={})
+    places = {"origin": ["country/DEU"], "destination": ["country/UGA"]}
+
+    assert (reads_._placed_copy(copy, edit, SPEC, places) is copy) is reused

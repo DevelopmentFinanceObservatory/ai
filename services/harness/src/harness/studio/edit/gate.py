@@ -23,7 +23,12 @@ from harness.cards.units.series import default_entry, facet_ref
 from harness.cards.units.switch import UnitRefused, resubmit_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.window_copy import EDIT_ARG, edit_arg, read_as_stored
-from harness.plan.search.dataset_definition import currency_items, read_currency_offer
+from harness.plan.search.dataset_definition import (
+    DefinitionNotReadError,
+    currency_items,
+    read_currency_offer,
+    stored_definition,
+)
 from harness.plan.state.plan_slots import WindowedPin
 from harness.studio.edit.reads import DefaultedPart, Read, carried_edit, default_of, read_again
 from harness.studio.edit.titles import changed_meta, changed_title, shown_labels, unit_said
@@ -66,8 +71,9 @@ async def read_change(
     (`read_currency_offer`) join the open turn's (`TurnDraft.currencies`) unless the
     conversation holds them, so the redrawn card offers them. A card drawing route 5's
     copy of its spec reads the new spec under the places, open roles and window the
-    copy's definition on record states (`carried_edit`), and is refused where none is
-    on record. A change of years or places reads the change's edit of the dataset it
+    copy's definition states (`carried_edit`): the definition on record, else the one
+    route 6 serves for the copy (`stored_definition`), as a copy a change of a default's
+    series drew is kept off the turn's record. It is refused where neither is read. A change of years or places reads the change's edit of the dataset it
     names as its base (`ChangeMove.edit`)."""
     if isinstance(move, ChangeMove):
         return Read(
@@ -80,11 +86,8 @@ async def read_change(
         )
     carried: dict[str, Any] | None = None
     if move.card.dataset_id is not None:
-        drawn = conversation.held_definition(move.card.dataset_id)
+        drawn = await _drawn_definition(conversation, move.card.dataset_id)
         if drawn is None:
-            logger.warning(
-                "unit change refused: no definition on record for %s", move.card.dataset_id
-            )
             return UnitRefused(
                 code=None,
                 reason="The places and years this card shows were not read.",
@@ -118,6 +121,23 @@ async def read_change(
         readings=read_again(move, resubmitted),
         phrase=f"in {words[:1].lower()}{words[1:]}",
     )
+
+
+async def _drawn_definition(
+    conversation: ConversationState, dataset_id: str
+) -> Mapping[str, Any] | None:
+    """The `/v2` definition of `dataset_id`, the copy a card draws: the one on record
+    (`ConversationState.held_definition`), else the one route 6 serves
+    (`stored_definition`); `None`, with a warning, where neither is read."""
+    if (held := conversation.held_definition(dataset_id)) is not None:
+        return held
+    try:
+        return await stored_definition(dataset_id)
+    except DefinitionNotReadError as exc:
+        logger.warning(
+            "unit change refused: the definition of %s was not read (%s)", dataset_id, exc.code
+        )
+        return None
 
 
 def _price_view(conversation: ConversationState) -> dict[str, Any]:
