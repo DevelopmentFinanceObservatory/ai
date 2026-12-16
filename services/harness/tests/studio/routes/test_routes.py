@@ -114,6 +114,7 @@ from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import DatasetRequirement, Entity, GrowthRequirement
 from harness.plan.search.answer import spec_block_view
+from harness.plan.state.plan_slots import dataset_window
 from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
 from harness.plan.terms.records import Period
 from harness.plan.terms.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
@@ -11172,7 +11173,9 @@ def _chip_app(
     return app, scope, search
 
 
-_TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
+_TWO_YEARS = {"kind": "range", "from": 2015, "to": 2020}
+# `_TWO_YEARS` as the read of a copy over it states its window (`as_asked`).
+_TWO_YEARS_READ = {"kind": "range", "start_year": 2015, "end_year": 2020}
 
 
 @pytest.mark.parametrize(
@@ -11181,9 +11184,11 @@ _TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
         pytest.param(
             [
                 {
-                    "scope": {
-                        "entities": {"destination": ["dcid:country/GHA", "dcid:country/KEN"]},
-                        "window": _TWO_YEARS,
+                    "edit": {
+                        "set": {
+                            "roles": {"recipient": ["country/GHA", "country/KEN"]},
+                            "window": _TWO_YEARS,
+                        }
                     },
                     "stat_vars": "sum",
                 }
@@ -11192,13 +11197,16 @@ _TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
         ),
         pytest.param(
             [
-                {"scope": {"entities": {"destination": ["dcid:country/GHA"]}}},
-                {"scope": {"entities": {"destination": ["dcid:country/KEN"]}}},
+                {"edit": {"set": {"roles": {"recipient": ["country/GHA"]}}}},
+                {"edit": {"set": {"roles": {"recipient": ["country/KEN"]}}}},
             ],
             id="ghana-then-kenya",
         ),
         pytest.param(
-            [{"scope": {"window": _TWO_YEARS}}, {"scope": {"window": {"kind": "latest"}}}],
+            [
+                {"edit": {"set": {"window": _TWO_YEARS}}},
+                {"edit": {"set": {"window": {"kind": "latest"}}}},
+            ],
             id="years-then-latest",
         ),
     ],
@@ -11207,14 +11215,16 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
     fetches: list[dict[str, Any]],
 ) -> None:
     """The chip fetches the switched reading once for each way the answer
-    fetched it, with that fetch's places, years and reading, so it changes the
-    sector alone."""
+    fetched it, under that fetch's edit and with its reading, so it changes the
+    sector alone: route 5 copies the switched dataset under each edit the answer's
+    fetches copied the answered one under."""
     executor = ScriptedExecutor()
     app, scope, search = _chip_app(
         plain_text_part("Now with population."), executor=executor, fetches=fetches
     )
+    apis = _CopyingApis(search)
     sector = f"{_PIN}:sector"
-    async with serving_apis(_CopyingApis(search)), app_client(app) as client:
+    async with serving_apis(apis), app_client(app) as client:
         await stream_frames(
             client, "/api/studio/turn", studio_turn_body("health aid to Ghana and Kenya")
         )
@@ -11226,11 +11236,14 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
 
     calls = _fetched(executor)
     answer, chip = calls[: len(fetches)], calls[len(fetches) :]
-    assert [c["spec_id"] for c in answer] == [scope["compiled"]["spec_id"]] * len(fetches)
-    assert [c["spec_id"] for c in chip] == [_switched_answer(scope)[0]] * len(fetches)
+    answered, switched = scope["compiled"]["spec_id"], _switched_answer(scope)[0]
+    assert [c["spec_id"] for c in answer] == [answered] * len(fetches)
+    assert [c["spec_id"] for c in chip] == [switched] * len(fetches)
     for asked, made, refetched in zip(fetches, answer, chip, strict=True):
-        assert {key: made[key] for key in asked} == asked
-        assert {key: refetched[key] for key in asked} == asked
+        assert made.get("stat_vars") == refetched.get("stat_vars") == asked.get("stat_vars")
+    assert [(body["base"], body["set"]) for body in apis.copies.posted] == [
+        (dataset, fetched["edit"]["set"]) for dataset in (answered, switched) for fetched in fetches
+    ]
 
 
 async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() -> None:
@@ -11358,7 +11371,7 @@ def _count_chip_app(
     search = SearchStub(_count_datasets())
     app = build_app(
         search_call("aid"),
-        fetch_call(gross, scope={"window": _TWO_YEARS}),
+        fetch_call(gross, edit={"set": {"window": _TWO_YEARS}}),
         plain_text_part("France gave Kenya this much."),
         *script,
         resolver=CannedSearch(_answer_of(_count_datasets()[0].part)),
@@ -11407,9 +11420,9 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
     assert search.described() == [FRANCE_KENYA_NET, gross]
     assert search.edited() == []
     assert [(args["spec_id"], args["scope"]) for args in _fetched(executor)] == [
-        (gross, {"window": _TWO_YEARS}),
-        (FRANCE_KENYA_NET, {"window": _TWO_YEARS}),
-        (gross, {"window": _TWO_YEARS}),
+        (gross, {"window": _TWO_YEARS_READ}),
+        (FRANCE_KENYA_NET, {"window": _TWO_YEARS_READ}),
+        (gross, {"window": _TWO_YEARS_READ}),
     ]
     assert frame_of(applied, "message.complete")["text"].startswith("Net, it was less.")
     (reading,) = (SearchReading.model_validate(r) for r in turns[1]["readings"])
@@ -11520,8 +11533,8 @@ async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() 
     search = SearchStub(_count_datasets())
     app = build_app(
         search_call("aid"),
-        fetch_call(gross, scope={"window": _TWO_YEARS}),
-        fetch_call(FRANCE_KENYA_NET, scope={"window": _TWO_YEARS}),
+        fetch_call(gross, edit={"set": {"window": _TWO_YEARS}}),
+        fetch_call(FRANCE_KENYA_NET, edit={"set": {"window": _TWO_YEARS}}),
         plain_text_part("France gave Kenya this much, gross."),
         resolver=CannedSearch(_answer_of(_count_datasets()[0].part)),
         executor=_RefusingOne(FRANCE_KENYA_NET),
@@ -15220,6 +15233,12 @@ def _window(start: int, end: int, *include: str) -> dict[str, Any]:
     return {**window, "include": list(include)} if include else window
 
 
+def _window_edit(window: Mapping[str, Any]) -> dict[str, Any]:
+    """The `fetch` edit setting `window`, a range as `_window` states one, as a `/v2`
+    definition's window."""
+    return {"set": {"window": dataset_window(window)}}
+
+
 @pytest.mark.parametrize(
     "turns",
     [
@@ -15286,7 +15305,7 @@ async def test_the_licence_the_users_words_set_holds_for_later_turns(
         for _, _, window, _ in turns
         for part in (
             search_call("debt service"),
-            fetch_call(SPEC_A, scope={"window": window}),
+            fetch_call(SPEC_A, edit=_window_edit(window)),
             plain_text_part("Here it is."),
         )
     ]
@@ -15326,7 +15345,7 @@ async def test_a_turn_that_never_reads_its_licence_still_keeps_it_at_its_close()
     app = build_app(
         plain_text_part("Which years should I show?"),
         search_call("debt service"),
-        fetch_call(SPEC_A, scope={"window": _window(2015, 2030, "projected")}),
+        fetch_call(SPEC_A, edit=_window_edit(_window(2015, 2030, "projected"))),
         plain_text_part("Here it is."),
         resolver=CannedSearch(_projected_envelope()),
         executor=executor,
@@ -15356,7 +15375,7 @@ async def test_a_stated_scope_read_that_raises_licenses_nothing_and_the_turn_ans
     executor = ScriptedExecutor()
     app = build_app(
         search_call("debt service"),
-        fetch_call(SPEC_A, scope={"window": _window(2020, 2030, "projected")}),
+        fetch_call(SPEC_A, edit=_window_edit(_window(2020, 2030, "projected"))),
         plain_text_part("Here it is."),
         resolver=CannedSearch(_projected_envelope()),
         executor=executor,

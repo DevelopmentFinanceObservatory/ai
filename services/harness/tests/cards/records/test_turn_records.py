@@ -46,9 +46,6 @@ from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOpera
 from harness.plan.model.text import CUT_MARKER
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import held_currency_map
-from harness.plan.search.scope_choices import (
-    SERVED_OTHERWISE,
-)
 from harness.plan.state.plan_slots import RefusedSpec
 from harness.wire.units import UnitChoice, UnitPrices
 
@@ -62,11 +59,29 @@ from ...support.cards.turn_records import (
     served_identity,
     served_manifest,
     stored_served,
-    switchable_scope,
+    switchable_options,
     top_donors_plan,
 )
 from ...support.cards.v2_units import CURRENT_USD, constant_usd, unit_option, v2_block
 from ...support.plan.split_plan import SPEC_DEBT, stored_split_plan
+
+
+def _axis(part: dict[str, Any], axis: str) -> dict[str, Any]:
+    """The scope alternatives `part` lists on `axis`, as its stored reading keeps them."""
+    return next(held for held in part["scope_options"]["axes"] if held["axis"] == axis)
+
+
+def _keep_axes(part: dict[str, Any], *axes: str) -> None:
+    """Leave `part` listing alternatives on `axes` alone."""
+    held = part["scope_options"]["axes"]
+    part["scope_options"]["axes"] = [one for one in held if one["axis"] in axes]
+
+
+def _activate(part: dict[str, Any], axis: str, option_id: str) -> None:
+    """Make `option_id` the active option of `part`'s `axis`."""
+    for option in _axis(part, axis)["options"]:
+        option["active"] = option["id"] == option_id
+
 
 _BILATERAL_SPEC = "spec_4b23d29a5d384574e1a40d2ffb22e952"
 _IMPUTED_SPEC = "spec_d483f9b9d15fc52a1e1652ca32546c96"
@@ -684,17 +699,18 @@ def test_a_reading_keeps_and_renders_the_years_its_read_held_back() -> None:
 def test_a_reading_keeps_its_parts_scope_choices_and_a_reading_without_stores_no_key() -> None:
     reading = SearchReading.from_part(scoped_part())
     dumped = reading.model_dump(mode="json")
-    unscoped = SearchReading.from_part({**scoped_part(), "scope": None})
+    unscoped = SearchReading.from_part({**scoped_part(), "scope_options": None})
 
-    assert reading.scope is not None
-    assert [(c.axis, c.active, c.provenance) for c in reading.scope.choices] == [
-        ("sector", "sector:120", "explicit"),
+    assert [
+        (c.axis, c.active, c.alternatives.active.settled_by if c.alternatives.active else None)
+        for c in reading.held_choices
+    ] == [
+        ("sector", "sector:120", "asked"),
         ("region", "region:members_only", "carried"),
-        ("measure_basis", "measure_basis:gross", "default"),
+        ("measure_basis", "measure_basis:gross", "assumed"),
     ]
     assert SearchReading.model_validate_json(json.dumps(dumped)) == reading
-    assert dumped["scope"]["base"] == scoped_part()["scope"]["base"]
-    assert "scope" not in unscoped.model_dump(mode="json")
+    assert "scope_options" not in unscoped.model_dump(mode="json")
 
 
 def _source_block(spec_id: str, source: str) -> dict[str, Any]:
@@ -708,7 +724,6 @@ def _source_block(spec_id: str, source: str) -> dict[str, Any]:
     return spec_block_view(part)
 
 
-@pytest.mark.parametrize("repinned", [False, True], ids=["searched", "compiled-again"])
 @pytest.mark.parametrize(
     ("block", "name"),
     [
@@ -717,15 +732,12 @@ def _source_block(spec_id: str, source: str) -> dict[str, Any]:
     ],
 )
 def test_a_part_with_no_words_of_its_own_is_named_by_what_it_counts_never_its_spec_id(
-    repinned: bool, block: dict[str, Any], name: str
+    block: dict[str, Any], name: str
 ) -> None:
-    """A reading with no question text and no sentence, as Search answered it or
-    compiled again from a choice, is named by the title of the dataset its `/v2` part
+    """A reading with no question text and no sentence is named by the title of the dataset its `/v2` part
     names, else "these figures", in the "Counted as" line and every sentence naming
     it."""
     part = {**scoped_part(), "variable": None}
-    if repinned:
-        part["scope"]["entries"][0]["origin"] = {"kind": "choice", "choice_id": "c"}
     reading = SearchReading.from_part(part)
     assert (reading.text, reading.sentence) == (None, None)
 
@@ -735,77 +747,13 @@ def test_a_part_with_no_words_of_its_own_is_named_by_what_it_counts_never_its_sp
     assert str(reading.spec_id) not in named
 
 
-def test_each_scope_choice_renders_one_line_that_sheds_its_label_with_the_detail() -> None:
-    reading = SearchReading.from_part(scoped_part())
-    head = f'"health aid" definite {reading.spec_id}'
-
-    whole = render_readings([reading], budget=10_000).text
-    shed = render_readings([reading, reading], budget=600).text
-
-    assert whole.splitlines()[2:] == [
-        "   scope sector: sector:120 health, CRS 120 alone (explicit; 1 of 1 other options "
-        "available)",
-        "   scope region: region:members_only Africa's countries only (carried; 1 of 1 other "
-        "options available)",
-        "   scope measure_basis: measure_basis:gross gross disbursements (default; 1 of 2 other "
-        "options available)",
-    ]
-    # The oldest reading folds to its head; the other keeps one line per choice, unlabelled.
-    assert shed.splitlines()[1:] == [
-        f"1. {head}",
-        f"2. {head}",
-        "   scope sector: sector:120 (explicit; 1 of 1 other options available)",
-        "   scope region: region:members_only (carried; 1 of 1 other options available)",
-        "   scope measure_basis: measure_basis:gross (default; 1 of 2 other options available)",
-    ]
-
-
-@pytest.mark.parametrize(
-    ("identity", "line"),
-    [
-        pytest.param(None, EXAMPLE_LINE, id="no-served-record"),
-        pytest.param(served_identity(), EXAMPLE_LINE, id="served-as-chosen"),
-        pytest.param(
-            served_identity(residuals=False),
-            "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-            "Africa's countries only · "
-            "gross disbursements, current USD.",
-            id="buckets-dropped",
-        ),
-        pytest.param(
-            served_identity(places=["country/GHA"]),
-            "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-            "gross disbursements, current USD.",
-            id="fetched-one-country-of-the-region",
-        ),
-        pytest.param(
-            served_identity(netting="Net"),
-            "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-            "Africa incl. regional buckets · net disbursements.",
-            id="served-net",
-        ),
-        pytest.param(
-            served_identity(netting=None, measured_property="commitment"),
-            "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-            "Africa incl. regional buckets · "
-            "gross disbursements, current USD (the figures served differ from this choice).",
-            id="served-on-no-listed-basis",
-        ),
-    ],
-)
-def test_the_basis_line_states_each_choice_as_the_figures_were_served(
-    identity: dict[str, Any] | None, line: str
-) -> None:
-    assert basis_line([fetched_part(example_part(), identity)], specs={}, plans=[]) == line
-
-
 def test_the_basis_line_states_each_label_as_search_wrote_it() -> None:
     """The line holds no copy of its own for an option: a label search wrote
     as the option id is stated as written."""
     part = scoped_part()
-    for choice in part["scope"]["choices"]:
-        for option in choice["options"]:
-            option["label"] = option["option_id"]
+    for axis in part["scope_options"]["axes"]:
+        for option in axis["options"]:
+            option["label"] = option["id"]
 
     assert basis_line([fetched_part(part)], specs={}, plans=[]) == (
         "Counted as: sector:120 · region:members_only · measure_basis:gross."
@@ -815,7 +763,7 @@ def test_the_basis_line_states_each_label_as_search_wrote_it() -> None:
 def _plan_step_served(reading: SearchReading, identity: dict[str, Any]) -> SearchReading:
     """`reading` as a plan step's retrieval stored it, with the served record of a v1
     retrieval of `identity` (`stored_served`)."""
-    served = stored_served(served_manifest(identity), scope=reading.scope)
+    served = stored_served(served_manifest(identity))
     return reading.model_copy(update={"fetch": FetchReading(plan_step=True, served=served)})
 
 
@@ -824,7 +772,7 @@ def _fetched_served(reading: SearchReading, manifest: dict[str, Any]) -> SearchR
     retrieval of `manifest` keeps (`stored_served`)."""
     fetched = reading.with_fetch({"summary": "30 observations"})
     assert fetched.fetch is not None
-    served = stored_served(manifest, scope=fetched.scope)
+    served = stored_served(manifest)
     return fetched.model_copy(update={"fetch": fetched.fetch.model_copy(update={"served": served})})
 
 
@@ -842,8 +790,8 @@ def test_a_plan_steps_served_record_leaves_the_planners_ledger_text_as_it_was() 
             == render_readings([searched], budget=budget).text
         )
     assert SearchReading.model_validate_json(retrieved.model_dump_json()) == retrieved
-    assert "Africa's countries only" in (
-        basis_line([retrieved.model_dump(mode="json")], specs={}, plans=[planned]) or ""
+    assert (
+        basis_line([retrieved.model_dump(mode="json")], specs={}, plans=[planned]) == EXAMPLE_LINE
     )
 
 
@@ -865,7 +813,7 @@ def test_the_basis_line_states_the_count_search_elected_once(offers: dict[str, A
     """A part whose count search elected states it, whatever else it offers,
     and a part whose scope holds a count basis states that clause alone."""
     elected = {"counted_as": "gross disbursements", **offers}
-    unscoped = fetched_part({**example_part(), "scope": None, **elected})
+    unscoped = fetched_part({**example_part(), "scope_options": None, **elected})
     scoped = fetched_part({**example_part(), **elected})
 
     assert basis_line([unscoped], specs={}, plans=[]) == "Counted as: gross disbursements."
@@ -875,7 +823,7 @@ def test_the_basis_line_states_the_count_search_elected_once(offers: dict[str, A
 def test_the_basis_line_is_none_for_parts_unused_refused_or_without_a_basis() -> None:
     searched = SearchReading.from_part(example_part()).model_dump(mode="json")
     refused = SearchReading.from_part(example_part()).with_fetch({"code": "over_ceiling"})
-    unscoped = fetched_part({**example_part(), "scope": None})
+    unscoped = fetched_part({**example_part(), "scope_options": None})
     planned = {"sources": [{"spec_id": example_part()["spec_id"]}]}
 
     assert (
@@ -890,9 +838,8 @@ def test_a_fetched_two_choice_reading_offers_a_chip_per_option_search_can_serve(
     CRS 120 and 130 and grant equivalents; net, out of reach beside CRS 120
     alone, gives none. A reading the turn did not fetch, or a plan step
     retrieved, offers no chip."""
-    scope = switchable_scope()
-    scope["choices"] = [c for c in scope["choices"] if c["axis"] != "region"]
-    part = {**scoped_part(), "scope": scope}
+    part = {**scoped_part(), "scope_options": switchable_options()}
+    _keep_axes(part, "sector", "measure_basis")
     searched = SearchReading.from_part(part)
     planned = _plan_step_served(searched, served_identity())
 
@@ -901,13 +848,13 @@ def test_a_fetched_two_choice_reading_offers_a_chip_per_option_search_can_serve(
     assert chips == [
         ScopeChip(
             label="health (CRS 120) and population and reproductive health (CRS 130)",
-            choice_id=f"{scope['id']}:sector",
+            choice_id=f"{searched.spec_id}:sector",
             option_id="sector:120+130",
             spec_id=searched.spec_id,
         ),
         ScopeChip(
             label="grant equivalents",
-            choice_id=f"{scope['id']}:measure_basis",
+            choice_id=f"{searched.spec_id}:measure_basis",
             option_id="measure_basis:grant_equivalent",
             spec_id=searched.spec_id,
         ),
@@ -916,46 +863,44 @@ def test_a_fetched_two_choice_reading_offers_a_chip_per_option_search_can_serve(
     assert scope_chips([planned.model_dump(mode="json")], specs={}) == []
 
 
-_TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
+_TWO_YEARS = {"kind": "range", "from": 2015, "to": 2020}
 
 
 @pytest.mark.parametrize(
-    ("scopes", "region_chip"),
+    ("edits", "region_chip"),
     [
-        ([{"window": _TWO_YEARS}], True),
-        ([{"entities": {"destination": ["Ghana", "Kenya"]}}], False),
-        ([{"window": _TWO_YEARS}, {"entities": {"destination": ["Ghana"]}}], False),
+        ([{"set": {"window": _TWO_YEARS}}], True),
+        ([{"set": {"roles": {"recipient": ["country/GHA", "country/KEN"]}}}], False),
+        (
+            [{"set": {"window": _TWO_YEARS}}, {"set": {"roles": {"recipient": ["country/GHA"]}}}],
+            False,
+        ),
     ],
     ids=["period-only", "places-named", "places-named-by-a-later-fetch"],
 )
 def test_a_fetch_that_named_its_places_offers_no_region_chip(
-    scopes: list[dict[str, Any]], region_chip: bool
+    edits: list[dict[str, Any]], region_chip: bool
 ) -> None:
     """The chip refetches with each of the answer's fetches, and places one of
-    them names replace the region's members, so a region option would change
-    nothing; the other choices still offer theirs. No served record is needed
-    to tell."""
+    their edits names set the role the region's members bind, so a region option
+    would change nothing; the other choices still offer theirs. No served record
+    is needed to tell."""
     reading = SearchReading.from_part(scoped_part())
-    for scope in scopes:
-        reading = reading.with_fetch({"summary": "30 observations"}, args={"scope": scope})
+    for edit in edits:
+        reading = reading.with_fetch({"summary": "30 observations"}, args={"edit": edit})
 
     options = [chip.option_id for chip in scope_chips([reading.model_dump(mode="json")], specs={})]
 
     assert reading.fetch is not None
-    assert [args["scope"] for args in reading.fetch.args] == scopes
+    assert [args["edit"] for args in reading.fetch.args] == edits
     assert ("region:members_and_residuals" in options) is region_chip
     assert "sector:120+130" in options
 
 
 def _education_part() -> dict[str, Any]:
-    """`_scoped_part` asked for as education aid, under its own spec_id and base, so its
+    """`_scoped_part` asked for as education aid, under its own spec_id, so its
     choices are its own."""
-    part = {**scoped_part(), "variable": "education aid", "spec_id": "spec_edu"}
-    scope = part["scope"]
-    scope["id"] = scope["base"]["spec_id"] = "spec_edu_base"
-    for choice in scope["choices"]:
-        choice["id"] = f"spec_edu_base:{choice['axis']}"
-    return part
+    return {**scoped_part(), "variable": "education aid", "spec_id": "spec_edu"}
 
 
 def test_chips_run_by_axis_name_their_part_when_several_offer_them_and_stop_at_four() -> None:
@@ -978,7 +923,9 @@ def test_a_choice_offers_chips_only_on_its_newest_reading() -> None:
     (`stored_choice`), so only the newer reading offers chips, each named as
     the only part offering them."""
     older = fetched_part(scoped_part())
-    newer = fetched_part({**scoped_part(), "spec_id": "spec_switched"})
+    newer = fetched_part(
+        {**scoped_part(), "spec_id": "spec_switched", "choice_base": scoped_part()["spec_id"]}
+    )
 
     assert scope_chips([older, newer], specs={}) == scope_chips([newer], specs={})
 
@@ -987,14 +934,12 @@ def test_chips_name_their_part_only_when_the_chips_offered_span_several_parts() 
     """Health offers four chips before education's measure-basis chip, which
     the cut to four leaves out, so the chips offered name no part."""
     health = scoped_part()
-    sector = next(c for c in health["scope"]["choices"] if c["axis"] == "sector")
+    sector = _axis(health, "sector")
     sector["options"].append(
-        {**sector["options"][0], "option_id": "sector:121", "label": "CRS 121"}
+        {**sector["options"][0], "id": "sector:121", "label": "CRS 121", "active": False}
     )
     education = _education_part()
-    education["scope"]["choices"] = [
-        c for c in education["scope"]["choices"] if c["axis"] == "measure_basis"
-    ]
+    _keep_axes(education, "measure_basis")
 
     chips = scope_chips([fetched_part(health), fetched_part(education)], specs={})
 
@@ -1014,10 +959,9 @@ def test_the_turn_after_a_chip_reverses_it_only_by_moving_its_choice_back(
     reverses it when its newest reading of that choice is back on CRS 120,
     and keeps it otherwise, a turn that read no part with the choice included."""
     part = scoped_part()
-    scope = part["scope"]
-    scope["choices"][0]["active"] = active
+    _activate(part, "sector", active)
     applied = {
-        "choice_id": f"{scope['id']}:sector",
+        "choice_id": f"{part['spec_id']}:sector",
         "option_id": "sector:120+130",
         "from_option_id": "sector:120",
     }
@@ -1179,28 +1123,27 @@ def _composite_manifest(identity: dict[str, Any], **periods: list[list[int]]) ->
     }
 
 
+# The provider axis of a part counted with imputed multilateral aid, as the words asked,
+# served for 2011 to 2024 alone.
 _INCLUSIVE = {
-    "id": "spec_choice:provider",
     "axis": "provider",
-    "rule": "provider_scope",
-    "provenance": "explicit",
-    "active": "provider:inclusive",
     "options": [
         {
-            "option_id": "provider:bilateral",
+            "axis": "provider",
+            "id": "provider:bilateral",
             "label": "bilateral aid only",
-            "binding": {"kind": "provider", "scope": "bilateral"},
-            "availability": {"status": "available"},
+            "active": False,
+            "available": True,
         },
         {
-            "option_id": "provider:inclusive",
+            "axis": "provider",
+            "id": "provider:inclusive",
             "label": "including imputed multilateral aid",
-            "binding": {"kind": "provider", "scope": "inclusive"},
-            "availability": {
-                "status": "partial",
-                "years": [[2011, 2024]],
-                "code": "imputed_coverage",
-            },
+            "active": True,
+            "settled_by": "asked",
+            "available": True,
+            "reason": "imputed_coverage",
+            "years": [[2011, 2024]],
         },
     ],
 }
@@ -1252,130 +1195,35 @@ def test_the_basis_line_states_a_composite_frame_from_its_served_components(
     choices: list[dict[str, Any]], manifest: dict[str, Any], line: str
 ) -> None:
     part = example_part()
-    part["scope"]["choices"].extend(copy.deepcopy(choices))
+    part["scope_options"]["axes"].extend(copy.deepcopy(choices))
     reading = _fetched_served(SearchReading.from_part(part), manifest)
 
     assert basis_line([reading.model_dump(mode="json")], specs={}, plans=[]) == line
 
 
-@pytest.mark.parametrize(
-    ("published", "clause"),
-    [
-        (None, "bilateral aid only"),
-        ("contributions", f"including imputed multilateral aid ({SERVED_OTHERWISE})"),
-        ("multilateral", f"including imputed multilateral aid ({SERVED_OTHERWISE})"),
-    ],
-    ids=[
-        "bilateral-the-only-other",
-        "a-contributions-total-offered-too",
-        "a-multilateral-total-offered-too",
-    ],
-)
-def test_figures_with_no_imputed_component_name_bilateral_only_when_nothing_else_fits(
-    published: str | None, clause: str
-) -> None:
-    """An inclusive choice served with no imputed component: the figures are
-    bilateral flows alone or a published total counting core contributions to
-    multilaterals, with or without bilateral flows, which the record does not
-    tell apart. With only a bilateral option besides, they read as it; with
-    such a total's option offered too, the choice says the figures differ
-    from it."""
-    choice = copy.deepcopy(_INCLUSIVE)
-    if published is not None:
-        choice["options"].append(
-            {
-                "option_id": f"provider:{published}",
-                "label": "core contributions to multilaterals",
-                "binding": {"kind": "provider", "scope": published},
-                "availability": {"status": "available"},
-            }
-        )
-    part = example_part()
-    part["scope"]["choices"].append(choice)
-    reading = _fetched_served(SearchReading.from_part(part), served_manifest(served_identity()))
-
-    line = basis_line([reading.model_dump(mode="json")], specs={}, plans=[])
-
-    assert line == EXAMPLE_LINE.removesuffix(".") + f" \u00b7 {clause}."
-
-
 _NET_ODA = "Net ODA disbursements from the United States"
-
-
-@pytest.mark.parametrize(
-    ("switched", "total_name"),
-    [
-        pytest.param(True, _NET_ODA, id="switched-to-net"),
-        pytest.param(False, '"ODA gross disbursements"', id="unswitched"),
-    ],
-)
-def test_a_part_compiled_from_its_choice_is_named_by_searchs_sentence_for_its_pin(
-    switched: bool, total_name: str
-) -> None:
-    """A share of US aid to health: a switch of the total's basis to net
-    re-pins it, and the reading keeps the words written for the gross pin.
-    Search's sentence for the net pin names it instead. An unswitched total
-    keeps its words."""
-    total = example_part("ODA gross disbursements", measure_basis="measure_basis:gross")
-    total["spec_id"] = "spec_total"
-    total[SENTENCE_KEY] = _NET_ODA
-    if switched:
-        basis = next(c for c in total["scope"]["choices"] if c["axis"] == "measure_basis")
-        basis["active"] = "measure_basis:net"
-        total["scope"]["entries"] = [
-            {
-                "axis": "measure_basis",
-                "option_id": "measure_basis:net",
-                "provenance": "explicit",
-                "origin": {"kind": "choice", "choice_id": basis["id"]},
-            }
-        ]
-    specs = {"spec_total": _source_block("spec_total", "OECD DAC1")}
-    readings = [fetched_part(example_part(sector="sector:120")), fetched_part(total)]
-
-    basis = "net disbursements" if switched else "gross disbursements, current USD"
-    shared = "Africa incl. regional buckets" + ("" if switched else f" · {basis}")
-    health_own = " · gross disbursements, current USD" if switched else ""
-    total_own = f" · {basis}" if switched else ""
-    assert basis_line(readings, specs=specs, plans=[]) == (
-        f'Counted as: {shared}; "health aid": health (CRS 120){health_own}; '
-        f"{total_name}: {_HEALTH_ALL}{total_own}."
-    )
 
 
 def _health_share_basis_line(*, sentence: str | None = None, total_region: bool = False) -> str:
     """The basis line of a share of health aid in all official development
-    assistance, whose total was compiled again from its basis choice and so
-    is named by Search's `sentence` for its pin, else by the title of the dataset
-    its `/v2` part names, OECD DAC1. With `total_region` the total keeps its region
-    choice, a clause of its own that names it."""
+    assistance, its total counted on the basis health aid shares, under Search's
+    `sentence` for its pin. With `total_region` the total keeps its region choice, a
+    clause of its own."""
     health = example_part(sector="sector:120+130")
-    scope = health["scope"]
-    scope["choices"] = [c for c in scope["choices"] if c["axis"] != "region"]
-    sector = next(c for c in scope["choices"] if c["axis"] == "sector")
-    next(o for o in sector["options"] if o["option_id"] == "sector:120+130")["label"] = (
+    _keep_axes(health, "sector", "measure_basis")
+    next(o for o in _axis(health, "sector")["options"] if o["id"] == "sector:120+130")["label"] = (
         "health incl. population and reproductive health (CRS 120 + 130)"
     )
     bilateral = copy.deepcopy(_INCLUSIVE)
-    bilateral["active"] = "provider:bilateral"
+    for option in bilateral["options"]:
+        option["active"] = option["id"] == "provider:bilateral"
     bilateral["options"][0]["label"] = "bilateral flows only"
-    scope["choices"].append(bilateral)
+    health["scope_options"]["axes"].append(bilateral)
 
     total = example_part("ODA gross disbursements")
     total["spec_id"] = "spec_total"
     total[SENTENCE_KEY] = sentence
-    total_scope = total["scope"]
-    kept = ("measure_basis", "region") if total_region else ("measure_basis",)
-    total_scope["choices"] = [c for c in total_scope["choices"] if c["axis"] in kept]
-    basis = next(c for c in total_scope["choices"] if c["axis"] == "measure_basis")
-    total_scope["entries"] = [
-        {
-            "axis": "measure_basis",
-            "option_id": "measure_basis:gross",
-            "provenance": "explicit",
-            "origin": {"kind": "choice", "choice_id": basis["id"]},
-        }
-    ]
+    _keep_axes(total, *(("measure_basis", "region") if total_region else ("measure_basis",)))
     specs = {"spec_total": _source_block("spec_total", "OECD DAC1")}
     return basis_line([fetched_part(health), fetched_part(total)], specs=specs, plans=[])
 
@@ -1395,108 +1243,6 @@ def test_the_basis_line_reads_each_clause_once_and_leaves_out_a_part_with_none_o
     total counted on the basis health aid shares. The basis reads once, and
     the total, left with no clause of its own, goes unnamed."""
     assert _health_share_basis_line(sentence=sentence) == f"{_HEALTH_CLAUSES}."
-
-
-@pytest.mark.parametrize(
-    ("sentence", "name"),
-    [
-        pytest.param(_NET_ODA, _NET_ODA, id="by-its-sentence"),
-        pytest.param(None, "OECD DAC1", id="by-its-dataset"),
-    ],
-)
-def test_the_basis_line_names_a_total_compiled_again_by_its_sentence_else_its_dataset(
-    sentence: str | None, name: str
-) -> None:
-    """The same share, the total also counted on a region. The total was
-    compiled again from its basis choice, so Search's sentence for its pin names
-    it, and with none, the title of the dataset its `/v2` part names."""
-    assert _health_share_basis_line(sentence=sentence, total_region=True) == (
-        f"{_HEALTH_CLAUSES}; {name}: Africa incl. regional buckets."
-    )
-
-
-@pytest.mark.parametrize(
-    ("provenance", "code", "why"),
-    [
-        ("carried", None, "an earlier choice did not apply here"),
-        ("explicit", "stated_choice_not_applied", "the option you asked for is not available here"),
-    ],
-    ids=["carried", "stated"],
-)
-def test_a_partial_option_and_a_dropped_entry_say_why(
-    provenance: str, code: str | None, why: str
-) -> None:
-    part = example_part()
-    scope = part["scope"]
-    basis = next(choice for choice in scope["choices"] if choice["axis"] == "measure_basis")
-    basis["options"][0]["availability"] = {
-        "status": "partial",
-        "years": [[2011, 2024]],
-        "code": "imputed_coverage",
-        "detail": {},
-    }
-    origin = (
-        {"kind": "choice", "choice_id": "earlier:region"}
-        if provenance == "carried"
-        else {"kind": "text", "text": "African countries", "start": 0, "end": 17}
-    )
-    dropped = {
-        "entry": {
-            "axis": "region",
-            "option_id": "region:members_only",
-            "provenance": provenance,
-            "origin": origin,
-        },
-        "cause": "no_summed_region",
-    }
-    scope["dropped_entries"] = [dropped if code is None else {**dropped, "code": code}]
-
-    assert basis_line([fetched_part(part)], specs={}, plans=[]) == (
-        "Counted as: health (CRS 120) and population and reproductive health (CRS 130) · "
-        "Africa incl. regional buckets · gross disbursements, current USD (imputed "
-        f"multilateral aid covers only some years: 2011-2024) · {why}: Africa's countries only."
-    )
-
-
-@pytest.mark.parametrize("from_this_turn", [True, False], ids=["turn-own-search", "user-choice"])
-def test_a_carried_entry_that_changed_nothing_adds_no_clause_unless_the_user_made_it(
-    from_this_turn: bool,
-) -> None:
-    # A second search of a turn carries the first search's choices in. Search drops a
-    # carried entry for an axis the part has no choice on (`axis_absent`) and one whose
-    # option the part already holds (`entry_on_axis`); neither changed the figures, so
-    # the line says nothing of them when the turn's own search carried them. An entry
-    # carried from an earlier turn's choice is the user's, and its clause stays.
-    part = example_part()
-    own = f"{part['scope']['id']}:region"
-
-    def carried(axis: str, option_id: str, cause: str) -> dict[str, Any]:
-        return {
-            "entry": {
-                "axis": axis,
-                "option_id": option_id,
-                "provenance": "carried",
-                "origin": {
-                    "kind": "choice",
-                    "choice_id": own if from_this_turn else "earlier_turn:region",
-                },
-            },
-            "code": "carried_choice_not_applied",
-            "cause": cause,
-        }
-
-    part["scope"]["dropped_entries"] = [
-        carried("provider", "provider:inclusive", "axis_absent"),
-        carried("region", "region:members_and_residuals", "entry_on_axis"),
-    ]
-
-    line = basis_line([fetched_part(part)], specs={}, plans=[])
-
-    clause = REASON_COPY["carried_choice_not_applied"]
-    if from_this_turn:
-        assert line == EXAMPLE_LINE
-    else:
-        assert clause in line
 
 
 def _filtered_top_donors(role: str, *, names: list[str] | None = None) -> dict[str, Any]:
@@ -1557,58 +1303,6 @@ def _filtered_top_donors(role: str, *, names: list[str] | None = None) -> dict[s
         {**top, "bindings": {"frame_ref": {"from_step": "kept", "output": "frame_ref"}}},
     ]
     return PlanRecord.from_plan(Plan.model_validate(raw)).model_dump(mode="json")
-
-
-@pytest.mark.parametrize(
-    ("narrowed", "clause"),
-    [
-        ("donor", "bilateral: read as only donor countries"),
-        ("recipient", "the option you asked for is not available here"),
-        ("donor names", "the option you asked for is not available here"),
-        (None, "the option you asked for is not available here"),
-    ],
-    ids=[
-        "filter-on-the-axis-role",
-        "filter-on-another-role",
-        "names-on-the-axis-role",
-        "no-filter",
-    ],
-)
-def test_a_stated_entry_a_plan_filter_met_reads_as_the_filter(
-    narrowed: str | None, clause: str
-) -> None:
-    # "now only bilateral aid" over a per-donor table: Search drops
-    # `provider:bilateral`, which the table has no axis for, and the plan
-    # keeps the donor countries by a filter. The line names that reading.
-    # With no level kept on the donors, or only a list of donors named ("which
-    # G7 donors gave the most bilateral aid"), which applies no class, the
-    # entry still reads as not applied.
-    part = example_part()
-    part["scope"]["dropped_entries"] = [
-        {
-            "entry": {
-                "axis": "provider",
-                "option_id": "provider:bilateral",
-                "provenance": "explicit",
-                "origin": {"kind": "text", "text": "now only bilateral aid", "start": 9, "end": 18},
-            },
-            "code": "stated_choice_not_applied",
-            "cause": "axis_absent",
-        }
-    ]
-    plans = []
-    if narrowed is not None:
-        record = (
-            _filtered_top_donors("donor", names=["Canada", "France", "Germany", "Italy"])
-            if narrowed == "donor names"
-            else _filtered_top_donors(narrowed)
-        )
-        record["sources"][0]["spec_id"] = part["spec_id"]
-        plans.append(record)
-
-    assert basis_line([fetched_part(part)], specs={}, plans=plans) == (
-        f"{EXAMPLE_LINE.removesuffix('.')} · {clause}."
-    )
 
 
 # Every reason code `resolved.scope_choices` names.
@@ -2198,20 +1892,6 @@ def test_the_recorded_trend_block_is_one_whose_prices_are_open() -> None:
     (part,) = json.loads(_UNIT_ROWS.read_text())["parts"]
 
     assert prices_form(spec_block_view(part), window=_TREND) == "unit"
-
-
-def test_a_scope_choice_counts_the_options_served_for_some_years_apart() -> None:
-    part = scoped_part()
-    basis = next(c for c in part["scope"]["choices"] if c["axis"] == "measure_basis")
-    grant = next(o for o in basis["options"] if o["option_id"] == "measure_basis:grant_equivalent")
-    grant["availability"] = {"status": "partial", "detail": {}}
-
-    text = render_readings([SearchReading.from_part(part)], budget=10_000).text
-
-    assert (
-        "   scope measure_basis: measure_basis:gross gross disbursements "
-        "(default; 0 of 2 other options available, 1 partial)"
-    ) in text.splitlines()
 
 
 _COUNTS = [CandidateReading(spec_id=f"spec_{n}", label=f"count {n}") for n in "ab"]

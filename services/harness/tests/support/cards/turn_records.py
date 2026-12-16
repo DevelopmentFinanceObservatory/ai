@@ -1,4 +1,9 @@
-"""Turn-record builders: parts, manifests, served identities and the switchable scope."""
+"""Turn-record builders: parts, manifests, served identities and the switchable scope.
+
+A scoped part is a definite `/v2` part's reading facts: its scope alternatives
+(`scope_options`) on the sector, region and measure-basis axes of US health aid to
+Africa, each option labelled for readers.
+"""
 
 from __future__ import annotations
 
@@ -13,13 +18,8 @@ from common.apis.composite import manifest_components
 from harness.cards.records.plan import PlanRecord
 from harness.cards.records.text import SearchReading
 from harness.plan.model.plan import Plan
-from harness.plan.search.scope_choices import (
-    EntitiesBinding,
-    PartScope,
-    ServedComponent,
-    ServedRole,
-    ServedScope,
-)
+from harness.plan.search.alternatives import part_alternatives
+from harness.plan.search.scope_choices import ServedComponent, ServedRole, ServedScope
 
 FIXTURE = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "cards" / "turn_records_recorded.json").read_text()
@@ -39,28 +39,76 @@ def top_donors_plan() -> tuple[Plan, PlanRecord]:
     return plan, record
 
 
-def scoped_part() -> dict[str, Any]:
-    """A definite part carrying the scope choices dfo-apis wrote for it, its
-    active options given readers' labels."""
-    scope = json.loads(
-        (
-            Path(__file__).parents[4]
-            / "data-mcp/tests/fixtures/definitions/scope_choices_us_health_africa.json"
-        ).read_text()
+_SCOPE: dict[str, Any] = json.loads(
+    (
+        Path(__file__).parents[4]
+        / "data-mcp/tests/fixtures/definitions/scope_choices_us_health_africa.json"
+    ).read_text()
+)
+# What settled each axis of `_SCOPE`, as a `/v2` part's active option states it.
+_SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
+# The identity the part's choices compile to.
+_IDENTITY: dict[str, Any] = _SCOPE["base"]["identity"]
+
+
+def scope_options(
+    *, labels: Mapping[str, str], active: Mapping[str, str], settled: Mapping[str, str]
+) -> dict[str, Any]:
+    """`_SCOPE`'s choices as a `/v2` part's scope alternatives, as a stored reading
+    keeps them: each option labelled as `labels` says, else as dfo-apis wrote it, the
+    one `active` names on its axis active and settled as `settled` says, and an
+    option that cannot serve unavailable, with its availability's reason and years."""
+    alternatives = [
+        {
+            "relation": "scope",
+            "axis": choice["axis"],
+            "id": option["option_id"],
+            "label": labels.get(option["option_id"], option["label"]),
+            "active": option["option_id"] == active[choice["axis"]],
+            "available": option["availability"]["status"] != "unavailable",
+        }
+        | (
+            {"settled_by": settled[choice["axis"]]}
+            if option["option_id"] == active[choice["axis"]]
+            else {}
+        )
+        | ({"reason": code} if (code := option["availability"].get("code")) else {})
+        | (
+            {"years": option["availability"]["years"]}
+            if option["availability"]["status"] == "partial"
+            else {}
+        )
+        for choice in _SCOPE["choices"]
+        for option in choice["options"]
+    ]
+    return part_alternatives({"alternatives": alternatives}).model_dump(
+        mode="json", exclude_none=True
     )
-    labels = {
-        "sector:120": "health, CRS 120 alone",
-        "region:members_only": "Africa's countries only",
-        "measure_basis:gross": "gross disbursements",
-    }
-    for choice in scope["choices"]:
-        for option in choice["options"]:
-            option["label"] = labels.get(option["option_id"], option["label"])
+
+
+_STATED_LABELS = {
+    "sector:120": "health, CRS 120 alone",
+    "region:members_only": "Africa's countries only",
+    "measure_basis:gross": "gross disbursements",
+}
+
+
+def scoped_part() -> dict[str, Any]:
+    """A definite part carrying the scope alternatives dfo-apis lists for it, as the
+    question settled them: health as CRS 120 alone, in the user's words; Africa's
+    countries only, carried; gross disbursements by default. Its active options carry
+    readers' labels."""
     return {
         "variable": "health aid",
         "status": "definite",
-        "spec_id": scope["compiled"]["spec_id"],
-        "scope": scope,
+        "spec_id": _SCOPE["compiled"]["spec_id"],
+        "scope_options": scope_options(
+            labels=_STATED_LABELS,
+            active={choice["axis"]: choice["active"] for choice in _SCOPE["choices"]},
+            settled={
+                choice["axis"]: _SETTLED_BY[choice["provenance"]] for choice in _SCOPE["choices"]
+            },
+        ),
     }
 
 
@@ -82,38 +130,53 @@ EXAMPLE_LINE = (
     "Africa incl. regional buckets · gross disbursements, current USD."
 )
 
+_DEFAULTS = {
+    "sector": "sector:120+130",
+    "region": "region:members_and_residuals",
+    "measure_basis": "measure_basis:gross",
+}
+
 
 def example_part(variable: str = "health aid", **active: str) -> dict[str, Any]:
-    """`_scoped_part` settled by declared defaults alone: health as CRS 120
+    """`scoped_part` settled by declared defaults alone: health as CRS 120
     and 130, Africa with its regional buckets, gross disbursements, each
     option labelled as `_EXAMPLE_LABELS` says. `active` replaces an axis's
     active option."""
-    part = scoped_part()
-    scope = part["scope"]
-    defaults = {
-        "sector": "sector:120+130",
-        "region": "region:members_and_residuals",
-        "measure_basis": "measure_basis:gross",
+    return {
+        **scoped_part(),
+        "variable": variable,
+        "spec_id": _SCOPE["base"]["spec_id"],
+        "scope_options": scope_options(
+            labels=_EXAMPLE_LABELS,
+            active=_DEFAULTS | active,
+            settled=dict.fromkeys(_DEFAULTS, "assumed"),
+        ),
     }
-    for choice in scope["choices"]:
-        choice["provenance"] = "default"
-        choice["active"] = active.get(choice["axis"], defaults[choice["axis"]])
-        for option in choice["options"]:
-            option["label"] = _EXAMPLE_LABELS[option["option_id"]]
-    scope["entries"] = []
-    return {**part, "variable": variable, "spec_id": scope["base"]["spec_id"]}
 
 
 def switchable_scope() -> dict[str, Any]:
-    """The scope choices of `_scoped_part` (health as CRS 120 alone, the
-    user's words; Africa's countries only, carried; gross disbursements by
-    default, net out of reach beside CRS 120 alone), every option labelled as
-    `_EXAMPLE_LABELS` says."""
-    scope = scoped_part()["scope"]
+    """The version 1 scope record Search's resolve route wrote for `scoped_part` (health
+    as CRS 120 alone, the user's words; Africa's countries only, carried; gross
+    disbursements by default, net out of reach beside CRS 120 alone), every option
+    labelled as `_EXAMPLE_LABELS` says: the record a resolve-route spec block holds
+    (`resolved.scope_choices`), which the stand-ins for dfo-apis describe as a `/v2`
+    part."""
+    scope = copy.deepcopy(_SCOPE)
     for choice in scope["choices"]:
         for option in choice["options"]:
             option["label"] = _EXAMPLE_LABELS[option["option_id"]]
     return scope
+
+
+def switchable_options() -> dict[str, Any]:
+    """`switchable_scope` as the scope alternatives a stored reading keeps: health as
+    CRS 120 alone, asked; Africa's countries only, carried; gross disbursements,
+    assumed, net out of reach beside CRS 120 alone."""
+    return scope_options(
+        labels=_EXAMPLE_LABELS,
+        active={choice["axis"]: choice["active"] for choice in _SCOPE["choices"]},
+        settled={choice["axis"]: _SETTLED_BY[choice["provenance"]] for choice in _SCOPE["choices"]},
+    )
 
 
 def served_manifest(identity: dict[str, Any], *, spec_id: str = "spec_served") -> dict[str, Any]:
@@ -138,7 +201,7 @@ def served_identity(
     """The example part's identity as a fetch served it: with or without the
     regional bucket, narrowed to `places` when given, on `netting`, and
     `shape` over its measure."""
-    identity = copy.deepcopy(example_part()["scope"]["base"]["identity"])
+    identity = copy.deepcopy(_IDENTITY)
     if not residuals:
         identity["entities"]["destination"] = ["country/GHA", "country/KEN"]
     if places is not None:
@@ -155,44 +218,26 @@ def served_identity(
 def fetched_part(part: dict[str, Any], identity: dict[str, Any] | None = None) -> dict[str, Any]:
     """`part`'s reading after a fetch returned data, served as `identity` when given."""
     reading = SearchReading.from_part(part).with_fetch({"summary": "30 observations"})
-    if identity is not None and (reading.scope is not None or reading.scope_options is not None):
+    if identity is not None and reading.scope_options is not None:
         assert reading.fetch is not None
-        served = stored_served(served_manifest(identity), scope=reading.scope)
+        served = stored_served(served_manifest(identity))
         reading = reading.model_copy(
             update={"fetch": reading.fetch.model_copy(update={"served": served})}
         )
     return reading.model_dump(mode="json")
 
 
-def stored_served(manifest: Mapping[str, Any], *, scope: PartScope | None) -> ServedScope:
+def stored_served(manifest: Mapping[str, Any]) -> ServedScope:
     """The `ServedScope` a stored search reading's fetch holds for the v1 mint `manifest`
-    it retrieved, compacted against the part's `scope`: the refs bound on each role of
-    the minted identity, a residual where a scope option adds it beside the members and
-    narrowed where it leaves out a member the compiled identity binds, the shape's
+    it retrieved: the refs bound on each role of the minted identity, the shape's
     measured property, the `nettingBasis` slot's bound value, and the trace's components,
     else one `whole` component over the covered window. A `/v2` version states none of
     these, so only a record stored from a v1 retrieval holds one."""
     identity = manifest["definition"]["identity"]
-    residual_refs = {
-        ref
-        for choice in (scope.choices if scope is not None else ())
-        for option in choice.options
-        if isinstance(option.binding, EntitiesBinding)
-        for ref in option.binding.add
-    }
-    compiled = (scope.compiled.identity.get("entities") if scope is not None else None) or {}
-    roles = []
-    for role, refs in (identity.get("entities") or {}).items():
-        residuals = tuple(ref for ref in refs if ref in residual_refs)
-        members = {ref for ref in compiled.get(role) or () if ref not in residual_refs}
-        roles.append(
-            ServedRole(
-                role=role,
-                members=len(refs) - len(residuals),
-                residuals=residuals,
-                narrowed=not members <= set(refs),
-            )
-        )
+    roles = [
+        ServedRole(role=role, members=len(refs))
+        for role, refs in (identity.get("entities") or {}).items()
+    ]
     netting = next(
         (
             binding.get("ref")

@@ -961,14 +961,18 @@ async def _locked_row(conn: Any, pk: int, *, locking: Locking, time_sql: str) ->
     return row
 
 
-async def _unlocked(conn: Any, pk: int, *, time_sql: str) -> Conversation | None:
-    """Conversation `pk` as stored, read in one read-only snapshot that locks nothing;
-    `None` when it is gone.
+async def _unlocked(conn: Any, pk: int, *, locking: Locking, time_sql: str) -> Conversation | None:
+    """Conversation `pk` as stored, read in one read-only snapshot that locks no row;
+    `None` when it is gone. For `Locking.JOB` the snapshot takes the statement bounds
+    and the migrations' advisory lock every other transaction of the job takes
+    (`bound_and_lock`), so it waits out a migration.
 
     Raises:
         plan_rewrite._BusyError: If its lease is live.
     """
     async with conn.transaction(isolation="repeatable_read", readonly=True):
+        if locking is Locking.JOB:
+            await bound_and_lock(conn)
         if await plan_rewrite.locked(conn, pk, lock=False, time_sql=time_sql) is None:
             return None
         return await read(conn, pk)
@@ -1049,7 +1053,7 @@ async def converted_rewrite(
     for _ in range(2):
         async with connection() as conn:
             try:
-                held = await _unlocked(conn, pk, time_sql=time_sql)
+                held = await _unlocked(conn, pk, locking=locking, time_sql=time_sql)
             except plan_rewrite._BusyError:
                 return Rewritten(Outcome.BUSY)
         if held is None:

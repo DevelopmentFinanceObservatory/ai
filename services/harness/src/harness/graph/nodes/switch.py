@@ -694,10 +694,8 @@ async def _edited(
 
 def _choice_base(reading: SearchReading) -> str | None:
     """The dataset the choice ids of `reading` name (`SearchReading.held_choices`), which
-    the reading a switch stores from it keeps, so each choice keeps its id: a scope
-    record's base, else the reading's own `choice_base` or spec_id."""
-    if reading.scope is not None:
-        return reading.scope.id
+    the reading a switch stores from it keeps, so each choice keeps its id: the
+    reading's own `choice_base`, else its spec_id."""
     return reading.choice_base or reading.spec_id
 
 

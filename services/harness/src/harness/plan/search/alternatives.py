@@ -33,7 +33,6 @@ from harness.plan.search.answer import ANSWER_ENTRY_KEY
 from harness.plan.search.groups import mapping, sequence, text
 from harness.plan.search.scope_choices import (
     ProviderScope,
-    ScopeChoice,
     StatedDrop,
     WholeAxis,
     dropped_changed_nothing,
@@ -183,42 +182,6 @@ def unit_alternatives(part: Mapping[str, Any]) -> tuple[UnitAlternative, ...]:
         if alternative.get("relation") == "scope"
         and alternative.get("axis") == "unit"
         and (label := text(alternative.get("label"))) is not None
-    )
-
-
-# What settled a v1 scope choice (`ScopeChoice.provenance`), as a `/v2` part states it.
-_SETTLED_BY_PROVENANCE: Mapping[str, SettledBy] = {
-    "explicit": "asked",
-    "carried": "carried",
-    "default": "assumed",
-}
-
-
-def choice_alternatives(choice: ScopeChoice) -> AxisAlternatives:
-    """`choice`, a scope choice of a resolve block's scope record
-    (`harness.plan.search.scope_choices.PartScope`), as the options a `/v2` part lists
-    on its axis, so one reader serves both. Its options carry no `edit`: a part read
-    from a resolve block is switched by posting entries."""
-    return AxisAlternatives(
-        axis=choice.axis,
-        options=tuple(
-            ScopeAlternative(
-                axis=choice.axis,
-                id=option.option_id,
-                label=option.label,
-                active=option.option_id == choice.active,
-                settled_by=_SETTLED_BY_PROVENANCE.get(choice.provenance)
-                if option.option_id == choice.active
-                else None,
-                available=option.availability.status != "unavailable",
-                reason=option.availability.code,
-                params=dict(option.availability.detail),
-                years=option.availability.years
-                if option.availability.status == "partial"
-                else None,
-            )
-            for option in choice.options
-        ),
     )
 
 

@@ -90,7 +90,7 @@ class ProblemCode(StrEnum):
     ASK_NOT_UNDERSTOOD = "ask_not_understood"
     # Search answered a search in the planner's words with a part that left out a scope
     # choice those words state, so the answer counts another option than they ask for
-    # (`harness.plan.search.scope_choices.measure_changing_drops`; `harness.pipeline.translation.discovery.discover_source`,
+    # (`harness.plan.search.alternatives.stated_drops`; `harness.pipeline.translation.discovery.discover_source`,
     # `harness.agents.planner.submit.alignment.derivations.aligned_bases`).
     STATED_CHOICE_NOT_APPLIED = "stated_choice_not_applied"
     SOURCE_NOT_OFFERED = "source_not_offered"

@@ -690,10 +690,13 @@ _FACET_KEYS = {"measurementMethod": "measurement_method"}
 
 def fetch_edit(scope: Mapping[str, Any]) -> dict[str, Any]:
     """The `fetch` edit that reads what a version 1 `scope` over a dataset named:
-    places by node, a `/v2` window, and facets by node under the contract's keys."""
+    places by node, a `/v2` window with the `include` the scope's asked for, of any
+    kind, and facets by node under the contract's keys."""
     edit_set: dict[str, Any] = {}
     if (window := scope.get("window")) is not None:
         edit_set["window"] = dataset_window(window)
+        if include := window.get("include"):
+            edit_set["window"]["include"] = list(include)
     if (facets := scope.get("facets")) is not None:
         edit_set["facets"] = {
             _FACET_KEYS.get(axis, axis): binding.get("ref")

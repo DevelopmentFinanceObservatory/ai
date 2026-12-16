@@ -157,7 +157,7 @@ from ...support.studio.studio_app import (
     turn_endpoint,
     view_with,
 )
-from ...support.tools.orchestrator_tools import FRANCE_KENYA_NET
+from ...support.tools.orchestrator_tools import FRANCE_KENYA_NET, fetch_edit
 
 
 async def test_a_card_drawn_on_a_converted_spec_offers_its_units(pg_engine: AsyncEngine) -> None:
@@ -2032,6 +2032,13 @@ _ELECTED = {
     "measurementMethod": "GrantEquivalent",
     "unit": "CurrencyUSD",
 }
+# `_ELECTED` as a route 5 edit binds them, under the contract's facet keys, as the read
+# of the copy under that edit states them (`as_asked`).
+_ELECTED_BOUND = {
+    "provenance": {"ref": "provenance/OECDDAC2A"},
+    "measurement_method": {"ref": "GrantEquivalent"},
+    "unit": {"ref": "CurrencyUSD"},
+}
 
 
 def _faceted(outcome: dict[str, Any], facets: Mapping[str, str]) -> dict[str, Any]:
@@ -2087,8 +2094,7 @@ async def test_a_change_keeps_the_facets_the_card_was_drawn_with(
         )
 
     (fetched,) = changer.asked()
-    bound = {axis: {"ref": ref} for axis, ref in _ELECTED.items()}
-    assert fetched["scope"]["facets"] == bound
+    assert fetched["scope"]["facets"] == _ELECTED_BOUND
     created = [f for f in frames if f["event"] == "component.created"]
     assert bool(created) is lands
     if not lands:
@@ -3013,15 +3019,15 @@ def _togo_app(
     part: Mapping[str, Any] | None = None,
     facets: Mapping[str, str] | None = None,
 ) -> Any:
-    scope: dict[str, Any] = {
-        "entities": {"recipient": ["dcid:country/TGO"], "provider": ["dcid:country/FRA"]}
+    edit_set: dict[str, Any] = {
+        "roles": {"recipient": ["country/TGO"], "provider": ["country/FRA"]}
     }
     if facets is not None:
-        scope["facets"] = {axis: {"ref": ref} for axis, ref in facets.items()}
+        edit_set["facets"] = dict(facets)
     ref = _togo_ref(facets)
     return build_app(
         search_call("aid from France to Togo"),
-        fetch_call(SPEC, stat_vars="sum", scope=scope),
+        fetch_call(SPEC, stat_vars="sum", edit={"set": edit_set}),
         make_charts_call(chart(frame_id_for(ref), type_=TYPE, title="Aid to Togo")),
         text_part("Here is the card."),
         resolver=Answers(answer(part)),
@@ -4029,7 +4035,7 @@ async def test_a_sum_binds_the_facets_its_series_share_and_checks_them_again(
         )
 
     (fetched,) = changer.asked()
-    assert fetched["scope"]["facets"] == {axis: {"ref": ref} for axis, ref in _ELECTED.items()}
+    assert fetched["scope"]["facets"] == _ELECTED_BOUND
     assert len(surface.summed) == 1
     assert frame_of(frames, "component.created")["replaces"] == "cmp_01unit0001"
 
@@ -4670,7 +4676,7 @@ def _defaulted_app(
     scope = {**_TREND, **({"facets": dict(facets)} if facets else {})}
     app = build_app(
         search_call("aid from France to Kenya"),
-        fetch_call(SPEC, stat_vars="sum", scope=scope),
+        fetch_call(SPEC, stat_vars="sum", edit=fetch_edit(scope)),
         make_charts_call(chart(frame_id_for(ref), type_=TYPE, title=TITLE)),
         text_part("Here is the card."),
         resolver=Answers(search=search),

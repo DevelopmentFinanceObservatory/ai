@@ -1544,7 +1544,7 @@ def _money(basis: InputBasis) -> frozenset[ProviderMoney]:
 
 
 def _active_scope(basis: InputBasis) -> ProviderScope | None:
-    """The provider scope `basis`'s active option counts (`Option.provider_scope`),
+    """The provider scope `basis`'s active option counts (`ScopeAlternative.provider_scope`),
     `None` where the option states none or the choice lists no such option."""
     option = basis.active_option
     return option.provider_scope if option is not None else None

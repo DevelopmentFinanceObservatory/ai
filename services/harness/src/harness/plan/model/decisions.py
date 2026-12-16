@@ -241,7 +241,7 @@ class ScopeOptionState(StrictModel):
 
 
 class DecisionScope(StrictModel):
-    """The scope choice a scope decision states (`harness.plan.search.scope_choices.ScopeChoice`).
+    """The scope choice a scope decision states (`harness.plan.search.alternatives.AxisAlternatives`).
 
     `choice_id` names the choice and `axis` the axis it settles. `options`
     holds one state per `Decision.options` label, in the same order.

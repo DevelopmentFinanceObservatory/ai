@@ -126,6 +126,7 @@ from harness.turn.conversation.state import (
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store.convert import converted
 from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.asks import AskQuestion, PendingAsk, PendingPlan, UnitAsk, unit_asks
@@ -161,6 +162,7 @@ from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import ChartLimits, Refusal
 from testkit.harness.chart_limits import LIMITS, admit
+from testkit.harness.data_mcp_definitions import serving_apis
 from testkit.harness.turn_driver import unconnected_store
 
 from ..support import drawn_cards
@@ -216,6 +218,7 @@ from ..support.tools.orchestrator_tools import (
 from ..support.tools.orchestrator_tools import (
     fetch_edit as _edit,
 )
+from ..support.turn.version_1_scope import scope_search, v1_scoped_values
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
 # pass checked against its row form (`row_binding.checked_pass`).
@@ -513,7 +516,7 @@ async def _search_entity_text_too_long(tools: dict[str, Any], ctx: Any) -> dict[
     return await tools["search"](ctx, [part])
 
 
-async def _fetch_unknown_scope_key(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
+async def _fetch_unknown_edit_key(tools: dict[str, Any], ctx: Any) -> dict[str, Any]:
     return await tools["fetch"](SPEC_LIFE, ctx, edit=_edit({"places": ["Kenya"]}))
 
 
@@ -567,7 +570,7 @@ async def _recall_unknown_part(tools: dict[str, Any], ctx: Any) -> dict[str, Any
             "parts.0.entities.0.text",
             "string_too_long",
         ),
-        (_fetch_unknown_scope_key, "fetch", "fetch", "scope.places", "extra_forbidden"),
+        (_fetch_unknown_edit_key, "fetch", "fetch", "edit.places", "extra_forbidden"),
         (
             _charts_one_malformed,
             "make_charts",
@@ -861,6 +864,40 @@ async def test_a_parsed_search_carries_the_choices_a_route_4_reading_settled():
             "option_id": "sector:12220",
             "provenance": "carried",
             "origin": {"kind": "choice", "choice_id": f"{spec_id}:sector"},
+        }
+    ]
+
+
+async def test_a_search_after_a_conversion_carries_the_scope_choice_the_conversation_stored():
+    """A conversation stored with a version 1 reading whose provider the user's words
+    chose (`provider:inclusive`) and whose measure basis a default settled: once
+    converted, a later search carries the provider choice under the imported
+    dataset's choice id, and not the default."""
+    search = scope_search()
+    async with serving_apis(search):
+        conversion = await converted(v1_scoped_values())
+    (record,) = conversion.values.turns
+    (dataset,) = conversion.aliases.values()
+    resolver = _resolver(_digest())
+    tools, ctx = _tools(resolver)
+    ctx.state["orchestrator:prior_ledger"] = {
+        "readings": record["readings"],
+        "warnings": {},
+        "spec_ids": [],
+    }
+
+    await tools["search"](ctx, [{"variable": "aid to Ghana"}])
+
+    (parsed,) = resolver.calls
+    assert [
+        entry.model_dump(mode="json", exclude_none=True)
+        for entry in parsed["context"].carried_entries
+    ] == [
+        {
+            "axis": "provider",
+            "option_id": "provider:inclusive",
+            "provenance": "carried",
+            "origin": {"kind": "choice", "choice_id": f"{dataset}:provider"},
         }
     ]
 
@@ -1372,7 +1409,7 @@ async def test_fetch_reads_a_family_and_a_single_indicator_as_stored(
             "view": VIEW,
             "fetch_args": {
                 "spec_id": _SPEC_OTHER,
-                "scope": {"window": {"kind": "range", "start_year": 2015, "end_year": 2020}},
+                "edit": {"set": {"window": {"kind": "range", "from": 2015, "to": 2020}}},
             },
         }
     }
@@ -1519,17 +1556,17 @@ async def test_the_kind_read_of_a_frame_names_nothing_when_the_surface_fails(sur
 
 
 async def test_the_kind_read_of_a_frame_fetched_over_a_window_reads_its_copy_as_stored():
-    """A frame a fetch over a window registered keeps that fetch's arguments, its scope
-    included. `get_data` refuses any scope, so the frame's kinds read reads the
-    dataset's copy over the window as stored, as the fetch did."""
+    """A frame a fetch over a window registered keeps that fetch's arguments, its edit
+    included. `get_data` reads datasets as stored, so the frame's kinds read reads the
+    dataset's copy over the window, as the fetch did."""
     _copying(**{_SPEC_OTHER: US_TOTAL_DEFINITION})
     copy_, _ = over_window(US_TOTAL_DEFINITION, (2015, 2020))
     executor = FakeExecutor()
-    window = {"kind": "range", "start_year": 2015, "end_year": 2020}
+    window = {"kind": "range", "from": 2015, "to": 2020}
     frame = {
         "ref": REF,
         "view": VIEW,
-        "fetch_args": {"spec_id": _SPEC_OTHER, "scope": {"window": window}},
+        "fetch_args": {"spec_id": _SPEC_OTHER, "edit": {"set": {"window": window}}},
     }
 
     await budgets.served_pairs(executor, budgets._fetched_again(frame))
@@ -1545,12 +1582,17 @@ _DEFINITIONS: dict[str, dict[str, Any]] = {}
 
 @pytest.fixture(autouse=True)
 def _definitions_on_record(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fetch reads the definitions in `_DEFINITIONS`, and none of any other dataset."""
+    """Fetch reads the definitions in `_DEFINITIONS`, and route 6's of any other
+    dataset, which a test's `/v2` routes serve where it installs them and none
+    otherwise."""
     _DEFINITIONS.clear()
+    on_route_6 = fetch_.read_dataset_definition
 
     async def read(dataset_id: str) -> dict[str, Any] | None:
         definition = _DEFINITIONS.get(dataset_id)
-        return copy.deepcopy(definition) if definition is not None else None
+        if definition is None:
+            return await on_route_6(dataset_id)
+        return copy.deepcopy(definition)
 
     monkeypatch.setattr(fetch_, "read_dataset_definition", read)
 
@@ -1604,12 +1646,12 @@ WINDOW_2023 = {"kind": "range", "start_year": 2023, "end_year": 2023}
 @pytest.mark.parametrize(
     ("second", "scope", "calls"),
     [
-        # The identities differ only in the window the scope replaces.
+        # The identities differ only in the window the edit sets.
         ({"requested_window": {"kind": "latest"}}, {"window": WINDOW_2023}, 1),
-        # The identities differ in the entities no scope replaces.
+        # The identities differ in the places no edit sets.
         (GHANA, {"window": WINDOW_2023}, 2),
-        # The scope replaces the entities the identities differ in.
-        (GHANA, {"entities": {"destination": ["dcid:country/KEN"]}}, 1),
+        # The edit sets the role whose places the identities differ in.
+        (GHANA, {"entities": {"recipient": ["dcid:country/KEN"]}}, 1),
     ],
 )
 async def test_fetch_of_the_same_data_twice_in_a_turn_retrieves_it_once(
@@ -1761,7 +1803,7 @@ async def test_fetch_drops_an_include_the_users_words_do_not_license(
     projection: bool,
     sent_window: dict[str, Any],
 ) -> None:
-    """On the fetch path, the window serving 2025 came from the model's own scope,
+    """On the fetch path, the window serving 2025 came from the model's own edit,
     and the user's words do not name the year, so the fetch reads the window
     without that class and says so. A window that is
     not a range with both ends keeps no `include`, licensed or not."""
@@ -4721,8 +4763,8 @@ async def test_make_charts_ranks_parties_only_over_the_cap(
     assert _kind_reads(executor) == (0 if carried else 1)
 
 
-# The scope the wide retrieval was fetched over.
-_WIDE_SCOPE = {"entities": {"origin": ["dcid:country/FRA"], "destination": ["dcid:country/KEN"]}}
+# The edit the wide retrieval was fetched under.
+_WIDE_EDIT = {"set": {"roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]}}}
 # The kind read of the wide retrieval, named as the dataset its copy copies.
 _WIDE_KIND_READ = {"spec_id": SPEC_AID, "place_types": True}
 
@@ -4738,7 +4780,7 @@ _WIDE_KIND_READ = {"spec_id": SPEC_AID, "place_types": True}
         ),
         (
             SPEC_AID,
-            {"fetch_args": {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE}},
+            {"fetch_args": {"spec_id": SPEC_AID, "edit": _WIDE_EDIT}},
             _WIDE_KIND_READ,
         ),
         ("ops_" + "e" * 32, {}, None),
@@ -4752,8 +4794,8 @@ async def test_make_charts_reads_the_kinds_of_a_frame_with_no_store_pair_by_its_
     asked: dict[str, Any] | None,
 ) -> None:
     """A frame with no complete store pair names no mint record, so its kinds are read
-    by asking its fetch again, scope included, which reads route 5's copy under the
-    scope with no scope sent. A frame a plan step registered carries
+    by asking its fetch again, edit included, which reads route 5's copy under the
+    edit as stored. A frame a plan step registered carries
     no fetch arguments: its kinds are read from its spec alone. An analysis result,
     which no retrieval serves, is not narrowed. An entry that states no store pair, or
     one with a member missing, is read from the store by its own pair."""
@@ -9230,12 +9272,12 @@ async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
     how: str, facets: dict[str, Any] | None
 ) -> None:
     """A fetch over several years defaulted to constant prices posts route 5 the
-    part's dataset with the unit set and the scope's facets set, and reads the series
+    part's dataset with the unit set and the edit's facets set, and reads the series
     as the dataset route 5 stored. Where the search showed the part's copy in constant
     2024 US dollars beside it, the edit setting no facet lands on that copy's dataset,
-    one id per definition. `get_data` reads the series' copy over the scope's window
-    (a second route 5 edit), with no scope, and the part's reading, which offers
-    chips, keeps the model's arguments."""
+    one id per definition. `get_data` reads the series' copy over the edit's window
+    (a second route 5 edit) as stored, and the part's reading, which offers chips,
+    keeps the model's arguments."""
     search = _UnitSearch()
     shown = _shown(search, how)
     part = shown[0]
@@ -9244,7 +9286,8 @@ async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
 
     found = await tools["fetch"](part, ctx, edit=_edit(scope))
 
-    bound = {axis: facet["ref"] for axis, facet in (facets or {}).items()}
+    edit = _edit(scope)
+    bound = edit["set"].get("facets") or {}
     unit = {"unit": _CONSTANT_2024}
     expected = {"base": part, "set": {**unit, **({"facets": bound} if bound else {})}}
     assert other_edits(search) == [expected]
@@ -9263,7 +9306,7 @@ async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
         if r["spec_id"] == part
     ]
     assert reading.fetch is not None
-    assert reading.fetch.args == ({"scope": scope},)
+    assert reading.fetch.args == ({"edit": edit},)
 
 
 _RESOLVE_AGAIN_CODES = ("definition_not_held", "upstream_version_changed", "frame_unavailable")
