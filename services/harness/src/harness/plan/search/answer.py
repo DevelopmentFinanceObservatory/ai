@@ -618,8 +618,7 @@ def spec_block_view(part: Mapping[str, object]) -> dict[str, Any]:
     places, unit and source from its names, and the sources it was asked for or to leave
     out under `_resolved_sources`. `part` is kept whole under `ANSWER_ENTRY_KEY`.
     """
-    block = offered_block_view(part)
-    block["resolved"].update(_part_facts(part))
+    block = _block_view(part, _part_facts(part))
     if mentions := source_mentions(part):
         block["_resolved_sources"] = mentions
     return block
@@ -630,9 +629,16 @@ def offered_block_view(entry: Mapping[str, object]) -> dict[str, Any]:
     spec block shape: the dataset id as `spec_id` and the sentence as
     `resolved.rendered_sentence`, the only things an offered entry states, with `entry`
     kept whole under `ANSWER_ENTRY_KEY`."""
+    return _block_view(entry, {})
+
+
+def _block_view(entry: Mapping[str, object], facts: Mapping[str, Any]) -> dict[str, Any]:
+    """`entry` in the resolve envelope's spec block shape, its `resolved` holding the
+    sentence and then `facts`."""
     resolved: dict[str, Any] = {}
     if sentence := entry_sentence(entry):
         resolved["rendered_sentence"] = sentence
+    resolved.update(facts)
     return {"spec_id": dataset_id(entry), "resolved": resolved, ANSWER_ENTRY_KEY: dict(entry)}
 
 

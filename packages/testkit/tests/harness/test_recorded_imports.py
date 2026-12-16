@@ -2,15 +2,18 @@
 
 `testkit.harness.data_mcp_definitions.SearchStub` answers `{"import": definition}` from
 `imports.json` (`recorded_import`), which dfo-apis' consumer fixtures project for the files
-its manifest's `imports.globs` match. A fixture added or edited since the projection holds a
-definition with no recorded answer, which the stub would refuse as unrecorded; this test
-names it, so the projection is run again.
+its manifest's `imports.globs` match (`imports.sources`, the files that held one when it
+ran). The v1 envelopes the projection read from files since re-recorded on `/v2` sit under
+`fixtures-v2/v1/`, so they are read here beside the globs' files. A fixture added or edited
+since the projection holds a definition with no recorded answer, which the stub would refuse
+as unrecorded; this test names it, so the projection is run again.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,6 +22,8 @@ from testkit.harness.data_mcp_definitions import IMPORTS_PATH, recorded_imports,
 
 _ROOT = IMPORTS_PATH.parents[4]
 _MANIFEST = json.loads((IMPORTS_PATH.parent / "manifest.json").read_text())["imports"]
+# The v1 envelopes the projection read, by their path from the repo root.
+_V1_ENVELOPES = (IMPORTS_PATH.parent / "v1").relative_to(_ROOT).as_posix() + "/*.json"
 
 
 def _definitions(value: Any) -> Iterator[Mapping[str, Any]]:
@@ -41,11 +46,11 @@ def _definitions(value: Any) -> Iterator[Mapping[str, Any]]:
 
 
 def _matched() -> dict[str, list[Mapping[str, Any]]]:
-    """The version 1 definitions of each file the manifest's globs match that holds one,
-    by its path from the repo root."""
+    """The version 1 definitions of each file the manifest's globs or `_V1_ENVELOPES`
+    match that holds one, by its path from the repo root."""
     held: dict[str, list[Mapping[str, Any]]] = {}
     unreadable = {entry["source"] for entry in _MANIFEST.get("unreadable") or ()}
-    for pattern in _MANIFEST["globs"]:
+    for pattern in (*_MANIFEST["globs"], _V1_ENVELOPES):
         for path in sorted(_ROOT.glob(pattern)):
             source = path.relative_to(_ROOT).as_posix()
             try:
@@ -65,7 +70,10 @@ def test_the_manifest_sources_are_the_files_holding_definitions() -> None:
     assert _MANIFEST["file"] == IMPORTS_PATH.name
     manifest = json.loads((IMPORTS_PATH.parent / "manifest.json").read_text())
     assert recorded_imports()["contract_sha256"] == manifest["contract_sha256"]
-    assert sorted(_MATCHED) == sorted(_MANIFEST["sources"])
+    vendored = {source for source in _MATCHED if Path(source).match(_V1_ENVELOPES)}
+    assert vendored
+    # A file re-recorded on `/v2` since the projection holds no definition any more.
+    assert sorted(set(_MATCHED) - vendored - set(_MANIFEST["sources"])) == []
 
 
 @pytest.mark.parametrize("source", sorted(_MATCHED))
