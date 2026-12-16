@@ -29,8 +29,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import AsyncIterator, Awaitable, Mapping, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 import httpx2
@@ -54,7 +56,7 @@ from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.plan_slots import dataset_window, recorded_identity, requested_window
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
-from testkit.harness.data_mcp_definitions import SearchStub, StubDataset
+from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, problem
 
 # What a `/v2` part states as settling a scope choice of each v1 provenance.
 SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
@@ -675,19 +677,42 @@ def edited_part(
 
 
 class Route5Edits:
-    """Route 5's edits of the datasets a `SearchStub` holds, as its `edits` answer them:
-    the edit setting a window or a unit (`{base, set}`) on a held dataset stores the
+    """Route 5's edits of the datasets a `SearchStub` holds, as its `edits` answer them.
+
+    The edit setting a window or a unit (`{base, set}`) on a held dataset stores the
     definition it makes (`edited_definition`) under one id per definition
     (`minted_id`), described as its base's part over that window or in that unit
-    (`edited_part`). Any other edit is left to the stub, which refuses it."""
+    (`edited_part`). The edit counting a held dataset on a scope option (`{base,
+    options}`) answers with the held dataset `count_on` names for that base and
+    option, whose part states that option active (`active_options`). Options that are no list of
+    one to six option ids answer 400 `request_invalid` at `/options`, or at the id it
+    refuses, and an option the base's part does not offer, or offers as unavailable,
+    answers 422 `requested_option_unavailable` at that option, as dfo-apis answers
+    (`dfo_apis.v2.scope_edit`). Any other edit is left to the stub, which refuses it."""
 
     def __init__(self) -> None:
         self.search: SearchStub = SearchStub(edits=self)
+        self._counts: dict[tuple[str, str], str] = {}
 
-    def __call__(self, body: Mapping[str, Any]) -> StubDataset | None:
-        edit_set = body.get("set")
+    def count_on(self, base: str, option: str, counted: str, *, holds: str) -> None:
+        """Answer the edit counting the held dataset `base` on the scope `option` with
+        `counted`, a held dataset. `base`'s part then offers `option` with its ready edit
+        beside `holds`, the option of that axis it counts on, and `counted`'s part
+        counts on `option` and offers `holds`."""
+        for dataset, active, other in ((base, holds, option), (counted, option, holds)):
+            held = self.search.datasets[dataset]
+            alternatives = _offering(held.part, dataset, active, other)
+            self.search.hold(replace(held, part={**held.part, "alternatives": alternatives}))
+        self._counts[base, option] = counted
+
+    def __call__(self, body: Mapping[str, Any]) -> StubDataset | Mapping[str, Any] | None:
         base = self.search.datasets.get(str(body.get("base")))
-        if base is None or not isinstance(edit_set, Mapping) or set(body) != {"base", "set"}:
+        if base is None:
+            return None
+        if set(body) == {"base", "options"}:
+            return self._counted(base, body)
+        edit_set = body.get("set")
+        if not isinstance(edit_set, Mapping) or set(body) != {"base", "set"}:
             return None
         if not edit_set or not set(edit_set) <= {"window", "unit"}:
             return None
@@ -698,3 +723,89 @@ class Route5Edits:
             definition=definition,
             made_by=(dict(body),),
         )
+
+    def _counted(self, base: StubDataset, body: Mapping[str, Any]) -> StubDataset | dict[str, Any]:
+        """Route 5's answer to the edit counting `base` on `body`'s scope `options`."""
+        options = body["options"]
+        if not isinstance(options, list) or not 0 < len(options) <= _MAX_OPTIONS:
+            return problem(
+                400,
+                "request_invalid",
+                "fix",
+                f"options lists 1 to {_MAX_OPTIONS} option ids.",
+                pointer="/options",
+            )
+        offered = {
+            str(alternative["id"]): alternative
+            for alternative in base.part.get("alternatives") or ()
+            if alternative.get("relation") == "scope"
+        }
+        for index, option in enumerate(options):
+            if not isinstance(option, str) or _OPTION_ID.fullmatch(option) is None:
+                return problem(
+                    400,
+                    "request_invalid",
+                    "fix",
+                    "An option id is <axis>:<value>, such as provider:inclusive.",
+                    pointer=f"/options/{index}",
+                )
+            alternative = offered.get(option)
+            if alternative is None or not alternative.get("available", True):
+                axes = {str(one.get("axis")) for one in offered.values()}
+                cause = (
+                    "axis_absent"
+                    if option.partition(":")[0] not in axes
+                    else "option_unknown"
+                    if alternative is None
+                    else "option_unavailable"
+                )
+                return problem(
+                    422,
+                    "requested_option_unavailable",
+                    "fix",
+                    f"{option} cannot apply to {base.id}: {cause}.",
+                    pointer=f"/options/{index}",
+                    cause=cause,
+                )
+        (option,) = options
+        counted = self.search.datasets[self._counts[base.id, option]]
+        assert option in active_options(counted.part), counted.part
+        return replace(counted, made_by=(*counted.made_by, dict(body)))
+
+
+# Options one route 5 edit names, at most one per scope axis, and an option id's form.
+_MAX_OPTIONS = 6
+_OPTION_ID = re.compile(r"^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$")
+
+
+def _offering(part: Mapping[str, Any], base: str, active: str, other: str) -> list[dict[str, Any]]:
+    """`part`'s alternatives, the dataset `base`'s, with its scope alternatives on the axis
+    of `active` replaced by `active`, the option it counts on, and `other`, offered with
+    the ready edit counting `base` on it."""
+    axis = active.partition(":")[0]
+    kept = [
+        dict(alternative)
+        for alternative in part.get("alternatives") or ()
+        if not (alternative.get("relation") == "scope" and alternative.get("axis") == axis)
+    ]
+    return [
+        *kept,
+        {
+            "relation": "scope",
+            "axis": axis,
+            "id": active,
+            "label": active.partition(":")[2],
+            "active": True,
+            "available": True,
+            "settled_by": "assumed",
+        },
+        {
+            "relation": "scope",
+            "axis": axis,
+            "id": other,
+            "label": other.partition(":")[2],
+            "active": False,
+            "available": True,
+            "edit": {"base": base, "options": [other]},
+        },
+    ]
