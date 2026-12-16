@@ -2079,48 +2079,6 @@ async def test_a_card_over_a_derived_frame_counts_that_frames_stat_vars() -> Non
     assert over_root["fact_summary"]["attribution"]["indicator_count"] == 461
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="derived datasets (route 5 derive): a version result states no sum, so a card "
-    "over a summed retrieval counts the StatVars its frame carries",
-)
-async def test_a_card_over_a_summed_family_counts_the_stat_vars_the_sum_added() -> None:
-    """A summed retrieval of 74 StatVars, with the apis service's trace still naming
-    all 80 the definition resolved, and its frame aggregated by period: a
-    card over either frame counts the 74 the sum added, not the one family
-    ref the frame holds or the trace's 80."""
-    store, root_envelope, facts = _assembled_summary(drawn=0, resolved=80, series_cut=0)
-    root = root_envelope["provenance"]["inputs"][0]
-    lineage = store.get(conversation=current_conversation_id.get(), **root)
-    assert lineage is not None
-    lineage[0].manifest["summed_stat_var_count"] = 74
-    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
-    root_key = (root["spec_id"], root["content_version"])
-    assert store.alias(
-        conversation=current_conversation_id.get(),
-        sources=[root_key],
-        stat_var_count=1,
-        carried=[root_key],
-        **derived,
-    )
-    executor = McpExecutor(settings=Settings(), provenance=store)
-    reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts}
-
-    over_derived = await _assembled_component(
-        executor,
-        reply=reply,
-        envelope=resolved_revision(
-            "line_chart", component_id="cmp_1", revision=1, frame_ref=derived
-        ),
-    )
-    over_root = await _assembled_component(executor, reply=reply, envelope=root_envelope)
-
-    assert over_derived is not None
-    assert over_root is not None
-    assert over_derived["fact_summary"]["attribution"]["indicator_count"] == 74
-    assert over_root["fact_summary"]["attribution"]["indicator_count"] == 74
-
-
 async def test_the_platform_defaults_reach_the_wire_fact_summary() -> None:
     store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
     executor = McpExecutor(settings=Settings(), provenance=store)

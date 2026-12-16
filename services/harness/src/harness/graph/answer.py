@@ -155,14 +155,12 @@ def _carried_parts(
     retrieval_step_ids: frozenset[str],
     records: Mapping[str, StepRecord],
     memo: dict[str, frozenset[str]],
-) -> tuple[dict[str, int | None], frozenset[str]]:
-    """The retrieval steps, and the steps writing a StatVar of their own,
-    whose StatVars `step_id`'s frame carries.
+) -> dict[str, int | None]:
+    """The retrieval steps whose StatVars `step_id`'s frame carries.
 
     The walk `_carried_retrievals` takes, stopping at each `compare`,
     `sum_of`, `quotient_of` or `share_of` (`_writes_own_stat_var`). The frame
-    carries that step's one StatVar, which stands for every StatVar under its
-    sides, in place of the retrievals beneath it.
+    carries that step's one StatVar in place of the retrievals beneath it.
 
     Each retrieval comes with how many StatVars an analysis call on the way
     to it added up into one (`_summed_input`), or `None` where some path
@@ -170,14 +168,11 @@ def _carried_parts(
     as retrieved.
     """
     if step_id in retrieval_step_ids:
-        return {step_id: None}, frozenset()
+        return {step_id: None}
     step = steps_by_id.get(step_id)
-    if step is None:
-        return {}, frozenset()
-    if _writes_own_stat_var(step):
-        return {}, frozenset({step_id})
+    if step is None or _writes_own_stat_var(step):
+        return {}
     retrievals: dict[str, int | None] = {}
-    writers: set[str] = set()
     for name in _carried_frame_parameters(step):
         if (binding := step.bindings.get(name)) is None:
             continue
@@ -193,18 +188,17 @@ def _carried_parts(
                 )
             }
         else:
-            found, written = _carried_parts(
+            found = _carried_parts(
                 binding.from_step,
                 steps_by_id=steps_by_id,
                 retrieval_step_ids=retrieval_step_ids,
                 records=records,
                 memo=memo,
             )
-            writers |= written
         for retrieval, count in found.items():
             held = retrievals.get(retrieval, count)
             retrievals[retrieval] = None if held is None or count is None else max(held, count)
-    return retrievals, frozenset(writers)
+    return retrievals
 
 
 def _summed_input(
@@ -347,10 +341,9 @@ def link_evidence_to_terminal_frames(
     The frame's lineage names exactly the sources its card rests on. The
     link also carries the distinct StatVars the terminal step declared its
     frame carries (`StepRecord.stat_var_count`), which the card counts its
-    indicators from, and the retrievals and sums whose StatVars the frame
-    carries (`_carried_parts`), each sum with the retrievals under it, so a
-    summed family's ref counts as the StatVars it sums and a sum's ref as the
-    distinct StatVars under its sides, and a quotient's ref the same way.
+    indicators from, and the retrievals whose StatVars the frame carries
+    (`_carried_parts`), each with how many StatVars an analysis call on the way
+    added up, so such a retrieval's ref counts as those StatVars.
     It carries the warnings the terminal step's answer raised
     (`StepRecord.warnings`), which hold for the whole frame, so its card
     states them even when the frame's derived manifest does not read back.
@@ -391,7 +384,7 @@ def link_evidence_to_terminal_frames(
                 unrecorded or "no retrieval feeds it",
             )
             continue
-        carried, writers = _carried_parts(
+        carried = _carried_parts(
             step_id,
             steps_by_id=steps_by_id,
             retrieval_step_ids=retrieval_step_ids,
@@ -408,19 +401,6 @@ def link_evidence_to_terminal_frames(
                 evidence_by_step[source].frame_ref.model_dump()
                 for source in sources
                 if source in carried
-            ],
-            summed_frame_refs=[
-                [
-                    evidence_by_step[source].frame_ref.model_dump()
-                    for source in sources
-                    if source in under
-                ]
-                for under in (
-                    _carried_retrievals(
-                        writer, steps_by_id=steps_by_id, retrieval_step_ids=retrieval_step_ids
-                    )
-                    for writer in sorted(writers, key=step_order.__getitem__)
-                )
             ],
             summed_reads=[
                 {**evidence_by_step[source].frame_ref.model_dump(), "count": count}
