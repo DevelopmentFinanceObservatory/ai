@@ -74,7 +74,7 @@ from harness.agents.host.surface import child_executor
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.submit.chain import measure_choices
 from harness.cards.charts.facts import ChangeDropped, ChartRefusal, RefusalRule
-from harness.cards.charts.rows import KindsUnread
+from harness.cards.charts.rows import VERSION_TYPES_TOOL, KindsUnread
 from harness.cards.frames.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -8098,7 +8098,7 @@ async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
 
 
 class _KindsHeldBack(ScriptedExecutor):
-    """A scripted executor whose kinds reads (`get_data` with `place_types`) wait for
+    """A scripted executor whose kinds reads (`VERSION_TYPES_TOOL`) wait for
     `release`, then are refused, outside the script."""
 
     def __init__(self, results: list[dict[str, Any]]) -> None:
@@ -8109,7 +8109,7 @@ class _KindsHeldBack(ScriptedExecutor):
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
-        if tool == "get_data" and args.get("place_types"):
+        if tool == VERSION_TYPES_TOOL:
             self.kinds_reads += 1
             await self.release.wait()
             return {
@@ -8129,7 +8129,7 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
 ) -> None:
     """An edit cut to the largest donors reads their kinds through the conversation's
     recording executor. The read runs past the edit's time and the edit is refused; the
-    read goes on, held in its `get_data` call, and is refused after the edit's turn has
+    read goes on, held in its call, and is refused after the edit's turn has
     ended. Its record belongs to that ended turn, so the next turn's Activity
     shows no step of it.
 
