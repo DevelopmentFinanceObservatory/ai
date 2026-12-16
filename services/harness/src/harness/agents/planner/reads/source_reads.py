@@ -284,7 +284,9 @@ async def _edited_on(
     option the part lists with no edit cannot serve it, and is refused as dfo-apis
     refuses one (`requested_option_unavailable`). The compile is resolved when its
     first edit is posted, as a window copy is (`mint_window`), so a compile made after
-    the executor refused its dataset is held as searched after that refusal.
+    the executor refused its dataset is held as searched after that refusal. A part
+    already counting every option is its own compile, with no edit posted and no
+    resolve time.
     """
     posted_at = datetime.now(UTC)
     answer: Mapping[str, Any] | None = None
@@ -318,11 +320,11 @@ async def _edited_on(
             )
         (part,) = answer["parts"]
     if answer is None:
-        return _Uncompiled(
-            cause="no option moves",
-            code=_NO_ONE_DATASET,
-            retryable=False,
-            reason=f"{realignment.requirement_id!r}'s dataset already counts those options",
+        return _Compiled(
+            part=part,
+            spec_id=dataset_id(part) or realignment.spec_id,
+            resolved_at=None,
+            answer={"parts": [part]},
         )
     spec_id = dataset_id(part)
     assert spec_id is not None, "a described part names its dataset"

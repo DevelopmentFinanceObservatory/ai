@@ -138,9 +138,10 @@ class ProblemCode(StrEnum):
     # has not yet stored the dataset's copy over those years, so it is asked for before
     # the plan records (`harness.agents.planner.submit.chain._window_pins`).
     WINDOW_UNMINTED = "window_unminted"
-    # A rank or an aggregate reads a `/v2` dataset whose definition keeps the group
-    # totals of its open party roles, and dfo-apis refused, or could not answer, the
-    # copy that leaves them out, so no plan reading those totals as parties is admitted
+    # A rank, an aggregate, a share or a quotient reads across the parties of a `/v2`
+    # dataset whose definition keeps the group totals of its open party roles, and
+    # dfo-apis refused, or could not answer, the copy that leaves them out, so no plan
+    # reading those totals as parties is admitted
     # (`harness.agents.planner.submit.chain._window_pins`).
     PARTY_TOTALS_KEPT = "party_totals_kept"
     # A whole the planner declared (`harness.plan.model.requirements.DatasetRequirement.whole_of`)
