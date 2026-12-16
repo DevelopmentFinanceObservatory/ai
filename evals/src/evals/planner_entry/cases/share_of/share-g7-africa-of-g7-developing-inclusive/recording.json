@@ -29,7 +29,7 @@
     "fe69ab8a858383f7"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T08:02:15+00:00",
+  "recorded_at": "2026-12-16T10:02:56+00:00",
   "schema": 2,
   "searches": [
     {
@@ -503,7 +503,7 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Africa (DAC) and developing countries (DAC)",
+                "label": "Africa (DAC)",
                 "node": "DACAfrica",
                 "role": "asked",
                 "total_of": "DACAfrica"
@@ -788,7 +788,7 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Africa (DAC) and developing countries (DAC)",
+                "label": "Africa (DAC)",
                 "node": "DACAfrica",
                 "role": "asked",
                 "total_of": "DACAfrica"
@@ -1156,7 +1156,7 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Africa (DAC) and developing countries (DAC)",
+                "label": "Africa (DAC)",
                 "node": "DACAfrica",
                 "role": "asked",
                 "total_of": "DACAfrica"
@@ -1441,7 +1441,7 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "Africa (DAC) and developing countries (DAC)",
+                "label": "Africa (DAC)",
                 "node": "DACAfrica",
                 "role": "asked",
                 "total_of": "DACAfrica"

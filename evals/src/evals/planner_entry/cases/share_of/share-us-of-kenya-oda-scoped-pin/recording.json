@@ -4,12 +4,12 @@
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
     "4a935ad602d6fa26",
-    "8e449fb62854e1e0",
+    "6ec177f770f2c633",
     "d8b71082287546bc",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T08:03:10+00:00",
+  "recorded_at": "2026-12-16T10:04:25+00:00",
   "schema": 2,
   "searches": [
     {
@@ -6290,15 +6290,9 @@
   "task": "share-us-of-kenya-oda-scoped-pin",
   "translation": {
     "answers": [
-      "326d58def50c4e4d",
-      "43a37ab269eabd21"
+      "43a37ab269eabd21",
+      "8e45831cea6fb6d8"
     ],
-    "resolved": {
-      "United States": {
-        "dcid": "country/USA",
-        "entity_type": "country",
-        "name": "United States"
-      }
-    }
+    "resolved": {}
   }
 }

@@ -11,11 +11,10 @@
     "88a26af9e1693461",
     "95e40f63bef7bd46",
     "b888829859f61fbe",
-    "d241bf3ba499edb4",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T08:02:34+00:00",
+  "recorded_at": "2026-12-16T10:03:30+00:00",
   "schema": 2,
   "searches": [
     {
@@ -6831,7 +6830,7 @@
                 "kind": "provider",
                 "label": "official donors (DAC)",
                 "node": "DACOfficialDonors",
-                "role": "asked",
+                "role": "assumed",
                 "total_of": "DACOfficialDonors"
               },
               {
@@ -6900,7 +6899,7 @@
                 "about": "origin:",
                 "kind": "provider",
                 "node": "DACOfficialDonors",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "official donors (DAC)"
               },
@@ -19237,9 +19236,7 @@
   ],
   "task": "share-kenya-health-of-oda-2024",
   "translation": {
-    "answers": [
-      "ad21c8cf55b7ea3a"
-    ],
+    "answers": [],
     "resolved": {}
   }
 }

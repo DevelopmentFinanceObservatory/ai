@@ -7,7 +7,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T08:00:52+00:00",
+  "recorded_at": "2026-12-16T10:02:08+00:00",
   "schema": 2,
   "searches": [
     {
@@ -287,7 +287,7 @@
                 "kind": "provider",
                 "label": "official donors (DAC)",
                 "node": "DACOfficialDonors",
-                "role": "asked",
+                "role": "assumed",
                 "total_of": "DACOfficialDonors"
               },
               {
@@ -356,7 +356,7 @@
                 "about": "origin:",
                 "kind": "provider",
                 "node": "DACOfficialDonors",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "official donors (DAC)"
               },

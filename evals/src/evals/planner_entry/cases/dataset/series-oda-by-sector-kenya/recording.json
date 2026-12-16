@@ -1,6 +1,5 @@
 {
   "answers": [
-    "022b2ebece137ed0",
     "109f8777e471875e",
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
@@ -8,7 +7,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T08:01:42+00:00",
+  "recorded_at": "2026-12-16T09:52:42+00:00",
   "schema": 2,
   "searches": [
     {
@@ -6426,9 +6425,7 @@
   ],
   "task": "series-oda-by-sector-kenya",
   "translation": {
-    "answers": [
-      "d92ad38b6c1c23d3"
-    ],
+    "answers": [],
     "resolved": {}
   }
 }

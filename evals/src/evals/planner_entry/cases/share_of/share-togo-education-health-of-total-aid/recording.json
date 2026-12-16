@@ -6,18 +6,25 @@
     "1cf2f7b830639ea6",
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
+    "46efeed1776f6519",
     "4afbe67f5eacbaab",
+    "4d8878c1976f83ab",
     "70af730b4dcfec03",
     "76b57b34cc13ffb7",
-    "7e0e5788548ee10a",
+    "8364eaeafe434c2e",
     "9893d84cbefe1e2a",
+    "a5abf065be1223a3",
     "aa4ec2d480292474",
+    "d2afb685b3dd5ad2",
+    "dcbd40237492be02",
+    "ddccc377c006a23c",
     "e92a27adb516ad2f",
+    "ed9ca57727a3d829",
     "f249fb84efd97fee",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T08:02:55+00:00",
+  "recorded_at": "2026-12-16T10:04:04+00:00",
   "schema": 2,
   "searches": [
     {
@@ -1622,7 +1629,7 @@
                 "kind": "provider",
                 "label": "official donors (DAC)",
                 "node": "DACOfficialDonors",
-                "role": "asked",
+                "role": "assumed",
                 "total_of": "DACOfficialDonors"
               },
               {
@@ -1691,7 +1698,7 @@
                 "about": "origin:",
                 "kind": "provider",
                 "node": "DACOfficialDonors",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
                 "text": "official donors (DAC)"
               },
@@ -19580,10 +19587,7 @@
   ],
   "task": "share-togo-education-health-of-total-aid",
   "translation": {
-    "answers": [
-      "1767123d372117c6",
-      "4d8878c1976f83ab"
-    ],
+    "answers": [],
     "resolved": {}
   }
 }

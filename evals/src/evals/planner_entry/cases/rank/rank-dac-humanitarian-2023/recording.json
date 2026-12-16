@@ -1,21 +1,21 @@
 {
   "answers": [
+    "109f8777e471875e",
+    "15375848c191ea59",
     "1b41b09bf1c33bf0",
-    "2a2b9387d8078e6f",
-    "41f4a42766ed094c",
-    "4bdf3826d8957be5",
-    "680e5aeb0126105c",
+    "6cb01cc16d6e38b1",
+    "c8c034d5f9acc930",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:59:50+00:00",
+  "recorded_at": "2026-12-16T10:00:20+00:00",
   "schema": 2,
   "searches": [
     {
       "answer": {
         "as_of": "2026-12-16",
         "guides": [
-          "oda-dac2a"
+          "oda-crs"
         ],
         "parts": [
           {
@@ -40,7 +40,7 @@
                 "available": true,
                 "axis": "unit",
                 "edit": {
-                  "base": "spec_7f5341eec84565415ec080202839b65d",
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                   "set": {
                     "unit": {
                       "base_year": 2024,
@@ -63,6 +63,57 @@
               {
                 "active": true,
                 "available": true,
+                "axis": "sector",
+                "id": "sector:720+730+740",
+                "label": "humanitarian aid (CRS 720 + 730 + 740)",
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "sector:720"
+                  ]
+                },
+                "id": "sector:720",
+                "label": "emergency response, CRS 720 alone",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "sector:730"
+                  ]
+                },
+                "id": "sector:730",
+                "label": "reconstruction and rehabilitation, CRS 730 alone",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "sector:740"
+                  ]
+                },
+                "id": "sector:740",
+                "label": "disaster preparedness, CRS 740 alone",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
                 "axis": "measure_basis",
                 "id": "measure_basis:gross",
                 "label": "gross disbursements, current USD",
@@ -71,59 +122,73 @@
               },
               {
                 "active": false,
-                "available": false,
+                "available": true,
                 "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "measure_basis:net"
+                  ]
+                },
                 "id": "measure_basis:net",
                 "label": "net disbursements, current USD",
-                "params": {
-                  "dataset": "provenance/OECDDAC2A"
-                },
-                "reason": "basis_not_published",
                 "relation": "scope"
               },
               {
                 "active": false,
-                "available": false,
+                "available": true,
                 "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "measure_basis:grant_equivalent"
+                  ]
+                },
                 "id": "measure_basis:grant_equivalent",
                 "label": "grant equivalents, current USD",
-                "params": {
-                  "dataset": "provenance/OECDDAC2A"
-                },
-                "reason": "basis_not_published",
                 "relation": "scope"
               },
               {
                 "active": false,
-                "available": false,
+                "available": true,
                 "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "measure_basis:commitments"
+                  ]
+                },
                 "id": "measure_basis:commitments",
                 "label": "commitments, current USD",
-                "params": {
-                  "dataset": "provenance/OECDDAC2A"
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows only",
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "provider",
+                "edit": {
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "options": [
+                    "provider:inclusive"
+                  ]
                 },
-                "reason": "basis_not_published",
+                "id": "provider:inclusive",
+                "label": "bilateral plus imputed multilateral",
                 "relation": "scope"
               },
               {
                 "active": true,
                 "available": true,
                 "axis": "source",
-                "label": "OECD DAC2a",
-                "node": "provenance/OECDDAC2A",
-                "relation": "scope"
-              },
-              {
-                "active": false,
-                "available": true,
-                "axis": "source",
-                "caveats": [
-                  "concept_broader"
-                ],
-                "dataset": {
-                  "href": "/v2/datasets/spec_766c5d52dc0ff5fc46cb1c9eeb768c51",
-                  "id": "spec_766c5d52dc0ff5fc46cb1c9eeb768c51"
-                },
                 "label": "OECD Creditor Reporting System (CRS)",
                 "node": "provenance/OECDCreditorReportingSystem",
                 "relation": "scope"
@@ -135,6 +200,18 @@
                 "label": "OECD DAC1",
                 "node": "provenance/OECDDAC1",
                 "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_89ce33879884f638aada3424a655347d",
+                  "id": "spec_89ce33879884f638aada3424a655347d"
+                },
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
                 "relation": "scope"
               },
               {
@@ -151,12 +228,11 @@
                 "available": true,
                 "axis": "source",
                 "caveats": [
-                  "overlapping_reporters",
-                  "concept_broader"
+                  "overlapping_reporters"
                 ],
                 "dataset": {
-                  "href": "/v2/datasets/spec_feb9b1f7f152473cf30faf1132b13b9a",
-                  "id": "spec_feb9b1f7f152473cf30faf1132b13b9a"
+                  "href": "/v2/datasets/spec_637f53a32fac7b85850a1deaaa473b35",
+                  "id": "spec_637f53a32fac7b85850a1deaaa473b35"
                 },
                 "label": "IATI",
                 "node": "dataset/InternationalAidTransparencyInitiative",
@@ -164,6 +240,57 @@
               }
             ],
             "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "how:crsTypeOfFlow",
+                "code": "declared_default",
+                "detail": "official development assistance",
+                "value": "CRSTypeOfFlow10"
+              },
+              {
+                "about": "where:",
+                "code": "open_role",
+                "detail": "every recipient"
+              },
+              {
+                "about": "how:crsPurpose",
+                "code": "expanded_to_children",
+                "value": [
+                  {
+                    "id": "CRSPurposeCode72010",
+                    "label": "material relief assistance and service"
+                  },
+                  {
+                    "id": "CRSPurposeCode72040",
+                    "label": "emergency food assistance"
+                  },
+                  {
+                    "id": "CRSPurposeCode72050",
+                    "label": "relief co-ordination and support service"
+                  },
+                  {
+                    "id": "CRSPurposeCode72011",
+                    "label": "basic health care service in emergencies"
+                  },
+                  {
+                    "id": "CRSPurposeCode72012",
+                    "label": "education in emergencies"
+                  },
+                  {
+                    "id": "CRSPurposeCode73010",
+                    "label": "immediate post-emergency reconstruction and rehabilitation"
+                  },
+                  {
+                    "id": "CRSPurposeCode74010",
+                    "label": "disaster prevention and preparedness"
+                  },
+                  {
+                    "id": "CRSPurposeCode74020",
+                    "label": "multi-hazard response preparedness"
+                  }
+                ]
+              }
+            ],
             "coverage": {
               "from": 2023,
               "gaps_known": true,
@@ -175,29 +302,29 @@
                   "end_year": 2025,
                   "partial": true,
                   "served": false,
-                  "source": "provenance/OECDDAC2A",
+                  "source": "provenance/OECDCreditorReportingSystem",
                   "start_year": 2025
                 }
               ],
-              "kind": "exact",
-              "places": 32,
-              "rows": 32,
+              "kind": "breadth",
+              "places": 152,
+              "rows": 3866,
               "rows_exact": true,
-              "series": 32,
+              "series": 3866,
               "to": 2023
             },
             "dataset": {
-              "href": "/v2/datasets/spec_7f5341eec84565415ec080202839b65d",
-              "id": "spec_7f5341eec84565415ec080202839b65d"
+              "href": "/v2/datasets/spec_5d2e3e38ca49e7a9224d4e38266cee47",
+              "id": "spec_5d2e3e38ca49e7a9224d4e38266cee47"
             },
             "departures": [
               {
                 "about": "origin:",
                 "asked": "DAC countries",
                 "code": "group_read_as_members",
-                "detail": "You asked for DAC countries. This shows its members, each on its own, and the source publishes its own figure for the group, which can differ from one built from its members.",
+                "detail": "You asked for DAC countries. This shows its members, each on its own.",
                 "edit": {
-                  "base": "spec_7f5341eec84565415ec080202839b65d",
+                  "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                   "clear": [
                     "roles.provider"
                   ]
@@ -205,30 +332,19 @@
               },
               {
                 "about": "where:",
-                "code": "whole_total_read",
-                "detail": "No recipient was named, so this shows all recipients (DAC), the source's total for every recipient, which includes aid not allocated to a country. To list each recipient, search again with open_roles ['recipient'].",
-                "edit": {
-                  "base": "spec_7f5341eec84565415ec080202839b65d",
-                  "clear": [
-                    "roles.recipient"
-                  ]
-                }
-              },
-              {
-                "about": "where:",
                 "asked": "DAC countries",
                 "code": "direction_inferred",
-                "detail": "You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider.",
-                "edit": {
-                  "base": "spec_7f5341eec84565415ec080202839b65d",
-                  "clear": [
-                    "roles.recipient"
-                  ]
-                }
+                "detail": "You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider."
+              }
+            ],
+            "entity_axes": [
+              {
+                "members": 152,
+                "role": "recipient"
               }
             ],
             "guides": [
-              "oda-dac2a"
+              "oda-crs"
             ],
             "index": 0,
             "licence": {
@@ -236,25 +352,23 @@
               "url": "https://www.oecd.org/en/about/terms-conditions.html"
             },
             "members": {
-              "count": 1,
-              "digest": "e1f02006c00c7b4204b454d555cf75f53e44dc3384c6b9c8ea71487957e12976",
+              "count": 55,
+              "digest": "0c4ee84db9d27efb2a5658e5e34582d802201e85354e7a5b6e717da26ea38a1d",
               "exact": true,
-              "served": 1
+              "served": 87
             },
             "names": [
               {
                 "kind": "measure",
-                "label": "Gross disbursements",
+                "label": "Gross ODA disbursements",
                 "node": "amount",
                 "role": "asked"
               },
               {
                 "about": "where:",
                 "kind": "recipient",
-                "label": "all recipients (DAC)",
-                "node": "DACAllRecipients",
-                "role": "asked",
-                "total_of": "DACAllRecipients"
+                "label": "129 recipients and 23 unallocated amounts",
+                "role": "assumed"
               },
               {
                 "about": "origin:",
@@ -264,10 +378,9 @@
                 "role": "asked"
               },
               {
-                "about": "how:dac2aAidType",
+                "about": "how:crsPurpose",
                 "kind": "slot",
-                "label": "humanitarian aid",
-                "node": "DAC2aAidType216",
+                "label": "emergency response, reconstruction and rehabilitation, and disaster preparedness",
                 "role": "asked"
               },
               {
@@ -285,8 +398,8 @@
               },
               {
                 "kind": "source",
-                "label": "OECD DAC2a",
-                "node": "provenance/OECDDAC2A",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
                 "role": "provider_reported"
               },
               {
@@ -514,14 +627,80 @@
                 "role": "asked"
               }
             ],
+            "open_axes": [
+              {
+                "axis": "crsCooperationModality",
+                "distinct": 12,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 8,
+                    "value": "CRSCooperationModalityC01"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB04"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB031"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB032"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB033"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB03"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityB01"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityD01"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityD02"
+                  },
+                  {
+                    "count": 5,
+                    "value": "CRSCooperationModalityA02"
+                  }
+                ]
+              },
+              {
+                "axis": "crsTypeOfFinance",
+                "distinct": 2,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 52,
+                    "value": "CRSTypeOfFinance110"
+                  },
+                  {
+                    "count": 3,
+                    "value": "CRSTypeOfFinance421"
+                  }
+                ]
+              }
+            ],
             "preview": {
               "label": "gross disbursements",
               "period": "2023",
               "unit": "US Dollar",
-              "value": 15086449644.0
+              "value": 1059513556.0
             },
             "question": "humanitarian aid",
-            "sentence": "Gross disbursements to all recipients (DAC) from the 32 OECD Development Assistance Committee members for humanitarian aid in 2023. Current US dollars \u00b7 OECD DAC2a. You asked for DAC countries. This shows its members, each on its own, and the source publishes its own figure for the group, which can differ from one built from its members. No recipient was named, so this shows all recipients (DAC), the source's total for every recipient, which includes aid not allocated to a country. To list each recipient, search again with open_roles ['recipient']. You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider.",
+            "sentence": "Gross ODA disbursements to 129 recipients and 23 unallocated amounts from the 32 OECD Development Assistance Committee members for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). You asked for DAC countries. This shows its members, each on its own. You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider. Assumed: official development assistance; every recipient.",
             "status": "definite",
             "tokens": [
               {
@@ -529,7 +708,7 @@
                 "node": "amount",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "Gross disbursements"
+                "text": "Gross ODA disbursements"
               },
               {
                 "kind": "text",
@@ -539,10 +718,9 @@
               {
                 "about": "where:",
                 "kind": "recipient",
-                "node": "DACAllRecipients",
-                "origin": "asked",
+                "origin": "assumed",
                 "segment": "heading",
-                "text": "all recipients (DAC)"
+                "text": "129 recipients and 23 unallocated amounts"
               },
               {
                 "kind": "text",
@@ -563,12 +741,11 @@
                 "text": " for "
               },
               {
-                "about": "how:dac2aAidType",
+                "about": "how:crsPurpose",
                 "kind": "slot",
-                "node": "DAC2aAidType216",
                 "origin": "asked",
                 "segment": "heading",
-                "text": "humanitarian aid"
+                "text": "emergency response, reconstruction and rehabilitation, and disaster preparedness"
               },
               {
                 "kind": "text",
@@ -607,10 +784,10 @@
               },
               {
                 "kind": "source",
-                "node": "provenance/OECDDAC2A",
+                "node": "provenance/OECDCreditorReportingSystem",
                 "origin": "provider_reported",
                 "segment": "byline",
-                "text": "OECD DAC2a"
+                "text": "OECD Creditor Reporting System (CRS)"
               },
               {
                 "kind": "text",
@@ -620,7 +797,12 @@
               {
                 "kind": "text",
                 "segment": "departure",
-                "text": " You asked for DAC countries. This shows its members, each on its own, and the source publishes its own figure for the group, which can differ from one built from its members. No recipient was named, so this shows all recipients (DAC), the source's total for every recipient, which includes aid not allocated to a country. To list each recipient, search again with open_roles ['recipient']. You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider."
+                "text": " You asked for DAC countries. This shows its members, each on its own. You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider."
+              },
+              {
+                "kind": "text",
+                "segment": "assumption",
+                "text": " Assumed: official development assistance; every recipient."
               }
             ],
             "warnings": [
@@ -628,6 +810,28 @@
                 "code": "retrieval_score_weak",
                 "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
                 "severity": "info"
+              },
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No recipient was named, so the answer covers all 129 recipients and 23 unallocated amounts with data from any of the 32 providers.",
+                "params": {
+                  "axis": "destination"
+                },
+                "severity": "warn"
+              },
+              {
+                "code": "observations_series_truncated",
+                "dataset": {
+                  "href": "/v2/datasets/spec_5d2e3e38ca49e7a9224d4e38266cee47",
+                  "id": "spec_5d2e3e38ca49e7a9224d4e38266cee47"
+                },
+                "detail": "showing 20 of 3866 confirmed series (the most recent and largest first); the rest are not shown.",
+                "params": {
+                  "order": "ranked",
+                  "shown": 20,
+                  "total": 3866
+                },
+                "severity": "warn"
               },
               {
                 "code": "un_system_unavailable",
@@ -643,142 +847,6 @@
                 "severity": "warn"
               },
               {
-                "code": "group_total_differs",
-                "params": {
-                  "members": [
-                    {
-                      "id": "country/AUS",
-                      "label": "Australia"
-                    },
-                    {
-                      "id": "country/AUT",
-                      "label": "Austria"
-                    },
-                    {
-                      "id": "country/BEL",
-                      "label": "Belgium"
-                    },
-                    {
-                      "id": "country/CAN",
-                      "label": "Canada"
-                    },
-                    {
-                      "id": "country/CHE",
-                      "label": "Switzerland"
-                    },
-                    {
-                      "id": "country/CZE",
-                      "label": "Czech Republic"
-                    },
-                    {
-                      "id": "country/DEU",
-                      "label": "Germany"
-                    },
-                    {
-                      "id": "country/DNK",
-                      "label": "Denmark"
-                    },
-                    {
-                      "id": "country/ESP",
-                      "label": "Spain"
-                    },
-                    {
-                      "id": "country/EST",
-                      "label": "Estonia"
-                    },
-                    {
-                      "id": "country/FIN",
-                      "label": "Finland"
-                    },
-                    {
-                      "id": "country/FRA",
-                      "label": "France"
-                    },
-                    {
-                      "id": "country/GBR",
-                      "label": "United Kingdom"
-                    },
-                    {
-                      "id": "country/GRC",
-                      "label": "Greece"
-                    },
-                    {
-                      "id": "country/HUN",
-                      "label": "Hungary"
-                    },
-                    {
-                      "id": "country/IRL",
-                      "label": "Ireland"
-                    },
-                    {
-                      "id": "country/ISL",
-                      "label": "Iceland"
-                    },
-                    {
-                      "id": "country/ITA",
-                      "label": "Italy"
-                    },
-                    {
-                      "id": "country/JPN",
-                      "label": "Japan"
-                    },
-                    {
-                      "id": "country/KOR",
-                      "label": "South Korea"
-                    },
-                    {
-                      "id": "country/LTU",
-                      "label": "Lithuania"
-                    },
-                    {
-                      "id": "country/LUX",
-                      "label": "Luxembourg"
-                    },
-                    {
-                      "id": "country/LVA",
-                      "label": "Latvia"
-                    },
-                    {
-                      "id": "country/NLD",
-                      "label": "Netherlands"
-                    },
-                    {
-                      "id": "country/NOR",
-                      "label": "Norway"
-                    },
-                    {
-                      "id": "country/NZL",
-                      "label": "New Zealand"
-                    },
-                    {
-                      "id": "country/POL",
-                      "label": "Poland"
-                    },
-                    {
-                      "id": "country/PRT",
-                      "label": "Portugal"
-                    },
-                    {
-                      "id": "country/SVK",
-                      "label": "Slovakia"
-                    },
-                    {
-                      "id": "country/SVN",
-                      "label": "Slovenia"
-                    },
-                    {
-                      "id": "country/SWE",
-                      "label": "Sweden"
-                    },
-                    {
-                      "id": "country/USA",
-                      "label": "United States"
-                    }
-                  ]
-                },
-                "severity": "warn"
-              },
-              {
                 "code": "loose_match",
                 "params": {
                   "label": "gross disbursements"
@@ -790,14 +858,14 @@
         ],
         "question": "humanitarian aid",
         "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
-        "sentence": "Gross disbursements to all recipients (DAC) from the 32 OECD Development Assistance Committee members for humanitarian aid in 2023. Current US dollars \u00b7 OECD DAC2a. You asked for DAC countries. This shows its members, each on its own, and the source publishes its own figure for the group, which can differ from one built from its members. No recipient was named, so this shows all recipients (DAC), the source's total for every recipient, which includes aid not allocated to a country. To list each recipient, search again with open_roles ['recipient']. You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider.",
+        "sentence": "Gross ODA disbursements to 129 recipients and 23 unallocated amounts from the 32 OECD Development Assistance Committee members for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). You asked for DAC countries. This shows its members, each on its own. You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider. Assumed: official development assistance; every recipient.",
         "status": "definite"
       },
       "apis": {
-        "dfo-apis GET /v2/datasets/spec_7f5341eec84565415ec080202839b65d {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_5d2e3e38ca49e7a9224d4e38266cee47 {\"body\":null}": {
           "body": {
             "definition": {
-              "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+              "family": "provenance/OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
               "identity_version": 2,
               "roles": {
                 "provider": [
@@ -833,9 +901,6 @@
                   "country/SVN",
                   "country/SWE",
                   "country/USA"
-                ],
-                "recipient": [
-                  "DACAllRecipients"
                 ]
               },
               "shape": {
@@ -843,7 +908,14 @@
                 "measurement_qualifier": "Nominal",
                 "population_type": "FinancialFlow",
                 "slots": {
-                  "dac2aAidType": "DAC2aAidType216",
+                  "crsPurpose": {
+                    "set": [
+                      "CRSPurposeCode720",
+                      "CRSPurposeCode730",
+                      "CRSPurposeCode740"
+                    ]
+                  },
+                  "crsTypeOfFlow": "CRSTypeOfFlow10",
                   "financialFlowType": "Disbursement",
                   "nettingBasis": "Gross"
                 },
@@ -855,17 +927,17 @@
                 "to": 2023
               }
             },
-            "id": "spec_7f5341eec84565415ec080202839b65d",
+            "id": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
             "kind": "base",
             "latest_version": null,
             "links": {
-              "versions": "/v2/datasets/spec_7f5341eec84565415ec080202839b65d/versions"
+              "versions": "/v2/datasets/spec_5d2e3e38ca49e7a9224d4e38266cee47/versions"
             }
           },
           "location": null,
           "status": 200
         },
-        "dfo-apis GET /v2/datasets/spec_7f5341eec84565415ec080202839b65d/options?role=currency&page_size=500 {\"body\":null}": {
+        "dfo-apis GET /v2/datasets/spec_5d2e3e38ca49e7a9224d4e38266cee47/options?role=currency&page_size=500 {\"body\":null}": {
           "body": {
             "items": [
               {
@@ -881,7 +953,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2023,
@@ -898,7 +970,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "AED",
@@ -923,7 +995,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -940,7 +1012,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "AFN",
@@ -965,7 +1037,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -982,7 +1054,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "ALL",
@@ -1007,7 +1079,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1024,7 +1096,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "AMD",
@@ -1049,7 +1121,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1066,7 +1138,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "AOA",
@@ -1091,7 +1163,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1108,7 +1180,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "ARS",
@@ -1133,7 +1205,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1150,7 +1222,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "AUD",
@@ -1175,7 +1247,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1192,7 +1264,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "AWG",
@@ -1217,7 +1289,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2023,
@@ -1234,7 +1306,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "AZN",
@@ -1259,7 +1331,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1276,7 +1348,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BAM",
@@ -1301,7 +1373,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1318,7 +1390,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BBD",
@@ -1343,7 +1415,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1360,7 +1432,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BDT",
@@ -1385,7 +1457,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1402,7 +1474,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BHD",
@@ -1427,7 +1499,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1444,7 +1516,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BIF",
@@ -1469,7 +1541,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1486,7 +1558,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BND",
@@ -1511,7 +1583,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1528,7 +1600,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BOB",
@@ -1553,7 +1625,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1570,7 +1642,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BRL",
@@ -1595,7 +1667,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1612,7 +1684,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BSD",
@@ -1637,7 +1709,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1654,7 +1726,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BTN",
@@ -1679,7 +1751,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1696,7 +1768,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BWP",
@@ -1721,7 +1793,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1738,7 +1810,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BYN",
@@ -1763,7 +1835,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1780,7 +1852,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "BZD",
@@ -1805,7 +1877,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1822,7 +1894,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "CAD",
@@ -1847,7 +1919,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1864,7 +1936,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "CDF",
@@ -1889,7 +1961,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1906,7 +1978,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "CHF",
@@ -1931,7 +2003,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1948,7 +2020,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "CLP",
@@ -1973,7 +2045,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -1990,7 +2062,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "CNY",
@@ -2015,7 +2087,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2032,7 +2104,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "COP",
@@ -2057,7 +2129,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2074,7 +2146,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "CRC",
@@ -2099,7 +2171,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2116,7 +2188,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "CVE",
@@ -2141,7 +2213,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2158,7 +2230,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "CZK",
@@ -2183,7 +2255,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2200,7 +2272,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "DJF",
@@ -2225,7 +2297,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2242,7 +2314,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "DKK",
@@ -2267,7 +2339,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2284,7 +2356,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "DOP",
@@ -2309,7 +2381,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2326,7 +2398,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "DZD",
@@ -2351,7 +2423,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2368,7 +2440,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "EGP",
@@ -2393,7 +2465,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2019,
@@ -2419,7 +2491,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2436,7 +2508,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "ETB",
@@ -2461,7 +2533,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2478,7 +2550,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "EUR",
@@ -2503,7 +2575,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2520,7 +2592,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "FJD",
@@ -2545,7 +2617,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2562,7 +2634,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "GBP",
@@ -2587,7 +2659,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2604,7 +2676,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "GEL",
@@ -2629,7 +2701,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2646,7 +2718,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "GHS",
@@ -2671,7 +2743,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2688,7 +2760,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "GMD",
@@ -2713,7 +2785,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2730,7 +2802,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "GNF",
@@ -2755,7 +2827,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2772,7 +2844,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "GTQ",
@@ -2797,7 +2869,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2814,7 +2886,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "GYD",
@@ -2839,7 +2911,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2856,7 +2928,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "HKD",
@@ -2881,7 +2953,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2898,7 +2970,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "HNL",
@@ -2923,7 +2995,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2940,7 +3012,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "HTG",
@@ -2965,7 +3037,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -2982,7 +3054,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "HUF",
@@ -3007,7 +3079,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3024,7 +3096,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "IDR",
@@ -3049,7 +3121,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3066,7 +3138,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "ILS",
@@ -3091,7 +3163,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3108,7 +3180,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "INR",
@@ -3133,7 +3205,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3150,7 +3222,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "IQD",
@@ -3175,7 +3247,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3192,7 +3264,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "IRR",
@@ -3217,7 +3289,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3234,7 +3306,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "ISK",
@@ -3259,7 +3331,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3276,7 +3348,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "JMD",
@@ -3301,7 +3373,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3318,7 +3390,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "JOD",
@@ -3343,7 +3415,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3360,7 +3432,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "JPY",
@@ -3385,7 +3457,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3402,7 +3474,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "KES",
@@ -3427,7 +3499,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3444,7 +3516,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "KGS",
@@ -3469,7 +3541,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3486,7 +3558,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "KHR",
@@ -3511,7 +3583,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3528,7 +3600,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "KMF",
@@ -3553,7 +3625,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3570,7 +3642,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "KRW",
@@ -3595,7 +3667,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3612,7 +3684,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "KWD",
@@ -3637,7 +3709,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3654,7 +3726,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "KZT",
@@ -3679,7 +3751,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3696,7 +3768,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "LAK",
@@ -3721,7 +3793,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3738,7 +3810,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "LBP",
@@ -3763,7 +3835,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3780,7 +3852,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "LKR",
@@ -3805,7 +3877,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3822,7 +3894,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "LSL",
@@ -3847,7 +3919,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3864,7 +3936,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "LYD",
@@ -3889,7 +3961,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3906,7 +3978,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MAD",
@@ -3931,7 +4003,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3948,7 +4020,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MDL",
@@ -3973,7 +4045,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -3990,7 +4062,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MGA",
@@ -4015,7 +4087,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4032,7 +4104,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MKD",
@@ -4057,7 +4129,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4074,7 +4146,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MMK",
@@ -4099,7 +4171,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4116,7 +4188,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MNT",
@@ -4141,7 +4213,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4158,7 +4230,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MOP",
@@ -4183,7 +4255,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4200,7 +4272,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MRU",
@@ -4225,7 +4297,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4242,7 +4314,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MUR",
@@ -4267,7 +4339,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4284,7 +4356,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MVR",
@@ -4309,7 +4381,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4326,7 +4398,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MWK",
@@ -4351,7 +4423,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4368,7 +4440,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MXN",
@@ -4393,7 +4465,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4410,7 +4482,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MYR",
@@ -4435,7 +4507,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4452,7 +4524,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "MZN",
@@ -4477,7 +4549,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4494,7 +4566,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "NAD",
@@ -4519,7 +4591,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4536,7 +4608,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "NGN",
@@ -4561,7 +4633,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4578,7 +4650,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "NIO",
@@ -4603,7 +4675,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4620,7 +4692,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "NOK",
@@ -4645,7 +4717,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4662,7 +4734,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "NPR",
@@ -4687,7 +4759,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4704,7 +4776,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "NZD",
@@ -4729,7 +4801,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4746,7 +4818,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "OMR",
@@ -4771,7 +4843,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4788,7 +4860,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "PEN",
@@ -4813,7 +4885,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4830,7 +4902,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "PGK",
@@ -4855,7 +4927,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4872,7 +4944,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "PHP",
@@ -4897,7 +4969,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4914,7 +4986,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "PKR",
@@ -4939,7 +5011,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4956,7 +5028,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "PLN",
@@ -4981,7 +5053,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -4998,7 +5070,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "PYG",
@@ -5023,7 +5095,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2023,
@@ -5040,7 +5112,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "QAR",
@@ -5065,7 +5137,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5082,7 +5154,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "RON",
@@ -5107,7 +5179,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5124,7 +5196,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "RSD",
@@ -5149,7 +5221,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2020,
@@ -5175,7 +5247,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5192,7 +5264,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "RWF",
@@ -5217,7 +5289,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2023,
@@ -5234,7 +5306,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SAR",
@@ -5259,7 +5331,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5276,7 +5348,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SBD",
@@ -5301,7 +5373,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5318,7 +5390,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SCR",
@@ -5343,7 +5415,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5360,7 +5432,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SDG",
@@ -5385,7 +5457,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5402,7 +5474,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SEK",
@@ -5427,7 +5499,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5444,7 +5516,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SGD",
@@ -5469,7 +5541,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5486,7 +5558,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SLE",
@@ -5511,7 +5583,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5528,7 +5600,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SRD",
@@ -5553,7 +5625,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5570,7 +5642,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SSP",
@@ -5595,7 +5667,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5612,7 +5684,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "STN",
@@ -5637,7 +5709,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2010,
@@ -5663,7 +5735,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5680,7 +5752,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "SZL",
@@ -5705,7 +5777,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5722,7 +5794,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "THB",
@@ -5747,7 +5819,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5764,7 +5836,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "TJS",
@@ -5789,7 +5861,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5806,7 +5878,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "TMT",
@@ -5831,7 +5903,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5848,7 +5920,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "TND",
@@ -5873,7 +5945,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5890,7 +5962,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "TOP",
@@ -5915,7 +5987,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5932,7 +6004,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "TRY",
@@ -5957,7 +6029,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -5974,7 +6046,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "TTD",
@@ -5999,7 +6071,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6016,7 +6088,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "TWD",
@@ -6041,7 +6113,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6058,7 +6130,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "TZS",
@@ -6083,7 +6155,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6100,7 +6172,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "UAH",
@@ -6125,7 +6197,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6142,7 +6214,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "UGX",
@@ -6167,7 +6239,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6184,7 +6256,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "USD",
@@ -6209,7 +6281,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6226,7 +6298,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "UYU",
@@ -6251,7 +6323,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6268,7 +6340,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "UZS",
@@ -6293,7 +6365,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6310,7 +6382,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "VES",
@@ -6335,7 +6407,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6352,7 +6424,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "VND",
@@ -6377,7 +6449,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6394,7 +6466,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "VUV",
@@ -6419,7 +6491,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6436,7 +6508,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "WST",
@@ -6461,7 +6533,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6478,7 +6550,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "XAF",
@@ -6503,7 +6575,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6520,7 +6592,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "XCD",
@@ -6545,7 +6617,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6562,7 +6634,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "XOF",
@@ -6587,7 +6659,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6604,7 +6676,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "YER",
@@ -6629,7 +6701,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6646,7 +6718,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "ZAR",
@@ -6671,7 +6743,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "base_year": 2024,
@@ -6688,7 +6760,7 @@
                     "to": 2023
                   },
                   "edit": {
-                    "base": "spec_7f5341eec84565415ec080202839b65d",
+                    "base": "spec_5d2e3e38ca49e7a9224d4e38266cee47",
                     "set": {
                       "unit": {
                         "currency": "ZMW",
@@ -6722,14 +6794,14 @@
         }
       ],
       "skill_descriptions": {
-        "oda-dac2a": "Context for working with the OECD DAC2A table, ODA disbursements by donor and recipient country or region. Covers its measures, multilateral agencies reporting as donors and appearing as recipients, how its totals reconcile with DAC1, the OECD's imputed multilateral ODA by recipient, and the double-counting traps with donor and recipient aggregates, EU aggregates and imputed figures. Load once DAC2A has been chosen for an analysis, or when working with DAC2A figures. For choosing between DAC datasets, use oda-dataset-selection."
+        "oda-crs": "Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy reported by bilateral providers, multilateral organisations and foundations. Covers its attributes, coverage by year and against DAC1, the flow categories and bilateral/multilateral flags, the April 2026 core contribution records and their treatment in the DFO, and the double-counting traps with multilateral outflows, foundation funding and regional buckets. Load once the CRS has been chosen for an analysis, or when working with CRS records. For choosing between DAC datasets, use oda-dataset-selection."
       }
     }
   ],
   "task": "rank-dac-humanitarian-2023",
   "translation": {
     "answers": [
-      "c8cc3d3def043aaf"
+      "d8b935431b7f0aae"
     ],
     "resolved": {}
   }

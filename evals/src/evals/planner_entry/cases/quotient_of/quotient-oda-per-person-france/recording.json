@@ -12,7 +12,7 @@
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:59:23+00:00",
+  "recorded_at": "2026-12-16T10:07:41+00:00",
   "schema": 2,
   "searches": [
     {
@@ -23,21 +23,137 @@
         ],
         "parts": [
           {
+            "dataset": {
+              "href": "/v2/datasets/spec_fc5dfa0fa54b890176b3a00b8a928992",
+              "id": "spec_fc5dfa0fa54b890176b3a00b8a928992"
+            },
+            "departures": [
+              {
+                "about": "how:crsTypeOfFlow",
+                "code": "scope_limited",
+                "detail": "This check covered only ODA and gross."
+              }
+            ],
             "index": 0,
-            "names": [],
+            "members": {
+              "count": 4,
+              "digest": "3674ffc136f2f5c2da202ee6a02bcea05f924da2046346ae4a4c5a7961e2d898",
+              "exact": true,
+              "served": 3701
+            },
+            "names": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "France",
+                "node": "country/FRA",
+                "role": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "financial flow",
+                "node": "amount",
+                "role": "asked"
+              },
+              {
+                "about": "how:crsTypeOfFlow",
+                "kind": "slot",
+                "label": "ODA",
+                "node": "CRSTypeOfFlow10",
+                "role": "asked"
+              },
+              {
+                "about": "how:financialFlowType",
+                "kind": "slot",
+                "label": "disbursement",
+                "node": "Disbursement",
+                "role": "asked"
+              },
+              {
+                "about": "how:nettingBasis",
+                "kind": "slot",
+                "label": "gross",
+                "node": "Gross",
+                "role": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "aid per person",
+                "role": "asked"
+              }
+            ],
             "question": "aid per person",
             "refusal": {
               "action": "stop",
-              "code": "role_incompatible",
-              "detail": "No data for \"aid per person\" as a flow to or from any place named in this query. No other dataset serves this."
+              "code": "denominator_not_available",
+              "detail": "No series for \"aid per person\" is in the form it asks for. No other dataset serves this."
             },
-            "sentence": "No data for \"aid per person\" as a flow to or from any place named in this query.",
+            "sentence": "France's financial flow for ODA for disbursement for gross.",
             "status": "no_data",
             "tokens": [
               {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/FRA",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "France"
+              },
+              {
                 "kind": "text",
                 "segment": "heading",
-                "text": "No data for \"aid per person\" as a flow to or from any place named in this query."
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "financial flow"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:crsTypeOfFlow",
+                "kind": "slot",
+                "node": "CRSTypeOfFlow10",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "ODA"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:financialFlowType",
+                "kind": "slot",
+                "node": "Disbursement",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "disbursement"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:nettingBasis",
+                "kind": "slot",
+                "node": "Gross",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "gross"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
               }
             ],
             "warnings": [
@@ -751,7 +867,7 @@
         ],
         "question": "aid per person; official development assistance; population",
         "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
-        "sentence": "Answered 2 of 3 parts. No data for aid per person as a flow to or from any place named in this query. France's OECD headline ODA for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1. France's total population, 1960 to 2025. OECD DAC1.",
+        "sentence": "Answered 2 of 3 parts. No series for aid per person is in the form it asks for. The closest series is France's financial flow for ODA for disbursement for gross. This check covered only ODA and gross. France's OECD headline ODA for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1. France's total population, 1960 to 2025. OECD DAC1.",
         "status": "mixed"
       },
       "apis": {

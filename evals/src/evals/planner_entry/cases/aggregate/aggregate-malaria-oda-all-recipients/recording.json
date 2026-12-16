@@ -4,12 +4,11 @@
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
     "1cfabcec540f76b3",
-    "a3fc8ff590828aed",
     "bdcf0d99041d6ecd",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:52:41+00:00",
+  "recorded_at": "2026-12-16T09:55:20+00:00",
   "schema": 2,
   "searches": [
     {
@@ -6462,8 +6461,7 @@
   "task": "aggregate-malaria-oda-all-recipients",
   "translation": {
     "answers": [
-      "01fca8fa55001ff7",
-      "e2f8eafd8dcbabda"
+      "01fca8fa55001ff7"
     ],
     "resolved": {}
   }

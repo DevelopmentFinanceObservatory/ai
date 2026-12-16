@@ -6,13 +6,12 @@
     "19e263c741e02d07",
     "1b41b09bf1c33bf0",
     "5cd4084f381a738a",
-    "74076c244a19c214",
     "78b78a052f4488fa",
     "f83771d6adb9fe1d",
     "fd11d8d792c5a251"
   ],
   "dfo_apis_url": "http://127.0.0.1:8083",
-  "recorded_at": "2026-12-16T07:52:27+00:00",
+  "recorded_at": "2026-12-16T09:54:56+00:00",
   "schema": 2,
   "searches": [
     {
@@ -14315,9 +14314,104 @@
   "task": "aggregate-health-population-oda-germany-by-sector",
   "translation": {
     "answers": [
-      "054a5f4d1a8dc033",
-      "ce7674148435b504"
+      "054a5f4d1a8dc033"
     ],
+    "nodes": {
+      "CRSPurposeCode100": {
+        "built_from": {
+          "code_index": "4d339d43b352ff4c4db5371026ab10941202bdd194fedc1c26a070e95f8f6af9"
+        },
+        "code": {
+          "code": "100",
+          "code_system": {
+            "label": "CRS Purpose",
+            "ref": "CRSPurposeCodeEnum"
+          },
+          "parent": null,
+          "property": "crsPurpose",
+          "synonyms": [
+            "SOCIAL INFRASTRUCTURE AND SERVICES"
+          ]
+        },
+        "description": "A broad category covering social infrastructure and services, including education, health, population and reproductive health, water supply and sanitation, and government and civil society.",
+        "gaps": [],
+        "kind": "code",
+        "label": "social infrastructure and services (CRS Purpose)",
+        "links": {
+          "children": "/api/graph/node/CRSPurposeCode100/members?relation=children"
+        },
+        "ref": "CRSPurposeCode100",
+        "types": [
+          "CRSPurposeCodeEnum"
+        ]
+      },
+      "CRSPurposeCode120": {
+        "built_from": {
+          "code_index": "4d339d43b352ff4c4db5371026ab10941202bdd194fedc1c26a070e95f8f6af9"
+        },
+        "code": {
+          "code": "120",
+          "code_system": {
+            "label": "CRS Purpose",
+            "ref": "CRSPurposeCodeEnum"
+          },
+          "parent": {
+            "label": "social infrastructure and services",
+            "ref": "CRSPurposeCode100"
+          },
+          "property": "crsPurpose",
+          "synonyms": [
+            "Health"
+          ]
+        },
+        "description": "A sector grouping encompassing general health, basic health, and noncommunicable disease programmes, including health policy, infrastructure, services, and research.",
+        "gaps": [],
+        "kind": "code",
+        "label": "health (CRS Purpose)",
+        "links": {
+          "children": "/api/graph/node/CRSPurposeCode120/members?relation=children"
+        },
+        "ref": "CRSPurposeCode120",
+        "types": [
+          "CRSPurposeCodeEnum"
+        ]
+      },
+      "CRSPurposeCode130": {
+        "built_from": {
+          "code_index": "4d339d43b352ff4c4db5371026ab10941202bdd194fedc1c26a070e95f8f6af9"
+        },
+        "code": {
+          "code": "130",
+          "code_system": {
+            "label": "CRS Purpose",
+            "ref": "CRSPurposeCodeEnum"
+          },
+          "parent": {
+            "label": "social infrastructure and services",
+            "ref": "CRSPurposeCode100"
+          },
+          "property": "crsPurpose",
+          "synonyms": [
+            "Population policies/programmes and reproductive health",
+            "population and reproductive health",
+            "population programmes",
+            "reproductive health",
+            "reproductive health programmes"
+          ]
+        },
+        "description": "A sector grouping covering policies, programmes, and activities related to population dynamics and reproductive health, including population policy, family planning, reproductive health care, sexually transmitted disease control, and related personnel development.",
+        "gaps": [],
+        "kind": "code",
+        "label": "population policy, programme, and reproductive health (CRS Purpose)",
+        "links": {
+          "children": "/api/graph/node/CRSPurposeCode130/members?relation=children"
+        },
+        "ref": "CRSPurposeCode130",
+        "types": [
+          "CRSPurposeCodeEnum"
+        ]
+      }
+    },
     "resolved": {}
   }
 }
