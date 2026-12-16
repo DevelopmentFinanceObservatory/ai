@@ -41,7 +41,7 @@ from harness.agents.planner.translate.tool import Translate
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.plan.state.plan_slots import MINTED_WINDOWS_SLOT, MintedWindow, minted_window_key
+from harness.plan.state.plan_slots import MINTED_WINDOWS_SLOT, MintedWindow
 from harness.plan.state.slot import SessionState
 from harness.plan.texts import PLANNER_ASK
 
@@ -218,7 +218,7 @@ def with_minted_windows[T](
         try:
             return attempt(held)
         except WindowsUnminted as exc:
-            if any(minted_window_key(item.spec_id, item.window) in held for item in exc.wanted):
+            if any(item.key in held for item in exc.wanted):
                 raise
             _run(_minted(exc.wanted, state))
 
@@ -257,9 +257,7 @@ async def _attempted_with_windows(
             result = attempt()
             windows = windows_wanted(result)
             held = MINTED_WINDOWS_SLOT.read(state)
-            if not windows or any(
-                minted_window_key(item.spec_id, item.window) in held for item in windows
-            ):
+            if not windows or any(item.key in held for item in windows):
                 return result
             for item in windows:
                 (await mint_window(item))(state)

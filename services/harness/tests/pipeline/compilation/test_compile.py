@@ -226,8 +226,7 @@ def test_a_retrieval_then_an_aggregate_compiles_to_two_bound_steps(
     assert workflow is not None
     retrieve, totals = workflow.steps
     assert (retrieve.tool.server, retrieve.tool.name) == ("data-mcp", "get_data")
-    # A flow source's frame holds its open sides' parties without their group totals.
-    assert retrieve.args == {"spec_id": SPEC_KENYA, "without_party_totals": True}
+    assert retrieve.args == {"spec_id": SPEC_KENYA}
     assert retrieve.bindings == {}
     assert (totals.tool.server, totals.tool.name) == ("analysis-mcp", "aggregate")
     # The compiler wrote the frame grammar's period column; the proposal said "period".
@@ -2094,7 +2093,7 @@ def test_a_translation_that_stops_at_the_retrieval_compiles(
     assert result.workflow.terminal_steps == ("debt",)
     (step,) = result.workflow.steps
     assert step.tool.name == "get_data"
-    assert step.args == {"spec_id": SPEC_KENYA, "without_party_totals": True}
+    assert step.args == {"spec_id": SPEC_KENYA}
 
 
 @pytest.mark.parametrize(
@@ -2115,8 +2114,7 @@ def test_a_retrieval_writes_the_spec_id_and_a_family_s_reading_alone(
 ) -> None:
     # The mint resolves the family's members itself, so a retrieval posts no
     # StatVar: a family states its reading. A source serving one StatVar states
-    # nothing beside its spec_id and, for a flow source, its party totals
-    # (`test_a_translation_that_stops_at_the_retrieval_compiles`).
+    # nothing beside its spec_id (`test_a_translation_that_stops_at_the_retrieval_compiles`).
     plan = _draft([decision()], [requirement()], answer_mode=AnswerMode.SERIES)
 
     result = build(
@@ -2128,14 +2126,7 @@ def test_a_retrieval_writes_the_spec_id_and_a_family_s_reading_alone(
     assert result.issues == ()
     assert result.workflow is not None
     (step,) = result.workflow.steps
-    assert (
-        step.args
-        == {
-            "spec_id": SPEC_KENYA,
-            "without_party_totals": True,
-        }
-        | expected
-    )
+    assert step.args == {"spec_id": SPEC_KENYA} | expected
 
 
 def test_an_operation_feeding_no_terminal_is_reported(
@@ -5601,13 +5592,12 @@ def test_a_total_over_ids_debtors_by_country_needs_no_level_filter(
     build: Callable[..., CompileResult], decision: DecisionFactory, source: SourceFactory
 ) -> None:
     # "country" covers the debtors' flow axis, which keeps its role: it holds
-    # parties, and the retrieval serves them without the World Bank group totals.
+    # parties, and the dataset's versions hold them without the World Bank group totals.
     result = _ids_debt_total(build, decision, source, level_filter=False)
 
     assert result.ok, result.issues
     assert result.workflow is not None
     retrieve, total = result.workflow.steps
-    assert retrieve.args["without_party_totals"] is True
     assert "place_types" not in retrieve.args
     assert total.args["group_by"] == ["time_period"]
 
@@ -5626,7 +5616,6 @@ def test_a_level_filter_over_ids_debtors_reads_the_debtors_type_column(
     retrieve, countries, _ = result.workflow.steps
     assert (retrieve.args["spec_id"] == SPEC_KENYA) is not windowed
     assert retrieve.args["place_types"] is True
-    assert retrieve.args["without_party_totals"] is True
     assert countries.args == {
         "predicates": [
             {
@@ -5757,7 +5746,6 @@ def test_top_donors_to_kenya_ranks_by_the_open_origin_axis(
     assert retrieve.args == {
         "spec_id": imported(role_open_block)[0],
         "stat_vars": "sum",
-        "without_party_totals": True,
     }
     assert result.workflow.sources[0].stat_var_reading_set_by is ReadingSetBy.RULE
     assert retrieve.expected_role_keys == _frame_role_columns(["destination", "origin"])
@@ -5974,7 +5962,6 @@ def test_a_rank_over_a_donor_family_the_plan_reads_summed_asks_for_the_sum(
     assert retrieve.args == {
         "spec_id": imported(role_open_block)[0],
         "stat_vars": "sum",
-        "without_party_totals": True,
     }
     assert result.workflow.sources[0].stat_var_reading_set_by is ReadingSetBy.PLAN
     assert rank.args == {"rank_by": ["origin"], "ascending": False, "aggregation": "mean"}
@@ -5982,15 +5969,16 @@ def test_a_rank_over_a_donor_family_the_plan_reads_summed_asks_for_the_sum(
 
 
 @pytest.mark.parametrize("reader", ["nothing", "filter", "growth", "join", "aggregate-by-party"])
-def test_a_flow_retrieval_leaves_out_party_totals_whatever_reads_it(
+def test_a_flow_retrieval_asks_get_data_for_no_party_totals_cut_whatever_reads_it(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
     source: SourceFactory,
     reader: str,
 ) -> None:
-    # The frame of a flow retrieval holds each open side's parties without their
-    # group totals for every verb that reads it, and for none at all.
+    # The dataset's definition states whether its versions hold the group totals of
+    # its open sides (`party_totals`), and admission moves a pin that keeps them where
+    # a step collapses it, so the retrieval writes its spec_id alone for every verb.
     debt = requirement()
     discovered = {"annual_debt_service": source()}
     operations: list[Operation] = [_retrieve()]
@@ -6064,7 +6052,7 @@ def test_a_flow_retrieval_leaves_out_party_totals_whatever_reads_it(
 
     assert result.ok, result.issues
     assert result.workflow is not None
-    assert result.workflow.steps[0].args == {"spec_id": SPEC_KENYA, "without_party_totals": True}
+    assert result.workflow.steps[0].args == {"spec_id": SPEC_KENYA}
 
 
 def test_grouping_by_entity_over_an_open_axis_naming_no_entity_is_refused(

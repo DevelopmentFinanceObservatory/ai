@@ -438,10 +438,12 @@ source, the same way a comparison's side does. A `PlaceLevel` becomes a
 (`observationAbout_type` for a place, `destination_type` for a flow's destination, and so on;
 `_place_level_column`), and the retrieval that filter
 reads, directly or through other filters, asks `get_data` for that column with
-`place_types: true` (`_read_by_level_filter`). Every flow retrieval asks for
-`without_party_totals: true`, so apis serves a frame holding each open side's parties
-without the donors and recipients that total other parties, under a version of its own,
-whichever verb reads it. Every kind gets `mismatches`'s
+`place_types: true` (`_read_by_level_filter`). A flow retrieval asks for no
+party-totals option: a `/v2` definition with an open party role leaves out the donors and
+recipients that total other parties (`party_totals: left_out`, dfo-apis' default), and
+the version build cuts them. Admission moves a pin whose definition keeps them to route
+5's copy that leaves them out wherever a step ranks or aggregates the retrieval
+(`_window_pins`). Every kind gets `mismatches`'s
 proof and its own operation-level checks (`entity_unresolved`,
 `entity_ambiguous`, `entity_not_on_frame` for a name the frame it is read from
 carries no column for, `keys_disjoint` for two keyed sides holding no entity in

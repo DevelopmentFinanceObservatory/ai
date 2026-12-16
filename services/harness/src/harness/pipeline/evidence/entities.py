@@ -508,7 +508,7 @@ def _place_axis(
     flow role, and every member it holds stays in, organisations included.
     A CRS donor axis covered by "country" holds the agencies beside the
     donor countries. The retrieval serves the axis without its group totals
-    (`get_data`'s `without_party_totals`), and the data's residuals stay in.
+    (the definition's `party_totals: left_out`), and the data's residuals stay in.
     Two such flow axes leave the word naming neither, and the
     reason asks for each party to be stated.
     """

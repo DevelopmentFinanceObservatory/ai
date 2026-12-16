@@ -184,6 +184,7 @@ from harness.plan.model.requirements import (
     MAX_PLAN_ASKS,
     MAX_PLAN_DECISIONS,
     MAX_PLAN_REQUIREMENTS,
+    AggregateRequirement,
     AlignedInput,
     AskAnswer,
     DatasetRequirement,
@@ -191,12 +192,14 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     FirstYear,
     QuotientRequirement,
+    RankRequirement,
     UnsupportedOperation,
     UnsupportedPlanError,
     aligned_entry,
     answer_mode_of,
     check_acyclic,
     check_references,
+    inputs_of,
     open_window,
     opened_role,
     requirement_digest,
@@ -219,6 +222,7 @@ from harness.plan.search.alternatives import (
     measure_named_by_words,
 )
 from harness.plan.search.answer import role_column
+from harness.plan.search.families import PARTY_TOTALS_LEFT_OUT, keeps_party_totals
 from harness.plan.search.groups import (
     WHOLE_COLUMNS,
 )
@@ -259,7 +263,6 @@ from harness.plan.state.plan_slots import (
     identity_on_record,
     identity_or_refusal,
     load_refused_specs,
-    minted_window_key,
     period_window,
 )
 from harness.plan.state.slot import SessionState
@@ -2017,6 +2020,16 @@ def _window_pins(
     One of a `latest` window is copied like any other: the edit replaces the
     window whole.
 
+    A pin whose definition keeps the group totals of its open party roles
+    (`keeps_party_totals`) is copied with `party_totals: left_out` in the same edit
+    wherever a rank or an aggregate reads its requirement, directly or through other
+    steps (`_ranked_or_aggregated`): a rank would place a group total among its
+    members, and an aggregate would count each member twice. The copy is wanted
+    even when the pin is over the requirement's period already, so the approved
+    plan names a dataset whose versions hold no group totals. A pin that keeps
+    them and that no rank or aggregate reads keeps them, and one that leaves them
+    out, dfo-apis' default, needs no edit for them.
+
     The pin of a requirement in `narrowed` answers a narrower question than
     the one asked (`_pin_verdicts`) and keeps its own window, since the
     translator honours no copy of it and searches. Such a pin costs no
@@ -2067,6 +2080,7 @@ def _window_pins(
             answer for, naming every such copy.
     """
     whole_history = split_of(plan).whole_history
+    collapsed = _ranked_or_aggregated(plan.evidence_requirements)
     wanted: dict[str, WindowWanted] = {}
     pinning: dict[str, str] = {}
     retrieved: dict[str, str] = {}
@@ -2099,16 +2113,25 @@ def _window_pins(
             window = period_window(requirement.period, include=include)
         stated = dataset_window(window)
         identity = recorded.identity
-        if identity.get("identity_version") == 2 and identity.get("window") == stated:
+        totals = (
+            PARTY_TOTALS_LEFT_OUT
+            if requirement.id in collapsed and keeps_party_totals(identity)
+            else None
+        )
+        if (
+            identity.get("identity_version") == 2
+            and identity.get("window") == stated
+            and totals is None
+        ):
             pinning[requirement.id] = pin
             retrieved[requirement.id] = pin
             continue
-        held = minted.get(minted_window_key(pin, stated))
+        copy_wanted = WindowWanted(
+            spec_id=pin, requirement_id=requirement.id, window=stated, party_totals=totals
+        )
+        held = minted.get(copy_wanted.key)
         if held is None:
-            wanted.setdefault(
-                minted_window_key(pin, stated),
-                WindowWanted(spec_id=pin, requirement_id=requirement.id, window=stated),
-            )
+            wanted.setdefault(copy_wanted.key, copy_wanted)
             continue
         if held.windowed is None:
             if requirement.period_end_open:
@@ -2173,6 +2196,29 @@ def _window_pins(
         update={"decisions": tuple(decisions), "evidence_requirements": tuple(requirements)}
     )
     return Plan.model_validate(moved.model_dump()), list(minted_copies.values())
+
+
+def _ranked_or_aggregated(requirements: Sequence[EvidenceRequirement]) -> frozenset[str]:
+    """The dataset requirements among `requirements` that a rank or an aggregate reads,
+    directly or through other steps (`inputs_of`)."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    found: set[str] = set()
+    seen: set[str] = set()
+    stack = [
+        input_id
+        for requirement in requirements
+        if isinstance(requirement, RankRequirement | AggregateRequirement)
+        for input_id in inputs_of(requirement)
+    ]
+    while stack:
+        step_id = stack.pop()
+        if step_id in seen or (step := by_id.get(step_id)) is None:
+            continue
+        seen.add(step_id)
+        if isinstance(step, DatasetRequirement):
+            found.add(step_id)
+        stack.extend(inputs_of(step))
+    return frozenset(found)
 
 
 def _measure_decisions(

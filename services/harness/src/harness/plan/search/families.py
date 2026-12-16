@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import Enum, StrEnum
+from typing import Final
 
 from common.canonical import canonical_digest
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
@@ -358,9 +359,25 @@ def is_family(source: SelectedSource) -> bool:
     return source.served_count != 1
 
 
+PARTY_TOTALS_LEFT_OUT: Final = "left_out"
+"""The `party_totals` of a `/v2` definition whose versions leave out the group totals of
+its open party roles, the default dfo-apis stores for a definition with an open role."""
+
+
+def keeps_party_totals(identity: Mapping[str, object] | None) -> bool:
+    """Whether `identity` is a `/v2` definition whose versions keep the group totals of
+    its open party roles (`"party_totals": "kept"`). A definition stating none, which
+    dfo-apis stores as `left_out` for one with an open role, and any other identity
+    keep none."""
+    return _is_definition(identity) and (identity or {}).get("party_totals") == "kept"
+
+
 def cuts_party_totals(source: SelectedSource) -> bool:
-    """Whether a retrieval of `source` leaves out party totals: a flow role column is
-    among its stated or open entity axes (`get_data`'s `without_party_totals`)."""
+    """Whether a retrieval of `source` holds no party totals: a flow role column is
+    among its stated or open entity axes, and its definition does not keep the group
+    totals (`keeps_party_totals`), so dfo-apis' version build left them out."""
+    if keeps_party_totals(source.identity):
+        return False
     axes = {entity.role for entity in source.entities}
     axes.update(axis.column for axis in source.open_entity_axes or ())
     return bool(axes & FLOW_ROLE_COLUMNS.keys())

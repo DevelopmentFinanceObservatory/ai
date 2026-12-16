@@ -26,6 +26,7 @@ from harness.plan.state.plan_slots import (
     AlignedPin,
     CompileWarnings,
     aligned_pins,
+    minted_window_key,
 )
 from harness.plan.state.slot import SessionState, Slot, tuple_of_list
 from harness.plan.state.standing import compile_warnings
@@ -213,11 +214,20 @@ def scopes_wanted(result: Mapping[str, object]) -> list[ScopeRead]:
 class WindowWanted(NamedTuple):
     """A copy of the dataset `spec_id` over `window`, a `/v2` definition's window, that the dataset requirement `requirement_id` reads over its period
     (`harness.agents.planner.submit.chain._window_pins`). dfo-apis' route 5 stores it
-    (`harness.agents.planner.reads.source_reads.mint_window`)."""
+    (`harness.agents.planner.reads.source_reads.mint_window`). `party_totals` is the
+    definition's `party_totals` the copy sets, `left_out` where a step ranks or
+    aggregates a dataset that keeps them, and `None` where the copy keeps the
+    dataset's own."""
 
     spec_id: str
     requirement_id: str
     window: dict[str, Any]
+    party_totals: str | None = None
+
+    @property
+    def key(self) -> str:
+        """The key `MINTED_WINDOWS_SLOT` holds route 5's answer under (`minted_window_key`)."""
+        return minted_window_key(self.spec_id, self.window, party_totals=self.party_totals)
 
 
 class WindowsUnminted(Exception):  # noqa: N818 -- a request for reads, not a fault
@@ -239,6 +249,7 @@ def windows_wanted(result: Mapping[str, object]) -> list[WindowWanted]:
             spec_id=entry["spec_id"],
             requirement_id=entry["requirement_id"],
             window=dict(entry["window"]),
+            party_totals=entry.get("party_totals"),
         )
         for entry in detail.get("window") or ()
     ]
