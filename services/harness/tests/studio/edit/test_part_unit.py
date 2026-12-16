@@ -11,10 +11,10 @@ another reader is read by the decision that won.
 
 from __future__ import annotations
 
-import copy
 from typing import Any
 
-from harness.cards.units.price_decisions import decided, part_identity
+from harness.cards.units.price_decisions import decided, part_key
+from harness.plan.search.answer import spec_block_view
 from harness.plan.state.plan_slots import PIN_SOURCES_SLOT, PinSource
 from harness.studio.edit import gate
 from harness.studio.edit import reads as reads_
@@ -34,21 +34,57 @@ from ...support.studio.apply_unit import (
 from ...support.tools.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
-    _US_TOTAL,
     _US_TOTAL_ID,
+    US_TOTAL_DEFINITION,
     _unit_requests,
     _UnitSearch,
+    oda_dataset,
+    us_total_part,
 )
 
+# The definition dfo-apis stores for France's gross aid to Kenya (route 6).
+_FRANCE_KENYA_DEFINITION = {
+    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+    "shape": {
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Gross",
+        },
+        "stat_type": "measuredValue",
+    },
+    "window": {"kind": "all"},
+}
 _CURRENT = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
-_KEY = part_identity(_US_TOTAL, _US_TOTAL_ID)
+_PART = us_total_part(_US_TOTAL_ID)
+# US total ODA's `/v2` part as the readers that read blocks hold it.
+_US_TOTAL = spec_block_view(_PART, part=_PART)
+_KEY = part_key(
+    _US_TOTAL_ID, block=_US_TOTAL, definition_of={_US_TOTAL_ID: US_TOTAL_DEFINITION}.get
+)
 
 
 def _shown_us_total() -> dict[str, Any]:
-    """A session whose planner was shown US total ODA: its block is on
-    record (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), and no search of this turn holds it."""
+    """A session whose planner was shown US total ODA as a `/v2` part: its block and the
+    definition route 6 stores for it are on record
+    (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), and no search of this turn holds it."""
     state: dict[str, Any] = {"surface": "studio"}
-    PIN_SOURCES_SLOT.write(state, {_US_TOTAL_ID: PinSource(block=dict(_US_TOTAL), settled=True)})
+    PIN_SOURCES_SLOT.write(
+        state,
+        {
+            _US_TOTAL_ID: PinSource(
+                block=dict(_US_TOTAL),
+                answer=_PART,
+                definition=dict(US_TOTAL_DEFINITION),
+                settled=True,
+            )
+        },
+    )
     return state
 
 
@@ -160,7 +196,15 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
         "France's aid to Kenya", WindowChange(kind="window", start_year=2010, end_year=2022)
     )
     search = _UnitSearch()
-    search.hold(part)
+    search.hold(
+        oda_dataset(
+            SPEC,
+            _FRANCE_KENYA_DEFINITION,
+            sentence=part["resolved"]["rendered_sentence"],
+            provider="country/FRA",
+            years=(1978, 2024),
+        )
+    )
     changer = Changer()
     read = await gate.read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- data-mcp's resolve alone
     assert isinstance(read, reads_.Read)
@@ -181,18 +225,16 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
     assert [fetched["spec_id"]] == search.stored
 
 
-async def test_a_part_whose_block_states_no_identity_is_decided_under_its_spec_id() -> None:
-    """The block of US total ODA states no identity, so the part is keyed by
+async def test_a_part_with_no_definition_on_record_is_decided_under_its_spec_id() -> None:
+    """No definition of US total ODA is on record, so the part is keyed by
     its spec_id; its prices are still the harness's to choose, so a trend
     fetch decides it, under the spec_id."""
-    block = copy.deepcopy(_US_TOTAL)
-    del block["definition"]["identity"]
     state: dict[str, Any] = {"surface": "studio"}
 
     await serve_part(
         state,
         part=_US_TOTAL_ID,
-        block=block,
+        block=dict(_US_TOTAL),
         args={"spec_id": _US_TOTAL_ID, "scope": _TREND},
         surface=_UnitSearch(),
         get_data=_Reads(),

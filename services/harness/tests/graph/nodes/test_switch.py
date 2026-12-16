@@ -149,11 +149,9 @@ from ...support.agents.planner_host import plan_call as minimal_plan
 from ...support.agents.route5_wholes import Route5Wholes, definition_of, described
 from ...support.agents.session_events import one_answer, turn_pause, user_answer
 from ...support.graph.graph_turns import given, opening_graph
-from ...support.graph.orchestrate_ask import (
+from ...support.graph.orchestrate_ask_v1 import (
     AID,
     BOTH_BASES,
-    FK_GROSS,
-    FRANCE_KENYA,
     OTHER,
     UnitSearch,
     open_reading,
@@ -176,6 +174,7 @@ from ...support.graph.scope_scenarios import (
     switch_datasets,
 )
 from ...support.studio.apply_unit import usd_currency
+from ...support.turn.version_1_france_kenya import FK_GROSS, FRANCE_KENYA
 
 _BRIEF = "kenya debt"
 

@@ -12,7 +12,7 @@ import logging
 import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -194,24 +194,30 @@ from ..support.search_results import search_result_parts
 from ..support.tools.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
-    _US_TOTAL,
     _US_TOTAL_ID,
     FRANCE_KENYA,
     FRANCE_KENYA_NET,
     NIGERIA,
     REF,
     SPEC_LIFE,
+    US_BILATERAL_DEFINITION,
+    US_BILATERAL_ID,
+    US_BILATERAL_SENTENCE,
+    US_TOTAL_2022_ID,
+    US_TOTAL_DEFINITION,
     VIEW,
     FakeExecutor,
     _net_family_envelope,
     _next_turn,
     _resolver,
     _searched_parts,
-    _sibling_part,
     _unit_requests,
     _UnitSearch,
     describing,
     mint_record,
+    oda_dataset,
+    over_window,
+    us_total_part,
 )
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
@@ -8953,21 +8959,23 @@ async def test_a_refusal_on_another_limit_is_relayed_as_the_platform_gave_it(
 # --- prices of a trend ---------------------------------------------------
 
 
-# dev Search's block for US bilateral ODA, 2010 to 2023, in current US
-# dollars, from the same recording as `_US_TOTAL`.
-_US_BILATERAL = json.loads(
-    (
-        Path(__file__).parents[1] / "fixtures" / "turn" / "share_wholes_through_search.json"
-    ).read_text()
-)["us_bilateral"]["part"]
+# US total ODA's `/v2` part as the readers that read blocks hold it.
+_US_TOTAL = spec_block_view(us_total_part(_US_TOTAL_ID), part=us_total_part(_US_TOTAL_ID))
+
+
+def _hold_us_bilateral(search: _UnitSearch) -> str:
+    """Hold US bilateral ODA, 2010 to 2023, in current US dollars, in `search`: its id."""
+    return search.hold(
+        oda_dataset(US_BILATERAL_ID, US_BILATERAL_DEFINITION, sentence=US_BILATERAL_SENTENCE)
+    )
 
 
 async def _searched_us_total(
-    definition_surface: _UnitSearch, *blocks: dict[str, Any]
+    search: _UnitSearch, *datasets: str
 ) -> tuple[dict[str, Any], OrchestratorCall, FakeExecutor]:
-    """The tools after one search for US total ODA answered by `_US_TOTAL`,
-    with a part for each of `blocks` beside it."""
-    return await _searched_parts(definition_surface, _US_TOTAL, *blocks)
+    """The tools after one search for US total ODA answered by its `/v2` part, with a
+    part for each of `datasets`, held in `search`, beside it."""
+    return await _searched_parts(search, _US_TOTAL_ID, *datasets)
 
 
 def _fetched_ids(executor: FakeExecutor) -> list[str]:
@@ -9128,17 +9136,18 @@ async def test_a_unit_the_user_chose_in_an_earlier_turn_keeps_its_part_out_of_th
     no unit named, while US bilateral ODA, which the user set no unit for,
     still defaults to constant prices."""
     search = _UnitSearch()
-    tools, first, executor = await _searched_us_total(search, _US_BILATERAL)
+    bilateral = _hold_us_bilateral(search)
+    tools, first, executor = await _searched_us_total(search, bilateral)
     await _answered(first.state, search, {"kind": "unit", "currency": "USD", "prices": "current"})
     second = _next_turn(ConversationState(conversation_id="c1"), first.state, 2)
 
     chosen = await tools["fetch"](_US_TOTAL_ID, second, scope=_TREND)
-    other = await tools["fetch"](_US_BILATERAL["spec_id"], second, scope=_TREND)
+    other = await tools["fetch"](bilateral, second, scope=_TREND)
 
     assert (chosen["spec_id"], "unit_served" in chosen) == (_US_TOTAL_ID, False)
     (posted,) = _unit_requests(search)
-    assert posted["base"] == _US_BILATERAL["spec_id"]
-    assert other["spec_id"] == _US_BILATERAL["spec_id"]
+    assert posted["base"] == bilateral
+    assert other["spec_id"] == bilateral
     assert other["unit_served"]["source"] == "default"
     assert _fetched_ids(executor) == [_US_TOTAL_ID, *search.stored]
 
@@ -9252,24 +9261,19 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
     dollars as searched, or constant 2024 US dollars through its series,
     with no default named. US bilateral ODA, searched beside it, still
     defaults."""
-    window = copy.deepcopy(_US_TOTAL)
-    window["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start": 2000,
-        "end": 2009,
-    }
-    other = spec_id_for(canonicalize(window["definition"]["identity"]))
-    window["spec_id"] = window["definition"]["spec_id"] = other
     search = _UnitSearch()
+    other, definition = over_window(US_TOTAL_DEFINITION, (2000, 2009))
+    search.hold(oda_dataset(other, definition, years=(2000, 2009)))
+    bilateral = _hold_us_bilateral(search)
     tools, first, executor = await _searched_us_total(search)
     conversation = await _decided_by(how, search, tools, first)
     later = _next_turn(conversation, {}, 3)
-    again, _, _ = await _searched_parts(search, window, _US_BILATERAL, executor=executor)
+    again, _, _ = await _searched_parts(search, other, bilateral, executor=executor)
     await again["search"](later, [{"variable": "US total ODA"}, {"variable": "US bilateral ODA"}])
     fetched = len(_fetched_ids(executor))
 
     found = await again["fetch"](other, later, scope=_TREND)
-    defaulted = await again["fetch"](_US_BILATERAL["spec_id"], later, scope=_TREND)
+    defaulted = await again["fetch"](bilateral, later, scope=_TREND)
 
     assert found["spec_id"] == other
     assert "unit_served" not in found
@@ -9320,61 +9324,76 @@ async def test_a_chip_turn_takes_the_default() -> None:
     assert _fetched_ids(executor) == [_served_series(ctx.state, found)]
 
 
-# dev Search's block for US bilateral ODA to Kenya in current US dollars,
-# which binds its provenance (`provenance/ONEDAC2aBilateral`), from the same
-# recording as `_US_TOTAL`.
-_US_TO_KENYA = json.loads(
-    (
-        Path(__file__).parents[1] / "fixtures" / "turn" / "share_wholes_through_search.json"
-    ).read_text()
-)["us_to_kenya"]["part"]
+# The definition dfo-apis stores for US bilateral ODA to Kenya in 2019, in current US
+# dollars, which binds its provenance (`provenance/ONEDAC2aBilateral`).
+_US_TO_KENYA_DEFINITION: dict[str, Any] = {
+    "facets": {"provenance": "provenance/ONEDAC2aBilateral"},
+    "family": "provenance/OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {"provider": ["country/USA"], "recipient": ["country/KEN"]},
+    "shape": {
+        "measure": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "slots": {
+            "dac2aAidType": "DAC2aAidType206",
+            "financialFlowType": "Disbursement",
+            "nettingBasis": "Net",
+        },
+        "stat_type": "measuredValue",
+    },
+    "window": {"from": 2019, "kind": "range", "to": 2019},
+}
+_US_TO_KENYA_ID = "spec_bb3d9a6f736e7435996fd415efa2928b"
 
 
-def _in_unit(
-    identity: dict[str, Any],
-    facets: dict[str, Any] | None = None,
-    unit: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """`identity` with `facets`, a scope's, in place of its own when given, and
-    `unit`, a unit binding, stated: by default a request for constant 2024 US
-    dollars."""
-    own = identity.get("facets") or {}
-    replaced = (
-        {axis: {"state": "value", "ref": facet["ref"]} for axis, facet in facets.items()}
-        if facets is not None
-        else own
-    )
-    stated = unit or {"state": "value", "request": _CONSTANT_2024}
-    return {**identity, "facets": {**replaced, "unit": stated}}
-
-
-def _provider_entry_part() -> dict[str, Any]:
-    """`_US_TOTAL` whose reading holds an explicit provider entry beside its
-    "net" measure basis."""
-    block = copy.deepcopy(_US_TOTAL)
-    block["resolved"]["scope_choices"]["entries"].append(
-        {
+def _shown(search: _UnitSearch, how: str) -> tuple[str, ...]:
+    """The datasets a search answers with, as `how` names them, held in `search`: US
+    total ODA alone, beside its copy in constant 2022 US dollars (`sibling`), with the
+    provider its words asked for active on its provider axis (`provider-entry`), or US
+    bilateral ODA to Kenya alone."""
+    if how == "sibling":
+        return (_US_TOTAL_ID, US_TOTAL_2022_ID)
+    if how == "provider-entry":
+        held = search.search.datasets[_US_TOTAL_ID]
+        provider = {
+            "relation": "scope",
             "axis": "provider",
-            "option_id": "provider:bilateral",
-            "provenance": "explicit",
-            "origin": {"kind": "text", "text": "bilateral", "start": 0, "end": 9},
+            "id": "provider:bilateral",
+            "label": "bilateral",
+            "active": True,
+            "available": True,
+            "settled_by": "asked",
         }
-    )
-    return block
+        alternatives = [*held.part["alternatives"], provider]
+        search.hold(replace(held, part={**held.part, "alternatives": alternatives}))
+    if how == "us-to-kenya":
+        return (
+            search.hold(
+                oda_dataset(
+                    _US_TO_KENYA_ID,
+                    _US_TO_KENYA_DEFINITION,
+                    sentence="USA's net disbursements (bilateral flows) to Kenya for official "
+                    "development assistance in 2019. Current US dollars · OECD DAC2a.",
+                    years=(2019, 2019),
+                )
+            ),
+        )
+    return (_US_TOTAL_ID,)
 
 
 _PROVENANCE = {"provenance": {"ref": "provenance/OECDDAC1"}}
 
 
 @pytest.mark.parametrize(
-    ("part", "facets"),
+    ("how", "facets"),
     [
-        (_US_TOTAL, None),
-        (_US_TOTAL, _PROVENANCE),
-        (_sibling_part(), None),
-        (_sibling_part(), _PROVENANCE),
-        (_provider_entry_part(), _PROVENANCE),
-        (_US_TO_KENYA, {"measurementMethod": {"ref": "dcAggregate/Sum"}}),
+        ("us-total", None),
+        ("us-total", _PROVENANCE),
+        ("sibling", None),
+        ("sibling", _PROVENANCE),
+        ("provider-entry", _PROVENANCE),
+        ("us-to-kenya", {"measurementMethod": {"ref": "dcAggregate/Sum"}}),
     ],
     ids=[
         "unit-request",
@@ -9386,32 +9405,29 @@ _PROVENANCE = {"provenance": {"ref": "provenance/OECDDAC1"}}
     ],
 )
 async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
-    part: dict[str, Any], facets: dict[str, Any] | None
+    how: str, facets: dict[str, Any] | None
 ) -> None:
     """A fetch over several years defaulted to constant prices posts route 5 the
-    part's dataset with the unit set, or on the sibling route the constant reading's
-    dataset, with the scope's facets set, and reads the series as the dataset route 5
-    stored (the sibling itself when no facet is set). `get_data` gets the series
-    with the scope's window and no facets, and the part's reading keeps the model's
-    arguments."""
+    part's dataset with the unit set, or, where the search showed the part's copy in
+    constant prices beside it, that copy's dataset, with the scope's facets set, and
+    reads the series as the dataset route 5 stored (the copy itself when no facet is
+    set). `get_data` gets the series with the scope's window and no facets, and the
+    part's reading keeps the model's arguments."""
     search = _UnitSearch()
-    tools, ctx, executor = await _searched_parts(search, part)
+    shown = _shown(search, how)
+    part = shown[0]
+    tools, ctx, executor = await _searched_parts(search, *shown)
     scope = {**_TREND, **({"facets": facets} if facets is not None else {})}
 
-    found = await tools["fetch"](part["spec_id"], ctx, scope=scope)
+    found = await tools["fetch"](part, ctx, scope=scope)
 
     bound = {axis: facet["ref"] for axis, facet in (facets or {}).items()}
-    alternatives = part["resolved"].get("alternative_measures") or ()
-    if alternatives:
-        (alternative,) = alternatives
-        base = alternative["definition"]["spec_id"]
+    if how == "sibling":
+        base = US_TOTAL_2022_ID
         expected = {"base": base, "set": {"facets": bound}} if bound else None
     else:
         unit = {"unit": _CONSTANT_2024}
-        expected = {
-            "base": part["spec_id"],
-            "set": {**unit, **({"facets": bound} if bound else {})},
-        }
+        expected = {"base": part, "set": {**unit, **({"facets": bound} if bound else {})}}
     assert search.search.edited() == ([expected] if expected else [])
     series = search.stored[0] if expected else base
     assert search.search.described()[-1] == series
@@ -9421,7 +9437,7 @@ async def test_a_defaulted_fetch_posts_the_unit_edit_and_sends_no_facets(
     (reading,) = [
         SearchReading.model_validate(r)
         for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]
-        if r["spec_id"] == part["spec_id"]
+        if r["spec_id"] == part
     ]
     assert reading.fetch is not None
     assert reading.fetch.args == ({"scope": scope},)
@@ -9461,7 +9477,7 @@ async def test_a_series_whose_mint_refuses_serves_the_part_as_searched(
     turn."""
     search = _UnitSearch()
     executor = _RefusingExecutor(_US_TOTAL_ID, retry_mode=retry_mode, code=code)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
@@ -9500,7 +9516,7 @@ async def test_a_series_get_data_that_raises_serves_the_part_as_searched(
     returned with `default_refused`."""
     search = _UnitSearch()
     executor = _SeriesExecutor(_US_TOTAL_ID, raises=raised)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
@@ -9515,7 +9531,7 @@ async def test_a_part_refused_after_its_series_failed_is_the_models_refusal() ->
     served."""
     search = _UnitSearch()
     executor = _RefusingExecutor("none", retry_mode="correct_and_retry", code="entity_not_found")
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
@@ -9536,7 +9552,7 @@ async def test_a_series_failure_fetches_the_part_within_what_is_left_of_the_turn
     executor = _RefusingExecutor(
         _US_TOTAL_ID, retry_mode="do_not_retry", code="spec_not_exportable"
     )
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     now = [0.0]
     budget = TurnBudget(
         model_time_s=90, model_calls_max=30, wall_s=left, first_chunk_s=12, clock=lambda: now[0]
@@ -9599,7 +9615,7 @@ async def test_no_surface_the_model_reads_names_a_defaulted_series() -> None:
     names the series."""
     search = _UnitSearch()
     executor = _NamingExecutor()
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     again = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
@@ -9632,7 +9648,7 @@ async def test_a_replayed_refusal_names_the_unit_of_the_fetch_replaying_it() -> 
     again replays the refusal with no unit served, since the user chose it."""
     search = _UnitSearch()
     executor = _SeriesExecutor(_US_TOTAL_ID, empty=True)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     first = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     await _answered(ctx.state, search, {"kind": "unit", **_CONSTANT_2024})
 
@@ -9906,7 +9922,7 @@ async def test_an_empty_narrower_fetch_of_a_default_part_is_its_empty_result() -
     from that, with no second `get_data`."""
     search = _UnitSearch()
     executor = _EmptyFrom(_US_TOTAL_ID, 2022)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     narrow = {"window": {"kind": "range", "start_year": 2022, "end_year": 2023}}
 
@@ -9936,7 +9952,7 @@ async def test_an_empty_default_series_on_a_first_fetch_is_the_part_s_empty_resu
     of the part as searched, and the part stays decided in them."""
     search = _UnitSearch()
     executor = _EmptyFrom(_US_TOTAL_ID, 2010)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
@@ -9968,7 +9984,7 @@ async def test_an_empty_series_refusal_names_the_part_never_the_series() -> None
     part in its place, as every surface the model reads does."""
     search = _UnitSearch()
     executor = _EmptyNaming(_US_TOTAL_ID)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     empty = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 
@@ -10152,7 +10168,7 @@ async def test_a_series_refusal_on_a_decided_part_is_its_own_unless_it_names_the
     marking the part unavailable for the turn."""
     search = _UnitSearch()
     executor = _SeriesRefusing(_US_TOTAL_ID, code)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     user_prices(ctx.state, [_US_TOTAL_ID], _CONSTANT_2024)
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
@@ -10257,7 +10273,7 @@ async def test_a_stale_series_is_resolved_again_in_the_same_fetch(code: str) -> 
     prices, and so does every later fetch of the part this turn."""
     search = _UnitSearch()
     executor = _SeriesSwitch(_US_TOTAL_ID, code=code, stale=1)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     later = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_LATER_TREND)
@@ -10361,7 +10377,7 @@ async def test_two_fetches_of_one_part_at_once_decide_once(first: str) -> None:
     The second waits while the first is still serving its fetch."""
     search = _GatedUnitSearch()
     executor = _GatedExecutor()
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     scopes = {"trend": _TREND, "headline": _ONE_YEAR}
     second = "headline" if first == "trend" else "trend"
     gate = search if first == "trend" else executor
@@ -10413,7 +10429,7 @@ async def test_each_fetch_path_makes_the_calls_the_design_counts(
     earlier turn resolved."""
     search = _UnitSearch()
     executor = _SeriesSwitch(_US_TOTAL_ID)
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=executor)
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=executor)
     if path.startswith("later"):
         await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
     if path == "later-turn":
@@ -10452,7 +10468,7 @@ async def test_a_describe_refusal_names_the_part_not_its_series() -> None:
     refusal names the series: the fetch's `frames_unavailable` names the
     part."""
     search = _UnitSearch()
-    tools, ctx, _ = await _searched_parts(search, _US_TOTAL, executor=_UndescribedExecutor())
+    tools, ctx, _ = await _searched_parts(search, _US_TOTAL_ID, executor=_UndescribedExecutor())
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
 

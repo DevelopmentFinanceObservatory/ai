@@ -1,0 +1,284 @@
+{
+  "comment": "Version 1 blocks of a Studio conversation stored before turn records kept price_decisions: German ODA to Kenya (family_spec_blocks.json) over the years from 2015, as a later search of that turn answered it.",
+  "germany_oda_to_kenya_from_2015": {
+    "spec_id": "spec_99999999999999999999999999999999",
+    "definition": {
+      "schema_version": 1,
+      "spec_id": "spec_99999999999999999999999999999999",
+      "identity": {
+        "identity_version": "spec1",
+        "shape": {
+          "kind": "statvar_schema",
+          "population_type": "FinancialFlow",
+          "measured_property": "amount",
+          "stat_type": "measuredValue",
+          "measurement_qualifier": "Nominal"
+        },
+        "slots": [
+          {
+            "property": "crsCooperationModality",
+            "binding": {
+              "state": "unbound"
+            }
+          },
+          {
+            "property": "crsPurpose",
+            "binding": {
+              "state": "unbound"
+            }
+          },
+          {
+            "property": "crsTypeOfFinance",
+            "binding": {
+              "state": "unbound"
+            }
+          },
+          {
+            "property": "crsTypeOfFlow",
+            "binding": {
+              "state": "value",
+              "ref": "CRSTypeOfFlow10"
+            }
+          },
+          {
+            "property": "dac2aAidType",
+            "binding": {
+              "state": "unbound"
+            }
+          },
+          {
+            "property": "financialFlowType",
+            "binding": {
+              "state": "value",
+              "ref": "Disbursement"
+            }
+          },
+          {
+            "property": "nettingBasis",
+            "binding": {
+              "state": "value",
+              "ref": "Gross"
+            }
+          }
+        ],
+        "entities": {
+          "destination": [
+            "country/KEN"
+          ],
+          "origin": [
+            "country/DEU"
+          ]
+        },
+        "requested_window": {
+          "kind": "range",
+          "start_year": 2015
+        }
+      }
+    },
+    "resolved": {
+      "slots": [
+        {
+          "key": {
+            "axis": "how",
+            "property": {
+              "ref": "crsCooperationModality",
+              "label": "CRS cooperation modality"
+            },
+            "label": "modality"
+          },
+          "binding": {
+            "kind": "unbound"
+          },
+          "summable": true
+        },
+        {
+          "key": {
+            "axis": "how",
+            "property": {
+              "ref": "crsPurpose",
+              "label": "CRS purpose"
+            },
+            "label": "sector"
+          },
+          "binding": {
+            "kind": "unbound"
+          },
+          "summable": true
+        },
+        {
+          "key": {
+            "axis": "how",
+            "property": {
+              "ref": "crsTypeOfFinance",
+              "label": "CRS type of finance"
+            },
+            "label": "instrument"
+          },
+          "binding": {
+            "kind": "unbound"
+          },
+          "summable": true
+        },
+        {
+          "key": {
+            "axis": "how",
+            "property": {
+              "ref": "crsTypeOfFlow",
+              "label": "CRS type of flow"
+            },
+            "label": "flow"
+          },
+          "binding": {
+            "kind": "value",
+            "value": {
+              "ref": {
+                "ref": "CRSTypeOfFlow10",
+                "label": "official development assistance"
+              },
+              "value_kind": "enum_value"
+            }
+          },
+          "summable": true
+        },
+        {
+          "key": {
+            "axis": "how",
+            "property": {
+              "ref": "financialFlowType",
+              "label": "financial flow type"
+            },
+            "label": "financial flow type"
+          },
+          "binding": {
+            "kind": "value",
+            "value": {
+              "ref": {
+                "ref": "Disbursement",
+                "label": "disbursement"
+              },
+              "value_kind": "enum_value"
+            }
+          },
+          "summable": false
+        },
+        {
+          "key": {
+            "axis": "how",
+            "property": {
+              "ref": "nettingBasis",
+              "label": "netting basis"
+            },
+            "label": "netting basis"
+          },
+          "binding": {
+            "kind": "value",
+            "value": {
+              "ref": {
+                "ref": "Gross",
+                "label": "gross"
+              },
+              "value_kind": "enum_value"
+            }
+          },
+          "summable": false
+        },
+        {
+          "key": {
+            "axis": "how",
+            "property": {
+              "ref": "dac2aAidType",
+              "label": "DAC 2a aid type"
+            },
+            "label": "aid type"
+          },
+          "binding": {
+            "kind": "unbound"
+          },
+          "summable": false
+        },
+        {
+          "key": {
+            "axis": "where",
+            "label": "place"
+          },
+          "binding": {
+            "kind": "value",
+            "value": {
+              "ref": {
+                "ref": "country/KEN",
+                "label": "Kenya"
+              },
+              "value_kind": "entity"
+            }
+          },
+          "summable": false
+        },
+        {
+          "key": {
+            "axis": "when",
+            "label": "time window"
+          },
+          "binding": {
+            "kind": "value",
+            "value": {
+              "value_kind": "time_window",
+              "time_window": {
+                "start_year": 2000
+              }
+            }
+          },
+          "summable": false
+        },
+        {
+          "key": {
+            "axis": "source",
+            "label": "data source"
+          },
+          "binding": {
+            "kind": "unbound"
+          },
+          "summable": false
+        }
+      ],
+      "inapplicable_slots": [
+        "dac2aAidType",
+        "financialObligationType"
+      ],
+      "unresolved_slots": [],
+      "stat_vars": {
+        "member_count": 474,
+        "member_count_exact": true,
+        "served_count": null,
+        "data_date_range": null
+      },
+      "shape": {
+        "member_count": 3687,
+        "member_digest": "a7115fa9b30afef48979db31549005a0cd84c73758f339a615ef3ff98aa37930"
+      },
+      "entities": [
+        {
+          "ref": "country/KEN",
+          "label": "Kenya",
+          "entity_type": "Country",
+          "role": "destination"
+        },
+        {
+          "ref": "country/DEU",
+          "label": "Germany",
+          "entity_type": "Country",
+          "role": "origin"
+        }
+      ],
+      "coverage": {
+        "kind": "exact",
+        "has_data": true,
+        "window": {
+          "start_year": 2000
+        }
+      },
+      "facets": {},
+      "rendered_sentence": "Gross disbursements (nominal) for official development assistance to Kenya from Germany, since 2000, according to OECD Creditor Reporting System (CRS). In 2024, the latest year with data, there are 152 observations across 152 series, covering 1 donors and 1 recipients. The question names 2000 or later. These counts are for 2024 alone.",
+      "confidence": "medium"
+    }
+  }
+}
