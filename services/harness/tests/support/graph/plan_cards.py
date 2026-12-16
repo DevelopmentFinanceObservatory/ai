@@ -242,7 +242,7 @@ def scoped_plan(
     `route5_wholes.described`)."""
     plan = _planner_plan(schemas=schemas)
     part = described({"spec_id": pin, "resolved": {"scope_choices": scope}})
-    source = PinSource(block=spec_block_view(part, part=part), answer=part, settled=True)
+    source = PinSource(block=spec_block_view(part), answer=part, settled=True)
     scoped = scope_choice_decisions({pin: source})[pin]
     return PlannerPlan.model_validate(
         {

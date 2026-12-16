@@ -98,7 +98,6 @@ from harness.plan.model.requirements import (
 from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
 from harness.plan.search.alternatives import SETTLED_AXES_BLOCK_KEY, SWITCHED, DatasetWhole
 from harness.plan.search.answer import spec_block_view
-from harness.plan.search.envelope import bound_refs
 from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.held_plan import decision_pick, load_plan, save_plan
 from harness.plan.state.plan_slots import (
@@ -138,6 +137,7 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import (
+    BoundEntity,
     ResolvedEntity,
     ToolId,
 )
@@ -2586,11 +2586,8 @@ async def test_each_congo_is_settled_by_its_own_answer_and_reaches_search_as_pic
             ResolvedEntity(role="origin", ref="country/COD", label="Congo, Dem. Rep."),
             ResolvedEntity(role="destination", ref="country/COG", label="Congo"),
         ),
-        bound_refs=bound_refs(
-            {
-                "restatement": {"entities": sent},
-                "entity_refs": [{"text": row["text"], "refs": [row["dcid"]]} for row in sent],
-            }
+        bound_refs=tuple(
+            BoundEntity(identity=row["dcid"], text=row["text"], refs=(row["dcid"],)) for row in sent
         ),
         identity=None,
     )
@@ -3259,7 +3256,7 @@ async def _opened_on_the_reading() -> _ToolContext:
     part = described(_AID_BLOCK)
     harness = PlannerHarness(
         {
-            ORCHESTRATOR_SPECS_KEY: {_AID_SPEC: spec_block_view(part, part=part)},
+            ORCHESTRATOR_SPECS_KEY: {_AID_SPEC: spec_block_view(part)},
             ORCHESTRATOR_DEFINITIONS_KEY: {_AID_SPEC: definition_of(_AID_BLOCK)},
             ORCHESTRATOR_SEARCHES_KEY: [reading],
         }
@@ -3841,7 +3838,7 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
     dataset the planner was shown that alignment also compiled another input
     onto, an average say, the block it was shown with, not the compile's."""
     part = _settled_for(HEALTH, "health")
-    block = spec_block_view(part, part=part)
+    block = spec_block_view(part)
     state: dict[str, Any] = {}
     pinned = HEALTH
     if held == "earlier_turn":
@@ -3865,7 +3862,7 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
             {HEALTH: PinSource(block=block, answer=part, settled=True)},
         )
         averaged = _settled_for(HEALTH, "average health aid")
-        compiled = spec_block_view(averaged, part=averaged)
+        compiled = spec_block_view(averaged)
         save_aligned_pin(
             cast(SessionState, state),
             AlignedPin(

@@ -787,4 +787,4 @@ def spec_block(
 ) -> dict[str, Any]:
     """`SPEC`'s block as a search keeps it (`spec_block_view`) of its part `spec_part`."""
     part = spec_part(unit, converts=converts, measure=measure)
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)

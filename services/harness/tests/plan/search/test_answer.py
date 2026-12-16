@@ -14,6 +14,7 @@ from harness.plan.search.answer import (
     ANSWER_ENTRY_KEY,
     UNRESOLVED_REFUSALS,
     block_source,
+    offered_block_view,
     outcome_from_answer,
     served_years,
     source_of_answer,
@@ -173,13 +174,12 @@ def test_a_definite_part_naming_no_dataset_is_unreadable() -> None:
 
 
 def test_a_candidate_s_block_states_only_its_dataset_and_sentence() -> None:
-    part = _one_part("definite")["parts"][0]
     candidate = {
         "dataset": {"id": "spec_cccccccccccccccccccccccccccccccc"},
         "sentence": "Another reading.",
     }
 
-    block = spec_block_view(candidate, part=part)
+    block = offered_block_view(candidate)
 
     assert block == {
         "spec_id": "spec_cccccccccccccccccccccccccccccccc",
@@ -236,13 +236,46 @@ def test_a_part_s_measure_is_its_measure_name_with_the_measures_it_offers() -> N
         ],
     }
 
-    source = source_of_answer(part, part=part)
+    source = source_of_answer(part)
 
     assert source.elected_measure is not None
     assert source.elected_measure.label == "OECD headline ODA"
     assert [(a.spec_id, a.label, a.axis) for a in source.elected_measure.alternatives] == [
         (other, "net ODA", "what")
     ]
+
+
+def test_a_part_read_back_from_storage_keeps_what_it_states_of_its_dataset() -> None:
+    """A part reloaded from a stored block is an equal but distinct mapping; it reads as
+    the same source, with its measure and places, as the part the answer carried."""
+    part = {**_one_part("definite")["parts"][0], "names": _UK_ODA_NAMES}
+
+    stored = json.loads(json.dumps(part))
+
+    assert source_of_answer(stored) == source_of_answer(part)
+    assert source_of_answer(stored).measure_label == "OECD headline ODA"
+    assert spec_block_view(stored) == spec_block_view(part)
+
+
+def test_a_part_read_with_its_definition_states_the_codes_each_slot_admits() -> None:
+    """A part read with its dataset's definition states the codes each slot it binds
+    admits, the health purpose widened to the children the part's assumption lists; read
+    with no definition it states none."""
+    widened = {
+        "code": "expanded_to_children",
+        "about": "how:crsPurpose",
+        "value": [{"id": "CRSPurposeCode121"}],
+    }
+    part = {**_one_part("definite")["parts"][0], "assumptions": [widened]}
+    definition = {
+        "identity_version": 2,
+        "shape": {"measure": "amount", "slots": {"crsPurpose": "CRSPurposeCode120"}},
+    }
+
+    assert source_of_answer(part, definition=definition).slot_codes == {
+        "crsPurpose": ("CRSPurposeCode120", "CRSPurposeCode121")
+    }
+    assert source_of_answer(part).slot_codes is None
 
 
 @pytest.mark.parametrize("warned", [(), ("sums_components",), ("splices_components",)])
@@ -357,6 +390,6 @@ def test_a_source_reads_its_part_s_unit_in_force_before_its_definition(
     if served is None:
         part["alternatives"] = []
 
-    source = source_of_answer(part, part=part, definition=definition)
+    source = source_of_answer(part, definition=definition)
 
     assert tuple(source_unit(source)) == unit

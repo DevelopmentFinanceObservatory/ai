@@ -454,13 +454,6 @@ def held_window(identity: Mapping[str, Any]) -> dict[str, Any] | None:
     return requested_window(identity.get("window"))
 
 
-def _show_blocks(ctx: _FakeToolContext, *blocks: dict[str, Any]) -> None:
-    """Record each of `blocks` as a settled answer the planner was shown this entry."""
-    PIN_SOURCES_SLOT.write(
-        ctx.state, {block["spec_id"]: PinSource(block=block, settled=True) for block in blocks}
-    )
-
-
 # The requirement ids of the US 2023 plans (`_us_2023`), which no reader text names.
 _PART, _WHOLE, _SHARE, _COMPARE, _TOTAL, _SUM = (
     "health_crs",
@@ -1123,7 +1116,7 @@ def compile_edit(
             origin=base,
             option_ids=tuple(sorted(options)),
             spec_id=dataset,
-            digest={"spec_block": spec_block_view(part, part=part)},
+            digest={"spec_block": spec_block_view(part)},
             definition=dict(stored.definition),
         ),
         warnings=(),
@@ -1141,7 +1134,7 @@ def show_dataset(ctx: _FakeToolContext, edits: Route5Edits, dataset: str) -> Non
         {
             **PIN_SOURCES_SLOT.read(ctx.state),
             dataset: PinSource(
-                block=spec_block_view(part, part=part),
+                block=spec_block_view(part),
                 answer=part,
                 definition=dict(stored.definition),
                 settled=True,
@@ -1286,7 +1279,7 @@ def held_part(block: Mapping[str, Any], *, settled: bool = True) -> PinSource:
     `_bound_refs`, as `harness.pipeline.answer_digest` writes them. The axes `block`
     marks as the planner's stay marked."""
     part = block_part(block)
-    view = spec_block_view(part, part=part)
+    view = spec_block_view(part)
     if rows := asked_rows(view, sent=sent_rows(block)):
         view["_bound_refs"] = [row.model_dump(mode="json") for row in rows]
     if PLANNER_AXES_BLOCK_KEY in block:

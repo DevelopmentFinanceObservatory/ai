@@ -287,7 +287,7 @@ def _part_block(
     `spec_id` over `years`, naming `names`."""
     part = described_part(spec_id, "Aid", rows=years[1] - years[0] + 1, years=years)
     part["names"] = list(names)
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 # The `/v2` definition dfo-apis stores for `_BASE`: France's aid to Kenya, 2015 to 2023.

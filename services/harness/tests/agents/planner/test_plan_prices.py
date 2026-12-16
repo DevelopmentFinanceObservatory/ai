@@ -574,7 +574,7 @@ def _fr(
 def _key(dataset: StubDataset) -> str:
     """The key a decision on the part describing `dataset` is held under: its `/v2`
     part read with the definition dfo-apis stores for it (`part_key`)."""
-    block = spec_block_view(dataset.part, part=dataset.part)
+    block = spec_block_view(dataset.part)
     return part_key(dataset.id, block=block, definition_of={dataset.id: dataset.definition}.get)
 
 
@@ -591,7 +591,7 @@ def _decision_of(state: Any, dataset: StubDataset) -> dict[str, Any] | None:
     definition on record for it."""
     key = part_key(
         dataset.id,
-        block=spec_block_view(dataset.part, part=dataset.part),
+        block=spec_block_view(dataset.part),
         definition_of=definitions_on_record(state),
     )
     return price_decision(state, key, dataset.id)
@@ -1230,7 +1230,7 @@ async def test_a_moved_read_is_the_series_own_source() -> None:
     reads the series as Search states it: no exact code, and no StatVar
     reading for the rule to set."""
     family = _family(_US)
-    assert source_of_answer(family.part, part=family.part).exact_codes == ("ODA_TOTAL",)
+    assert source_of_answer(family.part).exact_codes == ("ODA_TOTAL",)
     conversation = await _conversation(family, fetches={family.id: _TREND})
 
     await conversation.propose([_dataset(period=_OTHER_YEARS), _totals()])
@@ -1367,7 +1367,7 @@ def _v2_read(*, by_window: Mapping[str, Any] | None = None) -> _PlanRead:
             },
         ],
     }
-    block = spec_block_view(part_json, part=part_json)
+    block = spec_block_view(part_json)
     source = source_from_spec_block(block)
     if by_window is not None:
         source = source.model_copy(

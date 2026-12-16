@@ -183,7 +183,7 @@ def test_a_recorded_v2_part_offers_each_currency_its_unit_options_name() -> None
     dollars."""
     (part,) = json.loads(_UNIT_ROWS.read_text())["parts"]
 
-    offer = unit_offer([spec_block_view(part, part=part)])
+    offer = unit_offer([spec_block_view(part)])
 
     assert offer is not None
     both = [UnitPrices.CURRENT, UnitPrices.CONSTANT]

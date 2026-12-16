@@ -736,7 +736,7 @@ def answer_measure_key(part: Mapping[str, Any], definition: Mapping[str, Any] | 
     if definition is None:
         return None
     try:
-        source = source_of_answer(part, part=part, definition=definition)
+        source = source_of_answer(part, definition=definition)
     except ValueError:
         source = None
     return identity_measure_key(definition, source)

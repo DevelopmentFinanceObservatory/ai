@@ -10093,7 +10093,7 @@ async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths
     stored = _pin_sources(
         [SearchReading.model_validate({"text": "t", "status": "definite", "spec_id": spec_id})],
         [spec_id],
-        blocks={spec_id: spec_block_view(part, part=part)},
+        blocks={spec_id: spec_block_view(part)},
         earlier=set(),
         warnings={spec_id: warnings},
     )

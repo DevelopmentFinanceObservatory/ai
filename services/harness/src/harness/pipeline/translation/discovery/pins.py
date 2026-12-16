@@ -81,7 +81,7 @@ def resolved_spec(part: Mapping[str, Any], *, spec_id: str | None = None) -> dic
         raise PartNotResolvedError(PartFault.NO_DEFINITION, part=part)
     if spec_id is not None and answered != spec_id:
         raise PartNotResolvedError(PartFault.ANOTHER_DATASET, part=part, answered=answered)
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 def definition_on_record(

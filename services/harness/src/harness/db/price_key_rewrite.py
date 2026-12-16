@@ -216,9 +216,7 @@ def old_part_key(
     answer = answered_part(block)
     if answer is not None and definition is not None:
         try:
-            source: SelectedSource | None = source_of_answer(
-                answer, part=answer, definition=definition
-            )
+            source: SelectedSource | None = source_of_answer(answer, definition=definition)
         except ValueError:
             source = None
         key = _old_measure_key(definition, source)

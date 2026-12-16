@@ -47,7 +47,7 @@ from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS
 from harness.db import version_1
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.log import load_log
-from harness.plan.search.alternatives import DatasetWhole
+from harness.plan.search.alternatives import SETTLED_AXES_BLOCK_KEY, DatasetWhole
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY, source_from_spec_block
 from harness.plan.search.families import count
@@ -69,9 +69,6 @@ from testkit.harness.data_mcp_definitions import SearchStub, StubDataset, proble
 
 # What a `/v2` part states as settling a scope choice of each v1 provenance.
 SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
-
-# The `/v2` name kind of a party on each v1 role column.
-_ENTITY_KIND = {"origin": "provider", "destination": "recipient"}
 
 # The public role of each v1 role column, as a `/v2` part's `entity_axes` names it.
 _PUBLIC_ROLE = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
@@ -412,91 +409,84 @@ def route5_whole(block: Mapping[str, Any]) -> DatasetWhole:
 
 
 def described(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The `/v2` part route 4 describes the dataset of `block`, a spec block, with: its
-    dataset, sentence and the options of each scope choice it states, each available
-    option it does not count on carrying the ready route 5 edit `{base, options}` that
-    stores the dataset counted on it. A block keeping a `/v2` part (`ANSWER_ENTRY_KEY`)
-    is described as that part, under the block's spec_id (`_reidentified`)."""
+    """The `/v2` part route 4 describes the dataset of `block`, a spec block, with. A
+    block keeping a `/v2` part (`ANSWER_ENTRY_KEY`) is described as that part, under the
+    block's spec_id (`_reidentified`).
+
+    A version 1 block is described as a converted conversation holds it
+    (`converted_blocks.described_part`: its sentence, members, the axes its family
+    varies along, the members it counts on each entity axis it leaves open, its parties,
+    places and named sets, unit, source and component warnings), under the block's own
+    spec_id, with its coverage window whatever its coverage kind and the options of each
+    scope choice it states (`_scope_alternatives`). A block whose named sets this
+    release cannot read (`harness.db.version_1.source` refuses them) is described with
+    no named set. The part names no measure: a caller describing the block's measure
+    adds it, as `orchestrator_tools.described_block` does.
+    """
     entry = block.get(ANSWER_ENTRY_KEY)
     if isinstance(entry, Mapping) and entry.get("status") is not None:
         return _reidentified(entry, block["spec_id"])
-    choices = ((block.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
-    alternatives = [
-        {
-            "relation": "scope",
-            "axis": choice["axis"],
-            "id": option["option_id"],
-            "label": option["label"],
-            "active": option["option_id"] == choice["active"],
-            "available": (available := _available(option)),
-            **(
-                {"settled_by": SETTLED_BY.get(choice.get("provenance"), "assumed")}
-                if option["option_id"] == choice["active"]
-                else {}
-            ),
-            **(
-                {"edit": {"base": block["spec_id"], "options": [option["option_id"]]}}
-                if available and option["option_id"] != choice["active"]
-                else {}
-            ),
-        }
-        for choice in choices
-        for option in choice.get("options") or ()
-    ]
-    resolved = block.get("resolved") or {}
-    coverage = resolved.get("coverage") or {}
-    window = coverage.get("window") or {}
-    facets = resolved.get("facets") or {}
-    names = [
-        {
-            "kind": _ENTITY_KIND.get(entity["role"], "place"),
-            "about": f"{entity['role']}:{entity['ref']}",
-            "node": entity["ref"],
-            "label": entity.get("label") or entity["ref"],
-            "role": "served",
-        }
-        for entity in resolved.get("entities") or ()
-    ] + [
-        {"kind": kind, "node": facet["ref"], "label": facet.get("label"), "role": "served"}
-        for key, kind in (("unit", "unit"), ("provenance", "source"))
-        if isinstance(facet := facets.get(key), Mapping) and facet.get("ref")
-    ]
-    stat_vars = resolved.get("stat_vars") or {}
-    members = {
-        key: value
-        for key, value in (
-            ("count", stat_vars.get("member_count")),
-            ("served", stat_vars.get("served_count")),
-        )
-        if isinstance(value, int)
-    }
+    # `converted_blocks` reads this module's definition helpers, so it is read here.
+    from ..pipeline.converted_blocks import described_part  # noqa: PLC0415
+
+    readable = block
     try:
-        read = source_from_spec_block(block)
+        version_1.source(block)
     except ValueError:
-        read = None
+        resolved = {k: v for k, v in block["resolved"].items() if k != "entity_groups"}
+        readable = {**block, "resolved": resolved}
+    part = described_part(readable)
+    coverage = (block.get("resolved") or {}).get("coverage") or {}
+    window = coverage.get("window") or {}
     return {
-        "status": "definite",
+        **part,
         "dataset": {"id": block["spec_id"], "href": f"/v2/datasets/{block['spec_id']}"},
-        "sentence": resolved.get("rendered_sentence") or "",
         "coverage": {
-            "kind": coverage.get("kind") or "exact",
+            **part["coverage"],
             "from": window.get("start_year"),
             "to": window.get("end_year"),
             "rows": coverage.get("observation_count", 1 if coverage.get("has_data") else 0),
         },
-        **({"members": members} if members else {}),
-        "open_axes": [
-            {"axis": axis.property, "summable": axis.summable}
-            for axis in (read.open_axes if read is not None else ())
-        ],
-        "entity_axes": [
-            {"role": _PUBLIC_ROLE[axis.column], "members": axis.member_count}
-            for axis in (read.open_entity_axes if read is not None else None) or ()
-            if axis.column in _PUBLIC_ROLE and axis.member_count is not None
-        ],
-        "names": names,
-        "alternatives": alternatives,
+        "alternatives": _scope_alternatives(block),
     }
+
+
+def _scope_alternatives(block: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The options of each scope choice `block`, a version 1 spec block, states, as `/v2`
+    `scope` alternatives: an option that cannot serve with its availability `code` as
+    its `reason` and the text members of its `detail` as its `params`, and each available
+    option it does not count on carrying the ready route 5 edit `{base, options}` that
+    stores the dataset counted on it."""
+    choices = ((block.get("resolved") or {}).get("scope_choices") or {}).get("choices") or ()
+    alternatives = []
+    for choice in choices:
+        for option in choice.get("options") or ():
+            active = option["option_id"] == choice["active"]
+            available = _available(option)
+            availability = option.get("availability") or {}
+            alternative: dict[str, Any] = {
+                "relation": "scope",
+                "axis": choice["axis"],
+                "id": option["option_id"],
+                "label": option["label"],
+                "active": active,
+                "available": available,
+            }
+            if active:
+                alternative["settled_by"] = SETTLED_BY.get(choice.get("provenance"), "assumed")
+            if not available and isinstance(code := availability.get("code"), str):
+                alternative["reason"] = code
+                params = {
+                    key: value
+                    for key, value in (availability.get("detail") or {}).items()
+                    if isinstance(value, str)
+                }
+                if params:
+                    alternative["params"] = params
+            if available and not active:
+                alternative["edit"] = {"base": block["spec_id"], "options": [option["option_id"]]}
+            alternatives.append(alternative)
+    return alternatives
 
 
 def _reidentified(part: Mapping[str, Any], spec_id: str) -> dict[str, Any]:
@@ -636,9 +626,11 @@ def _option_label(block: Mapping[str, Any], option_id: str) -> str | None:
 
 
 def _set_label(block: Mapping[str, Any], column: str) -> str | None:
-    return next(
-        (group.label for group in readable_groups(block) or () if group.role == column), None
-    )
+    """The label of the named set `block` binds on `column`: a version 1 block's own
+    (`harness.db.version_1.source`), else the sets a `/v2` block states
+    (`readable_groups`); `None` where it binds none there."""
+    groups = version_1.source(block).groups if version_1.is_block(block) else readable_groups(block)
+    return next((group.label for group in groups or () if group.role == column), None)
 
 
 @asynccontextmanager
@@ -855,12 +847,14 @@ def held_part(
 ) -> PinSource:
     """The pin source of `block`'s dataset held as a `/v2` part: the route 4 part
     describing it (`described`), its block that part's spec block view keeping the axes
-    `block` marks as the planner's (`PLANNER_AXES_BLOCK_KEY`), and `definition`, by
+    `block` marks as the planner's (`PLANNER_AXES_BLOCK_KEY`) and those it records as
+    settled (`SETTLED_AXES_BLOCK_KEY`), and `definition`, by
     default the definition route 6 stores for it (`definition_of`)."""
     part = described(block)
-    view = spec_block_view(part, part=part)
-    if PLANNER_AXES_BLOCK_KEY in block:
-        view[PLANNER_AXES_BLOCK_KEY] = list(block[PLANNER_AXES_BLOCK_KEY])
+    view = spec_block_view(part)
+    for key in (PLANNER_AXES_BLOCK_KEY, SETTLED_AXES_BLOCK_KEY):
+        if key in block:
+            view[key] = json.loads(json.dumps(block[key]))
     return PinSource(
         block=view,
         answer=part,
@@ -869,27 +863,9 @@ def held_part(
     )
 
 
-def described_v1(block: Mapping[str, Any]) -> dict[str, Any]:
-    """The `/v2` part route 4 describes the dataset of `block`, a recorded version 1 spec
-    block, with (`described`), stating too the axes its family varies along and the
-    members it counts on each entity axis it leaves open, as the version 1 reader
-    (`harness.db.version_1.source`) reads them off the block."""
-    part = described(block)
-    read = version_1.source(block)
-    part["open_axes"] = [
-        {"axis": axis.property, "summable": axis.summable} for axis in read.open_axes
-    ]
-    part["entity_axes"] = [
-        {"role": _PUBLIC_ROLE[axis.column], "members": axis.member_count}
-        for axis in read.open_entity_axes or ()
-        if axis.column in _PUBLIC_ROLE and axis.member_count is not None
-    ]
-    return part
-
-
 def v1_block_source(block: Mapping[str, Any]) -> SelectedSource:
     """The source a plan reads off the `/v2` part route 4 describes the dataset of
-    `block`, a recorded version 1 spec block, with (`described_v1`), holding the
+    `block`, a recorded version 1 spec block, with (`described`), holding the
     definition route 6 stores for it (`definition_of`)."""
-    part = described_v1(block)
-    return source_from_spec_block(spec_block_view(part, part=part), definition=definition_of(block))
+    part = described(block)
+    return source_from_spec_block(spec_block_view(part), definition=definition_of(block))

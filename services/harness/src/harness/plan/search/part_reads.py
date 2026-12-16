@@ -35,9 +35,9 @@ from harness.plan.search.answer import (
     measure_alternatives,
     measure_label,
     named_facet,
+    offered_block_view,
     served_years,
     source_of_answer,
-    spec_block_view,
     unit_in_force,
     whole,
 )
@@ -62,7 +62,7 @@ def served_measure(block: Mapping[str, Any] | None) -> str | None:
 def count_block(block: Mapping[str, Any] | None, count: str) -> dict[str, Any] | None:
     """The block of `count`, another count the part `block` keeps offers: its `measure`
     alternative on the `what` axis naming `count`'s dataset, as a block states it
-    (`spec_block_view`). `None` when the part offers none."""
+    (`offered_block_view`). `None` when the part offers none."""
     part = answered_part(block)
     if part is None:
         return None
@@ -72,7 +72,7 @@ def count_block(block: Mapping[str, Any] | None, count: str) -> dict[str, Any] |
             and alternative.get("axis") == "what"
             and dataset_id(alternative) == count
         ):
-            return spec_block_view(alternative, part=part)
+            return offered_block_view(alternative)
     return None
 
 
@@ -152,7 +152,7 @@ def served_places(block: Mapping[str, Any] | None) -> tuple[ResolvedEntity, ...]
     if part is None:
         return ()
     try:
-        return source_of_answer(part, part=part).entities
+        return source_of_answer(part).entities
     except ValueError:
         return ()
 

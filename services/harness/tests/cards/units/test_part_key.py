@@ -37,7 +37,7 @@ def _v2_view(dataset: str) -> dict[str, Any]:
             "role": "asked",
         }
     ]
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 def test_window_copies_of_a_v2_measure_key_as_one_part() -> None:

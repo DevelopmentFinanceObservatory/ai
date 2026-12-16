@@ -116,7 +116,7 @@ def source() -> SelectedSource:
     """The dataset as discovery reads Search's part with its stored definition
     (`source_of_answer`)."""
     answered = part()
-    return source_of_answer(answered, part=answered, definition=DEFINITION)
+    return source_of_answer(answered, definition=DEFINITION)
 
 
 def read_id(recipient: str) -> str:

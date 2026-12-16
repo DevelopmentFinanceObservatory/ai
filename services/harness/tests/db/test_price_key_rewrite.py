@@ -125,7 +125,7 @@ _USER: Final[_Json] = {"unit": {"currency": "USD", "prices": "constant"}, "sourc
 
 def _v2_view(spec_id: str) -> _Json:
     part = us_total_part(spec_id)
-    return spec_block_view(part, part=part)
+    return spec_block_view(part)
 
 
 _OLD_V1: Final = old_part_key(_V1, block=_DAC2A)
@@ -398,7 +398,7 @@ async def test_a_conversion_moves_a_version_1_decision_to_its_v2_part_key(
         imported.id,
         Recorded(
             imported.id,
-            blocks=(spec_block_view(part, part=part),),
+            blocks=(spec_block_view(part),),
             definitions=(dict(imported.definition),),
         ),
     )
