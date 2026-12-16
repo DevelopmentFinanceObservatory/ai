@@ -3,7 +3,7 @@
   "amendment": {
     "base": "share-togo-education-health-of-total-aid",
     "prior_plan": {
-      "question": "What share of Togo's aid went to education versus health in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_41366b4b5bcbd927500b92eabe59e911) and health aid (spec_a8d4c5c99db30ac1a8e2aa9d0fbae87a), compared to total aid to Togo from all donors (spec_8fc6620e369cab584767603536cfa7ae or aggregated DAC2a).",
+      "question": "What share of Togo's aid went to education versus health in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_f99e62f9bbb77ae687457e4b31fb5d3a) and health aid (spec_5393da374de5af020e4e75a4d5ca2ac1), compared to total aid to Togo from all donors (spec_c66dcc2571d11506eb592aace70f085c or aggregated DAC2a).",
       "answer_mode": "computed",
       "decisions": [
         {
@@ -72,7 +72,7 @@
             "limit": null
           },
           "scope": {
-            "choice_id": "spec_41366b4b5bcbd927500b92eabe59e911:measure_basis",
+            "choice_id": "spec_f99e62f9bbb77ae687457e4b31fb5d3a:measure_basis",
             "axis": "measure_basis",
             "options": [
               {
@@ -244,7 +244,7 @@
             "entities": null,
             "across": null,
             "measure": null,
-            "source_spec_id": "spec_8fc6620e369cab584767603536cfa7ae",
+            "source_spec_id": "spec_c66dcc2571d11506eb592aace70f085c",
             "stat_vars": null,
             "reduction": null,
             "group_by": null,
@@ -260,7 +260,7 @@
             "limit": null
           },
           "scope": {
-            "choice_id": "spec_8fc6620e369cab584767603536cfa7ae:measure_basis",
+            "choice_id": "spec_c66dcc2571d11506eb592aace70f085c:measure_basis",
             "axis": "measure_basis",
             "options": [
               {
@@ -490,7 +490,7 @@
     },
     "text": "Only show education, drop the health share.",
     "reference_payload": {
-      "question": "What share of Togo's aid went to education in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_41366b4b5bcbd927500b92eabe59e911), compared to total aid to Togo from all donors (spec_8fc6620e369cab584767603536cfa7ae or aggregated DAC2a).",
+      "question": "What share of Togo's aid went to education in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_f99e62f9bbb77ae687457e4b31fb5d3a), compared to total aid to Togo from all donors (spec_c66dcc2571d11506eb592aace70f085c or aggregated DAC2a).",
       "evidence_requirements": [
         {
           "stat_vars": "sum",
@@ -503,7 +503,7 @@
           "frequency": "annual",
           "source": "OECD Creditor Reporting System (CRS)",
           "kind": "dataset",
-          "source_spec_id": "spec_41366b4b5bcbd927500b92eabe59e911",
+          "source_spec_id": "spec_f99e62f9bbb77ae687457e4b31fb5d3a",
           "id": "req_edu",
           "period": {
             "end": 2024,
@@ -515,7 +515,7 @@
           "measure": "Gross ODA disbursements for education"
         },
         {
-          "source_spec_id": "spec_8fc6620e369cab584767603536cfa7ae",
+          "source_spec_id": "spec_c66dcc2571d11506eb592aace70f085c",
           "period": {
             "start": 2016,
             "end": 2024

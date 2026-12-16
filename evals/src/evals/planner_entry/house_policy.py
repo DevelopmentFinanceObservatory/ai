@@ -1,12 +1,13 @@
 """The house policy a reference and a plan are held to: Search's own elections.
 
-Search elects one option on each scope axis of a part (`resolved.scope_choices`,
-read with `harness.plan.search.scope_choices.PartScope.from_search`): its default under a
-declared rule, or the option the words it read state. A plan follows the policy
-when every choice it reads holds Search's default, or an option the user's words
-state. An option Search offers that the words never state is a departure. This
-module restates no rule of Search's; it reads Search's choices and Search's reading
-of the task's words, and nothing else.
+A `/v2` part lists every option of each rule axis it offers, with the one it is
+counted on active and what settled it (`settled_by`: Search's default rule, the
+part's own words, or a switch), read with
+`harness.plan.search.alternatives.part_alternatives`. A plan follows the policy when
+every choice it reads holds Search's default, or an option the user's words state. An
+option Search offers that the words never state is a departure. This module restates
+no rule of Search's; it reads Search's choices and Search's reading of the task's
+words, and nothing else.
 
 The user's words are the task's question and brief (and an amendment's text). They
 license an option in three ways:
@@ -14,24 +15,23 @@ license an option in three ways:
 - Search's stated-scope reader (`POST /api/search/stated-scope`,
   `common.apis.client.LiveApisClient.read_stated_scopes`) reads the option from them,
   on the axes it reads (provider and measure basis);
-- an explicit entry's words (`data_mcp.search.scope.TextOrigin`), which Search's binder
-  read from a search part, occur in them, as for sector and region words;
+- a search part's own words settled the option (`settled_by` `asked`) and its label
+  occurs in them, as for sector and region words;
 - the task names the option in `picks` (`Pick`), for a choice the words make
   that the reader leaves unstated, such as a brief naming two options.
 
 `departures` checks a plan's sources against that licence. `resolve_pin` turns a
-reference's pin, a part of the task's own searches, into the spec id the policy
-gives it: the part's compiled spec where the words state nothing it does not
-hold, else the dataset dfo-apis stores for the part edited onto the stated options
-(route 5 with the part's spec id as base and the option ids as `scope_options`,
-posted through `harness.pipeline.translation.discovery.resolution.resolve_definition_at`), as
-the planner compiles a pin on its calculation's options
+reference's pin, a part of the task's own searches, into the dataset id the policy
+gives it: the part's own dataset where the words state nothing it does not hold, else
+the dataset dfo-apis stores for the part edited onto the stated options (route 5 with
+the part's dataset id as base and the option ids as `scope_options`, posted through
+`harness.pipeline.translation.discovery.resolution.resolve_definition_at`), as the
+planner compiles a pin on its calculation's options
 (`harness.agents.planner.reads.source_reads.compile_on_basis`).
 
-A scope record this release cannot read fails closed: `departures` parses each
-block itself and names a block whose record does not validate, or whose choices
-`PartScope.from_search` leaves out (`harness.plan.search.scope_choices._readable_choices`), so a
-choice on an axis it cannot read is never passed unseen.
+A source this release cannot read fails closed: `departures` names a block keeping no
+`/v2` part, and a part listing a scope axis outside the rule axes, the unit and the
+source, so a choice on an axis it cannot read is never passed unseen.
 """
 
 from __future__ import annotations
@@ -52,25 +52,25 @@ from harness.pipeline.translation.discovery.deadline import DefinitionNotResolve
 from harness.pipeline.translation.discovery.discover_source import SEARCH
 from harness.pipeline.translation.discovery.resolution import resolve_definition_at
 from harness.plan.search.alternatives import (
+    RULE_AXES,
+    SWITCHED,
+    AxisAlternatives,
+    HeldScope,
     PartAlternatives,
+    answered_part,
     mark_searched_axes,
     mark_settled_axes,
     part_alternatives,
-    scope_alternatives,
+    part_held,
     settled_after_edit,
 )
-from harness.plan.search.answer import dataset_id
+from harness.plan.search.answer import dataset_id, spec_block_view
 from harness.plan.search.dataset_definition import read_dataset_definition
-from harness.plan.search.scope_choices import (
-    PartScope,
-    ScopeChoice,
-    mark_planner_axes,
-    planner_axes,
-)
+from harness.plan.search.scope_choices import mark_planner_axes, planner_axes
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import WINDOWED_PINS_SLOT, AlignedPin
 from harness.plan.state.standing import held_sources
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 # The provider option the policy leaves open on a restricted total (a part binding a
 # sector): Search's default there counts imputed multilateral aid, which dfo-skills'
@@ -166,18 +166,36 @@ class Departure:
         }
 
 
-def _licensed(choice: ScopeChoice, scope: PartScope, texts: Texts, picks: Collection[Pick]) -> bool:
-    """Whether the user's words license `choice`'s active option (the module docstring)."""
-    if (choice.axis, choice.active) in texts.stated:
+def _licensed(axis: AxisAlternatives, texts: Texts, picks: Collection[Pick]) -> bool:
+    """Whether the user's words license `axis`'s active option (the module docstring)."""
+    active = axis.active
+    if active is None:
         return True
-    if any(pick.axis == choice.axis and pick.option_id == choice.active for pick in picks):
+    if (axis.axis, active.id) in texts.stated:
         return True
-    return any(
-        entry.axis == choice.axis
-        and entry.option_id == choice.active
-        and entry.origin.kind == "text"
-        and texts.says(entry.origin.text)
-        for entry in scope.entries
+    if any(pick.axis == axis.axis and pick.option_id == active.id for pick in picks):
+        return True
+    return active.settled_by == "asked" and texts.says(active.label)
+
+
+# The axes a `/v2` part lists that are not rule axes and that the policy has no choice
+# to read on: the unit, which a plan states itself, and the source the part reads.
+_UNRULED_AXES = frozenset({"unit", "source"})
+
+
+def _unread_axes(part: Mapping[str, Any]) -> list[str]:
+    """Each scope axis `part` lists that is neither a rule axis
+    (`harness.plan.search.alternatives.RULE_AXES`) nor one the policy leaves alone."""
+    return list(
+        dict.fromkeys(
+            axis
+            for alternative in part.get("alternatives") or ()
+            if isinstance(alternative, Mapping)
+            and alternative.get("relation") == "scope"
+            and isinstance(axis := alternative.get("axis"), str)
+            and axis not in RULE_AXES
+            and axis not in _UNRULED_AXES
+        )
     )
 
 
@@ -189,82 +207,84 @@ def departures(
     """Each choice of `sources`, spec blocks by spec id, that departs from Search's
     default with no licence in `texts` or `picks`.
 
-    A choice is checked when its provenance is not `default`, or its axis is one the
-    planner settled (`harness.plan.search.scope_choices.planner_axes`). A calculation's input
-    compiled onto the option another source holds follows that source
-    (`_realigned`). A block with no scope
-    choices, as for GDP or population, holds nothing to check. A block of `None`, a
-    source with no block on record, is named `unreadable`.
+    A block is read as the `/v2` part it keeps (`harness.plan.search.alternatives.held_scope`).
+    An axis is checked when something other than Search's default rule settled it
+    (`HeldScope.settled_by` is not `assumed`), or it is one the planner settled
+    (`harness.plan.search.scope_choices.planner_axes`). A calculation's input moved
+    onto the option another source holds follows that source (`_realigned`). A part
+    with no rule axes, as for GDP or population, holds nothing to check. A block of
+    `None`, a source with no block on record, and a block keeping no `/v2` part are
+    named `unreadable`; a part listing a scope axis this release does not read is named
+    `unread_choice`.
     """
     found: list[Departure] = []
-    scopes: dict[str, PartScope] = {}
-    checked: list[tuple[str, ScopeChoice, PartScope]] = []
+    scopes: dict[str, HeldScope] = {}
+    checked: list[tuple[str, AxisAlternatives]] = []
     for spec_id, block in sources.items():
-        if block is None:
+        part = answered_part(block)
+        if part is None:
             found.append(Departure(spec_id, "unreadable"))
             continue
-        raw = (block.get("resolved") or {}).get("scope_choices")
-        if raw is None:
-            continue
-        try:
-            scope = PartScope.from_search(raw)
-        except ValidationError:
-            found.append(Departure(spec_id, "unreadable"))
-            continue
-        scopes[spec_id] = scope
-        raw_choices = raw.get("choices") if isinstance(raw, Mapping) else None
-        if isinstance(raw_choices, list) and len(raw_choices) > len(scope.choices):
+        if _unread_axes(part):
             found.append(Departure(spec_id, "unread_choice"))
+        scope = part_held(part, block)
+        scopes[spec_id] = scope
         planners = planner_axes(block)
         checked += [
-            (spec_id, choice, scope)
-            for choice in scope.choices
-            if choice.provenance != "default" or choice.axis in planners
+            (spec_id, axis)
+            for axis in scope.alternatives.axes
+            if axis.active is not None
+            and (scope.settled_by(axis.axis) not in _DEFAULTS or axis.axis in planners)
         ]
-    departed = [
-        (spec_id, choice)
-        for spec_id, choice, scope in checked
-        if not _licensed(choice, scope, texts, picks)
-    ]
-    held = {(spec_id, choice.axis) for spec_id, choice in departed}
-    for spec_id, choice in departed:
-        if _realigned(spec_id, choice, scopes, held):
+    departed = [(spec_id, axis) for spec_id, axis in checked if not _licensed(axis, texts, picks)]
+    held = {(spec_id, axis.axis) for spec_id, axis in departed}
+    for spec_id, axis in departed:
+        if _realigned(spec_id, axis, scopes, held):
             continue
+        active = axis.active
+        assert active is not None
         found.append(
             Departure(
                 spec_id,
                 "unstated",
-                axis=choice.axis,
-                active=choice.active,
-                provenance=choice.provenance,
+                axis=axis.axis,
+                active=active.id,
+                provenance=scopes[spec_id].settled_by(axis.axis),
             )
         )
     return found
 
 
+# What settles an axis as Search's default: its default rule, or the dataset a
+# described part holds, which states no other choice.
+_DEFAULTS = frozenset({"assumed", "held"})
+
+
 def _realigned(
     spec_id: str,
-    choice: ScopeChoice,
-    scopes: Mapping[str, PartScope],
+    axis: AxisAlternatives,
+    scopes: Mapping[str, HeldScope],
     departed: Collection[tuple[str, str]],
 ) -> bool:
-    """Whether `choice` is a calculation's realignment of its input onto another
+    """Whether `axis` is a calculation's realignment of its input onto another
     source's option, which the policy follows as it follows that source.
 
     The plan's admission compiles an input of a calculation on the option another
     input holds, so both count alike (`harness.agents.planner.reads.source_reads.compile_on_basis`),
-    as an explicit entry from the choice (`data_mcp.search.scope.ChoiceOrigin`). Such a
-    choice is licensed when another source of the plan holds the same option on
-    the same axis and that source's choice departs from nothing.
+    and records the axis it moved as switched
+    (`harness.plan.search.alternatives.SWITCHED`). Such a choice is licensed when
+    another source of the plan holds the same option on the same axis and that
+    source's choice departs from nothing.
     """
-    scope = scopes[spec_id]
-    entry = next((e for e in scope.entries if e.axis == choice.axis), None)
-    if entry is None or entry.origin.kind != "choice" or entry.option_id != choice.active:
+    active = axis.active
+    if active is None or scopes[spec_id].settled.get(axis.axis) != SWITCHED:
         return False
     return any(
         other_id != spec_id
-        and (other_id, choice.axis) not in departed
-        and any(c.axis == choice.axis and c.active == choice.active for c in other.choices)
+        and (other_id, axis.axis) not in departed
+        and (held := other.alternatives.axis(axis.axis)) is not None
+        and held.active is not None
+        and held.active.id == active.id
         for other_id, other in scopes.items()
     )
 
@@ -389,7 +409,7 @@ def workflow_spec_ids(plan: Mapping[str, Any] | None) -> list[str]:
 @dataclass(frozen=True)
 class PinRead:
     """What the policy pins one part to: `spec_id`, `how` (`default`, the part's own
-    compile; `stated`, Search's compile of the options the words state; `failed`,
+    dataset; `stated`, Search's compile of the options the words state; `failed`,
     none, with `failure` saying why, Search's code where it gave one), a row per
     axis (`axes`), `tags` naming an open policy question the pin meets, the spec
     block it reads (`block`), and, for a stated compile, the pin as production holds
@@ -405,66 +425,35 @@ class PinRead:
 
 
 def block_spec_id(block: Mapping[str, Any]) -> str | None:
-    """The spec id a spec block names, as a search envelope or a digest states it."""
-    spec_id = block.get("spec_id") or (block.get("definition") or {}).get("spec_id")
+    """The dataset id a spec block names (`harness.plan.search.answer.spec_block_view`)."""
+    spec_id = block.get("spec_id")
     return spec_id if isinstance(spec_id, str) else None
 
 
-def _scope(block: Mapping[str, Any] | None) -> PartScope | None:
-    raw = ((block or {}).get("resolved") or {}).get("scope_choices")
-    if raw is None:
-        return None
-    try:
-        return PartScope.from_search(raw)
-    except ValidationError:
-        return None
-
-
 def axis_rows(
-    scope: PartScope, *, held: PartScope | None, switched: Collection[str]
-) -> list[dict[str, Any]]:
-    """A row per choice of `scope`: its axis, rule, the option the held part's choice
-    on that axis held (`old_active`, `None` where it had none), the one it holds,
-    its provenance, whether the words switched it, and both rule versions. A
-    default that moved under one rule version moved with the data; under another,
-    with the policy."""
-    old = {choice.axis: choice.active for choice in held.choices} if held else {}
-    return [
-        {
-            "axis": choice.axis,
-            "rule": choice.rule,
-            "old_active": old.get(choice.axis),
-            "new_active": choice.active,
-            "provenance": choice.provenance,
-            "stated": choice.axis in switched,
-            "old_rule_version": held.rule_version if held else None,
-            "rule_version": scope.rule_version,
-        }
-        for choice in scope.choices
-    ]
-
-
-def edited_rows(
     alternatives: PartAlternatives,
     *,
     settled: Mapping[str, str],
-    held: PartScope | None,
+    held: HeldScope | None,
     switched: Collection[str],
 ) -> list[dict[str, Any]]:
-    """`axis_rows` for a `/v2` part an edit stored, read from its `alternatives`: what
-    settled each axis is `settled` (`harness.plan.search.alternatives.settled_after_edit`),
-    and the part states no rule or rule version, so both read `None`."""
-    old = {choice.axis: choice.active for choice in held.choices} if held else {}
+    """A row per rule axis of a `/v2` part counted as `alternatives`: its axis, the
+    option the held part's axis held (`old_active`, `None` where it had none), the one
+    it holds, what settled it (`settled`, else the option's own `settled_by`), and
+    whether the words switched it."""
+    old = (
+        {axis.axis: axis.active.id for axis in held.alternatives.axes if axis.active is not None}
+        if held is not None
+        else {}
+    )
     return [
         {
             "axis": axis.axis,
-            "rule": None,
             "old_active": old.get(axis.axis),
             "new_active": axis.active.id if axis.active is not None else None,
-            "provenance": settled.get(axis.axis),
+            "provenance": settled.get(axis.axis)
+            or (axis.active.settled_by if axis.active is not None else None),
             "stated": axis.axis in switched,
-            "old_rule_version": held.rule_version if held else None,
-            "rule_version": None,
         }
         for axis in alternatives.axes
     ]
@@ -485,97 +474,87 @@ def _tags(alternatives: PartAlternatives, settled: Mapping[str, str]) -> tuple[s
     return ()
 
 
-def _scope_tags(scope: PartScope) -> tuple[str, ...]:
-    """`_tags` of a resolve block's scope record."""
-    alternatives = scope_alternatives(scope)
-    return _tags(alternatives, settled_after_edit(alternatives, moved=()))
-
-
 def claimed_options(recording: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
-    """Each `(axis, option_id)` an explicit entry read from a part's own words
-    settles in `recording`'s searches."""
-    claimed: set[tuple[str, str]] = set()
-    for search in recording.get("searches") or ():
-        for part in (search.get("envelope") or {}).get("parts") or ():
-            scope = _scope(part.get("spec") if isinstance(part, Mapping) else None)
-            claimed.update(
-                (entry.axis, entry.option_id)
-                for entry in (scope.entries if scope is not None else ())
-                if entry.provenance == "explicit" and entry.origin.kind == "text"
-            )
-    return frozenset(claimed)
+    """Each `(axis, option_id)` a part of `recording`'s searches holds because its own
+    words asked for it (`settled_by` `asked`)."""
+    return frozenset(
+        (axis.axis, axis.active.id)
+        for search in recording.get("searches") or ()
+        for part in (search.get("answer") or {}).get("parts") or ()
+        if isinstance(part, Mapping)
+        for axis in part_alternatives(part).axes
+        if axis.active is not None and axis.active.settled_by == "asked"
+    )
 
 
 async def resolve_pin(  # noqa: PLR0911 -- one distinct failure per way a pin fails
     surface: Any,
-    block: Mapping[str, Any],
+    part: Mapping[str, Any],
     texts: Texts,
     *,
     held: Mapping[str, Any] | None = None,
     claimed: Collection[tuple[str, str]] = (),
 ) -> PinRead:
-    """The spec id the policy pins `block`, a fresh search part's spec block, to.
+    """The dataset id the policy pins `part`, a fresh search's `/v2` part, to.
 
-    Where the texts state an option on an axis whose choice Search settled by
-    default to another, the part is edited onto the stated options on route 5 (the
-    module docstring) through `surface`; an option the part does not offer, or
-    offers as unavailable, or that dfo-apis refuses or stores a dataset off, fails
-    the pin with the code it gave. A choice the part's own words settled (`explicit`) is left, and so
-    is an option another part's words already state (`claimed`, `claimed_options`):
-    Search's reader reads a text whole, so "total US ODA ... US bilateral aid" states
-    bilateral, which the bilateral part's words hold and the total's do not. `held`
-    is the part the task's held recording answered, for the per-axis rows.
+    Where the texts state an option on an axis whose active option Search settled
+    otherwise than by the part's own words, the part is edited onto the stated options
+    on route 5 (the module docstring) through `surface`; an option the part does not
+    offer, or offers as unavailable, or that dfo-apis refuses or stores a dataset off,
+    fails the pin with the code it gave. An axis the part's own words settled (`asked`)
+    is left, and so is an option another part's words already state (`claimed`,
+    `claimed_options`): Search's reader reads a text whole, so "total US ODA ... US
+    bilateral aid" states bilateral, which the bilateral part's words hold and the
+    total's do not. `held` is the `/v2` part the task's held recording answered, for
+    the per-axis rows.
     """
-    spec_id = block_spec_id(block)
-    scope = _scope(block)
-    held_scope = _scope(held)
-    if scope is None:
-        if ((block.get("resolved") or {}).get("scope_choices")) is not None:
-            return PinRead(None, "failed", failure="unreadable scope choices")
-        return PinRead(spec_id, "default", block=block)
-    switches: dict[str, tuple[ScopeChoice, str]] = {}
-    for choice in scope.choices:
-        stated = texts.stated_on(choice.axis)
+    spec_id = dataset_id(part)
+    block = spec_block_view(part)
+    alternatives = part_alternatives(part)
+    held_scope = part_held(held, None) if held is not None else None
+    switches: dict[str, str] = {}
+    for axis in alternatives.axes:
+        stated = texts.stated_on(axis.axis)
+        active = axis.active
         if (
             stated is None
-            or stated == choice.active
-            or choice.provenance == "explicit"
-            or (choice.axis, stated) in claimed
+            or (active is not None and (active.id == stated or active.settled_by == "asked"))
+            or (axis.axis, stated) in claimed
         ):
             continue
-        option = next((o for o in choice.options if o.option_id == stated), None)
+        option = axis.option(stated)
         if option is None:
-            return PinRead(None, "failed", failure=f"{stated} not offered on {choice.axis}")
-        if option.availability.status == "unavailable":
-            code = option.availability.code or "unavailable"
-            return PinRead(None, "failed", failure=f"{stated}: {code}")
-        switches[choice.axis] = (choice, stated)
+            return PinRead(None, "failed", failure=f"{stated} not offered on {axis.axis}")
+        if option.status == "unavailable":
+            return PinRead(None, "failed", failure=f"{stated}: {option.reason or 'unavailable'}")
+        switches[axis.axis] = stated
     if not switches:
+        settled = settled_after_edit(alternatives, moved=())
         return PinRead(
             spec_id,
             "default",
-            axis_rows(scope, held=held_scope, switched=()),
-            tags=_scope_tags(scope),
+            axis_rows(alternatives, settled=settled, held=held_scope, switched=()),
+            tags=_tags(alternatives, settled),
             block=block,
         )
     if spec_id is None:
-        return PinRead(None, "failed", failure="the part names no spec id")
-    option_ids = tuple(sorted(option for _, option in switches.values()))
+        return PinRead(None, "failed", failure="the part names no dataset")
+    option_ids = tuple(sorted(switches.values()))
     try:
-        part, _ = await resolve_definition_at(surface, spec_id=spec_id, scope_options=option_ids)
+        edited, _ = await resolve_definition_at(surface, spec_id=spec_id, scope_options=option_ids)
     except DefinitionNotResolvedError as exc:
         return PinRead(None, "failed", failure=f"compile refused: {exc.code or exc}")
-    compiled_id = dataset_id(part) if part.get("status") == "definite" else None
+    compiled_id = dataset_id(edited) if edited.get("status") == "definite" else None
     if compiled_id is None:
         return PinRead(None, "failed", failure="compile answered no one dataset")
-    alternatives = part_alternatives(part)
-    held_now = {axis.axis: axis.active.id for axis in alternatives.axes if axis.active is not None}
-    if missed := [axis for axis, (_, option) in switches.items() if held_now.get(axis) != option]:
+    now = part_alternatives(edited)
+    held_now = {axis.axis: axis.active.id for axis in now.axes if axis.active is not None}
+    if missed := [axis for axis, option in switches.items() if held_now.get(axis) != option]:
         return PinRead(None, "failed", failure=f"compile holds another option on {missed}")
-    settled = settled_after_edit(scope_alternatives(scope), moved=switches)
+    settled = settled_after_edit(alternatives, moved=switches)
     definition = await read_dataset_definition(compiled_id)
     digest = answer_digest(
-        {"parts": [dict(part)]},
+        {"parts": [dict(edited)]},
         skill_descriptions={},
         definitions={compiled_id: definition} if definition is not None else None,
     )
@@ -591,8 +570,8 @@ async def resolve_pin(  # noqa: PLR0911 -- one distinct failure per way a pin fa
     return PinRead(
         compiled_id,
         "stated",
-        edited_rows(alternatives, settled=settled, held=held_scope, switched=switches),
-        tags=_tags(alternatives, settled),
+        axis_rows(now, settled=settled, held=held_scope, switched=switches),
+        tags=_tags(now, settled),
         block=digest.get("spec_block"),
         aligned=aligned.model_dump(mode="json"),
     )

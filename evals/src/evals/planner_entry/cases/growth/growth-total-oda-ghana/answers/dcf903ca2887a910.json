@@ -1,0 +1,502 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "oda-dac2a"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_39e5c5b7077653dffbad523b7803ed7e",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_39e5c5b7077653dffbad523b7803ed7e",
+                  "set": {
+                    "unit": {
+                      "currency": "GHS",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Ghanaian cedis",
+                "params": {
+                  "unit": {
+                    "currency": "GHS",
+                    "noun": "Ghanaian cedis",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_39e5c5b7077653dffbad523b7803ed7e",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "GHS",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Ghanaian cedis",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "GHS",
+                    "noun": "Ghanaian cedis",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_39e5c5b7077653dffbad523b7803ed7e",
+                  "options": [
+                    "measure_basis:gross"
+                  ]
+                },
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "measure_basis",
+                "id": "measure_basis:commitments",
+                "label": "commitments, current USD",
+                "params": {
+                  "dataset": "provenance/OECDDAC2A"
+                },
+                "reason": "basis_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "dataset": {
+                  "href": "/v2/datasets/spec_490114c820bc73dd4a3258c5269d6a70",
+                  "id": "spec_490114c820bc73dd4a3258c5269d6a70"
+                },
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "about": "disbursements",
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "dataset": {
+                  "href": "/v2/datasets/spec_261341f004684a4dd42ce3cc46b14051",
+                  "id": "spec_261341f004684a4dd42ce3cc46b14051"
+                },
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2012,
+              "held_back": [
+                "2025 (partial)"
+              ],
+              "held_back_runs": [
+                {
+                  "end_year": 2025,
+                  "partial": true,
+                  "served": false,
+                  "source": "provenance/OECDDAC2A",
+                  "start_year": 2025
+                }
+              ],
+              "kind": "exact",
+              "places": 82,
+              "rows": 699,
+              "rows_exact": false,
+              "series": 89,
+              "to": 2021
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_39e5c5b7077653dffbad523b7803ed7e",
+              "id": "spec_39e5c5b7077653dffbad523b7803ed7e"
+            },
+            "departures": [
+              {
+                "about": "origin:",
+                "code": "official_donors_read",
+                "detail": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+                "edit": {
+                  "base": "spec_39e5c5b7077653dffbad523b7803ed7e",
+                  "clear": [
+                    "open_roles.provider"
+                  ]
+                },
+                "served": "OECD DAC2a"
+              }
+            ],
+            "entity_axes": [
+              {
+                "members": 75,
+                "role": "provider"
+              }
+            ],
+            "guides": [
+              "oda-dac2a"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 1,
+              "digest": "c2d373442ac21a31377df76cd343f156c72a530649757c399c6661cbf56c9a71",
+              "exact": true,
+              "served": 1
+            },
+            "names": [
+              {
+                "kind": "measure",
+                "label": "Net disbursements (bilateral flows)",
+                "node": "amount",
+                "role": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Ghana",
+                "node": "country/GHA",
+                "role": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "75 providers",
+                "role": "asked"
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "label": "official development assistance",
+                "node": "DAC2aAidType206",
+                "role": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2012 to 2021",
+                "role": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "role": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/ONEDAC2aBilateral",
+                "role": "provider_reported"
+              }
+            ],
+            "preview": {
+              "label": "net disbursements (bilateral flows)",
+              "period": "2021",
+              "unit": "US Dollar",
+              "value": 1239739731.0
+            },
+            "question": "ODA",
+            "sentence": "Net disbursements (bilateral flows) to Ghana from 75 providers for official development assistance, 2012 to 2021. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+            "status": "definite",
+            "tokens": [
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Net disbursements (bilateral flows)"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/GHA",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Ghana"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "75 providers"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:dac2aAidType",
+                "kind": "slot",
+                "node": "DAC2aAidType206",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "official development assistance"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2012 to 2021"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/ONEDAC2aBilateral",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD DAC2a"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "departure",
+                "text": " This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No provider was named, so the answer covers all 75 providers with data to Ghana.",
+                "params": {
+                  "axis": "origin"
+                },
+                "severity": "warn"
+              },
+              {
+                "code": "whole_total_available",
+                "dataset": {
+                  "href": "/v2/datasets/spec_39e5c5b7077653dffbad523b7803ed7e",
+                  "id": "spec_39e5c5b7077653dffbad523b7803ed7e"
+                },
+                "detail": "The source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.",
+                "params": {
+                  "total": "DACOfficialDonors",
+                  "total_label": "official donors (DAC)",
+                  "whole_of": "official"
+                },
+                "severity": "info"
+              },
+              {
+                "code": "sums_components",
+                "severity": "info"
+              }
+            ]
+          }
+        ],
+        "question": "ODA",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "Net disbursements (bilateral flows) to Ghana from 75 providers for official development assistance, 2012 to 2021. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+        "status": "definite"
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "departures": [
+            {
+              "code": "official_donors_read",
+              "text": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
+            }
+          ],
+          "label": "ODA",
+          "specs": [
+            {
+              "label": "Net disbursements (bilateral flows) to Ghana from 75 providers for official development assistance, 2012 to 2021. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
+              "spec_id": "spec_39e5c5b7077653dffbad523b7803ed7e"
+            }
+          ],
+          "status": "definite",
+          "warnings": [
+            {
+              "code": "role_scope_defaulted",
+              "message": "No provider was named, so the answer covers all 75 providers with data to Ghana."
+            },
+            {
+              "code": "whole_total_available",
+              "message": "The source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure."
+            },
+            {
+              "code": "sums_components",
+              "message": null
+            }
+          ]
+        }
+      ],
+      "skills": [
+        "oda-dac2a"
+      ],
+      "status": "definite"
+    },
+    "text": "\"Net disbursements (bilateral flows) to Ghana from 75 providers for official development assistance, 2012 to 2021. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.\"  [spec_39e5c5b7077653dffbad523b7803ed7e]\nConfidence high\nMeasure: Net disbursements (bilateral flows).\nAlso published, in place of Current US dollars: Constant 2024 US dollars; Current Ghanaian cedis; Constant 2024 Ghanaian cedis.\nAlso published, in place of net disbursements, current USD: gross disbursements, current USD.\nSearch again naming an option above in `variable` to read it.\n\nThis lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.\n\nNo provider was named, so the answer covers all 75 providers with data to Ghana.\n\nThe source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- oda-dac2a"
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"recipient\",\"text\":\"Ghana\"}],\"open_roles\":[\"donor\"],\"time\":\"2012 to 2021\",\"variable\":\"ODA\"}]}"
+}

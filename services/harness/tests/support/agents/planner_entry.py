@@ -21,7 +21,7 @@ from harness.agents.planner.submit.chain import Proposal
 RERECORD = pytest.mark.xfail(strict=True, reason="re-record on v2")
 
 MALAWI = "rank-top-donors-malawi"
-MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"
+MALAWI_SPEC = "spec_b16c3fbe185ba76021df55396f190946"
 # The program the task's reference payload projects to (`harness.agents.planner.draft.project`).
 MALAWI_PROGRAM = {
     "steps": [

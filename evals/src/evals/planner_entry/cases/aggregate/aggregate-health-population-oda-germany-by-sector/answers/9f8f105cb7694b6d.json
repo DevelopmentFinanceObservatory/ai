@@ -1,0 +1,706 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "oda-crs"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_2ff182846e730430c7de7251d7e46a95",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_2ff182846e730430c7de7251d7e46a95",
+                  "set": {
+                    "unit": {
+                      "currency": "EUR",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current euros",
+                "params": {
+                  "unit": {
+                    "currency": "EUR",
+                    "noun": "euros",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_2ff182846e730430c7de7251d7e46a95",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "EUR",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 euros",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "EUR",
+                    "noun": "euros",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "sector",
+                "id": "sector:120+130",
+                "label": "health incl. population and reproductive health (CRS 120 + 130)",
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_2ff182846e730430c7de7251d7e46a95",
+                  "options": [
+                    "sector:120"
+                  ]
+                },
+                "id": "sector:120",
+                "label": "health, CRS 120 alone",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "sector",
+                "edit": {
+                  "base": "spec_2ff182846e730430c7de7251d7e46a95",
+                  "options": [
+                    "sector:130"
+                  ]
+                },
+                "id": "sector:130",
+                "label": "population policy, programme, and reproductive health, CRS 130 alone",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "measure_basis",
+                "id": "measure_basis:gross",
+                "label": "gross disbursements, current USD",
+                "relation": "scope",
+                "settled_by": "asked"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_2ff182846e730430c7de7251d7e46a95",
+                  "options": [
+                    "measure_basis:net"
+                  ]
+                },
+                "id": "measure_basis:net",
+                "label": "net disbursements, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_2ff182846e730430c7de7251d7e46a95",
+                  "options": [
+                    "measure_basis:grant_equivalent"
+                  ]
+                },
+                "id": "measure_basis:grant_equivalent",
+                "label": "grant equivalents, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "measure_basis",
+                "edit": {
+                  "base": "spec_2ff182846e730430c7de7251d7e46a95",
+                  "options": [
+                    "measure_basis:commitments"
+                  ]
+                },
+                "id": "measure_basis:commitments",
+                "label": "commitments, current USD",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "provider",
+                "id": "provider:bilateral",
+                "label": "bilateral flows only",
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "provider",
+                "edit": {
+                  "base": "spec_2ff182846e730430c7de7251d7e46a95",
+                  "options": [
+                    "provider:inclusive"
+                  ]
+                },
+                "id": "provider:inclusive",
+                "label": "bilateral plus imputed multilateral",
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC1",
+                "node": "provenance/OECDDAC1",
+                "reason": "role_not_published",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2a",
+                "node": "provenance/OECDDAC2A",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": false,
+                "axis": "source",
+                "label": "OECD DAC2b",
+                "node": "provenance/OECDDAC2B",
+                "reason": "no_counterpart",
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "source",
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "dataset": {
+                  "href": "/v2/datasets/spec_0433715cef792f8188408be24704c673",
+                  "id": "spec_0433715cef792f8188408be24704c673"
+                },
+                "label": "IATI",
+                "node": "dataset/InternationalAidTransparencyInitiative",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "assumptions": [
+              {
+                "about": "how:crsPurpose",
+                "code": "expanded_to_children",
+                "value": [
+                  {
+                    "id": "CRSPurposeCode121",
+                    "label": "general health"
+                  },
+                  {
+                    "id": "CRSPurposeCode122",
+                    "label": "basic health"
+                  },
+                  {
+                    "id": "CRSPurposeCode123",
+                    "label": "noncommunicable disease"
+                  },
+                  {
+                    "id": "CRSPurposeCode12110",
+                    "label": "health policy and administrative management"
+                  },
+                  {
+                    "id": "CRSPurposeCode12181",
+                    "label": "medical education and training"
+                  },
+                  {
+                    "id": "CRSPurposeCode12182",
+                    "label": "medical research"
+                  },
+                  {
+                    "id": "CRSPurposeCode12191",
+                    "label": "medical service"
+                  },
+                  {
+                    "id": "CRSPurposeCode12220",
+                    "label": "basic health care"
+                  },
+                  {
+                    "id": "CRSPurposeCode12230",
+                    "label": "basic health infrastructure"
+                  },
+                  {
+                    "id": "CRSPurposeCode12240",
+                    "label": "basic nutrition"
+                  },
+                  {
+                    "id": "CRSPurposeCode12250",
+                    "label": "infectious disease control"
+                  },
+                  {
+                    "id": "CRSPurposeCode12261",
+                    "label": "health education"
+                  },
+                  {
+                    "id": "CRSPurposeCode12262",
+                    "label": "malaria control"
+                  },
+                  {
+                    "id": "CRSPurposeCode12263",
+                    "label": "tuberculosis control"
+                  },
+                  {
+                    "id": "CRSPurposeCode12264",
+                    "label": "COVID-19 control"
+                  },
+                  {
+                    "id": "CRSPurposeCode12281",
+                    "label": "health personnel development"
+                  },
+                  {
+                    "id": "CRSPurposeCode12310",
+                    "label": "general noncommunicable disease control"
+                  },
+                  {
+                    "id": "CRSPurposeCode12320",
+                    "label": "tobacco use control"
+                  },
+                  {
+                    "id": "CRSPurposeCode12330",
+                    "label": "control of harmful use of alcohol and drugs"
+                  },
+                  {
+                    "id": "CRSPurposeCode12340",
+                    "label": "mental health and well-being promotion"
+                  },
+                  {
+                    "id": "CRSPurposeCode12350",
+                    "label": "other noncommunicable disease prevention and treatment"
+                  },
+                  {
+                    "id": "CRSPurposeCode12382",
+                    "label": "research for noncommunicable disease prevention and control"
+                  },
+                  {
+                    "id": "CRSPurposeCode12196",
+                    "label": "health statistics and data"
+                  },
+                  {
+                    "id": "CRSPurposeCode13010",
+                    "label": "population policy and administrative management"
+                  },
+                  {
+                    "id": "CRSPurposeCode13020",
+                    "label": "reproductive health care"
+                  },
+                  {
+                    "id": "CRSPurposeCode13030",
+                    "label": "family planning"
+                  },
+                  {
+                    "id": "CRSPurposeCode13040",
+                    "label": "sexually transmitted disease control"
+                  },
+                  {
+                    "id": "CRSPurposeCode13081",
+                    "label": "personnel development for population and reproductive health"
+                  },
+                  {
+                    "id": "CRSPurposeCode13096",
+                    "label": "population statistics and data"
+                  }
+                ]
+              }
+            ],
+            "coverage": {
+              "from": 2018,
+              "gaps_known": true,
+              "kind": "breadth",
+              "places": 117,
+              "rows": 3950,
+              "rows_exact": true,
+              "series": 1481,
+              "to": 2023
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_2ff182846e730430c7de7251d7e46a95",
+              "id": "spec_2ff182846e730430c7de7251d7e46a95"
+            },
+            "entity_axes": [
+              {
+                "members": 134,
+                "role": "recipient"
+              }
+            ],
+            "guides": [
+              "oda-crs"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "OECD Terms and Conditions",
+              "url": "https://www.oecd.org/en/about/terms-conditions.html"
+            },
+            "members": {
+              "count": 113,
+              "digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
+              "exact": true,
+              "served": 377
+            },
+            "names": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "Germany",
+                "node": "country/DEU",
+                "role": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "gross ODA disbursements",
+                "node": "amount",
+                "role": "asked"
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "117 recipients and 17 unallocated amounts",
+                "role": "asked"
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "label": "health and population policy, programme, and reproductive health",
+                "role": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2018 to 2023",
+                "role": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "role": "asked"
+              },
+              {
+                "kind": "source",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "role": "provider_reported"
+              }
+            ],
+            "open_axes": [
+              {
+                "axis": "crsCooperationModality",
+                "distinct": 10,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 39,
+                    "value": "CRSCooperationModalityC01"
+                  },
+                  {
+                    "count": 22,
+                    "value": "CRSCooperationModalityD02"
+                  },
+                  {
+                    "count": 20,
+                    "value": "CRSCooperationModalityB03"
+                  },
+                  {
+                    "count": 17,
+                    "value": "CRSCooperationModalityB01"
+                  },
+                  {
+                    "count": 6,
+                    "value": "CRSCooperationModalityB04"
+                  },
+                  {
+                    "count": 3,
+                    "value": "CRSCooperationModalityB031"
+                  },
+                  {
+                    "count": 2,
+                    "value": "CRSCooperationModalityD01"
+                  },
+                  {
+                    "count": 2,
+                    "value": "CRSCooperationModalityA02"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityB032"
+                  },
+                  {
+                    "count": 1,
+                    "value": "CRSCooperationModalityE01"
+                  }
+                ]
+              },
+              {
+                "axis": "crsTypeOfFinance",
+                "distinct": 3,
+                "summable": true,
+                "unstated": 0,
+                "values": [
+                  {
+                    "count": 89,
+                    "value": "CRSTypeOfFinance110"
+                  },
+                  {
+                    "count": 17,
+                    "value": "CRSTypeOfFinance421"
+                  },
+                  {
+                    "count": 7,
+                    "value": "CRSTypeOfFinance510"
+                  }
+                ]
+              }
+            ],
+            "preview": {
+              "label": "gross disbursements",
+              "period": "2023",
+              "unit": "US Dollar",
+              "value": 105554092.0
+            },
+            "question": "gross ODA disbursements for health and population policy, programme and reproductive health",
+            "sentence": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/DEU",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Germany"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "gross ODA disbursements"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " to "
+              },
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "117 recipients and 17 unallocated amounts"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " for "
+              },
+              {
+                "about": "how:crsPurpose",
+                "kind": "slot",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "health and population policy, programme, and reproductive health"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2018 to 2023"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "kind": "source",
+                "node": "provenance/OECDCreditorReportingSystem",
+                "origin": "provider_reported",
+                "segment": "byline",
+                "text": "OECD Creditor Reporting System (CRS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ],
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "detail": "No recipient was named, so the answer covers all 117 recipients and 17 unallocated amounts with data from Germany.",
+                "params": {
+                  "axis": "destination"
+                },
+                "severity": "warn"
+              },
+              {
+                "code": "observations_series_truncated",
+                "dataset": {
+                  "href": "/v2/datasets/spec_2ff182846e730430c7de7251d7e46a95",
+                  "id": "spec_2ff182846e730430c7de7251d7e46a95"
+                },
+                "detail": "showing 20 of 1481 confirmed series (the most recent and largest first); the rest are not shown.",
+                "params": {
+                  "order": "ranked",
+                  "shown": 20,
+                  "total": 1481
+                },
+                "severity": "warn"
+              }
+            ]
+          }
+        ],
+        "question": "gross ODA disbursements for health and population policy, programme and reproductive health",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+        "status": "definite"
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "label": "gross ODA disbursements for health and population policy, programme and reproductive health",
+          "specs": [
+            {
+              "label": "Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+              "spec_id": "spec_2ff182846e730430c7de7251d7e46a95"
+            }
+          ],
+          "status": "definite",
+          "warnings": [
+            {
+              "code": "role_scope_defaulted",
+              "message": "No recipient was named, so the answer covers all 117 recipients and 17 unallocated amounts with data from Germany."
+            }
+          ]
+        }
+      ],
+      "skills": [
+        "oda-crs"
+      ],
+      "status": "definite"
+    },
+    "text": "\"Germany's gross ODA disbursements to 117 recipients and 17 unallocated amounts for health and population policy, programme, and reproductive health, 2018 to 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).\"  [spec_2ff182846e730430c7de7251d7e46a95]\nConfidence high\nMeasure: gross ODA disbursements.\nAlso published, in place of Current US dollars: Constant 2024 US dollars; Current euros; Constant 2024 euros.\nAlso published, in place of health incl. population and reproductive health (CRS 120 + 130): health, CRS 120 alone; population policy, programme, and reproductive health, CRS 130 alone.\nAlso published, in place of gross disbursements, current USD: net disbursements, current USD; grant equivalents, current USD; commitments, current USD.\nAlso published, in place of bilateral flows only: bilateral plus imputed multilateral.\nSearch again naming an option above in `variable` to read it.\n\nNo recipient was named, so the answer covers all 117 recipients and 17 unallocated amounts with data from Germany.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- oda-crs"
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"donor\",\"text\":\"Germany\"}],\"open_roles\":[\"recipient\"],\"time\":\"2018 to 2023\",\"variable\":\"gross ODA disbursements for health and population policy, programme and reproductive health\"}]}"
+}

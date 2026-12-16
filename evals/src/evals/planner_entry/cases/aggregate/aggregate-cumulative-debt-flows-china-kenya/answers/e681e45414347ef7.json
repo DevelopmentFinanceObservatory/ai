@@ -1,0 +1,383 @@
+{
+  "answer": {
+    "is_error": false,
+    "meta": {
+      "io.modelcontextprotocol/serverInfo": {
+        "name": "data-mcp",
+        "version": "4.2.6"
+      },
+      "org.one.dfo/search_answer": {
+        "as_of": "2026-12-16",
+        "guides": [
+          "debt-ids",
+          "debt-profile",
+          "debt-sustainability"
+        ],
+        "parts": [
+          {
+            "alternatives": [
+              {
+                "active": true,
+                "available": true,
+                "axis": "unit",
+                "label": "Current US dollars",
+                "params": {
+                  "unit": {
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope",
+                "settled_by": "assumed"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_c9c6f0edd690dfbe5d823e0dd76b0d6e",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "USD",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 US dollars",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "USD",
+                    "noun": "US dollars",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_c9c6f0edd690dfbe5d823e0dd76b0d6e",
+                  "set": {
+                    "unit": {
+                      "currency": "KES",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_c9c6f0edd690dfbe5d823e0dd76b0d6e",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "KES",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Kenyan shillings",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "KES",
+                    "noun": "Kenyan shillings",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_c9c6f0edd690dfbe5d823e0dd76b0d6e",
+                  "set": {
+                    "unit": {
+                      "currency": "CNY",
+                      "prices": "current"
+                    }
+                  }
+                },
+                "label": "Current Chinese yuan",
+                "params": {
+                  "unit": {
+                    "currency": "CNY",
+                    "noun": "Chinese yuan",
+                    "prices": "current"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": false,
+                "available": true,
+                "axis": "unit",
+                "edit": {
+                  "base": "spec_c9c6f0edd690dfbe5d823e0dd76b0d6e",
+                  "set": {
+                    "unit": {
+                      "base_year": 2024,
+                      "currency": "CNY",
+                      "prices": "constant"
+                    }
+                  }
+                },
+                "label": "Constant 2024 Chinese yuan",
+                "params": {
+                  "unit": {
+                    "base_year": 2024,
+                    "currency": "CNY",
+                    "noun": "Chinese yuan",
+                    "prices": "constant"
+                  }
+                },
+                "relation": "scope"
+              },
+              {
+                "active": true,
+                "available": true,
+                "axis": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "relation": "scope"
+              }
+            ],
+            "alternatives_truncated": false,
+            "coverage": {
+              "from": 2020,
+              "gaps_known": true,
+              "kind": "exact",
+              "places": 1,
+              "rows": 5,
+              "rows_exact": true,
+              "series": 1,
+              "to": 2024
+            },
+            "dataset": {
+              "href": "/v2/datasets/spec_c9c6f0edd690dfbe5d823e0dd76b0d6e",
+              "id": "spec_c9c6f0edd690dfbe5d823e0dd76b0d6e"
+            },
+            "departures": [
+              {
+                "about": "measure_basis:",
+                "asked": {
+                  "id": "measure_basis:net"
+                },
+                "code": "stated_choice_not_applied"
+              }
+            ],
+            "guides": [
+              "debt-ids",
+              "debt-profile",
+              "debt-sustainability"
+            ],
+            "index": 0,
+            "licence": {
+              "label": "Creative Commons Attribution License",
+              "url": "https://datacatalog.worldbank.org/public-licenses?fragment=cc"
+            },
+            "members": {
+              "count": 1,
+              "digest": "832cac8e2db888386ffa37400835c935f553568dd5b8c155f7951a8ebb3bbb3e",
+              "exact": false,
+              "served": 1
+            },
+            "names": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "label": "Kenya",
+                "node": "country/KEN",
+                "role": "asked"
+              },
+              {
+                "kind": "measure",
+                "label": "net flows on external debt",
+                "node": "amount",
+                "role": "asked"
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "label": "China",
+                "node": "country/CHN",
+                "role": "asked"
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "label": "2020 to 2024",
+                "role": "asked"
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "label": "Current US dollars",
+                "node": "CurrencyUSD",
+                "role": "asked"
+              },
+              {
+                "about": "source:",
+                "kind": "source",
+                "label": "World Bank International Debt Statistics (IDS)",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "role": "served"
+              },
+              {
+                "exact": true,
+                "kind": "code",
+                "text": "DT.NFL.DECT.CD"
+              }
+            ],
+            "preview": {
+              "label": "disbursement, principal repayment, and net",
+              "period": "2024",
+              "unit": "US Dollar",
+              "value": -616705547.3
+            },
+            "question": "net flows on external debt",
+            "sentence": "Kenya's net flows on external debt from China, 2020 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS).",
+            "status": "definite",
+            "tokens": [
+              {
+                "about": "where:",
+                "kind": "recipient",
+                "node": "country/KEN",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "Kenya"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "'s "
+              },
+              {
+                "kind": "measure",
+                "node": "amount",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "net flows on external debt"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": " from "
+              },
+              {
+                "about": "origin:",
+                "kind": "provider",
+                "node": "country/CHN",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "China"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": ", "
+              },
+              {
+                "about": "when:",
+                "kind": "period",
+                "origin": "asked",
+                "segment": "heading",
+                "text": "2020 to 2024"
+              },
+              {
+                "kind": "text",
+                "segment": "heading",
+                "text": "."
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " "
+              },
+              {
+                "about": "unit:",
+                "kind": "unit",
+                "node": "CurrencyUSD",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "Current US dollars"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": " \u00b7 "
+              },
+              {
+                "about": "source:",
+                "kind": "source",
+                "node": "provenance/WorldBankInternationalDebtStatistics",
+                "origin": "asked",
+                "segment": "byline",
+                "text": "World Bank International Debt Statistics (IDS)"
+              },
+              {
+                "kind": "text",
+                "segment": "byline",
+                "text": "."
+              }
+            ]
+          }
+        ],
+        "question": "net flows on external debt",
+        "release": "8a40550636415936e5f8fa142a210a3c56c2eec6893ecb5cc96e60614b1fe43b",
+        "sentence": "Kenya's net flows on external debt from China, 2020 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS).",
+        "status": "definite"
+      },
+      "org.one.dfo/search_years_asked": [
+        true
+      ]
+    },
+    "structured_content": {
+      "parts": [
+        {
+          "departures": [
+            {
+              "code": "stated_choice_not_applied",
+              "text": null
+            }
+          ],
+          "label": "net flows on external debt",
+          "specs": [
+            {
+              "label": "Kenya's net flows on external debt from China, 2020 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS).",
+              "spec_id": "spec_c9c6f0edd690dfbe5d823e0dd76b0d6e"
+            }
+          ],
+          "status": "definite"
+        }
+      ],
+      "skills": [
+        "debt-ids",
+        "debt-profile",
+        "debt-sustainability"
+      ],
+      "status": "definite"
+    },
+    "text": "\"Kenya's net flows on external debt from China, 2020 to 2024. Current US dollars \u00b7 World Bank International Debt Statistics (IDS).\"  [spec_c9c6f0edd690dfbe5d823e0dd76b0d6e]\nConfidence high\nMeasure: net flows on external debt \u00b7 Source codes: DT.NFL.DECT.CD.\nAlso published, in place of Current US dollars: Constant 2024 US dollars; Current Kenyan shillings; Constant 2024 Kenyan shillings; Current Chinese yuan; Constant 2024 Chinese yuan.\nSearch again naming an option above in `variable` to read it.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- debt-ids\n- debt-profile\n- debt-sustainability"
+  },
+  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"creditor\",\"text\":\"China\"},{\"role\":\"debtor\",\"text\":\"Kenya\"}],\"source_code\":\"DT.NFL.DECT.CD\",\"time\":\"2020 to 2024\",\"variable\":\"net flows on external debt\"}]}"
+}

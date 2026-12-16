@@ -185,7 +185,6 @@ async def test_a_first_draft_lands_a_new_plan_card_from_the_minimal_planner() ->
     assert request.config.system_instruction == INSTRUCTION
 
 
-@RERECORD
 async def test_the_brief_lists_each_skill_with_the_description_its_search_stated() -> None:
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
@@ -470,7 +469,6 @@ async def test_a_removed_ask_on_the_card_leaves_the_plan_without_it() -> None:
     assert Plan.model_validate_json(turn.state["plan"]).dropped_asks == (1,)
 
 
-@RERECORD
 async def test_a_change_read_as_another_question_ends_the_turn_handing_it_on() -> None:
     turn = await _Turn.open(NEW_QUESTION)
     amendment = turn.task.amendment
@@ -531,7 +529,6 @@ async def test_a_run_that_compiles_nothing_refuses_as_a_plan_not_ready(pending: 
         assert done.output["last_refusal"] == "unknown_spec"
 
 
-@RERECORD
 async def test_a_call_the_turns_budget_closes_refuses_on_that_bound() -> None:
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
@@ -1445,7 +1442,6 @@ async def test_admission_refusing_a_prices_pick_names_its_stage_and_the_planner_
     assert len(drafts) == 1
 
 
-@RERECORD
 async def test_an_earlier_turns_skill_descriptions_reach_the_brief_through_the_ledger() -> None:
     """A turn's readings carry the descriptions of the skills they name into the
     conversation's ledger, so a later turn reading them lists each with its own."""
@@ -1470,7 +1466,6 @@ async def test_an_earlier_turns_skill_descriptions_reach_the_brief_through_the_l
     assert f"\n- {skill_id}: {' '.join(description.split())[:120]}" in turn.brief()
 
 
-@RERECORD
 async def test_a_tool_that_raises_refuses_the_turn_as_the_planners_tool_failing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1555,7 +1550,6 @@ async def test_studio_shows_a_minimal_run_on_the_status_lines_the_served_planner
 
 
 @pytest.mark.parametrize("ending", ["after-an-ask", "last-generation"])
-@RERECORD
 async def test_a_plan_call_answered_as_the_run_ends_closes_its_status_line(ending: str) -> None:
     """An ask the user is put ends the run, and a `plan` call after it in the same
     response runs nothing (`harness.agents.planner.prompt.declaration.NOT_RUN`); a refused draft on
@@ -1833,7 +1827,6 @@ async def test_an_entry_stores_searched_pins_and_closes_its_cut_calls_however_it
 
 
 @pytest.mark.parametrize("when", ["before", "after"])
-@RERECORD
 async def test_an_entry_on_a_closed_turn_budget_ends_on_the_bound_that_closed(
     monkeypatch: pytest.MonkeyPatch, when: str
 ) -> None:
@@ -1944,7 +1937,6 @@ async def test_a_stream_resumed_over_output_no_token_covers_fails_as_a_dropped_s
     )
 
 
-@RERECORD
 async def test_an_answered_minimal_ask_elects_the_candidate_the_user_picked() -> None:
     """The minimal ask's pause carries the candidates it offered, so a revision's
     readers see the user's pick of one as an elected candidate
@@ -1997,7 +1989,6 @@ async def test_only_a_first_draft_may_decline_an_ask_no_operation_covers(first: 
     assert (UnsupportedOperation.NO_OPERATION_COVERS in declines) is first
 
 
-@RERECORD
 async def test_a_program_declining_every_ask_ends_the_entry_on_a_final_refusal() -> None:
     """A program of declines alone goes to admission, whose `nothing_to_plan` ends the
     entry at once on a final refusal naming the declined asks, with no plan."""
@@ -2014,7 +2005,6 @@ async def test_a_program_declining_every_ask_ends_the_entry_on_a_final_refusal()
     assert turn.state.get("plan") is None
 
 
-@RERECORD
 async def test_a_translation_failing_the_same_way_twice_ends_the_entry() -> None:
     """A translation referred back marked `repeated` ends the entry on its closing
     refusal (`harness.agents.planner.entry_ends.closing_refusal`), with no further translation."""
