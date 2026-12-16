@@ -44,7 +44,6 @@ from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
-    PinSource,
 )
 from harness.plan.terms.records import Period, Reduction
 from harness.plan.terms.workflow import SelectedSource, Workflow
@@ -69,17 +68,17 @@ from ....support.agents.planner_agent import (
     _referred_event,
     _SearchRefused,
     _share,
-    _show_blocks,
     _sum_of_two_sources,
 )
 from ....support.agents.planner_aligned import (
     _GROSS,
     _NET,
-    _gross_compared_with_net_average,
     _gross_compiles,
     _multilateral_compiles,
+    gross_and_net_average_parts,
 )
 from ....support.agents.planner_tools import call_planner_tool, planner_tools
+from ....support.agents.route5_wholes import held_part
 
 # --- a gross total compared with a net average ------------------------------------
 
@@ -129,20 +128,18 @@ def _basis_rows(plan: Plan) -> dict[str, tuple[ResolvedBy, frozenset[str]]]:
 async def test_a_gross_total_compared_with_a_net_average_compiles_both_on_gross(
     decision: DecisionFactory,
 ) -> None:
-    """The proposal compiles the average's input on gross through the resubmit a
-    switch posts, and the workflow reads both inputs from the gross pin. The user's
-    gross pin keeps the source they were shown, its basis theirs."""
+    """The proposal compiles the average's input on gross through the ready edit its
+    net part lists, and the workflow reads both inputs from the gross pin. The user's
+    gross pin keeps the part they were shown, its basis theirs."""
     ctx = _FakeToolContext()
-    plan = await _gross_compared_with_net_average(ctx, decision)
+    plan = await gross_and_net_average_parts(ctx, decision)
 
     assert [
         (r.id, r.source_spec_id)
         for r in plan.evidence_requirements
         if isinstance(r, DatasetRequirement)
     ] == [("first", _GROSS["spec_id"]), ("second", _GROSS["spec_id"])]
-    assert PIN_SOURCES_SLOT.read(ctx.state)[_GROSS["spec_id"]] == PinSource(
-        block=_GROSS, settled=True
-    )
+    assert PIN_SOURCES_SLOT.read(ctx.state)[_GROSS["spec_id"]] == held_part(_GROSS)
     assert planner_axes(PIN_SOURCES_SLOT.read(ctx.state)[_GROSS["spec_id"]].block) == frozenset()
 
     workflow = await _compiled(ctx)
@@ -168,7 +165,7 @@ async def test_the_card_shows_the_averages_basis_as_the_planners_and_the_totals_
     and the average's is the planner's, which alignment moved off its net pin. The
     card lists two basis rows, each governing its own input."""
     ctx = _FakeToolContext()
-    plan = await _gross_compared_with_net_average(ctx, decision)
+    plan = await gross_and_net_average_parts(ctx, decision)
 
     cited = {
         rid: [
@@ -189,6 +186,12 @@ async def test_the_card_shows_the_averages_basis_as_the_planners_and_the_totals_
 
 
 # --- US ODA compared with France's multilateral ODA ---------------------------------
+
+
+def _show_parts(ctx: _FakeToolContext, *blocks: dict[str, Any]) -> None:
+    """Hold the dataset of each of `blocks` as a settled `/v2` part the planner was
+    shown this entry (`held_part`)."""
+    PIN_SOURCES_SLOT.write(ctx.state, {block["spec_id"]: held_part(block) for block in blocks})
 
 
 def _proposing() -> Callable[..., Any]:
@@ -212,7 +215,7 @@ async def test_a_direct_pin_sharing_an_aligned_compiles_spec_id_keeps_its_own_ro
     the total goes back to its own pin."""
     ctx = _FakeToolContext()
     france = _french_dac1(_US_MULTILATERAL)
-    _show_blocks(ctx, _US_MULTILATERAL, _US_TOTAL, france)
+    _show_parts(ctx, _US_MULTILATERAL, _US_TOTAL, france)
     propose = _proposing()
     compared = await propose(
         question="How does US ODA compare with France's multilateral ODA?",
@@ -258,7 +261,7 @@ async def test_a_compile_leaves_the_shown_pins_as_the_planner_was_shown_them(
     finds no shown source to read the compile's provenance from."""
     ctx = _FakeToolContext()
     france = _french_dac1(_US_MULTILATERAL)
-    _show_blocks(ctx, _US_TOTAL, france)
+    _show_parts(ctx, _US_TOTAL, france)
     shown = set(PIN_SOURCES_SLOT.read(ctx.state))
 
     result = await _proposing()(
@@ -300,6 +303,8 @@ def test_propose_plan_reads_a_carried_sum_s_earlier_datasets_off_the_plan_it_ame
         pinning_decision=pinning_decision,
         requirement=requirement,
     )
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
+    _show_parts(ctx, *(pin.block for pin in shown.values()))
     first = call_planner_tool(
         tools["propose_plan"],
         question=summed.question,
@@ -315,15 +320,14 @@ def test_propose_plan_reads_a_carried_sum_s_earlier_datasets_off_the_plan_it_ame
         ctx.state,
         {
             **PIN_SOURCES_SLOT.read(ctx.state),
-            other_spec: PinSource(
-                block={
+            other_spec: held_part(
+                {
                     "spec_id": other_spec,
                     "resolved": {
                         "rendered_sentence": other_spec,
                         "facets": {"provenance": {"ref": other, "account": None}},
                     },
-                },
-                settled=True,
+                }
             ),
         },
     )
@@ -349,7 +353,7 @@ async def test_an_amendment_dropping_the_comparison_reads_the_average_on_its_own
     any more, so it goes back to its net pin, and the card's basis row for it says net:
     the gross row alignment wrote for it goes with the alignment."""
     ctx = _FakeToolContext()
-    plan = await _gross_compared_with_net_average(ctx, decision)
+    plan = await gross_and_net_average_parts(ctx, decision)
 
     result = await call_planner_tool(
         planner_tools(surface=cast(ToolSurface, _gross_compiles()))["propose_plan"],
@@ -385,7 +389,7 @@ async def test_a_new_plan_reads_a_pin_on_an_old_compile_as_its_own(
     The new plan is the first draft of a later `plan` call of the turn, which finds
     the plan state cleared (`harness.agents.host.adapter`)."""
     ctx = _FakeToolContext()
-    await _gross_compared_with_net_average(ctx, decision)
+    await gross_and_net_average_parts(ctx, decision)
     ctx.state[PLAN_STATE_KEY] = None
     propose = functools.partial(
         call_planner_tool,
@@ -433,7 +437,7 @@ async def test_a_pending_source_choice_admits_its_offered_pin_alignment_moves(
     onto gross, a source the choice never offered. The pin the planner states is the
     offered one, so the choice holds it."""
     ctx = _FakeToolContext()
-    plan = await _gross_compared_with_net_average(ctx, decision)
+    plan = await gross_and_net_average_parts(ctx, decision)
     save_referral(
         ctx.state,
         Referral(

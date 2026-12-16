@@ -20,7 +20,6 @@ from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     PIN_SOURCES_SLOT,
-    PinSource,
 )
 from harness.plan.terms.records import Period, Reduction
 
@@ -141,56 +140,6 @@ def _gross_compiles() -> _Compiles:
     return _Compiles(_GROSS, origin=_NET, option_ids=["measure_basis:gross"])
 
 
-async def _gross_compared_with_net_average(
-    ctx: _FakeToolContext, decision: DecisionFactory
-) -> Plan:
-    """Propose US total ODA in 2023, its total stated gross, compared with its average
-    left on net, both on one DAC1 part. The sides differ by their operation, a sum
-    against a mean, so the net input is aligned on gross, which Search compiles to
-    the spec_id of the user's gross pin. Returns the plan on record."""
-    PIN_SOURCES_SLOT.write(
-        ctx.state,
-        {
-            _GROSS["spec_id"]: PinSource(block=_GROSS, settled=True),
-            _NET: PinSource(block=_left_on_net(), settled=True),
-        },
-    )
-    question = "How does US gross ODA in 2023 compare with its average?"
-    ctx.state[ASKS_STATE_KEY] = [question]
-    surface = _gross_compiles()
-
-    def dataset(requirement_id: str, pin: str) -> DatasetRequirement:
-        return DatasetRequirement(
-            id=requirement_id,
-            decision_ids=["measure"],
-            measure="US total ODA",
-            entities=[Entity(name="United States of America", role="donor")],
-            period=Period(start=2023, end=2023),
-            source_spec_id=pin,
-        )
-
-    result = await call_planner_tool(
-        planner_tools(surface=cast(ToolSurface, surface))["propose_plan"],
-        question=question,
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        answered=[AskAnswer(ask=0, outputs=(_COMPARE,))],
-        evidence_requirements=[
-            dataset("first", _GROSS["spec_id"]),
-            dataset("second", _NET),
-            _reduced("one", "first", Reduction.SUM),
-            _reduced("two", "second", Reduction.MEAN),
-            _difference("one", "two"),
-        ],
-        tool_context=ctx,
-    )
-    assert result["outcome"] == Outcome.OK.value, result
-    assert len(surface.calls) == 1
-    plan = load_plan(ctx.state)
-    assert plan is not None
-    return plan
-
-
 def _multilateral_compiles(
     copies: Mapping[str, Mapping[str, Any]] | None = None, *, translates: bool = False
 ) -> _Compiles:
@@ -209,10 +158,12 @@ def _multilateral_compiles(
 
 
 async def gross_and_net_average_parts(ctx: _FakeToolContext, decision: DecisionFactory) -> Plan:
-    """`_gross_compared_with_net_average` with the gross and the net total shown as
-    settled `/v2` parts (`held_part`), as a search holds them: the net average is
-    aligned on gross through the ready edit its part lists, which `_gross_compiles`
-    answers with the gross dataset. Returns the plan on record."""
+    """Propose US total ODA in 2023, its total stated gross, compared with its average
+    left on net, both on one DAC1 dataset held as settled `/v2` parts (`held_part`), as
+    a search holds them. The sides differ by their operation, a sum against a mean, so
+    the net input is aligned on gross through the ready edit its part lists, which
+    `_gross_compiles` answers with the dataset of the user's gross pin. Returns the
+    plan on record."""
     PIN_SOURCES_SLOT.write(
         ctx.state,
         {_GROSS["spec_id"]: held_part(_GROSS), _NET: held_part(_left_on_net())},
