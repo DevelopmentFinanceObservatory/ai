@@ -97,6 +97,7 @@ from typing import Any
 
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from harness.cards.frames.provenance import (
@@ -200,6 +201,12 @@ logger = logging.getLogger(__name__)
 # This process's id, carried on every segment it claims for logs only.
 # Fencing compares segment ids.
 _OWNER_ID = uuid.uuid4().hex[:12]
+
+# The seconds a load waits for the imports and describes converting a conversation
+# (`StudioStore._convert`) before it refuses the request as retryable. Each call runs
+# once per dataset, all at once, so the bound covers one import and one describe with
+# the client's retries.
+CONVERSION_DEADLINE_S = 30.0
 
 # Identity and the process-local runtime objects, which `serialize_durable`
 # and `apply_delta` skip. The open turn's own are `PROCESS_LOCAL`.
@@ -659,21 +666,32 @@ class StudioStore:
 
     async def _convert(self, pk: int) -> None:
         """Convert conversation `pk`'s records to `/v2` datasets, stamp them and move its
-        price decisions' keys, in one transaction under its row lock
-        (`convert_conversation`), or find another load did. A conversation gone
-        meanwhile is left to the reread.
+        price decisions' keys (`convert_conversation`): the rows read with no lock, the
+        imports and describes asked with no connection or lock held, and the write made
+        in one transaction under its row lock, once the rows are as read. A
+        conversation another load converted meanwhile is found stamped, and one gone
+        meanwhile is left to the reread. The imports and describes are bounded by
+        `CONVERSION_DEADLINE_S`.
 
         Raises:
             ConversionPendingError: If the conversion failed for a reason a later
-                load can mend (an import or describe that failed, a live lease, the
+                load can mend (an import or describe that failed or ran past the
+                deadline, a live lease, a conversation that kept changing, the
                 database), retryable, or its keys collide, not retryable. The load
                 serves no unconverted conversation.
         """
         try:
             rewritten = await convert_conversation(
-                self._engine, pk, convert=converted, time_sql=self._time_sql
+                self._engine,
+                pk,
+                convert=converted,
+                deadline_s=CONVERSION_DEADLINE_S,
+                time_sql=self._time_sql,
             )
-        except DATABASE_ERRORS as exc:
+        except TimeoutError as exc:
+            logger.warning("studio store: converting conversation %s ran past its deadline", pk)
+            raise ConversionPendingError(pk, "deadline", retryable=True) from exc
+        except (*DATABASE_ERRORS, SQLAlchemyError) as exc:
             logger.warning("studio store: converting conversation %s failed", pk, exc_info=True)
             raise ConversionPendingError(pk, "error", retryable=True) from exc
         if rewritten.outcome in {Outcome.REWRITTEN, Outcome.UNCHANGED, Outcome.GONE}:

@@ -31,12 +31,14 @@ refusal's code), so the prior ledger's `spec_ids` leave it out and it cannot be 
 fetched or offered a price choice. The before-image of the rows, kept by the job that
 writes them (`harness.db.price_key_rewrite`), is the one place its block survives.
 
-A dataset whose describe dfo-apis refuses for a reason no later ask mends, a 4xx
-such as `dataset_unknown` or a describe naming no one definite part
-(`describe_not_definite`), is refused the same way, under that code. An import or
-describe that failed for a reason a later run can mend (no answer, a 5xx, a 429, no
-dfo-apis client) converts nothing and stamps nothing (`ConversionOutcome.TRANSIENT`),
-and the load that ran it refuses its request (`ConversionPendingError`).
+A dataset whose describe dfo-apis refuses for a reason that holds for the dataset
+(`DESCRIBE_REFUSALS`: `dataset_unknown`, a describe naming no one definite part,
+`describe_not_definite`, or one of the importer's own reasons) is refused the same
+way, under that code. An import or describe that failed any other way (no answer, a
+5xx, a 429, a route group not mounted, an answer outside the contract, a 401 or 403,
+a 4xx with no problem code, no dfo-apis client) converts nothing and stamps nothing
+(`ConversionOutcome.TRANSIENT`), so a fix on the dfo-apis side mends it, and the load
+that ran it refuses its request (`ConversionPendingError`).
 
 A refused dataset is history wherever the records would name it: its readings
 become stubs, and every structured field of a turn record or the turn state that
@@ -71,9 +73,9 @@ from harness.db.price_key_rewrite import (
 )
 from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
 from harness.plan.search.answer import spec_block_view
-from harness.plan.search.dataset_definition import import_definition
+from harness.plan.search.dataset_definition import IMPORTER_REFUSALS, import_definition
 from harness.plan.search.dataset_edit import (
-    APIS_UNAVAILABLE,
+    DESCRIBE_NOT_DEFINITE,
     EditNotAppliedError,
     described_answer,
 )
@@ -83,7 +85,6 @@ from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
     KEY_ALIASES,
     KEY_CONVERTED,
-    KEY_TURN_IMPORTED,
     KEY_TURN_READINGS,
     TURN_ITEM_PREFIX,
     apply_delta,
@@ -104,8 +105,17 @@ CONVERSION_PENDING: Final = "conversation_converting"
 CONVERSION_REFUSED: Final = "conversation_unconvertible"
 # The code a conversion fails under when no answer to an import arrived.
 IMPORT_UNAVAILABLE: Final = "import_unavailable"
-# A turn record's import links, which the aliases replace.
+# The codes a describe of an imported dataset is refused with that hold for the
+# dataset itself, which no later ask mends: the dataset unknown, a describe naming no
+# one definite part, or one of the importer's own reasons. Any other failure (no
+# answer, a 5xx, a 429, a route group not mounted, an answer outside the contract, a
+# 401 or 403, a 4xx with no problem code, no client installed) leaves the
+# conversation unconverted.
+DESCRIBE_REFUSALS: Final = frozenset({"dataset_unknown", DESCRIBE_NOT_DEFINITE, *IMPORTER_REFUSALS})
+# The import links a release that recorded them kept in a turn record and in the open
+# turn's state, which the aliases replace.
 _IMPORTED: Final = "imported"
+_TURN_IMPORTED: Final = "turn_imported"
 
 
 @dataclass(frozen=True)
@@ -218,12 +228,9 @@ async def _import(spec_id: str, identity: Mapping[str, Any]) -> _Imported | _Ref
         logger.warning(
             "dfo-apis did not describe %s, imported from %s: %s", dataset_id, spec_id, exc
         )
-        # No answer, a 5xx, a 429 or no client installed can pass; any other
-        # refusal of the describe (`describe_not_definite`, a 4xx such as
-        # `dataset_unknown`) holds for the dataset.
-        if exc.retryable or exc.code == APIS_UNAVAILABLE:
-            return _Failed(exc.code)
-        return _Refused(exc.code)
+        if exc.code in DESCRIBE_REFUSALS:
+            return _Refused(exc.code)
+        return _Failed(exc.code)
     return _Imported(dataset_id, dict(link["definition"]), dict(described.answer["parts"][0]))
 
 
@@ -323,7 +330,7 @@ class _Moves:
     def draft(self, turn_state: Mapping[str, Any]) -> dict[str, Any]:
         """The turn state moved, its import links dropped and its readings of a refused
         dataset left out."""
-        held = {k: v for k, v in turn_state.items() if k != KEY_TURN_IMPORTED}
+        held = {k: v for k, v in turn_state.items() if k != _TURN_IMPORTED}
         readings, stubs = self._stubbed(held.get(KEY_TURN_READINGS))
         if stubs:
             held[KEY_TURN_READINGS] = readings
@@ -361,11 +368,18 @@ class _Moves:
         if isinstance(value, str):
             return self.aliases.get(value, value)
         if isinstance(value, list):
-            return [
-                self.value(member, history=history)
-                for member in value
-                if not (history and self._names_refused(member))
-            ]
+            moved: list[Any] = []
+            # A list naming a dataset by two ids, version 1 ids imported to one
+            # dataset or one beside that dataset's own id, names it once.
+            named = {self.aliases[m] for m in value if isinstance(m, str) and m in self.aliases}
+            for member in value:
+                if history and self._names_refused(member):
+                    continue
+                one = self.value(member, history=history)
+                if isinstance(one, str) and one in named and one in moved:
+                    continue
+                moved.append(one)
+            return moved
         if not isinstance(value, Mapping):
             return value
         spec_id = value.get("spec_id")
@@ -383,7 +397,9 @@ class _Moves:
             if history and self._names_refused(member):
                 continue
             moved_key = self.aliases.get(key, key)
-            if moved_key != key and moved_key in value:
+            # The entry the map holds under the `/v2` id, or the first of two version 1
+            # ids imported to one dataset, is the one kept.
+            if moved_key != key and (moved_key in value or moved_key in out):
                 continue
             if key == "identity" and imported is not None and version_1.is_identity(member):
                 out[key] = dict(imported.definition)

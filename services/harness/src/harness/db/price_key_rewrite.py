@@ -15,9 +15,10 @@ currency, as sorted JSON. This job moves each to the key `new_key` gives.
 
 For each conversation:
 
-1. Lock its row `FOR UPDATE NOWAIT` (`harness.db.plan_rewrite.locked`); a refused
-   lock or a live lease is `busy`. A paused turn holds no lease and counts as idle.
-2. Convert the conversation's stored records to `/v2` datasets (`Convert`, the
+1. Read its rows in a read-only snapshot that locks nothing; a live lease is `busy`.
+   A paused turn holds no lease and counts as idle.
+2. With no transaction open, convert the conversation's stored records to `/v2`
+   datasets (`Convert`, the
    harness's `harness.turn.conversation.store.convert.converted`, read by name in
    `wired_convert`): each version 1 dataset becomes the dataset dfo-apis imports it
    to, a reading dfo-apis refuses to import becomes a history stub, each card's
@@ -26,25 +27,29 @@ For each conversation:
    conversation is stamped. A stamped conversation converts to itself. A conversion
    that failed for a reason a later run can mend (`ConversionOutcome.TRANSIENT`)
    leaves the conversation as it is, as `transient`.
-3. Collect what the conversation holds on record for every spec_id, before and
+3. Lock its row `FOR UPDATE NOWAIT` (`harness.db.plan_rewrite.locked`), a refused
+   lock or a live lease being `busy`, and read its rows again. Rows that differ from
+   the snapshot mean the conversation changed while it was converted: steps 1 to 3
+   run once more, and a second change leaves it `busy`.
+4. Collect what the conversation holds on record for every spec_id, before and
    after the conversion (`collect`): each spec block (a turn's `turn_specs` row, a
    turn record's `specs`, a held source's block) and each definition (a recorded
    identity, a plan source's identity, a `/v2` definition a fetch or a held source
    read).
-4. Compute each spec_id's old keys (`old_keys`) from the conversation before the
+5. Compute each spec_id's old keys (`old_keys`) from the conversation before the
    conversion, and its new key (`new_key`) from it after: a version 1 dataset's
    old keys, and the key its block gave with the imported definition
    (`imported_part_key`), move to the new key of the dataset it converted to. An old key held in a decision map that
    maps to two outcomes (two new keys, or a new key and none) is a `collision`:
    the conversation stays as it is.
-5. Rewrite the keys of each decision map. A key with one new key moves to it.
+6. Rewrite the keys of each decision map. A key with one new key moves to it.
    Two keys landing on one key keep the decision a reader of both would read
    (`harness.cards.units.price_decisions.held_decision_at`): a `user` decision
    over any other, else the first held (`merged`). A key no spec_id maps is kept
    and reported (`unmapped`), as is an old key whose spec_id has no new key
    (`no_new_key`). A key that already is a new key is left alone, so a re-run
    changes nothing.
-6. Write the converted and rekeyed rows together. A `json` column is re-encoded only where its stored
+7. Write the converted and rekeyed rows together. A `json` column is re-encoded only where its stored
    text is what its writer's encoder (`harness.db.jsonb.to_json_param`) gives
    for its value (`not_round_trip` otherwise). Record the conversation in
    `plan_rewrite_conversations` under targets `price_key_rewrite` and the
@@ -76,15 +81,16 @@ in `wired_new_key` alone, and so is the conversion (`CONVERT_FUNCTION`,
 conversion's imports and describes; with no client installed, a conversation
 holding a version 1 dataset is `transient`.
 
-`StudioStore.load` runs the same transaction on a conversation it finds unstamped
+`StudioStore.load` runs the same steps on a conversation it finds unstamped
 (`convert_conversation`), locking its row alone (`Locking.LOAD`: no advisory lock
-and no DDL); the load's call can go once a run reports no conversation left to
-convert.
+and no DDL) and holding no pooled connection while dfo-apis is asked; the load's
+call can go once a run reports no conversation left to convert.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import importlib
 import json
@@ -92,7 +98,8 @@ import re
 import sys
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final, TextIO, TypeIs
@@ -925,8 +932,8 @@ class Locking(StrEnum):
     `JOB`, the sweep's: under the migrations' advisory lock, its row `FOR UPDATE
     NOWAIT`, so a row another transaction holds is `busy`, and the record's tables
     created where `--drop-backup` dropped them (`plan_rewrite.ensure_tables`).
-    `LOAD`, `StudioStore.load`'s: its row `FOR UPDATE`, waiting out another load
-    converting it, with no advisory lock and no DDL; the tables are the
+    `LOAD`, `StudioStore.load`'s: its row `FOR UPDATE`, waiting out another
+    transaction's write of it, with no advisory lock and no DDL; the tables are the
     migrations'."""
 
     JOB = "job"
@@ -954,19 +961,36 @@ async def _locked_row(conn: Any, pk: int, *, locking: Locking, time_sql: str) ->
     return row
 
 
+async def _unlocked(conn: Any, pk: int, *, time_sql: str) -> Conversation | None:
+    """Conversation `pk` as stored, read in one read-only snapshot that locks nothing;
+    `None` when it is gone.
+
+    Raises:
+        plan_rewrite._BusyError: If its lease is live.
+    """
+    async with conn.transaction(isolation="repeatable_read", readonly=True):
+        if await plan_rewrite.locked(conn, pk, lock=False, time_sql=time_sql) is None:
+            return None
+        return await read(conn, pk)
+
+
 async def rewrite_conversation(
     conn: Any,
     pk: int,
     *,
+    held: Conversation,
+    conversion: Conversion,
     new_key: NewKey,
-    convert: Convert,
     time_sql: str,
     rewrite_id: str,
     locking: Locking = Locking.JOB,
-) -> Rewritten:
-    """Convert conversation `pk` and rewrite its decision keys in the open transaction
-    on `conn`, its row taken as `locking` says, writing nothing for any outcome but
-    `rewritten`. The caller commits or rolls back."""
+) -> Rewritten | None:
+    """Rewrite conversation `pk` in the open transaction on `conn` as `conversion`
+    converted `held`, its rows as read before the conversion ran, and rewrite its
+    decision keys; its row taken as `locking` says, writing nothing for any outcome but
+    `rewritten`. `None`, writing nothing, when the rows under the lock are not
+    `held`: the conversation changed while it was converted. The caller commits or
+    rolls back."""
     try:
         row = await _locked_row(conn, pk, locking=locking, time_sql=time_sql)
     except (plan_rewrite._BusyError, asyncpg.LockNotAvailableError):
@@ -974,9 +998,8 @@ async def rewrite_conversation(
     if row is None:
         return Rewritten(Outcome.GONE)
     conversation = await read(conn, pk)
-    conversion = await convert(conversation.values())
-    if conversion.outcome is ConversionOutcome.TRANSIENT:
-        return Rewritten(Outcome.TRANSIENT, conversion=conversion)
+    if conversation != held:
+        return None
     plan, texts = analyse(conversation, new_key, conversion=conversion)
     if plan.refused:
         return Rewritten(Outcome.REFUSED, plan, conversion)
@@ -995,39 +1018,111 @@ async def rewrite_conversation(
     return Rewritten(Outcome.REWRITTEN, plan, conversion)
 
 
+type Connection = Callable[[], AbstractAsyncContextManager[Any]]
+
+
+async def converted_rewrite(
+    connection: Connection,
+    pk: int,
+    *,
+    new_key: NewKey,
+    convert: Convert,
+    time_sql: str,
+    rewrite_id: str,
+    locking: Locking,
+    commit: bool,
+    deadline_s: float | None = None,
+) -> Rewritten:
+    """Convert conversation `pk` and rewrite its decision keys, holding no lock and
+    no open transaction while `convert` asks dfo-apis: read the rows in a snapshot
+    (`_unlocked`), convert them, then, in one transaction on a connection
+    `connection` opens, lock the row, check the rows are as read and write
+    (`rewrite_conversation`), committed when `commit` and the outcome is
+    `rewritten`. A conversation that changed while it was converted is read and
+    converted once more, and is `busy` if it changed again.
+
+    Raises:
+        TimeoutError: If the conversions have not answered `deadline_s` seconds
+            after the call began.
+    """
+    deadline = None if deadline_s is None else asyncio.get_running_loop().time() + deadline_s
+    for _ in range(2):
+        async with connection() as conn:
+            try:
+                held = await _unlocked(conn, pk, time_sql=time_sql)
+            except plan_rewrite._BusyError:
+                return Rewritten(Outcome.BUSY)
+        if held is None:
+            return Rewritten(Outcome.GONE)
+        async with asyncio.timeout_at(deadline):
+            conversion = await convert(held.values())
+        if conversion.outcome is ConversionOutcome.TRANSIENT:
+            return Rewritten(Outcome.TRANSIENT, conversion=conversion)
+        async with connection() as conn:
+            transaction = conn.transaction()
+            await transaction.start()
+            done = False
+            try:
+                rewritten = await rewrite_conversation(
+                    conn,
+                    pk,
+                    held=held,
+                    conversion=conversion,
+                    new_key=new_key,
+                    time_sql=time_sql,
+                    rewrite_id=rewrite_id,
+                    locking=locking,
+                )
+                if commit and rewritten is not None and rewritten.outcome is Outcome.REWRITTEN:
+                    await transaction.commit()
+                    done = True
+            finally:
+                if not done:
+                    await transaction.rollback()
+        if rewritten is not None:
+            return rewritten
+    return Rewritten(Outcome.BUSY)
+
+
 async def convert_conversation(
-    engine: AsyncEngine, pk: int, *, convert: Convert, time_sql: str = DATABASE_NOW
+    engine: AsyncEngine,
+    pk: int,
+    *,
+    convert: Convert,
+    deadline_s: float,
+    time_sql: str = DATABASE_NOW,
 ) -> Rewritten:
     """Convert conversation `pk` on `engine` and rewrite its decision keys, as a run
-    under `Mode.APPLY` does (`rewrite_conversation`), keyed by the harness's own key
+    under `Mode.APPLY` does (`converted_rewrite`), keyed by the harness's own key
     (`wired_new_key`), and commit: the conversion `StudioStore.load` runs on a
-    conversation it finds unstamped. Its row is locked as a load locks it
-    (`Locking.LOAD`), so a second load waits for the first and then finds the
-    conversation stamped (`Outcome.UNCHANGED`)."""
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
-        transaction = conn.transaction()
-        await transaction.start()
-        done = False
-        try:
-            rewritten = await rewrite_conversation(
-                conn,
-                pk,
-                new_key=wired_new_key(),
-                convert=convert,
-                time_sql=time_sql,
-                rewrite_id=uuid.uuid4().hex,
-                locking=Locking.LOAD,
-            )
-            if rewritten.outcome is Outcome.REWRITTEN:
-                await transaction.commit()
-                done = True
-            return rewritten
-        finally:
-            if not done:
-                await transaction.rollback()
+    conversation it finds unstamped. Each read and the write take a pooled
+    connection of their own, and none is held while dfo-apis is asked. Its row is
+    locked as a load locks it (`Locking.LOAD`), so a second load that converted
+    meanwhile finds the rows changed, converts again and finds the conversation
+    stamped (`Outcome.UNCHANGED`).
+
+    Raises:
+        TimeoutError: If the conversions have not answered within `deadline_s`.
+    """
+
+    @asynccontextmanager
+    async def connection() -> AsyncGenerator[Any]:
+        async with engine.connect() as sa_conn:
+            raw = await sa_conn.get_raw_connection()
+            assert raw.driver_connection is not None
+            yield raw.driver_connection
+
+    return await converted_rewrite(
+        connection,
+        pk,
+        new_key=wired_new_key(),
+        convert=convert,
+        time_sql=time_sql,
+        rewrite_id=uuid.uuid4().hex,
+        locking=Locking.LOAD,
+        commit=True,
+        deadline_s=deadline_s,
+    )
 
 
 # --- the run ------------------------------------------------------------------------
@@ -1180,49 +1275,42 @@ async def _one(
     time_sql: str,
     out: TextIO,
 ) -> None:
-    """Rewrite conversation `pk` in one transaction (`rewrite_conversation`), committed
+    """Convert and rewrite conversation `pk` (`converted_rewrite`), its write committed
     only under `Mode.APPLY`."""
     summary.conversations += 1
-    transaction = conn.transaction()
-    await transaction.start()
-    commit = False
-    try:
-        rewritten = await rewrite_conversation(
-            conn,
-            pk,
-            new_key=new_key,
-            convert=convert,
-            time_sql=time_sql,
-            rewrite_id=summary.rewrite_id,
-        )
-        plan, conversion = rewritten.plan, rewritten.conversion
-        if plan is not None:
-            for problem, keys in plan.problems.items():
-                summary.reported[problem.value] += len(keys)
-        outcome = rewritten.outcome
-        if outcome in {Outcome.BUSY, Outcome.GONE, Outcome.TRANSIENT, Outcome.REFUSED}:
-            summary.left[outcome.value].append(pk)
-            _report(out, _line(pk, public_id, outcome.value, plan, conversion))
-            return
-        if conversion is not None and conversion.outcome is ConversionOutcome.CONVERTED:
-            summary.converted += 1
-            summary.refused.update(conversion.refused.values())
-        if outcome is Outcome.UNCHANGED:
-            if plan is not None and plan.problems:
-                _report(out, _line(pk, public_id, "unchanged", plan, conversion))
-            return
-        commit = summary.mode is Mode.APPLY
-        summary.keys_moved += len(plan.moves) if plan is not None else 0
-        summary.rewritten += 1
-        _report(
-            out,
-            _line(pk, public_id, "rewritten" if commit else "would_rewrite", plan, conversion),
-        )
-    finally:
-        if commit:
-            await transaction.commit()
-        else:
-            await transaction.rollback()
+    commit = summary.mode is Mode.APPLY
+    rewritten = await converted_rewrite(
+        lambda: nullcontext(conn),
+        pk,
+        new_key=new_key,
+        convert=convert,
+        time_sql=time_sql,
+        rewrite_id=summary.rewrite_id,
+        locking=Locking.JOB,
+        commit=commit,
+    )
+    plan, conversion = rewritten.plan, rewritten.conversion
+    if plan is not None:
+        for problem, keys in plan.problems.items():
+            summary.reported[problem.value] += len(keys)
+    outcome = rewritten.outcome
+    if outcome in {Outcome.BUSY, Outcome.GONE, Outcome.TRANSIENT, Outcome.REFUSED}:
+        summary.left[outcome.value].append(pk)
+        _report(out, _line(pk, public_id, outcome.value, plan, conversion))
+        return
+    if conversion is not None and conversion.outcome is ConversionOutcome.CONVERTED:
+        summary.converted += 1
+        summary.refused.update(conversion.refused.values())
+    if outcome is Outcome.UNCHANGED:
+        if plan is not None and plan.problems:
+            _report(out, _line(pk, public_id, "unchanged", plan, conversion))
+        return
+    summary.keys_moved += len(plan.moves) if plan is not None else 0
+    summary.rewritten += 1
+    _report(
+        out,
+        _line(pk, public_id, "rewritten" if commit else "would_rewrite", plan, conversion),
+    )
 
 
 # --- the command line ---------------------------------------------------------------

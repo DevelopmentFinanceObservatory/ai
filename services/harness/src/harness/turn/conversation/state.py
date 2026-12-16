@@ -919,8 +919,6 @@ class ConversationState:
         record["price_decisions"] = lasting(self.turn.price_decisions)
         if self.turn.unit_defaults:
             record["unit_defaults"] = dict(self.turn.unit_defaults)
-        if self.turn.imported:
-            record["imported"] = dict(self.turn.imported)
         if self.turn.currencies:
             record["currencies"] = dict(self.turn.currencies)
         if new_question:

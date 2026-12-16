@@ -24,11 +24,17 @@ from harness.cards.frames.provenance import (
 )
 from harness.cards.units import card as card_unit
 from harness.db.migrate import _ADVISORY_LOCK_KEY as _MIGRATIONS_LOCK_KEY
-from harness.db.price_key_rewrite import ConversionOutcome, StoredValues
+from harness.db.price_key_rewrite import (
+    ConversionOutcome,
+    Outcome,
+    StoredValues,
+    convert_conversation,
+)
 from harness.pipeline.surface.retrieved import parse_retrieved
 from harness.plan.search.envelope import ANSWER_ENTRY_KEY
 from harness.studio.clients.summaries import retrieval_summary
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store import store as store_module
 from harness.turn.conversation.store.convert import (
     HISTORY_ONLY,
     HISTORY_STUBS_KEY,
@@ -42,7 +48,9 @@ from harness.turn.conversation.store.convert import (
 )
 from harness.turn.conversation.store.serialize import KEY_ALIASES, KEY_CONVERTED
 from harness.turn.conversation.store.store import StudioStore
+from sqlalchemy import exc as sqlalchemy_exc
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.data_mcp_definitions import (
     SearchStub,
@@ -51,6 +59,7 @@ from testkit.harness.data_mcp_definitions import (
     recorded_import,
     recorded_import_definition,
     serving_apis,
+    v1_id,
 )
 
 from ....support.studio.store_clock import StoreClock
@@ -184,25 +193,35 @@ async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:
 
 
 @pytest.mark.parametrize(
-    ("refusal", "refused"),
+    ("refusal", "refused", "transient"),
     [
-        (problem(404, "dataset_unknown", "stop", "gone"), "dataset_unknown"),
-        (problem(422, "describe_not_definite", "stop", "two parts"), "describe_not_definite"),
-        (problem(503, "upstream_unavailable", "retry", "down"), None),
-        (problem(429, "rate_limited", "retry", "slow down"), None),
+        (problem(404, "dataset_unknown", "stop", "gone"), "dataset_unknown", None),
+        (
+            problem(422, "describe_not_definite", "stop", "two parts"),
+            "describe_not_definite",
+            None,
+        ),
+        (problem(503, "upstream_unavailable", "retry", "down"), None, "upstream_unavailable"),
+        (problem(429, "rate_limited", "retry", "slow down"), None, "rate_limited"),
+        # The route group serving the describe is not mounted: `/v2`'s own 404.
+        (problem(404, "not_found", "stop", "no route"), None, "route_group_absent"),
+        (problem(403, "forbidden", "stop", "no grant"), None, "forbidden"),
+        # A 4xx with no problem document, as a proxy answers.
+        ({"status": 401}, None, "upstream_unavailable"),
     ],
-    ids=["unknown", "not-definite", "5xx", "429"],
+    ids=["unknown", "not-definite", "5xx", "429", "route-group-absent", "403", "codeless-401"],
 )
-async def test_a_describe_refusal_is_history_unless_it_can_pass(
-    refusal: _Json, refused: str | None
+async def test_a_describe_refusal_is_history_only_when_it_holds_for_the_dataset(
+    refusal: _Json, refused: str | None, transient: str | None
 ) -> None:
     search = SearchStub(refuse={_IMPORTED.id: refusal})
     async with serving_apis(search):
         conversion = await converted(_values(_record(_DAC2A)))
 
-    if refused is None:
+    if transient is not None:
         assert conversion.outcome is ConversionOutcome.TRANSIENT
-        assert conversion.transient == {_V1: refusal["code"]}
+        assert conversion.transient == {_V1: transient}
+        assert conversion.refused == {}
         return
     assert conversion.outcome is ConversionOutcome.CONVERTED
     assert conversion.refused == {_V1: refused}
@@ -212,6 +231,27 @@ async def test_a_describe_refusal_is_history_unless_it_can_pass(
     ]
     assert record["readings"] == []
     assert _V1 not in _strings_and_keys({k: v for k, v in record.items() if k != HISTORY_STUBS_KEY})
+
+
+async def test_two_version_1_datasets_imported_to_one_name_it_once() -> None:
+    """Two version 1 datasets that differ only by window, imported to one `/v2` dataset,
+    leave one entry under its id, the first's, and a list naming both names it once."""
+    other = copy.deepcopy(_DAC2A)
+    identity = other["definition"]["identity"]
+    identity["requested_window"] = {"end_year": 2020, "kind": "range", "start_year": 2018}
+    other["spec_id"] = other["definition"]["spec_id"] = v1_id(identity)
+    search = SearchStub(imports={other["spec_id"]: _IMPORTED})
+    record = _record(_DAC2A, other, pinned=[_V1, other["spec_id"]])
+    record["unit_defaults"] = {_V1: [{"part": "first"}], other["spec_id"]: [{"part": "second"}]}
+
+    async with serving_apis(search):
+        conversion = await converted(_values(record))
+
+    assert conversion.aliases == {_V1: _IMPORTED.id, other["spec_id"]: _IMPORTED.id}
+    (moved,) = conversion.values.turns
+    assert moved["pinned"] == [_IMPORTED.id]
+    assert moved["unit_defaults"] == {_IMPORTED.id: [{"part": "first"}]}
+    assert list(moved["specs"]) == [_IMPORTED.id]
 
 
 async def test_a_refused_dataset_leaves_every_structured_field_of_the_records() -> None:
@@ -477,6 +517,143 @@ async def test_a_load_converts_under_its_row_lock_alone(pg_engine: AsyncEngine) 
     assert state is not None
     assert state.converted
     assert set(state.aliases) == {_V1}
+
+
+class _LockProbe(SearchStub):
+    """A `SearchStub` that, at each describe, reads the locks other sessions hold on the
+    `conversations` table and whether conversation `pk`'s row can be locked at once."""
+
+    def __init__(self, engine: AsyncEngine, pk: int) -> None:
+        super().__init__()
+        self._engine, self._pk = engine, pk
+        self.seen: list[tuple[int, bool]] = []
+
+    async def _describe(self, dataset_id: str) -> Any:
+        async with self._engine.connect() as conn:
+            held = (
+                await conn.execute(
+                    text(
+                        "SELECT count(*) FROM pg_locks "
+                        "WHERE relation = 'conversations'::regclass "
+                        "AND pid <> pg_backend_pid()"
+                    )
+                )
+            ).scalar_one()
+            try:
+                await conn.execute(
+                    text("SELECT id FROM conversations WHERE id = :pk FOR UPDATE NOWAIT"),
+                    {"pk": self._pk},
+                )
+                free = True
+            except DBAPIError:
+                free = False
+            await conn.rollback()
+        self.seen.append((held, free))
+        return await super()._describe(dataset_id)
+
+
+@pytest.mark.parametrize("read", ["load", "peek"])
+async def test_a_load_asks_dfo_apis_holding_no_lock_or_transaction(
+    pg_engine: AsyncEngine, read: str
+) -> None:
+    """While the conversion's describe runs, no other session holds any lock on the
+    `conversations` table, so no transaction is open on it and its row locks at once."""
+    clock = await StoreClock.start(pg_engine)
+    pk = await _stored(pg_engine, "conv-load")
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+    probe = _LockProbe(pg_engine, pk)
+
+    async with serving_apis(probe):
+        if read == "load":
+            assert await store.load("p", "conv-load") is not None
+        else:
+            assert await store.peek("p", "conv-load") is not None
+
+    assert probe.seen == [(0, True)]
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+    assert turn_state[KEY_CONVERTED] is True
+
+
+@pytest.mark.parametrize("changes", [1, 2])
+async def test_a_conversation_changed_while_it_converts_converts_again(
+    pg_engine: AsyncEngine, changes: int
+) -> None:
+    """A write landing between the conversion's read and its lock sends the conversion
+    round once more; a second such write leaves the conversation `busy`, unwritten."""
+    pk = await _stored(pg_engine, "conv-load")
+    calls = 0
+
+    async def convert(values: StoredValues) -> Any:
+        nonlocal calls
+        calls += 1
+        conversion = await converted(values)
+        if calls <= changes:
+            async with pg_engine.begin() as conn:
+                await conn.execute(
+                    text("UPDATE conversations SET version = version + 1 WHERE id = :pk"),
+                    {"pk": pk},
+                )
+        return conversion
+
+    async with serving_apis(SearchStub()):
+        rewritten = await convert_conversation(pg_engine, pk, convert=convert, deadline_s=30)
+
+    assert calls == 2
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+    if changes == 1:
+        assert rewritten.outcome is Outcome.REWRITTEN
+        assert turn_state[KEY_CONVERTED] is True
+    else:
+        assert rewritten.outcome is Outcome.BUSY
+        assert KEY_CONVERTED not in turn_state
+
+
+async def test_a_conversion_past_its_deadline_is_refused_retryable(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = await StoreClock.start(pg_engine)
+    await _stored(pg_engine, "conv-load")
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+    monkeypatch.setattr(store_module, "CONVERSION_DEADLINE_S", 0.2)
+
+    async with serving_apis(SearchStub(delay_s={_IMPORTED.id: 5.0})):
+        with pytest.raises(ConversionPendingError) as pending:
+            await asyncio.wait_for(store.load("p", "conv-load"), timeout=4)
+
+    assert pending.value.retryable
+    assert pending.value.outcome == "deadline"
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+    assert KEY_CONVERTED not in turn_state
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        sqlalchemy_exc.TimeoutError("pool exhausted"),
+        sqlalchemy_exc.OperationalError("", {}, OSError()),
+    ],
+    ids=["pool-timeout", "connect-failed"],
+)
+async def test_a_pool_or_connect_failure_is_refused_retryable(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    clock = await StoreClock.start(pg_engine)
+    await _stored(pg_engine, "conv-load")
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+
+    async def failing(*_args: object, **_kwargs: object) -> Any:
+        raise error
+
+    monkeypatch.setattr(store_module, "convert_conversation", failing)
+
+    with pytest.raises(ConversionPendingError) as pending:
+        await store.load("p", "conv-load")
+
+    assert pending.value.retryable
+    assert pending.value.outcome == "error"
 
 
 # A card's stored lineage: the one retrieval of the sum by year of health aid to Kenya, as

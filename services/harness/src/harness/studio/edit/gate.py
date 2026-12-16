@@ -25,7 +25,6 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.price_gate import PartRead, part_unit, serve_part
 from harness.turn.slots.keys import (
     ORCHESTRATOR_CURRENCIES_KEY,
-    ORCHESTRATOR_IMPORTED_KEY,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SPECS_KEY,
@@ -99,14 +98,12 @@ async def read_change(
 def _price_view(conversation: ConversationState) -> dict[str, Any]:
     """The session state the price gate reads for a card change in
     `conversation`: the earlier turns' decisions and links (the prior
-    ledger), and the open turn's, with the links of the version 1 datasets it
-    imported (`harness.turn.slots.units.imported_links`) and the route 7 currencies it
-    read (`harness.turn.slots.units.held_currency_offers`)."""
+    ledger), and the open turn's, with the route 7 currencies it read
+    (`harness.turn.slots.units.held_currency_offers`)."""
     return {
         ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state() or {},
         ORCHESTRATOR_PRICE_DECISIONS_KEY: dict(conversation.turn.price_decisions),
         ORCHESTRATOR_UNIT_DEFAULTS_KEY: dict(conversation.turn.unit_defaults),
-        ORCHESTRATOR_IMPORTED_KEY: dict(conversation.turn.imported),
         ORCHESTRATOR_CURRENCIES_KEY: dict(conversation.turn.currencies),
         ORCHESTRATOR_SPECS_KEY: {},
     }
