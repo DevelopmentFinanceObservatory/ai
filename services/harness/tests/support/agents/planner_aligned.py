@@ -20,7 +20,6 @@ from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     PIN_SOURCES_SLOT,
-    PinSource,
 )
 from harness.plan.terms.records import Period, Reduction
 
@@ -36,7 +35,7 @@ from .planner_agent import (
     _reduced,
 )
 from .planner_tools import call_planner_tool, planner_tools
-from .route5_wholes import compiled_answer
+from .route5_wholes import compiled_answer, held_part
 
 
 def _stated_gross() -> dict[str, Any]:
@@ -141,19 +140,33 @@ def _gross_compiles() -> _Compiles:
     return _Compiles(_GROSS, origin=_NET, option_ids=["measure_basis:gross"])
 
 
-async def _gross_compared_with_net_average(
-    ctx: _FakeToolContext, decision: DecisionFactory
-) -> Plan:
+def _multilateral_compiles(
+    copies: Mapping[str, Mapping[str, Any]] | None = None, *, translates: bool = False
+) -> _Compiles:
+    """`_US_MULTILATERAL` answering a resubmit of `_US_TOTAL`'s part on the
+    multilateral row: spec_ids are canonical over the identity, so the compile is
+    US multilateral ODA's own spec_id. `copies` are the windowed copies of pins it
+    answers a read of, and `translates` lets the translator compile against the tools
+    (`_Compiles`)."""
+    return _Compiles(
+        _US_MULTILATERAL,
+        origin=_US_TOTAL["spec_id"],
+        option_ids=["provider:multilateral"],
+        copies=copies,
+        translates=translates,
+    )
+
+
+async def gross_and_net_average_parts(ctx: _FakeToolContext, decision: DecisionFactory) -> Plan:
     """Propose US total ODA in 2023, its total stated gross, compared with its average
-    left on net, both on one DAC1 part. The sides differ by their operation, a sum
-    against a mean, so the net input is aligned on gross, which Search compiles to
-    the spec_id of the user's gross pin. Returns the plan on record."""
+    left on net, both on one DAC1 dataset held as settled `/v2` parts (`held_part`), as
+    a search holds them. The sides differ by their operation, a sum against a mean, so
+    the net input is aligned on gross through the ready edit its part lists, which
+    `_gross_compiles` answers with the dataset of the user's gross pin. Returns the
+    plan on record."""
     PIN_SOURCES_SLOT.write(
         ctx.state,
-        {
-            _GROSS["spec_id"]: PinSource(block=_GROSS, settled=True),
-            _NET: PinSource(block=_left_on_net(), settled=True),
-        },
+        {_GROSS["spec_id"]: held_part(_GROSS), _NET: held_part(_left_on_net())},
     )
     question = "How does US gross ODA in 2023 compare with its average?"
     ctx.state[ASKS_STATE_KEY] = [question]
@@ -189,20 +202,3 @@ async def _gross_compared_with_net_average(
     plan = load_plan(ctx.state)
     assert plan is not None
     return plan
-
-
-def _multilateral_compiles(
-    copies: Mapping[str, Mapping[str, Any]] | None = None, *, translates: bool = False
-) -> _Compiles:
-    """`_US_MULTILATERAL` answering a resubmit of `_US_TOTAL`'s part on the
-    multilateral row: spec_ids are canonical over the identity, so the compile is
-    US multilateral ODA's own spec_id. `copies` are the windowed copies of pins it
-    answers a read of, and `translates` lets the translator compile against the tools
-    (`_Compiles`)."""
-    return _Compiles(
-        _US_MULTILATERAL,
-        origin=_US_TOTAL["spec_id"],
-        option_ids=["provider:multilateral"],
-        copies=copies,
-        translates=translates,
-    )

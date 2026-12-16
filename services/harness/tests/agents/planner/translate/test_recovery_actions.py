@@ -16,14 +16,11 @@ every name `needs` lists. Each asserts the replayed call is accepted
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
-from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from data_mcp.search.answer import render_answer
+from data_mcp.search.answer_route import answer_result
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from fastmcp import FastMCP
@@ -60,11 +57,11 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     Unit,
 )
-from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
+from harness.plan.search.answer import source_of_answer
+from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
-    PinSource,
     current_discovery_time_left,
 )
 from harness.plan.terms.operations import Translation
@@ -80,15 +77,16 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, SelectedSource
+from testkit.harness.data_mcp_definitions import SearchStub
 
 from ....pipeline.translation import conftest as translation_fixtures
-from ....pipeline.translation.conftest import _envelope, _spec
 from ....support.agents.planner_translation import (
     GOOD_TRANSLATION,
     SPEC_KENYA,
     SPEC_OTHER,
     SPEC_THIRD,
 )
+from ....support.agents.v2_flow_parts import FlowDataset
 from ....support.plan.requirement_builders import aggregate_of, share_of
 from ....support.plan.split_plan import stored_split_plan
 
@@ -98,7 +96,10 @@ data_server = translation_fixtures.data_server
 draft = translation_fixtures.draft
 real_schemas = translation_fixtures.real_schemas
 search_calls = translation_fixtures.search_calls
+stored_definitions = translation_fixtures.stored_definitions
 surface = translation_fixtures.surface
+
+pytestmark = pytest.mark.usefixtures("stored_definitions")
 
 DraftFactory = Callable[..., Plan]
 DecisionFactory = Callable[..., Decision]
@@ -347,32 +348,39 @@ async def test_pinned_source_not_found_action_carries_the_logs_candidates(
 SPEC_AFRICA = "spec_fb3cc27e" + "0" * 24
 SPEC_EVERY_RECIPIENT = "spec_4c330b1c" + "0" * 24
 _FRANCE = {"role": "origin", "label": "France", "ref": "country/FRA"}
-_WINDOW = {"kind": "exact", "has_data": True, "window": {"start_year": 2015, "end_year": 2024}}
+_EVERY_RECIPIENT = FlowDataset(
+    SPEC_EVERY_RECIPIENT,
+    "France's gross disbursements to 266 recipients",
+    entities=[_FRANCE],
+    open_counts={"destination": 266},
+)
+_AFRICA = FlowDataset(
+    SPEC_AFRICA,
+    "France's gross disbursements to the 59 countries and territories in Africa",
+    entities=[
+        _FRANCE,
+        {"role": "destination", "label": "Ghana", "ref": "country/GHA"},
+        {"role": "destination", "label": "Kenya", "ref": "country/KEN"},
+    ],
+    groups={"destination": {"label": "Africa", "ref": "africa"}},
+)
 
 
-def _every_recipient_server() -> FastMCP:
-    """A `data-mcp` whose `search` answers every ask with France's aid to 266 recipients."""
+def _answering_server(
+    dataset: FlowDataset, searched: list[Any] | None = None, *, stub: SearchStub
+) -> FastMCP:
+    """A `data-mcp` whose `search` keeps every ask in `searched` and answers route 4's
+    `definite` part describing `dataset`, which `stub`, dfo-apis' routes, holds."""
+    stub.hold(dataset.stored())
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
     async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Find what data exists for the ask."""
-        del parts
-        spec = _spec(
-            SPEC_EVERY_RECIPIENT,
-            "France's gross disbursements to 266 recipients",
-            coverage=_WINDOW,
-            entities=[_FRANCE],
-            role_axis_facts=[
-                {"role": "destination", "member_count": 266, "members_available": True}
-            ],
-        )
-        envelope = _envelope("definite", [], spec=spec)
-        return ToolResult(
-            content="digest",
-            structured_content=render_answer(envelope),
-            meta={SEARCH_ENVELOPE_META_KEY: envelope},
-        )
+        if searched is not None:
+            searched.append(parts)
+        answer = {"status": "definite", "release": "b" * 64, "parts": [dataset.part]}
+        return answer_result(answer, descriptions={})
 
     return server
 
@@ -382,23 +390,13 @@ def _every_recipient_server() -> FastMCP:
 async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinned(
     held_by: str,
     named_source: str | None,
+    stored_definitions: SearchStub,
     draft: DraftFactory,
     pinning_decision: Callable[..., Decision],
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     context_holding: ContextHolding,
 ) -> None:
-    africa = _spec(
-        SPEC_AFRICA,
-        "France's gross disbursements to the 59 countries and territories in Africa",
-        coverage=_WINDOW,
-        entities=[
-            _FRANCE,
-            {"role": "destination", "label": "Ghana", "ref": "country/GHA"},
-            {"role": "destination", "label": "Kenya", "ref": "country/KEN"},
-        ],
-        entity_groups={"destination": {"label": "Africa", "ref": "africa"}},
-    )
     france = [Entity(name="France", role="donor"), Entity(name="Germany", role="donor")]
     context = context_holding(
         draft(
@@ -416,7 +414,7 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
         )
     )
     if held_by == "shown":
-        PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: PinSource(block=africa, settled=True)})
+        PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: _AFRICA.pin()})
     else:
         # The G7 turn: an earlier proposal, naming Africa and stating no
         # `across`, had the translator find the pin's source itself.
@@ -428,9 +426,18 @@ async def test_a_source_dropping_the_pinned_group_is_withheld_and_cannot_be_pinn
             status=DiscoveryStatus.DEFINITE,
             spec_ids=(SPEC_AFRICA,),
         )
-        log = load_log(context.state).with_record(found, (source_from_spec_block(africa),))
+        part = _AFRICA.part
+        log = load_log(context.state).with_record(
+            found, (source_of_answer(part, part=part, definition=_AFRICA.definition),)
+        )
         save_log(context.state, log)
-    core = _core(ParentSurface(servers=(_every_recipient_server(),), executor=child_executor))
+        stored_definitions.hold(_AFRICA.stored())
+    core = _core(
+        ParentSurface(
+            servers=(_answering_server(_EVERY_RECIPIENT, stub=stored_definitions),),
+            executor=child_executor,
+        )
+    )
 
     result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
     referred = await _replay_action(core, result["action"], context)
@@ -532,56 +539,34 @@ _THREE_DONORS = [
     {"role": "origin", "label": "Germany", "ref": "country/DEU"},
     _JAPAN,
 ]
-_DONORS_TO_KENYA = _spec(
+_DONORS_TO_KENYA = FlowDataset(
     SPEC_DONORS_TO_KENYA,
     "Gross disbursements to Kenya from 143 providers",
-    coverage=_WINDOW,
     entities=[_KENYA],
-    role_axis_facts=[{"role": "origin", "member_count": 143}],
+    open_counts={"origin": 143},
 )
-_THREE_DONORS_EVERYWHERE = _spec(
+_THREE_DONORS_EVERYWHERE = FlowDataset(
     SPEC_THREE_DONORS,
     "Gross disbursements of the United States, Germany and Japan to 266 recipients",
-    coverage=_WINDOW,
     entities=_THREE_DONORS,
-    role_axis_facts=[{"role": "destination", "member_count": 266}],
+    open_counts={"destination": 266},
 )
-_DAC_COUNTRIES_EVERYWHERE = {
-    **_THREE_DONORS_EVERYWHERE,
-    "resolved": _THREE_DONORS_EVERYWHERE["resolved"]
-    | {"entity_groups": {"origin": {"label": "DAC countries", "ref": "DACCountries"}}},
-}
-_JAPAN_EVERYWHERE = _spec(
+_DAC_COUNTRIES_EVERYWHERE = FlowDataset(
+    SPEC_THREE_DONORS,
+    _THREE_DONORS_EVERYWHERE.sentence,
+    entities=_THREE_DONORS,
+    groups={"origin": {"label": "DAC countries", "ref": "DACCountries"}},
+    open_counts={"destination": 266},
+)
+_JAPAN_EVERYWHERE = FlowDataset(
     SPEC_JAPAN_EVERYWHERE,
     "Japan's gross disbursements to 266 recipients",
-    coverage=_WINDOW,
     entities=[_JAPAN],
-    role_axis_facts=[{"role": "destination", "member_count": 266, "members_available": True}],
+    open_counts={"destination": 266},
 )
-_JAPAN_TO_KENYA = _spec(
-    SPEC_JAPAN_TO_KENYA,
-    "Japan's gross disbursements to Kenya",
-    coverage=_WINDOW,
-    entities=[_JAPAN, _KENYA],
+_JAPAN_TO_KENYA = FlowDataset(
+    SPEC_JAPAN_TO_KENYA, "Japan's gross disbursements to Kenya", entities=[_JAPAN, _KENYA]
 )
-
-
-def _answering_server(spec: dict[str, Any], searched: list[Any]) -> FastMCP:
-    """A `data-mcp` whose `search` keeps every ask in `searched` and answers `spec`."""
-    server = FastMCP(name="data-mcp")
-
-    @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]]) -> ToolResult:
-        """Find what data exists for the ask."""
-        searched.append(parts)
-        envelope = _envelope("definite", [], spec=spec)
-        return ToolResult(
-            content="digest",
-            structured_content=render_answer(envelope),
-            meta={SEARCH_ENVELOPE_META_KEY: envelope},
-        )
-
-    return server
 
 
 _JAPAN_NAMED = [Entity(name="Japan", role="donor")]
@@ -599,10 +584,11 @@ _KENYA_SENT = {"text": "Kenya", "dcid": "country/KEN", "role": "recipient"}
     ids=["recipient-kept", "donor-named-of-members", "donor-named-of-a-group"],
 )
 async def test_a_pin_leaving_open_a_named_side_keeps_its_closed_sides_on_the_search_again(
-    pin: dict[str, Any],
+    pin: FlowDataset,
     entities: list[Entity],
-    answer: dict[str, Any],
+    answer: FlowDataset,
     kept: bool,
+    stored_definitions: SearchStub,
     draft: DraftFactory,
     pinning_decision: Callable[..., Decision],
     requirement: RequirementFactory,
@@ -630,11 +616,15 @@ async def test_a_pin_leaving_open_a_named_side_keeps_its_closed_sides_on_the_sea
             ],
         )
 
-    context = context_holding(japan(pin["spec_id"]))
-    PIN_SOURCES_SLOT.write(context.state, {pin["spec_id"]: PinSource(block=pin, settled=True)})
+    context = context_holding(japan(pin.spec_id))
+    PIN_SOURCES_SLOT.write(context.state, {pin.spec_id: pin.pin()})
+    stored_definitions.hold(pin.stored())
     searched: list[Any] = []
     core = _core(
-        ParentSurface(servers=(_answering_server(answer, searched),), executor=child_executor)
+        ParentSurface(
+            servers=(_answering_server(answer, searched, stub=stored_definitions),),
+            executor=child_executor,
+        )
     )
 
     result = await core.discover_source(requirement_id="annual_debt_service", state=context.state)
@@ -645,19 +635,20 @@ async def test_a_pin_leaving_open_a_named_side_keeps_its_closed_sides_on_the_sea
     assert part["entities"] == ([*named, _KENYA_SENT] if kept else named)
     referral = referred["referral"]
     assert referral["kind"] == "pinned_source_not_found"
-    offered = [] if kept else [answer["spec_id"]]
+    offered = [] if kept else [answer.spec_id]
     assert [candidate["spec_id"] for candidate in referral["candidates"]] == offered
     assert referral.get("repair") == (
         "name 'Kenya' as recipient in `entities` with `dcid: country/KEN`" if kept else None
     )
     assert [withheld["sentence"] for withheld in referral.get("withheld", [])] == (
-        [answer["resolved"]["rendered_sentence"]] if kept else []
+        [answer.sentence] if kept else []
     )
-    refused = _choice_not_offered(japan(answer["spec_id"]), load_referral(context.state), context)
+    refused = _choice_not_offered(japan(answer.spec_id), load_referral(context.state), context)
     assert (refused is not None) == kept
 
 
 async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_the_search_again(
+    stored_definitions: SearchStub,
     draft: DraftFactory,
     pinning_decision: Callable[..., Decision],
     requirement: RequirementFactory,
@@ -668,22 +659,15 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
     # discovery searches again. Keeping the pin's donor would divide the US by
     # itself, so the search sends Kenya alone, every donor's aid to Kenya is
     # offered, and no repair names the United States.
-    us_everywhere = {
-        **_spec(
-            "spec_0b2e6c18" + "0" * 24,
-            "The United States' gross disbursements to 266 recipients",
-            coverage=_KENYA_WINDOW,
-            entities=[
-                {"role": "origin", "label": "United States of America", "ref": "country/USA"}
-            ],
-            role_axis_facts=[{"role": "destination", "member_count": 266}],
-        ),
-        "_bound_refs": [
-            {"identity": "United States", "text": "United States", "refs": ["country/USA"]}
-        ],
-    }
-    spec_id = us_everywhere["spec_id"]
-    donor_open = _KENYA_ODA["donor_open"]
+    us_everywhere = FlowDataset(
+        "spec_0b2e6c18" + "0" * 24,
+        "The United States' gross disbursements to 266 recipients",
+        entities=[_US_ASKED],
+        open_counts={"destination": 266},
+        years=(2015, 2022),
+    )
+    spec_id = us_everywhere.spec_id
+    donor_open = _DONOR_OPEN
     kenya = Entity(name="Kenya", role="recipient")
 
     def plan(source_spec_id: str) -> Plan:
@@ -708,10 +692,14 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
         )
 
     context = context_holding(plan(spec_id))
-    PIN_SOURCES_SLOT.write(context.state, {spec_id: PinSource(block=us_everywhere, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {spec_id: us_everywhere.pin()})
+    stored_definitions.hold(us_everywhere.stored())
     searched: list[Any] = []
     core = _core(
-        ParentSurface(servers=(_answering_server(donor_open, searched),), executor=child_executor)
+        ParentSurface(
+            servers=(_answering_server(donor_open, searched, stub=stored_definitions),),
+            executor=child_executor,
+        )
     )
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
@@ -722,43 +710,36 @@ async def test_a_share_whole_pinned_to_its_numerators_donor_keeps_no_donor_on_th
     referral = referred["referral"]
     assert referral["kind"] == "pinned_source_not_found"
     assert "repair" not in referral
-    assert [c["spec_id"] for c in referral["candidates"]] == [donor_open["spec_id"]]
+    assert [c["spec_id"] for c in referral["candidates"]] == [donor_open.spec_id]
     assert referral.get("withheld", []) == []
     assert (
-        _choice_not_offered(plan(donor_open["spec_id"]), load_referral(context.state), context)
-        is None
+        _choice_not_offered(plan(donor_open.spec_id), load_referral(context.state), context) is None
     )
 
 
-# The planner-entry eval's recorded Kenya answers: the DAC official-donors
-# total Search binds when no donor is named, and the 143 providers it leaves
-# open when the donor side is asked for open.
-_KENYA_ODA = json.loads(
-    (
-        Path(__file__).parents[3]
-        / "fixtures"
-        / "agents"
-        / "search_spec_dac_total_and_donor_open.json"
-    ).read_text()
+# The planner-entry eval's recorded Kenya answers, as `/v2` parts: the DAC
+# official-donors total Search binds when no donor is named, and the 143 providers it
+# leaves open when the donor side is asked for open.
+_KENYA = {"role": "destination", "label": "Kenya", "ref": "country/KEN"}
+_DAC_TOTAL = FlowDataset(
+    "spec_e511b06cd1033739fdaf8f1d028368d3",
+    "Gross disbursements to Kenya from official donors (DAC) for official development "
+    "assistance, 2015 to 2022.",
+    entities=[_KENYA],
+    totals={"origin": {"label": "official donors (DAC)", "ref": "DACOfficialDonors"}},
+    years=(2015, 2022),
 )
-
-
-def _donor_open_server() -> FastMCP:
-    """A `data-mcp` whose `search` answers every ask with ODA to Kenya from 143 providers."""
-    server = FastMCP(name="data-mcp")
-
-    @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]]) -> ToolResult:
-        """Find what data exists for the ask."""
-        del parts
-        envelope = _envelope("definite", [], spec=_KENYA_ODA["donor_open"])
-        return ToolResult(
-            content="digest",
-            structured_content=render_answer(envelope),
-            meta={SEARCH_ENVELOPE_META_KEY: envelope},
-        )
-
-    return server
+_DONOR_OPEN = FlowDataset(
+    "spec_d8a6cf4c39b6cea03ba31d6dfdc82f81",
+    "Gross disbursements to Kenya from 143 providers for official development "
+    "assistance, 2018 to 2022.",
+    entities=[_KENYA],
+    open_counts={"origin": 143},
+    years=(2018, 2022),
+)
+# Search's asked name for the United States: the words "United States" bound to
+# `country/USA`, which the source's own names label "United States of America".
+_US_ASKED = {"role": "origin", "label": "United States", "ref": "country/USA", "asked": True}
 
 
 _TOP_DONORS = RankRequirement(
@@ -775,40 +756,41 @@ _TOP_DONORS = RankRequirement(
 )
 _TOTAL = aggregate_of("total", "oda", GroupBy.PERIOD)
 _NAME_THE_TOTAL = (
-    "name 'official donors (DAC)' as donor in `entities` and drop 'donor' from `across`"
+    "name 'official donors (DAC)' as donor in `entities` with `dcid: DACOfficialDonors` and "
+    "drop 'donor' from `across`"
 )
 
 
 # The DAC total pin with its donor side bound to the members of one group ("DAC
 # members"), read as members.
-_DAC_MEMBERS_PIN = {
-    **_KENYA_ODA["dac_total"],
-    "resolved": _KENYA_ODA["dac_total"]["resolved"]
-    | {
-        "entities": [
-            {"role": "destination", "label": "Kenya", "ref": "country/KEN"},
-            {"role": "origin", "label": "United States", "ref": "country/USA"},
-            {"role": "origin", "label": "Germany", "ref": "country/DEU"},
-        ],
-        "entity_groups": {"origin": {"label": "DAC members", "ref": "DACMembers"}},
-    },
-}
+_DAC_MEMBERS_PIN = FlowDataset(
+    _DAC_TOTAL.spec_id,
+    _DAC_TOTAL.sentence,
+    entities=[
+        _KENYA,
+        {"role": "origin", "label": "United States", "ref": "country/USA"},
+        {"role": "origin", "label": "Germany", "ref": "country/DEU"},
+    ],
+    groups={"origin": {"label": "DAC members", "ref": "DACMembers"}},
+    years=(2015, 2022),
+)
 _NAME_THE_MEMBERS = "name 'DAC members' as donor in `entities` with `dcid: DACMembers`, `members: true` and drop 'donor' from `across`"
 
 
 @pytest.mark.parametrize(
     ("reader", "pin", "repair"),
     [
-        (_TOP_DONORS, _KENYA_ODA["dac_total"], None),
-        (_TOTAL, _KENYA_ODA["dac_total"], _NAME_THE_TOTAL),
+        (_TOP_DONORS, _DAC_TOTAL, None),
+        (_TOTAL, _DAC_TOTAL, _NAME_THE_TOTAL),
         (_TOP_DONORS, _DAC_MEMBERS_PIN, _NAME_THE_MEMBERS),
     ],
     ids=["rank", "total", "rank-of-a-group-of-members"],
 )
 async def test_a_pin_closing_the_side_a_reader_reads_per_member_gives_way_to_the_open_source(
     reader: EvidenceRequirement,
-    pin: dict[str, Any],
+    pin: FlowDataset,
     repair: str | None,
+    stored_definitions: SearchStub,
     draft: DraftFactory,
     decision: DecisionFactory,
     pinning_decision: Callable[..., Decision],
@@ -823,8 +805,8 @@ async def test_a_pin_closing_the_side_a_reader_reads_per_member_gives_way_to_the
     # repair names the total. A ranking over a side the pin holds to the
     # members of one group ranks those members, so the open source is
     # withheld and the repair names the group for its members.
-    dac_total = pin["spec_id"]
-    donor_open = _KENYA_ODA["donor_open"]["spec_id"]
+    dac_total = pin.spec_id
+    donor_open = _DONOR_OPEN.spec_id
 
     def oda(**overrides: Any) -> DatasetRequirement:
         return requirement(
@@ -847,8 +829,14 @@ async def test_a_pin_closing_the_side_a_reader_reads_per_member_gives_way_to_the
             evidence_requirements=[oda(source_spec_id=dac_total), reader],
         )
     )
-    PIN_SOURCES_SLOT.write(context.state, {dac_total: PinSource(block=pin, settled=True)})
-    core = _core(ParentSurface(servers=(_donor_open_server(),), executor=child_executor))
+    PIN_SOURCES_SLOT.write(context.state, {dac_total: pin.pin()})
+    stored_definitions.hold(pin.stored())
+    core = _core(
+        ParentSurface(
+            servers=(_answering_server(_DONOR_OPEN, stub=stored_definitions),),
+            executor=child_executor,
+        )
+    )
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
     referred = await _replay_action(core, result["action"], context)
@@ -871,53 +859,37 @@ async def test_a_pin_closing_the_side_a_reader_reads_per_member_gives_way_to_the
 # `country/USA`, which the source labels "United States of America", so the
 # numerator's donor matches the pin by ref alone. Each covers the years the
 # requirement asks for exactly, so discovery reads the pin's own block.
-_KENYA_WINDOW = {
-    "kind": "exact",
-    "has_data": True,
-    "window": {"start_year": 2015, "end_year": 2022},
-}
-_US_TO_KENYA = {
-    **_spec(
-        "spec_cab592cba40ca753825cc796a8b8a39b",
-        "United States' gross disbursements to Kenya",
-        coverage=_KENYA_WINDOW,
-        entities=[
-            {"role": "origin", "label": "United States of America", "ref": "country/USA"},
-            {"role": "destination", "label": "Kenya", "ref": "country/KEN"},
-        ],
-    ),
-    "_bound_refs": [
-        {"identity": "United States", "text": "United States", "refs": ["country/USA"]}
+_US_TO_KENYA = FlowDataset(
+    "spec_cab592cba40ca753825cc796a8b8a39b",
+    "United States' gross disbursements to Kenya",
+    entities=[
+        _US_ASKED,
+        _KENYA,
     ],
-}
-_G7_TO_KENYA = _spec(
+    years=(2015, 2022),
+)
+_G7_TO_KENYA = FlowDataset(
     "spec_9c7a11e2" + "0" * 24,
     "G7 countries' gross disbursements to Kenya",
-    coverage=_KENYA_WINDOW,
     entities=[
         {"role": "origin", "label": "Germany", "ref": "country/DEU"},
         {"role": "origin", "label": "France", "ref": "country/FRA"},
         {"role": "origin", "label": "United States of America", "ref": "country/USA"},
-        {"role": "destination", "label": "Kenya", "ref": "country/KEN"},
+        _KENYA,
     ],
-    entity_groups={"origin": {"label": "G7", "ref": "GroupOfSeven"}},
+    groups={"origin": {"label": "G7", "ref": "GroupOfSeven"}},
+    years=(2015, 2022),
 )
-_US_AND_UK_TO_KENYA = {
-    **_spec(
-        "spec_5a1b7e04" + "0" * 24,
-        "The United States' and the United Kingdom's gross disbursements to Kenya",
-        coverage=_KENYA_WINDOW,
-        entities=[
-            {"role": "origin", "label": "United States of America", "ref": "country/USA"},
-            {"role": "origin", "label": "United Kingdom", "ref": "country/GBR"},
-            {"role": "destination", "label": "Kenya", "ref": "country/KEN"},
-        ],
-    ),
-    "_bound_refs": [
-        {"identity": "United States", "text": "United States", "refs": ["country/USA"]},
-        {"identity": "United Kingdom", "text": "United Kingdom", "refs": ["country/GBR"]},
+_US_AND_UK_TO_KENYA = FlowDataset(
+    "spec_5a1b7e04" + "0" * 24,
+    "The United States' and the United Kingdom's gross disbursements to Kenya",
+    entities=[
+        _US_ASKED,
+        {"role": "origin", "label": "United Kingdom", "ref": "country/GBR", "asked": True},
+        _KENYA,
     ],
-}
+    years=(2015, 2022),
+)
 _KEEP_G7 = (
     "name 'G7' as donor in `entities` with `dcid: GroupOfSeven` and drop 'donor' from `across`"
 )
@@ -949,12 +921,13 @@ _KEEP_G7 = (
     ids=["member-share", "member-quotient", "group-share", "narrowed-member", "narrowed-group"],
 )
 async def test_a_pin_on_the_whole_gives_way_only_where_it_holds_the_numerators_member(
-    pin: dict[str, Any],
+    pin: FlowDataset,
     donors: tuple[str, ...],
     narrowed_to: str | None,
     divider: type[ShareOfRequirement | QuotientRequirement],
     withheld: bool,
     repair: str | None,
+    stored_definitions: SearchStub,
     draft: DraftFactory,
     pinning_decision: Callable[..., Decision],
     requirement: RequirementFactory,
@@ -970,8 +943,8 @@ async def test_a_pin_on_the_whole_gives_way_only_where_it_holds_the_numerators_m
     # narrowed to one entity of its requirement names that entity alone, so
     # the US read out of the US and the UK, over the two of them, and Germany
     # read out of the G7 members the pin binds, over G7, keep its scope too.
-    spec_id = pin["spec_id"]
-    donor_open = _KENYA_ODA["donor_open"]["spec_id"]
+    spec_id = pin.spec_id
+    donor_open = _DONOR_OPEN.spec_id
     kenya = Entity(name="Kenya", role="recipient")
 
     def plan(source_spec_id: str) -> Plan:
@@ -1003,8 +976,14 @@ async def test_a_pin_on_the_whole_gives_way_only_where_it_holds_the_numerators_m
         )
 
     context = context_holding(plan(spec_id))
-    PIN_SOURCES_SLOT.write(context.state, {spec_id: PinSource(block=pin, settled=True)})
-    core = _core(ParentSurface(servers=(_donor_open_server(),), executor=child_executor))
+    PIN_SOURCES_SLOT.write(context.state, {spec_id: pin.pin()})
+    stored_definitions.hold(pin.stored())
+    core = _core(
+        ParentSurface(
+            servers=(_answering_server(_DONOR_OPEN, stub=stored_definitions),),
+            executor=child_executor,
+        )
+    )
 
     result = await core.discover_source(requirement_id="oda", state=context.state)
     referred = await _replay_action(core, result["action"], context)

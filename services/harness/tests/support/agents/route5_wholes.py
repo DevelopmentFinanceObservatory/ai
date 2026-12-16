@@ -55,8 +55,13 @@ from harness.plan.search.groups import (
     WHOLE_COLUMNS,
     readable_groups,
 )
-from harness.plan.search.scope_choices import option_axis
-from harness.plan.state.plan_slots import dataset_window, recorded_identity, requested_window
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, option_axis
+from harness.plan.state.plan_slots import (
+    PinSource,
+    dataset_window,
+    recorded_identity,
+    requested_window,
+)
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
@@ -866,3 +871,25 @@ def v1_block_source(block: Mapping[str, Any]) -> SelectedSource:
     definition route 6 stores for it (`definition_of`)."""
     part = described_v1(block)
     return source_from_spec_block(spec_block_view(part, part=part), definition=definition_of(block))
+
+
+def held_part(
+    block: Mapping[str, Any],
+    *,
+    definition: Mapping[str, Any] | None = None,
+    settled: bool = True,
+) -> PinSource:
+    """The pin source of `block`'s dataset held as a `/v2` part: the route 4 part
+    describing it (`described`), its block that part's spec block view keeping the axes
+    `block` marks as the planner's (`PLANNER_AXES_BLOCK_KEY`), and `definition`, by
+    default the definition route 6 stores for it (`definition_of`)."""
+    part = described(block)
+    view = spec_block_view(part, part=part)
+    if PLANNER_AXES_BLOCK_KEY in block:
+        view[PLANNER_AXES_BLOCK_KEY] = list(block[PLANNER_AXES_BLOCK_KEY])
+    return PinSource(
+        block=view,
+        answer=part,
+        definition=dict(definition) if definition is not None else definition_of(block),
+        settled=settled,
+    )
