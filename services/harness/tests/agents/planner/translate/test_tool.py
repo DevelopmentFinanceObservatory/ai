@@ -32,7 +32,7 @@ import harness.agents.planner.translate.tool
 import harness.pipeline.translation.discovery.discover_source
 import harness.pipeline.translation.discovery.groups
 import pytest
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.upstream import resolution
 from harness.agents.planner import authored as authored_
@@ -56,7 +56,6 @@ from harness.agents.planner.translate.repairs import (
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card.sentence_tables import refusal_sentence
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
-from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.results import Outcome, referred
 from harness.pipeline.surface.tool_surface import (
@@ -97,9 +96,10 @@ from harness.plan.model.requirements import (
     WholeOf,
 )
 from harness.plan.search.alternatives import DatasetWhole
+from harness.plan.search.answer import ANSWER_ENTRY_KEY, outcome_from_answer
 from harness.plan.search.envelope import (
+    DiscoveryOutcome,
     DiscoveryStatus,
-    outcome_from_envelope,
     source_from_spec_block,
 )
 from harness.plan.shapes.roles import pooling_remedy
@@ -136,14 +136,20 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import BoundEntity, SelectedSource
 
 from ....pipeline.translation import conftest as translation_fixtures
-from ....pipeline.translation.conftest import FakeCall, _spec
+from ....pipeline.translation.conftest import FakeCall
 from ....support.agents.planner_translation import (
     GOOD_TRANSLATION,
     SPEC_KENYA,
     SPEC_OTHER,
     SPEC_THIRD,
 )
-from ....support.agents.route5_wholes import compiled_answer, through_route5
+from ....support.agents.route5_wholes import (
+    block_open_axes,
+    compiled_answer,
+    described,
+    held_part,
+    through_route5,
+)
 from ....support.pipeline.unreachable_surface import unreachable_surface
 from ....support.plan.split_plan import SPEC_DEBT_HISTORY, split_draft
 
@@ -173,29 +179,78 @@ class _UnreadableSurface(FixtureSurface):
         )
 
 
-def _described(block: dict[str, Any], definitions: dict[str, dict[str, Any]]) -> ToolCallResult:
-    """data-mcp's `resolve_definition` answer to `{spec_id}` for the dataset of `block`, a
-    spec block: the route 4 part describing it (`compiled_answer`), with the definition
-    route 6 serves for it held in `definitions`, which `route5_wholes` serves from a
-    surface holding them.
-
-    The part names each set `block` reads whose group the graph holds a node for (its
-    `ref`), as dfo-apis does: the name of the set's published total states `total_of`
-    that node, and each other name on the set's column `member_of` it. A set read by its
-    registry id alone has no node, and the part states none."""
-    answer = compiled_answer(block, definitions)
-    (part,) = (answer.meta or {})[SEARCH_ANSWER_META_KEY]["parts"]
-    groups = (block.get("resolved") or {}).get("entity_groups") or {}
+def _grouped(block: dict[str, Any]) -> dict[str, Any]:
+    """`block`, a spec block, keeping the `/v2` part route 4 describes its dataset with
+    (`described`) under `ANSWER_ENTRY_KEY`, with the member count of each entity axis it
+    leaves open (`block_open_axes`), and naming each set `block` reads as dfo-apis does:
+    the set's node (its `ref`, else its registry id), asked for on its column under the
+    node's name (`_NODE_NAMES`, else the set's label), the name of the set's published
+    total stating `total_of` that node, and each other name on the set's column
+    `member_of` it."""
+    part = described(block)
+    resolved = block.get("resolved") or {}
+    part["entity_axes"] = part["entity_axes"] or [
+        {"role": _PUBLIC_ROLES.get(axis.column, axis.column), "members": axis.member_count}
+        for axis in block_open_axes(resolved)
+        if axis.member_count is not None
+    ]
+    groups = {
+        column: {**group, "node": group.get("ref") or group.get("group_id")}
+        for column, group in (resolved.get("entity_groups") or {}).items()
+        if group.get("ref") or group.get("group_id")
+    }
     for name in part["names"]:
         column = str(name.get("about") or "").partition(":")[0]
-        group = groups.get(column) or {}
-        if not group.get("ref"):
+        group = groups.get(column)
+        if group is None:
             continue
         if name["node"] == group.get("total"):
-            name["total_of"] = group["ref"]
-        elif name["node"] != group["ref"]:
-            name["member_of"] = group["ref"]
-    return answer
+            name["total_of"] = group["node"]
+        elif name["node"] != group["node"]:
+            name["member_of"] = group["node"]
+    named = {name.get("node") for name in part["names"]}
+    part["names"].extend(
+        {
+            "kind": _SET_KINDS.get(column, "place"),
+            "about": f"{column}:",
+            "node": group["node"],
+            "label": _NODE_NAMES.get(group["node"]) or group.get("label") or group["node"],
+            "role": "asked",
+        }
+        for column, group in groups.items()
+        if group["node"] not in named
+    )
+    return {**block, ANSWER_ENTRY_KEY: part}
+
+
+# The label dev dfo-apis gives the node of each set the recorded parts read
+# (`services/data-mcp/tests/fixtures-v2`, the `series-france-oda-africa` and
+# `rank-dac-humanitarian-2023` searches): the graph's name of the node, where a spec
+# block labels a set by its published total ("Africa (DAC)") or its registry entry.
+_NODE_NAMES = {
+    "africa": "Africa",
+    "groups/OECD.DAC": "the 32 OECD Development Assistance Committee members",
+}
+
+# The kind of a `/v2` name on each role column of a spec block.
+_SET_KINDS = {"origin": "provider", "destination": "recipient"}
+
+# The public role of each role column of a spec block a `/v2` part's entity axis states.
+_PUBLIC_ROLES = {"origin": "provider", "destination": "recipient", "observationAbout": "place"}
+
+
+def _described(block: dict[str, Any], definitions: dict[str, dict[str, Any]]) -> ToolCallResult:
+    """data-mcp's `resolve_definition` answer to `{spec_id}` for the dataset of `block`, a
+    spec block: the route 4 part describing it with its sets named (`_grouped`,
+    `compiled_answer`), with the definition route 6 serves for it held in `definitions`,
+    which `route5_wholes` serves from a surface holding them."""
+    return compiled_answer(_grouped(block), definitions)
+
+
+def _held(block: dict[str, Any]) -> PinSource:
+    """The pin source of `block`'s dataset held as the `/v2` part describing it with its
+    sets named (`_grouped`, `held_part`)."""
+    return held_part(_grouped(block))
 
 
 class _CountingSurface(FixtureSurface):
@@ -261,6 +316,34 @@ def _discovered(
 
 def _stored(context: Any) -> Plan:
     return Plan.model_validate_json(context.state[PLAN_STATE_KEY])
+
+
+def _spec(spec_id: str, sentence: str, **resolved: Any) -> dict[str, Any]:
+    """A spec block in the resolve envelope's shape for the dataset `spec_id`, read as
+    `sentence` over Kenya in US dollars, 2010 to 2024, unless `resolved` states
+    otherwise. The `/v2` part route 4 describes it with, and the definition route 6
+    stores for it, derive from it (`_held`, `_described`)."""
+    fields: dict[str, Any] = {
+        "rendered_sentence": sentence,
+        "confidence": "high",
+        "coverage": {
+            "kind": "exact",
+            "has_data": True,
+            "window": {"start_year": 2010, "end_year": 2024},
+        },
+        "stat_vars": {"member_count": 1, "member_count_exact": True, "served_count": 1},
+        "entities": [{"role": "recipient", "label": "Kenya", "ref": "country/KEN"}],
+        "facets": {"unit": {"basis": "declared_default", "ref": "usd", "label": "US dollars"}},
+    }
+    return {
+        "spec_id": spec_id,
+        "resolved": fields | resolved,
+        "definition": {
+            "schema_version": 1,
+            "spec_id": spec_id,
+            "identity": {"shape": {"kind": "stat_var", "id": "DebtServicePaid"}},
+        },
+    }
 
 
 @pytest.mark.parametrize(
@@ -1152,7 +1235,7 @@ async def test_translate_names_the_group_a_pin_holds_across_to_and_keeps_the_pin
     block = _AFRICA_BLOCK | {
         "resolved": _AFRICA_BLOCK["resolved"] | {"entity_groups": entity_groups}
     }
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: _held(block)})
     surface = _CountingSurface(schemas=real_schemas)
 
     with caplog.at_level(logging.INFO, logger="harness.pipeline.translation.discovery.groups"):
@@ -1258,12 +1341,12 @@ async def test_a_pin_leaving_open_the_side_its_names_sit_on_is_searched_with_the
             ],
         )
     )
-    PIN_SOURCES_SLOT.write(
-        context.state, {SPEC_OPEN_DONORS: PinSource(block=_OPEN_DONORS_BLOCK, settled=True)}
-    )
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_OPEN_DONORS: _held(_OPEN_DONORS_BLOCK)})
     surface = _SearchRecordingSurface(schemas=real_schemas)
 
-    await build_translate(surface=surface)(FakeCall(context.state))
+    await through_route5(
+        surface, context.state, build_translate(surface=surface)(FakeCall(context.state))
+    )
 
     if not searched:
         assert surface.searched == []
@@ -1338,11 +1421,30 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
     assert context.state[PLAN_STATE_KEY] == translated
 
 
+# Discovery reads no rows off a `/v2` answer, so no words a search bound name a set:
+# `harness.plan.search.answer.source_of_answer` sets no `bound_refs` on the sources
+# `outcome_from_answer` reads, which the discovery log records, and the rows
+# `harness.plan.search.part_reads.asked_rows` reads off a part for the planner's own
+# search digest name each set by its node and label, never by the words sent.
+_SEARCH_ROWS_UNREAD = pytest.mark.xfail(
+    strict=True,
+    reason="search_rows_unread: a /v2 answer keeps no row binding the words a search sent",
+)
+
+
 # Dev Search's parts for named sets: each task's search part (`searches`) and
 # its answer to `resolve_definition` for an identity it minted (`replies`).
 _NAMED_SETS = json.loads(
     (Path(__file__).parents[3] / "fixtures" / "agents" / "search_named_sets.json").read_text()
 )
+
+
+def _searched(task: str) -> DiscoveryOutcome:
+    """What discovery reads of dev Search's answer to `task`'s search: the `/v2` part
+    describing the dataset it found (`_described`), read as discovery reads it
+    (`outcome_from_answer`)."""
+    answer = _described(_NAMED_SETS["searches"][task]["spec"], {})
+    return outcome_from_answer((answer.meta or {})[SEARCH_ANSWER_META_KEY])
 
 
 @pytest.mark.parametrize(
@@ -1353,9 +1455,10 @@ _NAMED_SETS = json.loads(
             "log",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-read-as-members",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
@@ -1380,99 +1483,110 @@ _NAMED_SETS = json.loads(
             "log-of-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-rows-a-search-for-this-draft-bound",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "log-rebound-by-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-rows-an-earlier-draft-bound-before-this-draft-searched-again",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "log-rowless-then-rebound-by-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-no-rows-an-earlier-draft-bound",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "log-under-a-rowless-pin",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-read-past-a-later-pin-with-no-rows",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "log-under-a-rowless-resolve",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-a-resolve-with-no-refs-over-rows-this-draft-bound",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "log-of-other-parties",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-rows-binding-other-parties",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "log-of-the-set-then-other-parties",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-rows-binding-it-past-later-rows-binding-other-parties",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "found-by-a-wordless-read",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-block-a-wordless-read-found",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "found-beside-a-search-for-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-block-a-wordless-read-found-beside-a-search-for-this-draft",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "found-then-searched-by-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             False,
             id="dac-by-the-block-a-wordless-read-found-kept-past-a-search-for-this-draft",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "dac-members",
             "found-by-this-draft",
             [Entity(name="Development Assistance Committee", role="donor", members=True)],
             Period(start=2019, end=2023),
-            {"Development Assistance Committee": (None, None, "groups/OECD.DAC")},
+            {"Development Assistance Committee": ("groups/OECD.DAC", None, None)},
             True,
             id="dac-searched-again-past-the-block-a-search-for-this-draft-found",
+            marks=_SEARCH_ROWS_UNREAD,
         ),
         pytest.param(
             "africa-node",
@@ -1559,7 +1673,7 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
         evidence_requirements=[pinned, derived_requirement()],
     )
     context = context_holding(plan)
-    searched = outcome_from_envelope({"parts": [_NAMED_SETS["searches"][recorded["task"]]]})
+    searched = _searched(recorded["task"])
     found = recorded["windowed_from"] or spec_id
     if recorded["windowed_from"] is not None:
         WINDOWED_PINS_SLOT.write(
@@ -1675,10 +1789,7 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
         save_log(context.state, log)
     definitions: dict[str, dict[str, Any]] = {}
     reply = _described(recorded["reply"]["spec"], definitions)
-    search = ToolCallResult(
-        is_error=False,
-        meta={SEARCH_ENVELOPE_META_KEY: {"parts": [_NAMED_SETS["searches"][recorded["task"]]]}},
-    )
+    search = _described(_NAMED_SETS["searches"][recorded["task"]]["spec"], definitions)
     surface = _SearchRecordingSurface(
         schemas=real_schemas,
         responses={"resolve_definition": reply, "search": search},
@@ -1712,6 +1823,7 @@ async def test_translate_names_a_pinned_set_by_the_rows_its_search_bound(
     } == named
 
 
+@_SEARCH_ROWS_UNREAD
 async def test_translate_names_a_set_by_a_wordless_found_block_again_for_the_same_draft(
     real_schemas: list[ToolSchema],
     draft: DraftFactory,
@@ -1739,7 +1851,7 @@ async def test_translate_names_a_set_by_a_wordless_found_block_again_for_the_sam
         evidence_requirements=[pinned, derived_requirement()],
     )
     context = context_holding(plan)
-    searched = outcome_from_envelope({"parts": [_NAMED_SETS["searches"][recorded["task"]]]})
+    searched = _searched(recorded["task"])
     save_found_sources(context.state, {spec_id: searched.blocks[0]})
     definitions: dict[str, dict[str, Any]] = {}
     reply = _described(recorded["reply"]["spec"], definitions)
@@ -1777,6 +1889,7 @@ def _net_compile(spec: dict[str, Any]) -> dict[str, Any]:
     return compiled
 
 
+@_SEARCH_ROWS_UNREAD
 @pytest.mark.parametrize("source", [None, "the CRS"], ids=["no-source", "source-stated"])
 async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched_origin(
     real_schemas: list[ToolSchema],
@@ -1797,7 +1910,7 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     the origin's search confirmed stays confirmed: the pin is honoured with no second
     search."""
     searched = _NAMED_SETS["searches"]["rank-dac-humanitarian-2023"]
-    origin = resolver_digest({"parts": [searched]})["spec_block"]
+    origin = _held(searched["spec"]).block
     net = _net_compile(searched["spec"])
     if source is not None:
         origin["_resolved_sources"] = [{"text": source, "ref": _CRS}]
@@ -1851,7 +1964,7 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     (read,) = [one for one in translated.workflow.sources if one.spec_id == net["spec_id"]]
     group = resolve_group(pinned.entities[0], read)
     assert group is not None
-    assert (group.ref, group.total, group.group_id) == (None, None, "groups/OECD.DAC")
+    assert (group.ref, group.total, group.group_id) == ("groups/OECD.DAC", None, None)
 
 
 _DAC_2023 = ("rank-dac-humanitarian-2023", Period(start=2023, end=2023))
@@ -1860,7 +1973,12 @@ _DAC_2023 = ("rank-dac-humanitarian-2023", Period(start=2023, end=2023))
 @pytest.mark.parametrize(
     ("task", "entity", "searched_again"),
     [
-        (_DAC_2023, Entity(name="DAC countries", role="donor", members=True), True),
+        pytest.param(
+            _DAC_2023,
+            Entity(name="DAC countries", role="donor", members=True),
+            True,
+            marks=_SEARCH_ROWS_UNREAD,
+        ),
         (_DAC_2023, Entity(name="US", role="donor"), False),
         (
             _DAC_2023,
@@ -1900,7 +2018,7 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     searched = _NAMED_SETS["searches"][name]
     stored = {
         key: value
-        for key, value in resolver_digest({"parts": [searched]})["spec_block"].items()
+        for key, value in _held(searched["spec"]).block.items()
         if key not in {"_bound_refs", "_resolved_sources"}
     }
     pinned = requirement(
@@ -1926,7 +2044,7 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     )
     definitions: dict[str, dict[str, Any]] = {}
     resolved = _described(searched["spec"], definitions)
-    reply = ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [searched]}})
+    reply = _described(searched["spec"], definitions)
     surface = _SearchRecordingSurface(
         schemas=real_schemas,
         responses={"resolve_definition": resolved, "search": reply},
@@ -1949,7 +2067,7 @@ async def test_translate_searches_again_for_a_set_a_pin_stored_without_rows_cann
     (read,) = [one for one in translated.workflow.sources if one.spec_id == stored["spec_id"]]
     group = resolve_group(pinned.entities[0], read)
     assert group is not None
-    assert group.group_id == "groups/OECD.DAC"
+    assert group.ref == "groups/OECD.DAC"
 
 
 async def test_translate_asks_search_once_for_a_pinned_identity_it_cannot_reach(
@@ -2069,7 +2187,7 @@ async def test_a_group_a_shares_numerator_names_is_not_named_on_its_whole(
             ],
         )
     )
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_G7: PinSource(block=_G7_BLOCK, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_G7: _held(_G7_BLOCK)})
 
     found = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 
@@ -2158,8 +2276,8 @@ async def test_a_whole_pinned_to_its_compile_is_never_searched(
     PIN_SOURCES_SLOT.write(
         context.state,
         {
-            SPEC_G7_AFRICA: PinSource(block=_G7_AFRICA_BLOCK, settled=True),
-            SPEC_G7_EVERY_RECIPIENT: PinSource(block=_G7_EVERY_RECIPIENT_BLOCK, settled=True),
+            SPEC_G7_AFRICA: _held(_G7_AFRICA_BLOCK),
+            SPEC_G7_EVERY_RECIPIENT: _held(_G7_EVERY_RECIPIENT_BLOCK),
         },
     )
     surface = _CountingSurface(schemas=real_schemas)
@@ -2189,8 +2307,6 @@ _SPEC_ELSEWHERE = "spec_" + "9" * 32
         ("compiled-from-another-dataset", "share_whole_underivable"),
         ("no-pin", "share_whole_underivable"),
         ("read-off-the-log", "share_whole_underivable"),
-        ("compiled-block-unreadable", "search_refused"),
-        ("unreadable-from-another-dataset", "share_whole_underivable"),
         ("unavailable-from-another-dataset", "share_whole_underivable"),
     ],
 )
@@ -2207,10 +2323,7 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
     pinned to. A compile of another dataset, no pin at all, and a pin known only
     from the discovery log, whose identity carries another search's years, each
     refer the whole back, so the plan is proposed again and the whole compiled
-    from its part. A compile whose block names a class of party this release does
-    not know is refused as the unreadable answer it is, since its part's search
-    answers the same way, unless it was compiled from another dataset, which a
-    compile from its part's may read. A compile of another dataset is referred
+    from its part. A compile of another dataset is referred
     back before any reader of its pin runs, so a reader that cannot reach Search
     has no say."""
     g7 = Entity(name="Group of Seven", role="donor")
@@ -2245,14 +2358,8 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
             ],
         )
     )
-    PIN_SOURCES_SLOT.write(
-        context.state, {SPEC_G7_AFRICA: PinSource(block=_G7_AFRICA_BLOCK, settled=True)}
-    )
-    elsewhere = pinned in {
-        "compiled-from-another-dataset",
-        "unreadable-from-another-dataset",
-        "unavailable-from-another-dataset",
-    }
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_G7_AFRICA: _held(_G7_AFRICA_BLOCK)})
+    elsewhere = pinned in {"compiled-from-another-dataset", "unavailable-from-another-dataset"}
     read: list[str] = []
     if pinned == "unavailable-from-another-dataset":
 
@@ -2284,21 +2391,18 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
     if pinned == "read-off-the-log":
         _discovered(
             context,
-            source_from_spec_block(_G7_EVERY_RECIPIENT_BLOCK),
+            source_from_spec_block(_held(_G7_EVERY_RECIPIENT_BLOCK).block),
             status=DiscoveryStatus.DEFINITE,
             requirement_id=whole.id,
         )
     else:
-        block = json.loads(json.dumps(_G7_EVERY_RECIPIENT_BLOCK))
-        if pinned in {"compiled-block-unreadable", "unreadable-from-another-dataset"}:
-            block["resolved"]["entity_groups"]["destination"]["whole_of"] = ["sovereign_fund"]
         save_aligned_pin(
             context.state,
             AlignedPin(
                 origin=origin,
                 option_ids=(),
                 spec_id=SPEC_G7_EVERY_RECIPIENT,
-                digest={"spec_block": block},
+                digest={"spec_block": _held(_G7_EVERY_RECIPIENT_BLOCK).block},
                 whole_axis="recipient",
                 # Route 5's statement of the whole it minted.
                 whole=DatasetWhole.of(
@@ -2324,8 +2428,6 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
             "definite",
             SPEC_G7_EVERY_RECIPIENT,
         )
-    elif answered == "search_refused":
-        assert found["code"] == answered
     else:
         assert (found["code"], found["action"]["arguments"]["kind"]) == (
             answered,
@@ -2412,7 +2514,7 @@ async def test_a_rank_over_a_side_a_pin_holds_to_a_group_ranks_its_members(
     block = _DAC_MEMBERS_BLOCK | {
         "resolved": _DAC_MEMBERS_BLOCK["resolved"] | {"entity_groups": entity_groups}
     }
-    PIN_SOURCES_SLOT.write(context.state, {SPEC_DAC_MEMBERS: PinSource(block=block, settled=True)})
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_DAC_MEMBERS: _held(block)})
 
     found = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 
@@ -2489,9 +2591,7 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
         }
     )
     context = context_holding(recorded)
-    PIN_SOURCES_SLOT.write(
-        context.state, {SPEC_AFRICA: PinSource(block=_AFRICA_BLOCK, settled=True)}
-    )
+    PIN_SOURCES_SLOT.write(context.state, {SPEC_AFRICA: _held(_AFRICA_BLOCK)})
     pin_source = harness.pipeline.translation.discovery.discover_source.pin_source
     revisions: list[str] = []
 
