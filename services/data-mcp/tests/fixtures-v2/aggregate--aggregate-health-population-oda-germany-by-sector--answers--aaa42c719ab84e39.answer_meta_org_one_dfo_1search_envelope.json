@@ -32,7 +32,8 @@
           "available": true,
           "axis": "unit",
           "label": "US Dollar",
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,

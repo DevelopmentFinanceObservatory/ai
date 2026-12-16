@@ -20,7 +20,8 @@
               "prices": "current"
             }
           },
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,
@@ -408,7 +409,8 @@
               "prices": "current"
             }
           },
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "assumed"
         },
         {
           "active": false,

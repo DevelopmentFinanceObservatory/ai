@@ -18,7 +18,8 @@
               "prices": "current"
             }
           },
-          "relation": "scope"
+          "relation": "scope",
+          "settled_by": "asked"
         },
         {
           "active": false,
