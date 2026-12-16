@@ -823,7 +823,11 @@ class Translator:
         at the execute node's output: the run recorded no ending for the step,
         as when the ledger could not record the run mid-step. The detail is
         the sentence for the code the output's `run` states, read as
-        `do_not_retry`, and the generic one when it states none."""
+        `do_not_retry`, and the generic one when it states none. With no line
+        running it words nothing, since a code-less sentence logs as a gap in
+        the sentence tables."""
+        if not self._running_plan_steps:
+            return []
         run = output.get("run")
         code = run.get("code") if isinstance(run, Mapping) else None
         return self._close_running_steps(

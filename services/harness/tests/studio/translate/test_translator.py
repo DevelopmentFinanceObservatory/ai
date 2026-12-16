@@ -1759,6 +1759,28 @@ async def test_a_started_step_with_no_record_closes_as_failed_at_the_runs_hand_b
     assert is_user_sentence(steps[1].detail)
 
 
+async def test_a_stopped_runs_hand_back_with_every_line_closed_words_no_sentence(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A stopped run's hand-back states its `failed_step` and no `run`. Once the
+    refused step's ending closed its line, the hand-back closes nothing and words
+    no code-less sentence, which would log as a code missing from the tables."""
+    translator, _ = _progress_translator()
+    await translated(translator, _progress_event("share", "Working out the share"))
+    stop = {"code": "derived_dataset_unavailable", "retry_mode": "do_not_retry"}
+    (closed,) = await translated(translator, _settled("share", failure=stop))
+
+    with caplog.at_level(logging.WARNING, logger="harness.cards.plan_card.sentences"):
+        frames = await translated(
+            translator,
+            NodeDone("execute", "ok", {"frame_refs": [], "failed_step": stop}),
+        )
+
+    assert closed.detail == failure_sentence(stop["code"], stop["retry_mode"])
+    assert [f for f in frames if f.tool is not None] == []
+    assert caplog.records == []
+
+
 _KENYA_SOURCE = "life expectancy at birth in Kenya, 1960 to 2023."
 _LONG_SOURCE = (
     "Official development assistance from every DAC member to every recipient in "
