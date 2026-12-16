@@ -773,8 +773,9 @@ def identity_measure_key(identity: object, source: SelectedSource | None) -> str
 
 
 def _priceless(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """A block's identity as a dataset (`common.apis.identity_view.dataset_view`, in
-    either version) less its window, its unit facet and its measurement
+    """A block's identity as a dataset (`common.apis.identity_view.dataset_view`: a
+    version 1 identity as stated, a version 2 one as its version 1 equivalent) less its
+    window, its unit facet and its measurement
     qualifier, which state its prices; `None` when it states none. No facets
     but the unit reads as no facets, since stating a unit by request gives an
     identity with no facets a `facets` holding the unit alone
