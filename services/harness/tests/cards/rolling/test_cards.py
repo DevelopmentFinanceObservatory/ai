@@ -2526,9 +2526,12 @@ async def test_a_window_read_has_its_own_limit_whoever_waits_on_it(
 
 def _names_no_frame(asked: list[str]) -> LiveApisClient:
     """A dfo-apis client whose rendering-name route names no frame
-    (`snapshot_not_found`), recording each path asked."""
+    (`snapshot_not_found`), recording each path asked, and whose `/v2` version route,
+    asked first of a pair the store lacks, serves no version under it."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/datasets/"):
+            return httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404})
         asked.append(request.url.path)
         problem = {"code": "snapshot_not_found", "retryable": False, "detail": "none"}
         return httpx2.Response(404, json=problem)

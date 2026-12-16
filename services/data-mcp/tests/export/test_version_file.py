@@ -222,6 +222,35 @@ async def test_a_version_pair_the_store_does_not_hold_exports_that_version(
     assert structured["exported_frame_ref"] == frame
 
 
+async def test_a_pinned_version_1_pair_exports_the_version_it_is_kept_as(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """Route 10 answers a pinned version 1 pair with 308 to its kept version, which the
+    export follows and lists under that version's own dataset."""
+    old = f"/v2/datasets/{'spec_' + '9' * 32}/versions/{'cv_' + '8' * 32}"
+    requests: list[httpx2.Request] = []
+    door = _v2_door(requests)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == old:
+            requests.append(request)
+            return httpx2.Response(308, headers={"Location": VERSION_PATH})
+        return door(request)
+
+    frame = {"spec_id": "spec_" + "9" * 32, "content_version": "cv_" + "8" * 32}
+    result = await _call(handler, {"frame_ref": frame})
+
+    assert not result.is_error, text_of(result)
+    assert [(r.method, r.url.path) for r in requests] == [
+        ("GET", old),
+        ("GET", VERSION_PATH),
+        ("GET", f"/v2/datasets/{DATASET}/versions"),
+    ]
+    structured = result.structured_content
+    assert structured is not None
+    assert structured["exported_frame_ref"] == {"spec_id": DATASET, "content_version": VERSION}
+
+
 @pytest.mark.parametrize("code", ["version_expired", "not_found"])
 async def test_a_frame_whose_version_dfo_apis_no_longer_serves_refuses_frame_unavailable(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch, code: str

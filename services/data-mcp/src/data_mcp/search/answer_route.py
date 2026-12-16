@@ -29,13 +29,11 @@ the served years, as v1's digest names them beside any ask but a closed range.
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from common.apis.errors import absent_route_group, route_group_absent_detail
 from common.mcp.meta_keys import (
     SEARCH_ANSWER_META_KEY,
     SEARCH_SKILL_DESCRIPTIONS_META_KEY,
@@ -46,12 +44,13 @@ from common.mcp.warning_audience import for_model
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 
-from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
+from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
+from data_mcp.refusals.v2_problem import refusal_for_v2_error
 from data_mcp.search.digest import CANDIDATE_CAP, NEAREST_REAL_CAP, render
 from data_mcp.search.digest_v2 import collect_v2, part_refused
 from data_mcp.search.scope import MAX_CARRIED_ENTRIES, MAX_USER_MESSAGE_CHARS
 from data_mcp.skills.client import SkillReadRefused, fetch_skill_list
-from data_mcp.upstream.errors import UpstreamError, UpstreamTransportError
+from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.holder import get_client
 
 if TYPE_CHECKING:
@@ -135,12 +134,6 @@ _ARGUMENT_OF_ROW_MEMBER = {
 _FLOW_SIDE = {"creditor": "provider", "debtor": "recipient"}
 # The `time` forms that name a closed range of years.
 _CLOSED_YEARS = re.compile(r"\d{4}(?: to \d{4})?")
-# A `/v2` problem's `action`: retry the same request, fix it, or stop.
-_ACTIONS = frozenset({"retry", "fix", "stop"})
-# The members of a `/v2` problem `UpstreamError` names itself; the rest are extensions.
-_NAMED_MEMBERS = frozenset(
-    {"type", "status", "code", "title", "detail", "action", "retry_after", "trace_id"}
-)
 
 
 class UnstatableArgumentError(ValueError):
@@ -339,60 +332,12 @@ def refusal_for_error(
     tool: str = "search",
     pointer_of: Callable[[str], str] | None = None,
 ) -> ToolRefusal:
-    """`tool`'s refusal of a failed `/v2` call to `route`, its method and path: a 404
-    that says dfo-apis does not mount the route's group (`absent_route_group`) as
-    `capability_unavailable` naming the setting, logged as an error, since no retry
-    mends a deployment that is the wrong one; a `/v2` problem refused as a v1 problem
-    of the same code, its `pointer` rebased onto the tool's arguments by `pointer_of`
-    (`argument_pointer_of` when `None`); and any other failure as `from_upstream_error`
-    refuses it."""
-    problem = None if isinstance(exc, UpstreamTransportError) else _problem_of(exc)
-    code = problem["code"] if problem is not None else exc.code
-    method, path = route
-    if (setting := absent_route_group(method, path, status=exc.status, code=code)) is not None:
-        detail = route_group_absent_detail(method, path, setting)
-        logger.error("%s", detail)
-        return ToolRefusal.capability_unavailable(
-            detail=detail, trace_id=exc.trace_id, capability_version=exc.capability_version
-        )
-    if problem is None:
-        return from_upstream_error(exc, tool=tool)
-    extensions = {k: v for k, v in problem.items() if k not in _NAMED_MEMBERS}
-    if isinstance(pointer := extensions.get("pointer"), str):
-        extensions["pointer"] = (pointer_of or argument_pointer_of)(pointer)
-    if isinstance(cause := extensions.get("cause"), str):
-        # A `/v2` problem's `cause` is the sub-code a v1 refusal states as `cause.code`.
-        extensions["cause"] = {"code": cause}
-    retry_after = problem.get("retry_after")
-    detail, trace_id = problem.get("detail"), problem.get("trace_id")
-    relayed = UpstreamError(
-        status=exc.status,
-        code=problem["code"],
-        title=problem.get("title") if isinstance(problem.get("title"), str) else None,
-        detail=detail if isinstance(detail, str) else None,
-        retryable=problem["action"] == "retry",
-        trace_id=trace_id if isinstance(trace_id, str) else exc.trace_id,
-        capability_version=exc.capability_version,
-        body=exc.body,
-        extensions=extensions,
-        retry_after_s=float(retry_after)
-        if isinstance(retry_after, int | float) and not isinstance(retry_after, bool)
-        else exc.retry_after_s,
+    """`tool`'s refusal of a failed `/v2` call to `route`, its method and path
+    (`v2_problem.refusal_for_v2_error`), a problem's `pointer` rebased onto the tool's
+    arguments by `pointer_of` (`argument_pointer_of` when `None`)."""
+    return refusal_for_v2_error(
+        exc, tool=tool, route=route, pointer_of=pointer_of or argument_pointer_of
     )
-    return from_upstream_error(relayed, tool=tool)
-
-
-def _problem_of(exc: UpstreamError) -> dict[str, Any] | None:
-    """The `/v2` problem `exc` answered: a JSON object with a string `code` and an
-    `action`. `UpstreamClient` parses only problems that carry `retryable`, which a `/v2`
-    problem has no member for, so it leaves this one's `code` unset."""
-    try:
-        problem = json.loads(exc.body)
-    except ValueError:
-        return None
-    if not isinstance(problem, dict) or not isinstance(problem.get("code"), str):
-        return None
-    return problem if problem.get("action") in _ACTIONS else None
 
 
 def argument_pointer_of(pointer: str) -> str:

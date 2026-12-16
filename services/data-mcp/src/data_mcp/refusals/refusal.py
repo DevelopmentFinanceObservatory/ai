@@ -22,8 +22,8 @@ is never reached through `from_upstream_error` either: its one source is
 `data_mcp.get_data.version_path`, when the call deadline ends its wait on a version
 request's job. `service_unavailable` comes from
 `from_upstream_error` (apis' own `service_unavailable` code, or a
-transport error), an unreachable definition store (`search`), a `/v2` problem whose
-action is `retry` (`version_path.refusal_for_problem`), `get_data`'s refusals for work
+transport error), an unreachable definition store (`search`), a version build job
+dfo-apis no longer holds (`version_path`), `get_data`'s refusals for work
 the call deadline left no time for, and `row_budget_full`, for a held pair or a fetched
 artifact whose rows the
 process's frame row budget (`common.service.row_budget`) has no room for.
@@ -997,11 +997,15 @@ def _facet_issue_sentence(issue: FacetIssue) -> str:
 
 
 def _derive_retry_after_s(exc: UpstreamError) -> float:
-    """Wait at least as long as the failed attempt sequence already took.
+    """The wait dfo-apis named (`UpstreamError.retry_after_s`: a `/v2` problem's
+    `retry_after` or the `Retry-After` header), else at least as long as the failed
+    attempt sequence already took.
 
     Heuristic: `elapsed_s` (filled in by the retry loop, per `errors.py`'s own
     docstring) floored at 1.0s so a first-attempt failure still gets a sane wait.
     """
+    if exc.retry_after_s is not None:
+        return exc.retry_after_s
     return max(1.0, round(exc.elapsed_s, 1))
 
 

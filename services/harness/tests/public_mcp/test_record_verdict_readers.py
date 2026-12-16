@@ -2,10 +2,7 @@
 (`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's root and its
 rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, and the
 window both surfaces judge a card's relative period by (`RollingCards.window`).
-presentation-mcp reads the store's record alone
-(`common.materialisation.stores.holder.stored_mint_record`): an outcome only dfo-apis'
-rendering name route gives reaches it as no record, a frame read from a `/v2` version,
-which goes as given. A new outcome fails `test_the_table_covers_every_outcome`, and a
+A new outcome fails `test_the_table_covers_every_outcome`, and a
 new reader `test_every_reader_of_a_verdict_is_in_the_table`."""
 
 from __future__ import annotations
@@ -47,7 +44,6 @@ from harness.public_mcp.tools.chart.run import run_chart
 from harness.public_mcp.tools.steps import run as steps
 from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
 from mcp.types import TextContent
-from presentation_mcp.assembler import client as presentation_client
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import Refusal
 from presentation_mcp.settings import Settings as PresentationSettings
@@ -214,7 +210,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "analysis_root": ("service_unavailable", _RAD),
             "analysis_rebuild": ("service_unavailable", _RAD),
             "export": ("service_unavailable", _RAD),
-            "presentation_send": None,
+            "presentation_send": ("transient_unavailable", _RAD),
             "macros": ("service_unavailable", _RAD),
             "chart": ("service_unavailable", _RAD),
             "card_window": ("service_unavailable", _RAD),
@@ -226,7 +222,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "analysis_root": ("frame_expired", _CAR),
             "analysis_rebuild": ("frame_expired", _CAR),
             "export": ("frame_unavailable", _RTR),
-            "presentation_send": None,
+            "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("frame_expired", _CAR),
             "chart": ("frame_expired", _CAR),
             "card_window": ("frame_expired", _CAR),
@@ -238,7 +234,7 @@ _TABLE: dict[str, tuple[RecordOutcome, dict[str, Answer]]] = {
             "analysis_root": ("snapshot_revoked", _CAR),
             "analysis_rebuild": ("snapshot_revoked", _CAR),
             "export": ("frame_unavailable", _RTR),
-            "presentation_send": None,
+            "presentation_send": ("frame_unavailable", _CAR),
             "macros": ("snapshot_revoked", _CAR),
             "chart": ("snapshot_revoked", _CAR),
             "card_window": ("snapshot_revoked", _CAR),
@@ -432,18 +428,9 @@ async def test_every_reader_answers_every_outcome_as_the_table_says(
         assert (spec_id, content_version) == (_REF.spec_id, _REF.content_version)
         return read
 
-    async def stored_mint_record(spec_id: str, content_version: str, **_: object) -> object:
-        return read if isinstance(read, _STORED_OUTCOMES) else None
-
     monkeypatch.setattr(record_verdict, "frame_mint_record", mint_record)
-    monkeypatch.setattr(presentation_client, "stored_mint_record", stored_mint_record)
 
     assert await _READ_BY[reader]() == answers[reader]
-
-
-# The outcomes a read of the store alone gives (`stored_mint_record`); any other is
-# dfo-apis' answer, which reaches that read as no record.
-_STORED_OUTCOMES = (MintRecord, FrameNotNamed, StoreUnread, RecordUndecodable)
 
 
 def test_the_table_covers_every_outcome() -> None:
@@ -469,16 +456,14 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         if re.search(r"\bstored_mint_record\(", text):
             store_readers.add(name)
 
-    assert store_readers == {
-        "packages/common/src/common/materialisation/stores/holder.py",
-        "services/presentation-mcp/src/presentation_mcp/assembler/client.py",
-    }
+    assert store_readers == {"packages/common/src/common/materialisation/stores/holder.py"}
     assert readers == {
         "services/analysis-mcp/src/analysis_mcp/runner/tree.py",
         "services/data-mcp/src/data_mcp/export/tool.py",
         "services/harness/src/harness/public_mcp/tools/steps/macros.py",
         "services/harness/src/harness/public_mcp/tools/chart/run.py",
         "services/harness/src/harness/cards/rolling/cards.py",
+        "services/presentation-mcp/src/presentation_mcp/assembler/client.py",
         "packages/common/src/common/materialisation/records/record_verdict.py",
     }
     assert outcome_readers == {

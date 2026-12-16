@@ -273,7 +273,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
     "derived_dataset_unavailable": Row(
         template=(
-            "A frame passed to {name} was read from a stored dataset version, and this "
+            "A dataset or frame passed to {name} is a stored dataset version, and this "
             "deployment cannot compute steps over one yet. Read its values with get_data "
             "or describe."
         ),

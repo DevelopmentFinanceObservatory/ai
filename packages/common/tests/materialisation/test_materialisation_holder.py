@@ -11,6 +11,7 @@ from common.apis.client import LiveApisClient
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import (
     FrameNotNamed,
+    NameUnread,
     reset_record_lookup,
     set_record_lookup,
 )
@@ -76,7 +77,7 @@ async def test_aclose_store_twice_in_a_row_is_a_no_op(caplog: pytest.LogCaptureF
                 content_version=_FRAME_CV,
                 dataset_content_version=_VERSION_CV,
             ),
-            FrameNotNamed(),
+            FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_VERSION_CV)),
         ),
         (OSError("storage unreachable"), StoreUnread()),
     ],
@@ -116,3 +117,68 @@ async def test_a_frame_read_from_a_v2_version_is_never_looked_up_on_the_version_
         set_store(None)
 
     assert (read, asked) == (expected, [])
+
+
+_V2_VERSION = f"/v2/datasets/{_SPEC}/versions/{_FRAME_CV}"
+_RENDERINGS = f"/api/datasets/{_SPEC}/renderings/{_FRAME_CV}"
+
+
+def _v2_problem(status: int, code: str, action: str) -> httpx2.Response:
+    return httpx2.Response(status, json={"code": code, "action": action, "status": status})
+
+
+@pytest.mark.parametrize(
+    ("version", "expected", "paths"),
+    [
+        pytest.param(
+            httpx2.Response(200, json={"id": _FRAME_CV, "dataset": _SPEC}),
+            FrameNotNamed(version=FrameRef(spec_id=_SPEC, content_version=_FRAME_CV)),
+            [_V2_VERSION],
+            id="served",
+        ),
+        pytest.param(
+            _v2_problem(404, "not_found", "stop"),
+            FrameNotNamed(),
+            [_V2_VERSION, _RENDERINGS],
+            id="no-v2-version",
+        ),
+        pytest.param(
+            httpx2.Response(308, headers={"Location": "/v2/datasets/x"}),
+            FrameNotNamed(),
+            [_V2_VERSION, _RENDERINGS],
+            id="pinned-v1-pair",
+        ),
+        pytest.param(
+            _v2_problem(503, "service_unavailable", "retry"),
+            NameUnread(),
+            [_V2_VERSION],
+            id="unread",
+        ),
+    ],
+)
+async def test_a_pair_the_store_lacks_is_asked_of_the_v2_version_route_first(
+    version: httpx2.Response, expected: object, paths: list[str]
+) -> None:
+    """A `spec_` pair the store holds nothing for is read on the `/v2` version route
+    before the version 1 renderings route, which a `/v2` version's pair never reaches."""
+    asked: list[str] = []
+
+    def lookup(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        if request.url.path == _V2_VERSION:
+            return version
+        return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
+
+    set_store(InMemoryMaterialisationStore())
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(lookup), max_attempts=1
+        )
+    )
+    try:
+        read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
+    finally:
+        await reset_record_lookup()
+        set_store(None)
+
+    assert (read, asked) == (expected, paths)

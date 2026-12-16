@@ -1487,6 +1487,10 @@ async def test_share_of_total_reads_a_store_miss_frame_once_per_public_call(
     asked: list[str] = []
 
     def apis_name(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.startswith("/v2/datasets/"):
+            # The `/v2` version route, asked first of a pair the store lacks, serves no
+            # version under the pair.
+            return httpx2.Response(404, json={"code": "not_found", "action": "stop", "status": 404})
         asked.append(request.url.path)
         return httpx2.Response(200, json=name)
 

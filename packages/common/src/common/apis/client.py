@@ -116,6 +116,7 @@ _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
 _DATASET_PATH = "/v2/datasets/{dataset_id}"
 _DATASETS_PATH = "/v2/datasets"
 _DATASET_OPTIONS_PATH = "/v2/datasets/{dataset_id}/options"
+_DATASET_VERSION_PATH = "/v2/datasets/{dataset_id}/versions/{content_version}"
 # The most options route 7 lists a page.
 _OPTIONS_PAGE_SIZE = 500
 _ANSWER_PATH = "/v2/search/resolve"
@@ -385,6 +386,29 @@ class LiveApisClient:
             raise invalid(response, "dataset")
         return definition
 
+    async def read_dataset_version(
+        self, *, dataset_id: str, content_version: str
+    ) -> dict[str, Any]:
+        """The facts of the `/v2` dataset version `content_version` of `dataset_id`
+        (`GET /v2/datasets/{id}/versions/{cv}`, route 10), which name the version by its
+        `id` and its `dataset`. The call does not follow a redirect: a `cv_` the id map
+        has as a pinned version's answers 308, which raises with that status. The route
+        reads the stored version alone, so the call starts no work on apis.
+
+        Raises:
+            LiveApisError: apis refused the call, `not_found` or `dataset_unknown` for a
+                pair it holds no version under included, answered a redirect, or answered
+                a body outside the contract (`response_invalid`).
+        """
+        path = _DATASET_VERSION_PATH.format(
+            dataset_id=segment(dataset_id), content_version=segment(content_version)
+        )
+        response = await self._send("GET", path)
+        facts = json_object(response, "dataset version")
+        if text(facts.get("id")) is None or text(facts.get("dataset")) is None:
+            raise invalid(response, "dataset version")
+        return facts
+
     async def import_dataset(self, *, definition: Mapping[str, Any]) -> dict[str, Any]:
         """The identity version 2 dataset dfo-apis imports the identity version 1
         `definition` to, posted to `/v2` route 5 as `{"import": definition}`, which answers
@@ -448,10 +472,13 @@ class LiveApisClient:
     async def _read_options(
         self, dataset_id: str, query: Mapping[str, str]
     ) -> list[dict[str, Any]]:
-        """Every item of route 7 for `dataset_id` asked with `query`, page by page."""
+        """Every item of route 7 for `dataset_id` asked with `query`, page by page. A page
+        naming a page token an earlier page named is outside the contract, since reading
+        on would ask for the same pages without end."""
         path = _DATASET_OPTIONS_PATH.format(dataset_id=segment(dataset_id))
         items: list[dict[str, Any]] = []
         token: str | None = None
+        seen: set[str] = set()
         while True:
             params: dict[str, Any] = {**query, "page_size": _OPTIONS_PAGE_SIZE}
             if token is not None:
@@ -465,6 +492,9 @@ class LiveApisClient:
             token = text(page.get("next_page_token"))
             if token is None:
                 return items
+            if token in seen:
+                raise invalid(response, "options page")
+            seen.add(token)
 
     async def post_dataset_edit(self, *, edit: Mapping[str, Any]) -> dict[str, Any]:
         """The dataset `edit` stores, posted as it is to `/v2` route 5

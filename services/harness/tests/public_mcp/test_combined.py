@@ -1965,6 +1965,10 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
+        if request.url.path.startswith("/v2/datasets/"):
+            return httpx2.Response(
+                404, json={"code": "dataset_unknown", "action": "fix", "status": 404}
+            )
         return httpx2.Response(
             404, json={"code": "spec_not_found", "detail": "unknown", "retryable": False}
         )
