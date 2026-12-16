@@ -1065,22 +1065,23 @@ class _WriteServer:
 async def test_the_executor_notes_a_write_only_as_it_goes_out(
     arguments: dict[str, Any], kind: tuple[str, str | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A step cut while the executor still checks a write, such as while it registers
+    """A step cut while the executor still checks a write, such as while it imports
     the write's bare frames, sent nothing, so the write is noted only as the call goes
     to the child, a patch with the component it names."""
     noted: list[tuple[str, str | None]] = []
-    at_registration: list[list[tuple[str, str | None]]] = []
+    at_import: list[list[tuple[str, str | None]]] = []
 
-    async def registering(tool: str, sent: Mapping[str, Any]) -> None:
-        at_registration.append(list(noted))
+    async def importing(tool: str, sent: Mapping[str, Any]) -> dict[str, Any]:
+        at_import.append(list(noted))
+        return dict(sent)
 
-    monkeypatch.setattr(public_mcp.ops.executor, "register_bare_specs", registering)
+    monkeypatch.setattr(public_mcp.ops.executor, "import_bare_specs", importing)
     server = _WriteServer(noted)
 
     with recording_writes(lambda written, component_id: noted.append((written, component_id))):
         await ChildExecutor(servers=[server]).call("write_component", arguments)
 
-    assert at_registration == [[]]
+    assert at_import == [[]]
     assert server.seen == [[kind]]
 
 

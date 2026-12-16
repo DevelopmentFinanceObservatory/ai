@@ -118,7 +118,7 @@ from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import transient
 from harness.turn.conversation.draft import PROCESS_LOCAL, TurnDraft
 from harness.turn.conversation.state import ConversationState
-from harness.turn.conversation.store.convert import converted
+from harness.turn.conversation.store.convert import ConversionPendingError, converted
 from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
     KEY_CONVERTED,
@@ -542,14 +542,21 @@ class StudioStore:
 
         The read and the copy into the live state run under this instance's
         write lock, so no write of this instance, a lease claim say, commits
-        between them and is then overwritten by the row as read before it."""
+        between them and is then overwritten by the row as read before it.
+
+        A conversation stored before Studio read `/v2` datasets is converted first
+        (`_convert`), and one that could not be is served to no request.
+
+        Raises:
+            ConversionPendingError: If the conversation could not be converted.
+        """
         entry = self._entry(principal, conversation_id)
         async with entry.write_lock:
             return await self._load(entry, principal, conversation_id)
 
     async def peek(self, principal: str, conversation_id: str) -> StoredConversation | None:
         """`conversation_id` as its row stands, for a read that changes
-        nothing: no lock, no lease, and this instance's live state left as
+        nothing but a conversion: no lock, no lease, and this instance's live state left as
         it is, so a stream running here keeps its own. `None` when the store
         does not hold the conversation.
 
@@ -559,8 +566,19 @@ class StudioStore:
         lease live, an Edit Card turn whose closing write failed or a turn
         claimed and never opened, is shown recorded `abandoned`, as the next
         turn records it (`ConversationState.begin_turn`). Both are on the
-        copy alone: nothing is written."""
+        copy alone: nothing is written.
+
+        A conversation stored before Studio read `/v2` datasets is converted
+        first, as `load` converts it (`_convert`), so no read serves its
+        version 1 records.
+
+        Raises:
+            ConversionPendingError: If the conversation could not be converted.
+        """
         stored = await self._read(principal, conversation_id)
+        if stored is not None and stored[1].get(KEY_CONVERTED) is not True:
+            await self._convert(stored[0].id)
+            stored = await self._read(principal, conversation_id)
         if stored is None:
             return None
         row, flat, disagreeing, at = stored
@@ -589,7 +607,8 @@ class StudioStore:
         stored = await self._read(principal, conversation_id)
         if stored is None:
             return None
-        if stored[1].get(KEY_CONVERTED) is not True and await self._convert(stored[0].id):
+        if stored[1].get(KEY_CONVERTED) is not True:
+            await self._convert(stored[0].id)
             stored = await self._read(principal, conversation_id)
             if stored is None:
                 return None
@@ -638,32 +657,40 @@ class StudioStore:
             entry.state.turn.specs = {}
         return entry.state
 
-    async def _convert(self, pk: int) -> bool:
+    async def _convert(self, pk: int) -> None:
         """Convert conversation `pk`'s records to `/v2` datasets, stamp them and move its
-        price decisions' keys, in one transaction (`convert_conversation`). Whether it
-        wrote. A conversation whose lease is live, whose conversion failed for a reason
-        a later load can mend, or whose keys collide is left as stored and logged, and
-        the next load converts it."""
+        price decisions' keys, in one transaction under its row lock
+        (`convert_conversation`), or find another load did. A conversation gone
+        meanwhile is left to the reread.
+
+        Raises:
+            ConversionPendingError: If the conversion failed for a reason a later
+                load can mend (an import or describe that failed, a live lease, the
+                database), retryable, or its keys collide, not retryable. The load
+                serves no unconverted conversation.
+        """
         try:
             rewritten = await convert_conversation(
                 self._engine, pk, convert=converted, time_sql=self._time_sql
             )
-        except DATABASE_ERRORS:
+        except DATABASE_ERRORS as exc:
             logger.warning("studio store: converting conversation %s failed", pk, exc_info=True)
-            return False
-        if rewritten.outcome is not Outcome.REWRITTEN:
-            conversion = rewritten.conversion
-            logger.warning(
-                "studio store: conversation %s is left unconverted (%s)",
-                pk,
-                rewritten.outcome.value,
-                extra={
-                    "outcome": rewritten.outcome.value,
-                    "transient": dict(conversion.transient) if conversion is not None else {},
-                },
-            )
-            return False
-        return True
+            raise ConversionPendingError(pk, "error", retryable=True) from exc
+        if rewritten.outcome in {Outcome.REWRITTEN, Outcome.UNCHANGED, Outcome.GONE}:
+            return
+        conversion = rewritten.conversion
+        logger.warning(
+            "studio store: conversation %s is left unconverted (%s)",
+            pk,
+            rewritten.outcome.value,
+            extra={
+                "outcome": rewritten.outcome.value,
+                "transient": dict(conversion.transient) if conversion is not None else {},
+            },
+        )
+        raise ConversionPendingError(
+            pk, rewritten.outcome.value, retryable=rewritten.outcome is not Outcome.REFUSED
+        )
 
     async def _record_closed_turn(
         self, pk: int, version: int, durable: ConversationState, cursor: Cursor

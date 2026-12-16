@@ -51,7 +51,9 @@ For each conversation:
    cursor's, and clear a lapsed lease so a stalled holder's writes fail.
 
 The job shares `harness.db.plan_rewrite`'s session lock, so the two never run
-together, and takes the migrations' advisory lock in each transaction.
+together, and takes the migrations' advisory lock in each transaction. The tables
+it records in are the migrations' (`0007_rewrite_record_tables.sql`), created
+again where `--drop-backup` dropped them.
 `plan_rewrite --drop-backup` drops the tables it writes. It has no restore.
 
 Modes: the default dry run does every write and rolls back. `--apply` commits.
@@ -73,8 +75,9 @@ conversion's imports and describes; with no client installed, a conversation
 holding a version 1 dataset is `transient`.
 
 `StudioStore.load` runs the same transaction on a conversation it finds unstamped
-(`convert_conversation`); the load's call can go once a run reports no conversation
-left to convert.
+(`convert_conversation`), locking its row alone (`Locking.LOAD`: no advisory lock
+and no DDL); the load's call can go once a run reports no conversation left to
+convert.
 """
 
 from __future__ import annotations
@@ -818,6 +821,41 @@ class Rewritten:
     conversion: Conversion | None = None
 
 
+class Locking(StrEnum):
+    """How a rewrite takes conversation `pk`'s row.
+
+    `JOB`, the sweep's: under the migrations' advisory lock, its row `FOR UPDATE
+    NOWAIT`, so a row another transaction holds is `busy`, and the record's tables
+    created where `--drop-backup` dropped them (`plan_rewrite.ensure_tables`).
+    `LOAD`, `StudioStore.load`'s: its row `FOR UPDATE`, waiting out another load
+    converting it, with no advisory lock and no DDL; the tables are the
+    migrations'."""
+
+    JOB = "job"
+    LOAD = "load"
+
+
+async def _locked_row(conn: Any, pk: int, *, locking: Locking, time_sql: str) -> Any:
+    """Conversation `pk`'s row, locked as `locking` says; `None` when it is gone.
+
+    Raises:
+        plan_rewrite._BusyError: If its lease is live, or, for `Locking.JOB`, another
+            transaction holds the row.
+    """
+    if locking is Locking.JOB:
+        await bound_and_lock(conn)
+        return await plan_rewrite.locked(conn, pk, lock=True, time_sql=time_sql)
+    row = await conn.fetchrow(
+        plan_rewrite._CONVERSATION_ROW.format(now=time_sql) + " FOR UPDATE",
+        pk,
+        timeout=MIGRATION_CALL_TIMEOUT_S,
+    )
+    live = row is not None and row["lease_segment_id"] is not None
+    if live and row["lease_expires_at"] > row["db_now"]:
+        raise plan_rewrite._BusyError
+    return row
+
+
 async def rewrite_conversation(
     conn: Any,
     pk: int,
@@ -826,13 +864,13 @@ async def rewrite_conversation(
     convert: Convert,
     time_sql: str,
     rewrite_id: str,
+    locking: Locking = Locking.JOB,
 ) -> Rewritten:
     """Convert conversation `pk` and rewrite its decision keys in the open transaction
-    on `conn`, writing nothing for any outcome but `rewritten`. The caller commits or
-    rolls back."""
-    await bound_and_lock(conn)
+    on `conn`, its row taken as `locking` says, writing nothing for any outcome but
+    `rewritten`. The caller commits or rolls back."""
     try:
-        row = await plan_rewrite.locked(conn, pk, lock=True, time_sql=time_sql)
+        row = await _locked_row(conn, pk, locking=locking, time_sql=time_sql)
     except (plan_rewrite._BusyError, asyncpg.LockNotAvailableError):
         return Rewritten(Outcome.BUSY)
     if row is None:
@@ -846,6 +884,8 @@ async def rewrite_conversation(
         return Rewritten(Outcome.REFUSED, plan, conversion)
     if not texts:
         return Rewritten(Outcome.UNCHANGED, plan, conversion)
+    if locking is Locking.JOB:
+        await plan_rewrite.ensure_tables(conn)
     await _write(
         conn,
         pk=pk,
@@ -863,7 +903,9 @@ async def convert_conversation(
     """Convert conversation `pk` on `engine` and rewrite its decision keys, as a run
     under `Mode.APPLY` does (`rewrite_conversation`), keyed by the harness's own key
     (`wired_new_key`), and commit: the conversion `StudioStore.load` runs on a
-    conversation it finds unstamped."""
+    conversation it finds unstamped. Its row is locked as a load locks it
+    (`Locking.LOAD`), so a second load waits for the first and then finds the
+    conversation stamped (`Outcome.UNCHANGED`)."""
     async with engine.connect() as sa_conn:
         raw = await sa_conn.get_raw_connection()
         conn = raw.driver_connection
@@ -879,6 +921,7 @@ async def convert_conversation(
                 convert=convert,
                 time_sql=time_sql,
                 rewrite_id=uuid.uuid4().hex,
+                locking=Locking.LOAD,
             )
             if rewritten.outcome is Outcome.REWRITTEN:
                 await transaction.commit()

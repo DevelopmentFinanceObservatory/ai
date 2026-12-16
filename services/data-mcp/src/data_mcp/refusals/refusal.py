@@ -675,9 +675,9 @@ class ToolRefusal:
     def spec_not_registered(
         cls, *, tool: str, spec_id: str, upstream_code: str | None, detail: str | None
     ) -> Self:
-        """dfo-apis refused to register the definition of `spec_id`, which `tool` was
-        passed alone (`data_mcp.definitions.registration`). Its message names `tool`, whose
-        caller never asked for a registration. The same id reaches the same refusal, so
+        """dfo-apis' importer refused the version 1 definition of `spec_id`, which `tool`
+        was passed alone, so no `/v2` dataset reads it. Its message names `tool`, whose
+        caller never asked for an import. The same id reaches the same refusal, so
         it names no delay. It shares `upstream_error` with an upstream service's own
         failures, and `fix.kind` (`SPEC_NOT_REGISTERED`) tells it apart. Another
         definition gets past it, and waiting on the service does not."""

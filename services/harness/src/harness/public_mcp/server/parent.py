@@ -47,8 +47,8 @@ adds it outermost first:
   from `tools/list`.
 - `PublicArguments` lists each tool as `public_tool` declares it and calls it with
   `public_arguments`.
-- `RegisterBareSpecs` runs `register_bare_specs` before each call to a mounted child
-  tool the caller names (`registered_tools`).
+- `ImportBareSpecs` calls each mounted child tool the caller names (`imported_tools`)
+  with the arguments `import_bare_specs` moves to `/v2` datasets.
 - `RefuseRaisedErrors` answers a call that raised with a refusal: an
   unknown tool name, arguments that fail the tool's input schema, or an
   exception from the tool itself. A resource read that raised an
@@ -130,10 +130,10 @@ from harness.public_mcp.server.admission import (
     guard_extension_method,
 )
 from harness.public_mcp.server.middleware import (
+    ImportBareSpecs,
     MergedName,
     PublicArguments,
     RefuseRaisedErrors,
-    RegisterBareSpecs,
     ShapeResults,
 )
 from harness.public_mcp.server.next_line import NextLine
@@ -182,7 +182,7 @@ def build_public_parent(
     next_line: NextLine,
     call_limit_s: float,
     skills_extension: Callable[[HandlerGuard], ServerExtension] = _skills_api_extension,
-    registered_tools: frozenset[str] = frozenset(),
+    imported_tools: frozenset[str] = frozenset(),
     lifespan: Callable[[FastMCP], AbstractAsyncContextManager[None]] | None = None,
 ) -> FastMCP:
     """A public parent named `name` over data-mcp's, analysis-mcp's and
@@ -206,9 +206,9 @@ def build_public_parent(
     `call_limit_s` is the longest a tool call or resource read runs.
     `data_mcp.skills.extension` builds the Skills over MCP extension from the guard each of its
     handlers runs under; by default it serves the Skills API's skills alone.
-    `registered_tools` names the mounted child tools a call to which registers each bare
-    `spec_` id it passes first (`RegisterBareSpecs`); a call to any other name
-    registers none.
+    `imported_tools` names the mounted child tools a call to which moves each version 1
+    `spec_` id it passes alone to the `/v2` dataset dfo-apis imports it to first
+    (`ImportBareSpecs`); a call to any other name imports none.
     `lifespan` is the parent's own, which FastMCP enters when the parent starts and
     before the children's; where `harness.server.create_app` serves the children on
     their own mounts first, they have started by then.
@@ -242,7 +242,7 @@ def build_public_parent(
         ShapeResults(server=parent),
         RefuseRaisedErrors(server=parent, merged_names=merged_names),
         PublicArguments(),
-        RegisterBareSpecs(tools=registered_tools),
+        ImportBareSpecs(tools=imported_tools),
     ):
         parent.add_middleware(middleware)
     parent.add_extension(

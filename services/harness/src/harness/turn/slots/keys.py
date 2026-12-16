@@ -210,6 +210,15 @@ ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
 ORCHESTRATOR_PRIOR_LEDGER_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_PRIOR_LEDGER_KEY, load=view_of
 )
+# The conversation's ids from before its records were converted to `/v2` datasets:
+# `aliases`, each version 1 id to its `/v2` id, and `history_only`, each id
+# dfo-apis refused to import to its refusal's code
+# (`harness.turn.conversation.store.convert.conversation_ids`), seeded by
+# `harness.studio.answers.turn_opening`; unset when it holds neither. Read only
+# where the model names a dataset by id (a pin, a fetch), through
+# `harness.turn.conversation.store.convert.canonical_in`.
+CONVERSATION_IDS_KEY = "conversation:ids"
+CONVERSATION_IDS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(CONVERSATION_IDS_KEY, load=view_of)
 # The orchestrator's conversation while its run waits on a hand-back, as
 # `harness.agents.orchestrator.run.StoredHistory` JSON, written and taken by the
 # `orchestrate` node. The write that closes the turn drops it.

@@ -44,8 +44,10 @@ from analysis_mcp.errors import refusal as errors_refusal
 from analysis_mcp.frames.seed import seed_fixture_store
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from analysis_mcp.runner.verbs import FOLLOWS_TREE
+from common.apis.client import LiveApisClient
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import record_lookup_swapped, set_record_lookup
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp import refusal as refusal_module
 from common.mcp.meta_keys import (
@@ -70,8 +72,7 @@ from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
 from common.telemetry.uri_redaction import UriRedactingExporter
 from data_mcp import server as data_server
-from data_mcp.definitions import registration as definition_registration
-from data_mcp.definitions.holder import get_store, set_store
+from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
@@ -148,6 +149,12 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from testkit.clock import until
 from testkit.env import clean_env
 from testkit.harness.chart_limits import admit
+from testkit.harness.data_mcp_definitions import (
+    SearchStub,
+    StubDataset,
+    problem,
+    recorded_import,
+)
 
 from ..support.public_mcp.public_mcp_server import (
     COMBINED,
@@ -1636,8 +1643,19 @@ def _lost_frame_arguments(name: str, lost: dict[str, str]) -> dict[str, Any]:
     return {"intent": {**LINE_CHART_INTENT, "frame_ref": lost}}
 
 
-_SEARCHED_IDENTITY: dict[str, Any] = {"dataset": "DAC1", "fixed": {"measure": "ODA"}}
+# The version 1 definitions `search` stores: one dfo-apis' recorded answer imports
+# (`testkit.harness.data_mcp_definitions.recorded_import`), and one its importer
+# refuses (422 `no_family`).
+_FIXTURES = Path(__file__).parents[1] / "fixtures"
+_SEARCHED_IDENTITY: dict[str, Any] = json.loads(
+    (_FIXTURES / "agents/dac2a_inclusive_spec_block.json").read_text()
+)["definition"]["identity"]
 _SEARCHED_SPEC = spec_id_for(canonicalize(_SEARCHED_IDENTITY))
+_REFUSED_BLOCK: dict[str, Any] = json.loads(
+    (_FIXTURES / "turn/family_spec_blocks.json").read_text()
+)["unemployment_rate_by_sex_spain"]["parts"][0]["candidates"]["specs"][1]
+_REFUSED_IDENTITY: dict[str, Any] = _REFUSED_BLOCK["definition"]["identity"]
+_REFUSED_SPEC = spec_id_for(canonicalize(_REFUSED_IDENTITY))
 _BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
     "aggregate": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "aggregation": "sum"},
@@ -1668,16 +1686,19 @@ async def _call_public(client: Client, name: str, arguments: dict[str, Any]) -> 
 async def _bare_call_client(
     handler: Callable[[httpx2.Request], httpx2.Response],
     monkeypatch: pytest.MonkeyPatch,
+    search: SearchStub | None = None,
 ) -> AsyncIterator[Client]:
     """A client of the combined server whose three upstream clients answer through
-    `handler`, with the release answered, and `_SEARCHED_SPEC` as `search` stores it."""
+    `handler`, with the release answered, `_SEARCHED_SPEC` and `_REFUSED_SPEC` as `search`
+    stores them, and `search` as the process's dfo-apis `/v2` client, a `SearchStub`
+    answering dfo-apis' recorded imports by default."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/presentation/release":
             return httpx2.Response(200, json=STUB_RELEASE)
         return handler(request)
 
-    definition_registration._registered.clear()
+    middleware._imported.clear()
     transport = httpx2.MockTransport(answer)
     monkeypatch.setattr(
         server,
@@ -1691,9 +1712,11 @@ async def _bare_call_client(
         await store.put_many(
             [
                 StoredDefinition(
-                    spec_id=_SEARCHED_SPEC,
-                    schema_version=1,
-                    canonical_bytes=canonicalize(_SEARCHED_IDENTITY),
+                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
+                )
+                for spec_id, identity in (
+                    (_SEARCHED_SPEC, _SEARCHED_IDENTITY),
+                    (_REFUSED_SPEC, _REFUSED_IDENTITY),
                 )
             ]
         )
@@ -1709,55 +1732,64 @@ async def _bare_call_client(
                 transport=transport,
             )
         )
-        yield client
+        apis = LiveApisClient(
+            base_url="http://apis.test",
+            transport=httpx2.MockTransport(search or SearchStub()),
+            max_attempts=1,
+        )
+        async with record_lookup_swapped(apis):
+            yield client
+
+
+def _names(request: httpx2.Request) -> str:
+    """Everything `request` sends that can name a dataset: its URL and its body."""
+    return f"{request.url} {request.content.decode()}"
 
 
 @pytest.mark.parametrize("name", _BARE_CALLS)
-async def test_a_bare_spec_fresh_from_search_is_registered_before_its_call_runs(
+async def test_a_bare_version_1_spec_runs_on_the_v2_dataset_dfo_apis_imports_it_to(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """dfo-apis refuses an id it has not registered, and `search` registers none."""
+    """A `spec_` id fresh from `search` is a version 1 id; route 5 imports its stored
+    definition, and the call reads the `/v2` dataset."""
     arguments, path = _BARE_CALLS[name]
     requests: list[httpx2.Request] = []
+    search = SearchStub()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         return httpx2.Response(200, json={})
 
-    async with _bare_call_client(handler, monkeypatch) as client:
+    async with _bare_call_client(handler, monkeypatch, search) as client:
         await _call_public(client, name, arguments)
 
-    register, called, *_ = requests
-    assert json.loads(register.content) == {
-        "schema_version": 1,
-        "definition": {
-            "schema_version": 1,
-            "spec_id": _SEARCHED_SPEC,
-            "identity": _SEARCHED_IDENTITY,
-        },
-    }
-    assert (register.method, register.url.path) == ("POST", "/api/datasets/register")
+    imported = recorded_import(_SEARCHED_IDENTITY)
+    assert isinstance(imported, StubDataset)
+    assert search.imported == [_SEARCHED_SPEC]
+    assert search.edited() == [{"import": _SEARCHED_IDENTITY}]
+    called, *_ = requests
     assert called.url.path.startswith(path)
+    assert imported.id in _names(called)
+    assert all(_SEARCHED_SPEC not in _names(request) for request in requests)
 
 
-async def test_a_spec_dfo_apis_will_not_register_refuses_in_the_calling_tools_name(
+async def test_a_spec_dfo_apis_importer_refuses_refuses_in_the_calling_tools_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(
-            422, json={"code": "spec_id_mismatch", "detail": "differs", "retryable": False}
-        )
+        return httpx2.Response(200, json={})
 
-    arguments, _ = _BARE_CALLS["aggregate"]
+    arguments = {"frame_ref": {"spec_id": _REFUSED_SPEC}, "aggregation": "sum"}
     async with _bare_call_client(handler, monkeypatch) as client:
         result = await _call_public(client, "aggregate", arguments)
 
     envelope = envelope_of(result)
     assert (envelope["code"], envelope["fix"]["tool"]) == ("upstream_error", "aggregate")
-    assert [request.url.path for request in requests] == ["/api/datasets/register"]
+    assert envelope["retry_mode"] == RetryMode.DO_NOT_RETRY.value
+    assert requests == []
 
 
 # A call to each of `/mcp`'s own tools that passes `_SEARCHED_SPEC` alone where the
@@ -1791,93 +1823,79 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
 
 
 @pytest.mark.parametrize("name", _OWN_TOOL_BARE_CALLS)
-async def test_mcps_own_tools_check_a_bare_spec_before_any_registration(
+async def test_mcps_own_tools_check_a_bare_spec_before_any_import(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`chart`, `describe` and `run_steps` refuse a call their checks refuse in their
     own name, and a name `/mcp` no longer lists refuses `tool_not_found` naming the call
-    that does its work, each registering nothing; dfo-apis would refuse this
-    registration."""
+    that does its work, each importing nothing."""
     arguments, code, tool = _OWN_TOOL_BARE_CALLS[name]
     requests: list[httpx2.Request] = []
+    search = SearchStub()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return httpx2.Response(
-            422, json={"code": "spec_id_mismatch", "detail": "differs", "retryable": False}
-        )
+        return httpx2.Response(200, json={})
 
-    async with _bare_call_client(handler, monkeypatch) as client:
+    async with _bare_call_client(handler, monkeypatch, search) as client:
         result = await client.call_tool(name, arguments, raise_on_error=False)
 
     envelope = envelope_of(result)
     assert (envelope["code"], envelope["fix"].get("tool")) == (code, tool)
-    assert requests == []
+    assert (requests, search.imported) == ([], [])
 
 
-@pytest.mark.parametrize(
-    "failure",
-    [
-        httpx2.Response(
-            500, json={"code": "identity_quarantined", "detail": "held", "retryable": False}
-        ),
-        httpx2.TimeoutException("slow"),
-    ],
-    ids=["5xx", "timeout"],
-)
-async def test_a_failed_registration_a_retry_may_mend_lets_the_call_run(
-    failure: httpx2.Response | Exception, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("installed", [True, False], ids=["5xx", "no-client"])
+async def test_an_import_dfo_apis_did_not_answer_refuses_the_call_to_retry(
+    installed: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """dfo-apis may already hold the id, so its answer stands."""
+    """The version 1 id runs nowhere: the call is refused `service_unavailable`, to retry."""
     requests: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        if request.url.path != "/api/datasets/register":
-            return httpx2.Response(200, json={})
-        if isinstance(failure, Exception):
-            raise failure
-        return failure
-
-    arguments, path = _BARE_CALLS["aggregate"]
-    async with _bare_call_client(handler, monkeypatch) as client:
-        await _call_public(client, "aggregate", arguments)
-
-    assert requests[-1].url.path == path
-
-
-async def test_each_bare_id_of_a_call_registers_once_in_a_process(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    other_identity = {**_SEARCHED_IDENTITY, "dataset": "DAC2A"}
-    other = spec_id_for(canonicalize(other_identity))
-    registered: list[str] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets/register":
-            registered.append(json.loads(request.content)["definition"]["spec_id"])
         return httpx2.Response(200, json={})
 
-    arguments = {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "right_frame_ref": {"spec_id": other}}
-    async with _bare_call_client(handler, monkeypatch) as client:
-        await get_store().put_many(
-            [
-                StoredDefinition(
-                    spec_id=other, schema_version=1, canonical_bytes=canonicalize(other_identity)
-                )
-            ]
-        )
+    search = SearchStub(
+        imports={_SEARCHED_SPEC: problem(503, "service_unavailable", "retry", "busy")}
+    )
+    arguments, _ = _BARE_CALLS["aggregate"]
+    async with _bare_call_client(handler, monkeypatch, search) as client:
+        if not installed:
+            set_record_lookup(None)
+        result = await _call_public(client, "aggregate", arguments)
+
+    envelope = envelope_of(result)
+    assert envelope["code"] == "service_unavailable"
+    assert envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY.value
+    assert requests == []
+
+
+async def test_each_bare_id_imports_once_in_a_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    search = SearchStub()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json={})
+
+    arguments = {
+        "frame_ref": {"spec_id": _SEARCHED_SPEC},
+        "right_frame_ref": {"spec_id": _SEARCHED_SPEC},
+    }
+    async with _bare_call_client(handler, monkeypatch, search) as client:
         await _call_public(client, "compare", arguments)
         await _call_public(client, "compare", arguments)
 
-    assert sorted(registered) == sorted([_SEARCHED_SPEC, other])
+    assert search.imported == [_SEARCHED_SPEC]
 
 
-@pytest.mark.parametrize("store_reads", [True, False], ids=["unheld", "store-down"])
+@pytest.mark.parametrize("store_reads", [True, False], ids=["v2-or-unheld", "store-down"])
 async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
     store_reads: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """An id the definition store does not hold, a `/v2` dataset's among them, runs as
+    sent."""
     requests: list[httpx2.Request] = []
+    search = SearchStub()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
@@ -1890,12 +1908,14 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
 
     if not store_reads:
         monkeypatch.setattr(InMemoryDefinitionStore, "get", store_down)
-    async with _bare_call_client(handler, monkeypatch) as client:
+    async with _bare_call_client(handler, monkeypatch, search) as client:
         result = await _call_public(
             client, "aggregate", {"frame_ref": {"spec_id": _BARE_UNSTORED}, "aggregation": "sum"}
         )
 
     assert [request.url.path for request in requests] == ["/api/datasets/analysis"]
+    assert _BARE_UNSTORED in _names(requests[0])
+    assert search.imported == []
     assert envelope_of(result)["code"] == "frame_not_held"
 
 
