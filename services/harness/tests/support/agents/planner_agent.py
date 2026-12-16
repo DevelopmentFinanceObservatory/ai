@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx2
 from data_mcp.definitions.identity import canonicalize, spec_id_for
+from harness.agents.planner.submit.alignment.pins import save_aligned_pin
 from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
 )
@@ -53,6 +54,7 @@ from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PIN_SOURCES_SLOT,
+    AlignedPin,
     PinSource,
     dataset_window,
     period_window,
@@ -1000,6 +1002,20 @@ def import_dataset(edits: Route5Edits, block: Mapping[str, Any]) -> str:
     return str(response.json()["id"])
 
 
+def import_described(edits: Route5Edits, block: Mapping[str, Any]) -> str:
+    """`import_dataset` of `block`, with the dataset it imports to held in `edits`
+    described as route 4 describes it, from `block`: the dataset's id."""
+    dataset = import_dataset(edits, block)
+    held = edits.search.datasets[dataset]
+    edits.search.hold(
+        StubDataset(
+            part={**described(block), "dataset": dict(held.part["dataset"])},
+            definition=held.definition,
+        )
+    )
+    return dataset
+
+
 def show_edit(
     ctx: _FakeToolContext,
     edits: Route5Edits,
@@ -1022,6 +1038,34 @@ def show_edit(
     assert response.status_code == 201, response.json()
     dataset = str(response.json()["id"])
     show_dataset(ctx, edits, dataset)
+    return dataset
+
+
+def compile_edit(
+    ctx: _FakeToolContext, edits: Route5Edits, base: str, options: Sequence[str]
+) -> str:
+    """Post route 5's edit counting the `/v2` dataset `base` on the scope `options` to
+    `edits`, as the planner posts the ready edit a part's alternative carries, and hold
+    the dataset it answers in `ctx` as the pin compiled from `base` on those options
+    (`AlignedPin`), with the route 4 part describing it and the definition route 6
+    stores for it. Returns the dataset's id."""
+    request = httpx2.Request("POST", "/v2/datasets", json={"base": base, "options": list(options)})
+    response = asyncio.run(edits.search(request))
+    assert response.status_code in (200, 201), response.json()
+    dataset = str(response.json()["id"])
+    stored = edits.search.datasets[dataset]
+    part = dict(stored.part)
+    save_aligned_pin(
+        ctx.state,
+        AlignedPin(
+            origin=base,
+            option_ids=tuple(sorted(options)),
+            spec_id=dataset,
+            digest={"spec_block": spec_block_view(part, part=part)},
+            definition=dict(stored.definition),
+        ),
+        warnings=(),
+    )
     return dataset
 
 

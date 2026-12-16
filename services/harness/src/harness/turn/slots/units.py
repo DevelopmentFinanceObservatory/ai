@@ -38,7 +38,12 @@ from harness.plan.search.dataset_definition import (
     read_currency_offer,
     with_imports,
 )
-from harness.plan.state.plan_slots import earlier_block, earlier_blocks, recorded_identity
+from harness.plan.state.plan_slots import (
+    aligned_pins,
+    earlier_block,
+    earlier_blocks,
+    recorded_identity,
+)
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import SelectedSource
@@ -552,6 +557,18 @@ def definitions_on_record(state: SessionState) -> Callable[[str], Mapping[str, A
         return None
 
     return lookup
+
+
+def compiled_counts(state: SessionState) -> Callable[[str], tuple[str, ...]]:
+    """A lookup of the datasets the planner compiled from a `/v2` part on other scope
+    options (`aligned_pins`), by the part's dataset id: each dataset the ready edit
+    `{base, options}` the part's alternative carries stored when the planner posted it.
+    A declared whole moves no option and is none of them."""
+    by_origin: dict[str, list[str]] = {}
+    for pin in aligned_pins(state):
+        if pin.option_ids and pin.whole_axis is None:
+            by_origin.setdefault(pin.origin, []).append(pin.spec_id)
+    return lambda spec_id: tuple(by_origin.get(spec_id, ()))
 
 
 def _version_1_identity(state: SessionState, spec_id: str) -> Mapping[str, Any] | None:

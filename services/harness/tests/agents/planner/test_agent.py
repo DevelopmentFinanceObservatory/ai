@@ -299,6 +299,7 @@ from harness.turn.segment import wire_id
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY, ORCHESTRATOR_UNIT_READ_KEY
 from harness.turn.slots.searches import store_search
 from harness.turn.slots.units import (
+    compiled_counts,
     definitions_on_record,
     record_unit_read,
     record_unit_served,
@@ -390,8 +391,10 @@ from ...support.agents.planner_agent import (
     _unit_answered,
     _us_2023,
     _us_block,
+    compile_edit,
     held_window,
     import_dataset,
+    import_described,
     import_shown,
     show_dataset,
     show_edit,
@@ -12096,12 +12099,28 @@ def _unshow(ctx: _FakeToolContext, spec_id: str) -> None:
 
 def _parts_on_record(ctx: _FakeToolContext) -> Parts:
     """The `Parts` of the datasets `ctx` shows the planner, keyed by the definitions on
-    record, as one proposal reads them."""
+    record and offering the counts compiled from them, as one proposal reads them."""
     shown = PIN_SOURCES_SLOT.read(ctx.state)
     sources = SourceReadings.of_shown(shown)
     return Parts.of_shown(
-        shown, sources.get, sources.block, definitions=definitions_on_record(ctx.state)
+        shown,
+        sources.get,
+        sources.block,
+        definitions=definitions_on_record(ctx.state),
+        compiled=compiled_counts(ctx.state),
     )
+
+
+def _gross_part(ctx: _FakeToolContext) -> tuple[Route5Edits, str]:
+    """Show the France to Kenya dataset in `ctx` as a `/v2` part, counting gross
+    disbursements and offering net ones with route 5's ready edit: the edits serving
+    dfo-apis, and the gross dataset's id."""
+    edits = Route5Edits()
+    gross = import_described(edits, copy.deepcopy(_FRANCE_KENYA))
+    net = import_described(edits, _counted_net(copy.deepcopy(_FRANCE_KENYA)))
+    edits.count_on(gross, "measure_basis:net", net, holds="measure_basis:gross")
+    show_dataset(ctx, edits, gross)
+    return edits, gross
 
 
 def test_current_prices_move_a_constant_net_pin_to_the_net_count(
@@ -12111,19 +12130,19 @@ def test_current_prices_move_a_constant_net_pin_to_the_net_count(
     net series in constant prices a search found: route 5's copy of the part's
     net count in constant 2023 US dollars. It is told to pin the net count the
     part offers, route 5's edit counting the part on net disbursements, the
-    same measure in current prices."""
+    same measure in current prices, which the planner compiled from the part
+    and was not shown."""
     ctx = _FakeToolContext()
-    edits, gross = _imported_gross(ctx)
+    edits, gross = _gross_part(ctx)
     counted = edits.search.datasets[gross].part["alternatives"][-1]["edit"]
-    net = show_edit(ctx, edits, gross, options=counted["options"])
+    net = compile_edit(ctx, edits, gross, counted["options"])
     later = show_edit(ctx, edits, net, {"unit": _CONSTANT_2023})
-    _unshow(ctx, net)
     pinned = requirement(
         id="net", source_spec_id=later, unit=Unit(currency="USD", prices="current")
     )
 
     refused = prices_decisions(
-        {_GROSS: PricesChoice("current")},
+        {gross: PricesChoice("current")},
         [pinned],
         [pinned],
         parts=_parts_on_record(ctx),

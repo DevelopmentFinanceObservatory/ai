@@ -43,7 +43,12 @@ from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS, PIN_SOURCES_SLOT
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import MAX_IDENTIFIER_CHARS
-from harness.turn.slots.units import definitions_on_record, units_reread, units_served
+from harness.turn.slots.units import (
+    compiled_counts,
+    definitions_on_record,
+    units_reread,
+    units_served,
+)
 
 
 def held_prices(view: SessionView, previous: Plan | None) -> Mapping[str, PricesChoice]:
@@ -71,6 +76,7 @@ def held_units(view: SessionView, previous: Plan | None) -> dict[str, Unit]:
         sources.block,
         pinned=list(chosen),
         definitions=definitions_on_record(view.state),
+        compiled=compiled_counts(view.state),
     ).priced_by(chosen)
     units: dict[str, Unit] = {}
     for part, choice in chosen.items():

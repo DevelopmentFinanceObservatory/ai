@@ -61,7 +61,8 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     Unit,
 )
-from harness.plan.search.answer import source_of_answer
+from harness.plan.search.alternatives import answered_part
+from harness.plan.search.answer import dataset_id, source_of_answer
 from harness.plan.search.envelope import readable_source
 from harness.plan.state.plan_slots import PinSource
 from harness.plan.state.slot import SessionState, Slot
@@ -467,9 +468,12 @@ class Parts:
     whole unit the user chose holds each part to (`priced_by`). `definitions`
     looks up the version 2 definition on record for a dataset, which a part's
     measure is read from (`measure`); `None` reads the definitions the blocks state.
+    `compiled` looks up the datasets the planner compiled from a part on other scope
+    options (`harness.turn.slots.units.compiled_counts`), which the part offers as
+    other counts (`offers`); `None` reads none.
 
-    A part's series are the part, each series fetched for it, each series
-    its block offers in its place, another count or other prices, and each
+    A part's series are the part, each series fetched for it, each other count
+    it offers in its place (`offers`), and each
     shown series measuring what one of those measures in the part's
     currency, or in the currency the user's whole unit holds it to, in any
     prices (`same_measure`), such as one a later search found, each less
@@ -484,6 +488,7 @@ class Parts:
     fetched: Mapping[str, str] = field(default_factory=dict)
     held: Mapping[str, str] = field(default_factory=dict)
     definitions: Callable[[str], Mapping[str, Any] | None] | None = None
+    compiled: Callable[[str], Sequence[str]] | None = None
 
     @classmethod
     def of_shown(
@@ -494,6 +499,7 @@ class Parts:
         *,
         pinned: Collection[str] = (),
         definitions: Callable[[str], Mapping[str, Any] | None] | None = None,
+        compiled: Callable[[str], Sequence[str]] | None = None,
     ) -> Parts:
         """The parts of the datasets `shown` to the planner, read through
         `source_of` and `block_of`: each settled one is a reading of its own
@@ -505,8 +511,9 @@ class Parts:
         of a pin (`harness.plan.state.standing.held_sources`), is a reading of its own too,
         its measure read off the block `block_of` holds for it. So the
         user's prices choice on that measure holds it. `definitions` looks up the
-        version 2 definition on record for a dataset (`measure`)."""
-        compiled = [
+        version 2 definition on record for a dataset (`measure`), and `compiled` the
+        datasets compiled from a part on other scope options (`offers`)."""
+        pinned_only = [
             spec_id
             for spec_id in dict.fromkeys(pinned)
             if spec_id not in shown and block_of(spec_id) is not None
@@ -514,16 +521,17 @@ class Parts:
         return cls(
             source_of,
             block_of,
-            shown=[*shown.keys(), *compiled],
+            shown=[*shown.keys(), *pinned_only],
             searched=[
                 *(
                     spec_id
                     for spec_id, source in shown.items()
                     if source.settled and source.other_count_of is None
                 ),
-                *compiled,
+                *pinned_only,
             ],
             definitions=definitions,
+            compiled=compiled,
         )
 
     def priced_by(self, choices: Mapping[str, PricesChoice]) -> Parts:
@@ -554,24 +562,29 @@ class Parts:
         source = self.source_of(spec_id)
         return source_unit(source) if source is not None else UnitReading()
 
-    def alternatives(self, part: str) -> list[Mapping[str, Any]]:
-        """The series `part`'s block offers in its place, another count or other prices."""
-        resolved = (self.block_of(part) or {}).get("resolved") or {}
-        offered = resolved.get("alternative_measures") or ()
-        return [alt for alt in offered if isinstance(alt, Mapping)]
-
-    def offered(self, part: str, *, counts_only: bool = False) -> list[str]:
-        """`part` and the spec_id of each series its block offers in its place,
-        leaving out those in other prices (axis `unit`) when `counts_only`."""
-        return [
-            part,
-            *(
-                spec_id
-                for alt in self.alternatives(part)
-                if isinstance(spec_id := (alt.get("definition") or {}).get("spec_id"), str)
-                and not (counts_only and alt.get("axis") == "unit")
-            ),
+    def offers(self, part: str) -> tuple[str, ...]:
+        """The series `part`, a `/v2` part (`answered_part`), offers in its place as
+        another count, each once: the dataset each of its alternatives names (a
+        `measure` alternative's, or a source option's `dataset`), and the dataset each
+        scope option's ready edit stored when the planner posted it (`compiled`). A
+        block keeping no `/v2` part offers none. A unit option's edit stores the same
+        count in other prices, which `same_measure` reads among the shown series."""
+        answer = answered_part(self.block_of(part))
+        if answer is None:
+            return ()
+        listed = [
+            one
+            for alt in answer.get("alternatives") or ()
+            if isinstance(alt, Mapping)
+            and alt.get("relation") in ("measure", "scope")
+            and (one := dataset_id(alt)) is not None
         ]
+        compiled = self.compiled(part) if self.compiled is not None else ()
+        return tuple(one for one in dict.fromkeys((*listed, *compiled)) if one != part)
+
+    def offered(self, part: str) -> list[str]:
+        """`part` and each series it offers in its place (`offers`)."""
+        return [part, *self.offers(part)]
 
     def series(self, part: str) -> frozenset[str]:
         """`part`, each series fetched for it (`fetched`), and every series it
@@ -602,10 +615,6 @@ class Parts:
                 for found in self.same_measure(one, currency)
             ),
         ]
-
-    def _offers_in_prices(self, reading: str) -> list[str]:
-        """The series `reading`'s block offers as its count in other prices (axis `unit`)."""
-        return [one for one in self.offered(reading) if self.unit_offered(reading, one)]
 
     def _measures(self, reading: str) -> list[str]:
         """Every shown series measuring what `reading` measures in its currency,
@@ -644,8 +653,8 @@ class Parts:
     def owner_of(self, spec_id: str) -> str | None:
         """The one reading whose part `spec_id` belongs to: a priced reading
         itself, any other reading the part it is one of (`_part_of`); else
-        the readings that offer it in other prices, then those measuring what
-        it measures, then those reaching it through another count they offer
+        the readings measuring what it measures, then those reaching it through
+        another count they offer
         (`_reached`), each time a priced one of them first. `None` when no
         reading reaches it. So a gross part and a net part of one flow pair
         never claim each other's series, and a constant series goes to the
@@ -655,7 +664,7 @@ class Parts:
             return self.fetched[spec_id]
         if spec_id in self._readings:
             return spec_id if spec_id in self.priced else self._part_of(spec_id)
-        for claims in (self._offers_in_prices, self._measures, self._reached):
+        for claims in (self._measures, self._reached):
             claimants = [one for one in self._readings if spec_id in claims(one)]
             if claimants:
                 return next(
@@ -665,19 +674,16 @@ class Parts:
 
     def current_of(self, part: str, pin: str) -> str | None:
         """The series of `part` measuring what `pin` measures in current prices:
-        the part when its block offers `pin` as its count in other prices, else
-        the part or the count it offers, and no other reading owns
-        (`owner_of`), whose measure (`measure`) equals
-        the pin's; `None` when none does."""
-        if self.unit_offered(part, pin):
-            return part
+        the part or a count it offers (`offered`), and no other reading owns
+        (`owner_of`), whose measure (`measure`) equals the pin's; `None` when
+        none does."""
         wanted = self.measure(pin)
         if wanted is None:
             return None
         return next(
             (
                 one
-                for one in self.offered(part, counts_only=True)
+                for one in self.offered(part)
                 if one != pin and self.owner_of(one) in (part, None) and self.measure(one) == wanted
             ),
             None,
@@ -693,34 +699,11 @@ class Parts:
         """What `spec_id` measures, its window and prices left out (`measure_of`): the
         version 2 definition on record for its dataset (`definitions`), such as the one
         dfo-apis imports a version 1 dataset to, else the version 2 definition its
-        block or offered entry states (`definition_of`). `None` when neither states one."""
+        block states. `None` when neither states one."""
         held = self.definitions(spec_id) if self.definitions is not None else None
         if held is None:
-            held = ((self.definition_of(spec_id) or {}).get("definition") or {}).get("identity")
+            held = ((self.block_of(spec_id) or {}).get("definition") or {}).get("identity")
         return measure_of(held)
-
-    def definition_of(self, spec_id: str) -> Mapping[str, Any] | None:
-        """What states `spec_id`'s definition: its own block, or else the entry a
-        shown block offers it under (`alternatives`); `None` when neither holds it."""
-        block = self.block_of(spec_id)
-        if block is not None:
-            return block
-        return next(
-            (
-                alt
-                for shown in self.shown
-                for alt in self.alternatives(shown)
-                if (alt.get("definition") or {}).get("spec_id") == spec_id
-            ),
-            None,
-        )
-
-    def unit_offered(self, part: str, spec_id: str) -> bool:
-        """Whether `part`'s block offers `spec_id` as its own count in other prices (axis `unit`)."""
-        return any(
-            (alt.get("definition") or {}).get("spec_id") == spec_id and alt.get("axis") == "unit"
-            for alt in self.alternatives(part)
-        )
 
     def same_measure(self, series: str, currency: str | None) -> list[str]:
         """Each shown series but `series` measuring what `series` measures, in
