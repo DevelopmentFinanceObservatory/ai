@@ -3,8 +3,8 @@
 The `approve` node routes an answer carrying `switch` here. The node reads
 the decision the user switched and every decision the card lists with it
 (`harness.cards.plan_card.display.listed_together`), and for each the source it pins
-and the `/v2` part that source holds. A source of the resolve route is described on
-route 4 first, through data-mcp's `resolve_definition`
+and the `/v2` part that source holds. A source holding none is described on route 4
+first, through data-mcp's `resolve_definition`
 (`harness.pipeline.translation.discovery.resolution.resolve_definition`), so it holds
 one. The part lists the option the user picked with its ready route 5 edit
 (`harness.plan.search.alternatives.part_alternatives`), which the switch posts as it
@@ -518,8 +518,7 @@ class _EditTarget:
     the reading the switch stores it under, the `/v2` part the switch reads its
     alternatives from, and the block on record for it, `None` for a source held as its
     part alone or read from a reading. `dataset` is the dataset the part describes; a
-    source of the resolve route holds no part until route 4 describes `dataset`
-    (`_described`), which makes it a `/v2` dataset.
+    source holding no part holds one once route 4 describes `dataset` (`_described`).
 
     `moved_for` is `None` for a pin's own scope decision, which every requirement
     stating `pin` follows. For an input alignment moved onto a compile
@@ -611,8 +610,7 @@ def _edit_target(
 
 async def _described(target: _EditTarget, surface: ToolSurface, *, label: str) -> _EditTarget:
     """`target` with its `/v2` part: the one it holds, else the route 4 part describing
-    `target.dataset` through data-mcp's `resolve_definition`, which names a dataset of
-    the resolve route by its `/v2` id.
+    `target.dataset` through data-mcp's `resolve_definition`.
 
     Raises:
         SwitchFailedError: If the describe does not complete, Search refuses it, or its
@@ -717,8 +715,8 @@ async def _switched_by_edit(
     """The `approve` payload of `plan` revised for the switch of `targets`' sources to
     `option_id` on `axis`, named `label` where no part lists it.
 
-    A source of the resolve route is described on route 4 first (`_described`), so
-    every target holds a `/v2` part. Each part's alternative for `option_id` carries
+    A source holding no part is described on route 4 first (`_described`), so every
+    target holds a `/v2` part. Each part's alternative for `option_id` carries
     its ready edit, which the switch posts and then describes (`_edited`); the harness
     builds no identity, entry or group. Each requirement pinning a switched source is
     re-pinned to the dataset the edit stored, an axis alignment's input alone where the
@@ -966,8 +964,7 @@ def _undescribed(pinned: Mapping[str, Any] | None, block: Mapping[str, Any] | No
     to be described: the pin's own block `pinned` keeps a `/v2` part
     (`harness.plan.search.answer.ANSWER_ENTRY_KEY`), and `block` is none or keeps an
     entry stating no `status`, the part's `measure` alternative, which lists no unit
-    offer. A count a resolve-route part names among its `alternative_measures`
-    carries its definition there and reads as it stands."""
+    offer."""
     if answered_part(pinned) is None:
         return False
     entry = None if block is None else block.get(ANSWER_ENTRY_KEY)

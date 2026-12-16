@@ -434,21 +434,33 @@ def _whole_year(value: object) -> int | None:
 
 
 def full_history(block: Mapping[str, Any]) -> FullHistory | None:
-    """What Search's answer `block` states about every year its dataset holds.
-
-    Only an answer for a definition over no window (`requested_window` of
-    kind `all`) states it: any other answer reads the years inside the
-    window it was asked for. The first year is `resolved.download.window`'s,
-    the first year of the points a mint writes, or else
-    `resolved.stat_vars.data_date_range`'s, as `harness.pipeline.contracts`
-    reads the `window` the planner is shown. The rows are
-    `resolved.download.rows`, which counts through any projection years the
-    definition holds, so they bound the rows of the same years retrieved up
-    to the current one. `None` when the answer is over a window or states no
-    first year.
+    """What Search's answer `block` states about every year its dataset holds: the
+    `/v2` part it keeps (`answered_part`) read with the version 2 definition a search in
+    the conversation recorded for its dataset (`recorded_identity`), as
+    `answer_full_history` reads it. `None` when none is on record or the definition
+    is over a window. A version 1 envelope's block, keeping no part, is read as the
+    envelope states it (`_envelope_full_history`).
     """
-    identity = block_identity(block)
-    requested = identity.get("requested_window") if identity is not None else None
+    part = answered_part(block)
+    if part is None:
+        return _envelope_full_history(block)
+    spec_id = block.get("spec_id")
+    recorded = recorded_identity(spec_id) if isinstance(spec_id, str) else None
+    if recorded is None or recorded.identity.get("identity_version") != 2:
+        return None
+    return answer_full_history(part, recorded.identity)
+
+
+def _envelope_full_history(block: Mapping[str, Any]) -> FullHistory | None:
+    """What a version 1 envelope's block states about every year its dataset holds.
+
+    Only an answer for a definition over no window (`requested_window` of kind `all`)
+    states it. The first year is `resolved.download.window`'s, else
+    `resolved.stat_vars.data_date_range`'s; the rows are `resolved.download.rows`.
+    """
+    definition = block.get("definition")
+    identity = definition.get("identity") if isinstance(definition, Mapping) else None
+    requested = identity.get("requested_window") if isinstance(identity, Mapping) else None
     if not isinstance(requested, Mapping) or requested.get("kind") != "all":
         return None
     resolved = block.get("resolved")
@@ -473,7 +485,7 @@ def answer_full_history(
     part: Mapping[str, Any], definition: Mapping[str, Any] | None
 ) -> FullHistory | None:
     """What the `/v2` part `part`, whose dataset's stored definition is `definition`,
-    states about every year its dataset holds, as `full_history` reads a resolve block.
+    states about every year its dataset holds.
 
     Only a part over a definition with no window (`window` of kind `all`) states it:
     the first year is its coverage's `from`, the rows its coverage's `rows`. `None`
@@ -629,13 +641,6 @@ def save_full_history(state: SessionState, spec_id: str, history: FullHistory | 
     state[FULL_HISTORIES_STATE_KEY] = stored
 
 
-def block_identity(block: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The identity `block`'s definition carries; `None` when either is not a mapping."""
-    definition = block.get("definition")
-    identity = definition.get("identity") if isinstance(definition, Mapping) else None
-    return identity if isinstance(identity, Mapping) else None
-
-
 def windowed_origins(state: SessionState) -> dict[str, str]:
     """Each windowed copy's spec_id and the origin it was copied from (`WINDOWED_PINS_SLOT`)."""
     return {pin.spec_id: pin.windowed_from for pin in WINDOWED_PINS_SLOT.read(state).values()}
@@ -705,8 +710,9 @@ def recorded_identity(spec_id: str) -> RecordedDefinition | None:
 
 
 class _ShownDefinition(NamedTuple):
-    """The definition of a dataset the planner was shown, as its block carries it,
-    with the sets its places were asked for as."""
+    """The definition of a dataset the planner was shown, the one dfo-apis stores for
+    its `/v2` dataset, with the sets its places were asked for as and the sources its
+    part was asked for or to leave out."""
 
     identity: Mapping[str, Any]
     groups: tuple[ResolvedGroup, ...] = ()
@@ -717,7 +723,7 @@ class DefinitionOnRecord(NamedTuple):
     """Whether a dataset's definition can be put on record, and if not, why.
 
     `definition` is the definition on record. `reason` says why none is when
-    a block carries a definition that cannot be put on record. Both are
+    a pin source holds a definition that cannot be put on record. Both are
     `None` when no definition is on record and none is refused.
     """
 
@@ -725,50 +731,26 @@ class DefinitionOnRecord(NamedTuple):
     reason: str | None = None
 
 
-def shown_definition(spec_id: str, block: Mapping[str, Any]) -> DefinitionOnRecord:
-    """The definition `block`, a spec block for `spec_id`, puts on record.
-
-    Neither field is set when the block carries no definition. `reason` is
-    set when it carries one that cannot be put on record: data-mcp's refusal
-    (`caller_definition`: it does not hash to `spec_id`, has no RFC 8785
-    form, or its compact JSON is past `MAX_IDENTITY_BYTES`;
-    `harness.turn.conversation.digest.turn_identities` leaves such an identity off the
-    record too), or the named sets of a block that is not readable as a
-    source (`harness.plan.search.envelope.source_from_spec_block`).
-    """
-    identity = block_identity(block)
-    if identity is None:
-        return DefinitionOnRecord()
-    try:
-        caller_definition({"schema_version": 1, "spec_id": spec_id, "identity": identity})
-    except (IdentityMismatch, IdentityUnusable) as exc:
-        return DefinitionOnRecord(reason=str(exc))
-    try:
-        source = source_from_spec_block(block)
-    except ValueError:
-        return DefinitionOnRecord(reason="its named sets cannot be read")
-    return DefinitionOnRecord(_ShownDefinition(identity, source.groups, source.resolved_sources))
-
-
-def answer_definition(spec_id: str, source: PinSource) -> DefinitionOnRecord:
-    """The definition `source`, a pin source holding the `/v2` part that settled on
-    `spec_id`, puts on record: the definition dfo-apis stores for the dataset
+def answer_definition(
+    spec_id: str, part: Mapping[str, Any], definition: Mapping[str, Any] | None
+) -> DefinitionOnRecord:
+    """The definition a pin source holding `part`, the `/v2` part that settled on
+    `spec_id`, puts on record: `definition`, the one dfo-apis stores for the dataset
     (`PinSource.definition`), with the sources the part was asked for or to leave out.
 
     Neither field is set when no definition was read. `reason` is set when data-mcp
-    would refuse the definition (`caller_definition`), as `shown_definition` refuses a
-    block's.
+    would refuse the definition (`caller_definition`).
     """
-    if source.definition is None or source.answer is None:
+    if definition is None:
         return DefinitionOnRecord()
     try:
-        caller_definition({"schema_version": 1, "spec_id": spec_id, "identity": source.definition})
+        caller_definition({"schema_version": 1, "spec_id": spec_id, "identity": definition})
     except (IdentityMismatch, IdentityUnusable) as exc:
         return DefinitionOnRecord(reason=str(exc))
     mentions = tuple(
-        ResolvedSourceMention.model_validate(mention) for mention in source_mentions(source.answer)
+        ResolvedSourceMention.model_validate(mention) for mention in source_mentions(part)
     )
-    return DefinitionOnRecord(_ShownDefinition(source.definition, (), mentions))
+    return DefinitionOnRecord(_ShownDefinition(definition, (), mentions))
 
 
 def identity_or_refusal(
@@ -777,34 +759,57 @@ def identity_or_refusal(
     shown: Mapping[str, PinSource],
     definition_lookup: Callable[[str], RecordedDefinition | None] | None = None,
 ) -> DefinitionOnRecord:
-    """The definition on record for `pin`, and why none is when `pin`'s block in `shown` carries one that cannot be.
+    """The definition on record for `pin`, and why none is when `pin`'s source in `shown`
+    holds one that cannot be.
 
     The definition is the one a search in the conversation recorded
     (`recorded_identity`), else the one `definition_lookup` answers:
     `harness.agents.planner.submit.chain.admit` and the translator pass the discovery log's
     (`harness.pipeline.translation.discovery.log.DiscoveryLog.recorded_definition`), which holds
-    each source the translator offered. Otherwise it is the one `pin`'s
-    block in `shown` carries, when data-mcp would take it
-    (`shown_definition`), or for a pin holding a `/v2` part, the one dfo-apis stores
-    for its dataset (`answer_definition`). A pin compiled in code is on record through that
-    block alone. A scope choice switched on the plan card
-    (`harness.graph.nodes.switch`) or an input put on its calculation's basis
-    (`harness.agents.planner.reads.source_reads.compile_on_basis`,
-    `harness.agents.planner.reads.source_reads.compile_whole`) is held in `held_sources` and in no
-    search record.
+    each source the translator offered. Otherwise it is, for a pin whose source in
+    `shown` holds a `/v2` part (`PinSource.answer`, else the part its block keeps),
+    the one dfo-apis stores for its dataset (`answer_definition`), and for a version 1
+    envelope's block, keeping none, the identity it carries (`_envelope_definition`).
+    A scope choice
+    switched on the plan card (`harness.graph.nodes.switch`) or an input put on its
+    calculation's basis (`harness.agents.planner.reads.source_reads.compile_on_basis`,
+    `harness.agents.planner.reads.source_reads.compile_whole`) is held in `held_sources`
+    and in no search record.
 
     The reason is `None` with a definition, and when none is on record
-    because no search recorded one and `pin`'s block, if any, carries none.
+    because no search recorded one and `pin`'s source holds none.
     """
     recorded: RecordedDefinition | None = recorded_identity(pin)
     if recorded is None and definition_lookup is not None:
         recorded = definition_lookup(pin)
     if recorded is not None or pin not in shown:
         return DefinitionOnRecord(recorded)
-    if shown[pin].answer is not None:
-        return answer_definition(pin, shown[pin])
-    block = shown[pin].spec_block(pin)
-    return shown_definition(pin, block) if block is not None else DefinitionOnRecord()
+    source = shown[pin]
+    block = source.spec_block(pin)
+    part = source.answer or answered_part(block)
+    if part is not None:
+        return answer_definition(pin, part, source.definition)
+    return _envelope_definition(pin, block) if block is not None else DefinitionOnRecord()
+
+
+def _envelope_definition(spec_id: str, block: Mapping[str, Any]) -> DefinitionOnRecord:
+    """The definition a version 1 envelope's block for `spec_id`, keeping no `/v2`
+    part, puts on record: its `definition.identity` when data-mcp would take it
+    (`caller_definition`), with the block's named sets and confirmed sources
+    (`source_from_spec_block`). `reason` says why one it carries cannot be."""
+    definition = block.get("definition")
+    identity = definition.get("identity") if isinstance(definition, Mapping) else None
+    if not isinstance(identity, Mapping):
+        return DefinitionOnRecord()
+    try:
+        caller_definition({"schema_version": 1, "spec_id": spec_id, "identity": identity})
+    except (IdentityMismatch, IdentityUnusable) as exc:
+        return DefinitionOnRecord(reason=str(exc))
+    try:
+        read = source_from_spec_block(block)
+    except ValueError:
+        return DefinitionOnRecord(reason="its named sets cannot be read")
+    return DefinitionOnRecord(_ShownDefinition(identity, read.groups, read.resolved_sources))
 
 
 def identity_on_record(
@@ -813,11 +818,7 @@ def identity_on_record(
     shown: Mapping[str, PinSource],
     definition_lookup: Callable[[str], RecordedDefinition | None] | None = None,
 ) -> RecordedDefinition | None:
-    """The definition on record for `pin`; `None` when none is (`identity_or_refusal`).
-
-    A shown block that cannot be put on record, or is not readable as a
-    source (`harness.plan.search.envelope.source_from_spec_block`), puts none on record.
-    """
+    """The definition on record for `pin`; `None` when none is (`identity_or_refusal`)."""
     return identity_or_refusal(pin, shown=shown, definition_lookup=definition_lookup).definition
 
 
@@ -851,9 +852,7 @@ class PinSource(StrictModel):
     is the spec_id of the source that offered this one as another way of
     counting its flow, when only a `fetch` of it settled it
     (`harness.cards.records.text.SearchReading.other_count_of`): its block then
-    names its own measure, which search did not elect. A source offered as
-    the same count in other prices has none: its block elects the count
-    search elected for the source that offered it. `asked_roles` are the
+    names its own measure, which search did not elect. `asked_roles` are the
     flow parties the search part that settled on it asked for, each a
     `harness.plan.terms.parties.PARTY_ROLES` word, empty when it named none.
     `answer` is the `/v2` part that settled on it when data-mcp's `search` reads the
@@ -1019,8 +1018,8 @@ def states_scope_choices(block: Mapping[str, Any]) -> bool:
     """Whether `block` says how its series is counted on each scope axis, as a choice,
     or as no choice where it has none: a block keeping a `/v2` part (`answered_part`)
     that is a part, stating its `status`, whose alternatives list every rule axis it
-    offers, and a resolve block stating `resolved.scope_choices`. A candidate or
-    alternative a `/v2` part offers states none."""
+    offers, and a version 1 envelope's block stating `resolved.scope_choices`. A
+    candidate or alternative a `/v2` part offers states none."""
     part = answered_part(block)
     if part is not None:
         return part.get("status") is not None
@@ -1029,13 +1028,12 @@ def states_scope_choices(block: Mapping[str, Any]) -> bool:
 
 def scope_unread(block: Mapping[str, Any]) -> dict[str, Any]:
     """`block`, a spec block Search served other than as a `definite` search
-    part's own spec, marked `SCOPE_UNREAD_BLOCK_KEY` where it states no
-    `resolved.scope_choices`.
+    part's own spec, marked `SCOPE_UNREAD_BLOCK_KEY` where it states no scope
+    choices (`states_scope_choices`).
 
-    Search states a part's scope choices on a `definite` search part, and on
-    a resolve that posts scope entries, alone. A candidate, a nearest series,
-    or a resolve posting none states none whatever choices its series has, so
-    admission reads them first
+    Search states a part's scope choices on a `/v2` part alone. A candidate or a
+    nearest series states none whatever choices its series has, so admission
+    reads them first
     (`harness.agents.planner.submit.alignment.derivations.aligned_bases`). A block stating them says
     how it is counted wherever it came from.
     """

@@ -4,9 +4,12 @@ data-mcp's `search` answers with an envelope carrying one entry in `parts` per
 part asked, and each part's own `status` says what it found: one reading
 (`definite`), several (`candidates`), none (`no_data`), or an ask it cannot
 serve (`unsupported`). Discovery asks one part per call, so
-`outcome_from_envelope` reads that one part into a `DiscoveryOutcome`, and each
-spec block it carries into a `SelectedSource`, the record a `RetrieveOperation`
-is compiled against and a workflow keeps.
+`outcome_from_envelope` reads that one part of a version 1 envelope into a
+`DiscoveryOutcome`, and each spec block it carries into a `SelectedSource`, the
+record a `RetrieveOperation` is compiled against and a workflow keeps.
+
+A spec block the harness holds keeps a `/v2` part, or an entry it offers, under
+`ANSWER_ENTRY_KEY`, and `source_from_spec_block` reads its source from that entry.
 
 The envelope is untrusted input from another service. A block that does not
 carry what a source needs raises `ValueError`, for the caller to report. What
@@ -27,7 +30,7 @@ from pydantic import TypeAdapter
 
 from harness.plan.search.families import count, elected_measure, open_entity_axes_of, slot_codes
 from harness.plan.search.groups import (
-    answer_groups,
+    ANSWER_ENTRY_KEY,
     block_concept_label,
     flag,
     groups,
@@ -56,10 +59,6 @@ from harness.plan.terms.workflow import (
 )
 
 logger = logging.getLogger(__name__)
-
-ANSWER_ENTRY_KEY = "_answer_entry"
-"""The block key `harness.plan.search.answer.spec_block_view` keeps the `/v2` part or
-candidate under, whole."""
 
 # The `coverage.kind` under which `search` reports a real series window.
 EXACT_COVERAGE = "exact"
@@ -135,8 +134,7 @@ class DiscoveryOutcome(StrictModel):
     choices between source references and between graph nodes. `blocks`
     holds the spec block each of `sources` is read from, in the same order,
     with the part's bound refs and source mentions under `_bound_refs` and
-    `_resolved_sources`, so `source_from_spec_block` reads each back as the
-    source it gave.
+    `_resolved_sources`.
     """
 
     status: DiscoveryStatus
@@ -407,94 +405,49 @@ def _option_rows(option: Mapping[str, object]) -> list[Mapping[str, object]]:
     return sequence(parts[0].get("entities")) if len(parts) == 1 else []
 
 
-def source_from_spec_block(block: Mapping[str, object]) -> SelectedSource:
-    """Read one spec block of a `search` envelope into a `SelectedSource`.
+def source_from_spec_block(
+    block: Mapping[str, object], *, definition: Mapping[str, Any] | None = None
+) -> SelectedSource:
+    """The source `block`, a held spec block, states: the `/v2` entry it keeps under
+    `ANSWER_ENTRY_KEY` (`harness.plan.search.answer.spec_block_view`), read as
+    `harness.plan.search.answer.source_of_answer` reads it, a part with what it states
+    of its own dataset and a candidate or alternative with its dataset and sentence.
+    A block keeping no entry is a version 1 envelope's, which the envelope's reader
+    reads (`_envelope_source`): the blocks `outcome_from_envelope` returns, and a
+    stored version 1 reading the conversion of stored records reads
+    (`harness.db.price_key_rewrite`).
 
-    Takes the block's `spec_id`, what it `resolved` -- sentence, confidence,
-    coverage, the counts of its members and how many it serves, whether the
-    mint adds them by a declared composite (`sums_components`) or splices them
-    by years (`splices_components`), the label,
-    size and digest of the binding its `shape` states, the concept it counts
-    and the tables it is published in, entities and the named
-    sets it binds (for a block keeping a `/v2` part under `ANSWER_ENTRY_KEY`, the
-    groups its names read as members, `answer_groups`), the measure it elected and the others it offers, the entity
-    axes it leaves open, unit (or that it varies per series), provenance and
-    its account, the publisher codes it is exactly (`exact_codes`), the
-    axes its family varies along -- and the identity document of its
-    `definition` sidecar when the envelope carries one. A `shape` without
-    `member_count` or `member_digest` leaves them `None`, and a
-    `served_count` Search states as null (membership not settled) leaves it
-    `None`.
-    `coverage.window` is a series window only when `coverage.kind` is
-    `exact`; a `breadth` or `bare` coverage carries none.
-    The block's `_bound_refs`, the rows of the part that carried it
-    (`bound_refs`, written by `harness.pipeline.contracts.resolver_digest`),
-    are the source's `bound_refs`; a block without them binds none.
+    `definition`, the route 6 definition dfo-apis stores for the dataset, is the
+    source's `identity` when given; a block keeps none. The block's `_bound_refs`,
+    the rows of the search that carried it (`bound_refs`, written by
+    `harness.pipeline.contracts.resolver_digest`), are the source's `bound_refs`,
+    and its `_resolved_sources`, where it states them, the sources the search
+    confirmed, in place of the ones the part's names state.
 
     Raises:
-        ValueError: If the block lacks a usable `spec_id`, an entity it
-            resolves lacks its role, value or label, or its `_bound_refs`
-            are not a list of `BoundEntity` rows.
+        ValueError: If the entry names no dataset, its `_bound_refs` are not a list of
+            `BoundEntity` rows, or a version 1 block is not usable as a source.
     """
-    resolved = mapping(block.get("resolved"))
-    coverage = mapping(resolved.get("coverage"))
-    coverage_kind = text(coverage.get("kind"))
-    facets = mapping(resolved.get("facets"))
-    unit = mapping(facets.get("unit"))
-    provenance = mapping(facets.get("provenance"))
-    shape = mapping(resolved.get("shape"))
-    stat_vars = mapping(resolved.get("stat_vars"))
+    from harness.plan.search.answer import (  # noqa: PLC0415 - answer imports this module
+        source_of_answer,
+    )
+
+    entry = block.get(ANSWER_ENTRY_KEY)
+    if not isinstance(entry, Mapping):
+        return _envelope_source(block)
+    part = entry if entry.get("status") is not None else {}
+    source = source_of_answer(entry, part=part, definition=definition)
+    update: dict[str, Any] = {}
     try:
-        return SelectedSource(
-            spec_id=str(block.get("spec_id")),
-            sentence=text(resolved.get("rendered_sentence")) or "",
-            confidence=text(resolved.get("confidence")),
-            has_data=flag(coverage.get("has_data")),
-            measure_label=text(shape.get("label")),
-            concept_label=block_concept_label(block),
-            published_tables=text(resolved.get("published_tables")),
-            elected_measure=elected_measure(resolved),
-            stat_var_member_count=count(stat_vars.get("member_count")),
-            stat_var_member_count_exact=flag(stat_vars.get("member_count_exact")),
-            served_count=count(stat_vars.get("served_count")),
-            sums_components=True if stat_vars.get("sums_components") is True else None,
-            splices_components=True if stat_vars.get("splices_components") is True else None,
-            shape_member_count=count(shape.get("member_count")),
-            shape_member_digest=text(shape.get("member_digest")),
-            entities=tuple(_entity(entity) for entity in sequence(resolved.get("entities"))),
-            groups=(
-                answer_groups(answered)
-                if isinstance(answered := block.get(ANSWER_ENTRY_KEY), Mapping)
-                else groups(mapping(resolved.get("entity_groups")))
-            ),
-            bound_refs=_BOUND_ENTITIES.validate_python(block.get("_bound_refs", ())),
-            open_entity_axes=open_entity_axes_of(resolved),
-            provider_counted=_provider_counted(resolved),
-            unit_ref=text(unit.get("ref")),
-            unit_label=text(unit.get("label")),
-            unit_per_series=True if unit.get("selection") == "per_series" else None,
-            resolved_sources=tuple(
+        update["bound_refs"] = _BOUND_ENTITIES.validate_python(block.get("_bound_refs", ()))
+        if "_resolved_sources" in block:
+            update["resolved_sources"] = tuple(
                 ResolvedSourceMention.model_validate(mention)
                 for mention in sequence(block.get("_resolved_sources"))
-            ),
-            provenance_ref=text(provenance.get("ref")),
-            provenance_label=text(provenance.get("label")),
-            provenance_account=text(provenance.get("account")),
-            exact_codes=_exact_codes(stat_vars),
-            coverage_kind=coverage_kind,
-            coverage_window=(
-                _window(mapping(coverage.get("window")))
-                if coverage_kind == EXACT_COVERAGE
-                else None
-            ),
-            identity=identity(mapping(block.get("definition")).get("identity")),
-            open_axes=_open_axes(resolved),
-            slot_codes=slot_codes(resolved),
-        )
+            )
     except ValueError as exc:
-        # pydantic's ValidationError is a ValueError too, so one clause covers
-        # a malformed field and a missing one alike.
         raise ValueError(f"the spec block is not usable as a source: {exc}") from exc
+    return source.model_copy(update=update)
 
 
 def readable_source(block: Mapping[str, object]) -> SelectedSource | None:
@@ -669,8 +622,92 @@ def _same_members(group: ResolvedGroup, origin: SelectedSource, block: SelectedS
     }
 
 
+def _envelope_source(block: Mapping[str, object]) -> SelectedSource:
+    """Read one spec block of a version 1 `search` envelope into a `SelectedSource`.
+
+    Takes the block's `spec_id`, what it `resolved` -- sentence, confidence,
+    coverage, the counts of its members and how many it serves, whether the
+    mint adds them by a declared composite (`sums_components`) or splices them
+    by years (`splices_components`), the label,
+    size and digest of the binding its `shape` states, the concept it counts
+    and the tables it is published in, entities and the named
+    sets it binds, the measure it elected and the others it offers, the entity
+    axes it leaves open, unit (or that it varies per series), provenance and
+    its account, the publisher codes it is exactly (`exact_codes`), the
+    axes its family varies along -- and the identity document of its
+    `definition` sidecar when the envelope carries one. A `shape` without
+    `member_count` or `member_digest` leaves them `None`, and a
+    `served_count` Search states as null (membership not settled) leaves it
+    `None`.
+    `coverage.window` is a series window only when `coverage.kind` is
+    `exact`; a `breadth` or `bare` coverage carries none.
+    The block's `_bound_refs`, the rows of the part that carried it
+    (`bound_refs`), are the source's `bound_refs`; a block without them binds none.
+
+    Raises:
+        ValueError: If the block lacks a usable `spec_id`, an entity it
+            resolves lacks its role, value or label, or its `_bound_refs`
+            are not a list of `BoundEntity` rows.
+    """
+    resolved = mapping(block.get("resolved"))
+    coverage = mapping(resolved.get("coverage"))
+    coverage_kind = text(coverage.get("kind"))
+    facets = mapping(resolved.get("facets"))
+    unit = mapping(facets.get("unit"))
+    provenance = mapping(facets.get("provenance"))
+    shape = mapping(resolved.get("shape"))
+    stat_vars = mapping(resolved.get("stat_vars"))
+    try:
+        return SelectedSource(
+            spec_id=str(block.get("spec_id")),
+            sentence=text(resolved.get("rendered_sentence")) or "",
+            confidence=text(resolved.get("confidence")),
+            has_data=flag(coverage.get("has_data")),
+            measure_label=text(shape.get("label")),
+            concept_label=block_concept_label(block),
+            published_tables=text(resolved.get("published_tables")),
+            elected_measure=elected_measure(resolved),
+            stat_var_member_count=count(stat_vars.get("member_count")),
+            stat_var_member_count_exact=flag(stat_vars.get("member_count_exact")),
+            served_count=count(stat_vars.get("served_count")),
+            sums_components=True if stat_vars.get("sums_components") is True else None,
+            splices_components=True if stat_vars.get("splices_components") is True else None,
+            shape_member_count=count(shape.get("member_count")),
+            shape_member_digest=text(shape.get("member_digest")),
+            entities=tuple(_entity(entity) for entity in sequence(resolved.get("entities"))),
+            groups=groups(mapping(resolved.get("entity_groups"))),
+            bound_refs=_BOUND_ENTITIES.validate_python(block.get("_bound_refs", ())),
+            open_entity_axes=open_entity_axes_of(resolved),
+            provider_counted=_provider_counted(resolved),
+            unit_ref=text(unit.get("ref")),
+            unit_label=text(unit.get("label")),
+            unit_per_series=True if unit.get("selection") == "per_series" else None,
+            resolved_sources=tuple(
+                ResolvedSourceMention.model_validate(mention)
+                for mention in sequence(block.get("_resolved_sources"))
+            ),
+            provenance_ref=text(provenance.get("ref")),
+            provenance_label=text(provenance.get("label")),
+            provenance_account=text(provenance.get("account")),
+            exact_codes=_exact_codes(stat_vars),
+            coverage_kind=coverage_kind,
+            coverage_window=(
+                _window(mapping(coverage.get("window")))
+                if coverage_kind == EXACT_COVERAGE
+                else None
+            ),
+            identity=identity(mapping(block.get("definition")).get("identity")),
+            open_axes=_open_axes(resolved),
+            slot_codes=slot_codes(resolved),
+        )
+    except ValueError as exc:
+        # pydantic's ValidationError is a ValueError too, so one clause covers
+        # a malformed field and a missing one alike.
+        raise ValueError(f"the spec block is not usable as a source: {exc}") from exc
+
+
 def _sources(blocks: Sequence[Mapping[str, object]]) -> tuple[SelectedSource, ...]:
-    return tuple(source_from_spec_block(block) for block in blocks)
+    return tuple(_envelope_source(block) for block in blocks)
 
 
 def _warnings(
