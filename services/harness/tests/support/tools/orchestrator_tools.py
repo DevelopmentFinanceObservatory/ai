@@ -443,10 +443,9 @@ class _UnitSearch(Route5Edits):
     The routes hold US total ODA (`_US_TOTAL_ID`) and its copy in constant 2022 US
     dollars (`US_TOTAL_2022_ID`), and each dataset a test holds (`hold`). Route 5 stores
     each edit setting a window, a unit, roles or facets on a held dataset, and clearing
-    what it names, as the definition it
-    makes (`_set_on`), one id per definition (`minted_id`), described as `oda_part`
-    describes its base, in the unit it sets, else its base's, over the years its window
-    keeps, with route 7 listing US dollars for it in that unit, and answers each other
+    what it names, as the definition it makes (`_set_on`), one id per definition
+    (`minted_id`), described as `oda_part` describes its base, in the unit it sets, else
+    its base's, over the years its window keeps, with route 7 listing US dollars for it in that unit, and answers each other
     edit as `Route5Edits` does; or refuses an edit setting a unit with `refusal` (`{"code", "retryable"?}`) as
     a problem, where `refuses` says so of the definition it would store (each, unset). A
     call raises `raises` before reaching data-mcp.
@@ -689,9 +688,11 @@ _FACET_KEYS = {"measurementMethod": "measurement_method"}
 
 
 def fetch_edit(scope: Mapping[str, Any]) -> dict[str, Any]:
-    """The `fetch` edit that reads what a version 1 `scope` over a dataset named:
-    places by node, a `/v2` window with the `include` the scope's asked for, of any
-    kind, and facets by node under the contract's keys."""
+    """The `fetch` edit that reads what a version 1 `scope` over a dataset named.
+
+    Places are named by node. The window becomes a `/v2` window of any kind, carrying
+    the scope's `include` when it has one. Facets are named by node under the
+    contract's keys."""
     edit_set: dict[str, Any] = {}
     if (window := scope.get("window")) is not None:
         edit_set["window"] = dataset_window(window)

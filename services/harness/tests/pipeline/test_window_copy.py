@@ -194,8 +194,8 @@ async def test_an_edit_dfo_apis_did_not_copy_is_refused_under_the_code_that_says
     edit: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Health aid to Kenya, stored over 2010 to 2022, fetched over 2015 to 2020 or to
-    Uganda: where dfo-apis stores no readable copy, `get_data` is not called and the
+    """Health aid to Kenya is stored over 2010 to 2022 and fetched over 2015 to 2020 or
+    to Uganda. Where dfo-apis stores no readable copy, `get_data` is not called and the
     refusal states a transient fault as retryable, the deployment's fault as
     `tool_not_configured` (logged as an error), and any other refusal under route 5's
     own code."""
@@ -217,7 +217,7 @@ async def test_a_node_route_5_cannot_resolve_is_named_in_the_refusal() -> None:
 
 
 async def test_a_window_dfo_apis_copied_is_read_from_the_copy() -> None:
-    """The control: route 5 stores the copy, and `get_data` reads it with no edit."""
+    """Control case. Route 5 stores the copy, and `get_data` reads it with no edit."""
     answer, reads = await _read(_Apis())
 
     assert answer == {"outcome": "ok"}

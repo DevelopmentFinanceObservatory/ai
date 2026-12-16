@@ -88,13 +88,14 @@ def refusal_for_v2_error(
     route: tuple[str, str] | None = None,
     pointer_of: Callable[[str], str] | None = None,
 ) -> ToolRefusal:
-    """`tool`'s refusal of a failed `/v2` call to `route`, its method and path template,
-    when it is one whose group dfo-apis may leave unmounted: a 404 that says dfo-apis
-    does not mount the route's group (`absent_route_group`) as
-    `capability_unavailable` naming the setting, logged as an error, since no retry
-    mends a deployment that is the wrong one; a `/v2` problem refused as the v1 problem
-    of the same code (`relayed`); and any other failure as `from_upstream_error`
-    refuses it."""
+    """`tool`'s refusal of a failed `/v2` call.
+
+    `route` is the call's method and path template, given when dfo-apis may leave the
+    route's group unmounted. A 404 saying the group is not mounted
+    (`absent_route_group`) refuses as `capability_unavailable` naming the setting and
+    logs an error, since no retry mends a misconfigured deployment. A `/v2` problem
+    refuses as the v1 problem of the same code (`relayed`). Any other failure refuses
+    as `from_upstream_error` does."""
     problem = problem_of(exc)
     code = problem["code"] if problem is not None else exc.code
     if (

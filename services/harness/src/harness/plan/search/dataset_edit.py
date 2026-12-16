@@ -4,7 +4,8 @@ dataset, route 4 describes it.
 An available scope option a route 4 part lists and does not count on carries its
 `edit` (`harness.plan.search.alternatives.ScopeAlternative.edit`), the route 5 body that
 stores the part's dataset counted on that option. `ready_edit` reads it as a
-`common.apis.edit.DatasetEdit`, and `edited_answer` posts that through the process's dfo-apis client
+`common.apis.edit.DatasetEdit`, and `edited_answer` posts that through the process's
+dfo-apis client
 (`common.materialisation.records.record_lookup.record_lookup_client`), then reads the
 answer describing the dataset route 5 answered with (`{"base": id}`), which makes no
 model call. The harness builds no identity, entry or group for the switch.
@@ -139,7 +140,7 @@ async def described_answer(
         answer = await _described(dataset)
     except BaseException:
         reading.cancel()
-        # The read's own failure is moot once the describe failed: retrieve it unraised.
+        # The read's own failure is moot once the describe failed, so retrieve it unraised.
         reading.add_done_callback(lambda done: done.cancelled() or done.exception())
         raise
     try:

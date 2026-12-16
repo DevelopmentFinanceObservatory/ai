@@ -7,7 +7,8 @@ entry on that state with a scripted model that drafts nothing
 (`minimal_entry.served_run`), and the payload goes to `propose_plan`'s admission
 (`harness.agents.planner.tools.propose_and_translate`), the function the planner's `plan` tool hands
 each lowered draft to, and again as that tool lowers the draft each payload projects to
-(`drafted`), which can name a party by its reading's label. Each accepted plan then goes through production's translation
+(`drafted`), which can name a party by its reading's label. Each accepted plan then goes
+through production's translation
 (`harness.agents.planner.translate.tool.build_translate`) as admission runs it: each dataset
 requirement's source found by `discover_source` (its pin's block, the windowed copy, a pin set
 aside, a fresh search), entity names resolved, and the workflow compiled against the

@@ -112,8 +112,8 @@ async def change_events(
     change of years or places reads route 5's edit of the dataset the card draws
     (`harness.cards.units.moves.ChangeMove.edit`). Either way `get_data` fetches with
     the arguments that shaped the card's frame
-    (`harness.cards.units.card.UnitCard.args`), and the card is written again from its stored intent on the new
-    frame and takes its own slot, as an Edit Card recreate does. Its select,
+    (`harness.cards.units.card.UnitCard.args`), and the card is written again from
+    its stored intent on the new frame and takes its own slot, as an Edit Card recreate does. Its select,
     window, order and change are decided as a create of the same request on
     the new frame is, over the frame's view and rows (`redrawn`), each read
     bounded so the write still fits within `write_deadline_s`

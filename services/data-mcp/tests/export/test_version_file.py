@@ -225,8 +225,8 @@ async def test_a_version_pair_the_store_does_not_hold_exports_that_version(
 async def test_a_pinned_version_1_pair_exports_the_version_it_is_kept_as(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """Route 10 answers a pinned version 1 pair with 308 to its kept version, which the
-    export follows and lists under that version's own dataset."""
+    """Route 10 answers a pinned version 1 pair with 308 to the version it is stored as,
+    which the export follows and lists under that version's own dataset."""
     old = f"/v2/datasets/{'spec_' + '9' * 32}/versions/{'cv_' + '8' * 32}"
     requests: list[httpx2.Request] = []
     door = _v2_door(requests)

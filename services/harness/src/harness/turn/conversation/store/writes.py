@@ -406,8 +406,9 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     """Keep the plan records, search readings, skill descriptions, spec blocks,
     the turn's lasting decisions on prices, the series its fetches
     defaulted, the `/v2` definitions they read (`ORCHESTRATOR_DEFINITIONS_KEY`,
-    as `turn.identities`), the currencies route 7 lists for
-    the datasets it read (`ORCHESTRATOR_CURRENCIES_KEY`, as `turn.currencies`), and applied chip `state`, a turn's state, holds, for
+    as `turn.identities`), the currencies route 7 lists for the datasets it read
+    (`ORCHESTRATOR_CURRENCIES_KEY`, as `turn.currencies`), and applied chip `state`, a
+    turn's state, holds, for
     `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
     projections (`TurnDraft.projection_asked`), the

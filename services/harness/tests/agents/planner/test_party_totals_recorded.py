@@ -28,7 +28,7 @@ async def test_a_named_side_reads_the_pin_and_the_whole_reads_the_copy_through_t
     None
 ):
     """Admission copies the requirement for the denominator, which reads every provider,
-    and pins the copy to route 5's dataset leaving group totals out; the numerator,
+    and pins the copy to route 5's dataset leaving group totals out. The numerator,
     naming Saudi Arabia, keeps the pin. Translation's discovery reads each requirement
     from its own pin."""
     entry.quiet_logs()

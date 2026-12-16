@@ -120,8 +120,8 @@ def _named(**members: Any) -> httpx2.Response:
 class _Apis:
     """dfo-apis' rendering name route, answering `name`, and its `/v2` version route,
     which `holder.frame_mint_record` asks first of a pair the store lacks
-    (`record_lookup.served_version`), answering 404 `not_found`: no pair here is a `/v2`
-    version. `paths` keeps the rendering name reads, `version_paths` the version reads."""
+    (`record_lookup.served_version`), answering 404 `not_found` since no pair here is a
+    `/v2` version. `paths` keeps the rendering name reads, `version_paths` the version reads."""
 
     def __init__(self, *, name: httpx2.Response | Exception | None = None) -> None:
         self.name = _named() if name is None else name

@@ -198,8 +198,8 @@ async def test_a_version_1_conversation_holds_v2_parts_and_aliases_only() -> Non
 async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives() -> None:
     """A reading's version 1 scope record, and a plan source's aligned basis holding
     one, become the scope alternatives of the part the dataset was imported to, which
-    the strict `/v2` models read; an axis the user's words settled stays `asked`, one a
-    default settled `assumed`, where the describe states every axis `held`."""
+    the strict `/v2` models read. An axis the user's words settled stays `asked` and one a
+    default settled becomes `assumed`, where the describe states every axis `held`."""
     search = scope_search()
     async with serving_apis(search):
         conversion = await converted(v1_scoped_values())
@@ -226,7 +226,7 @@ async def test_a_version_1_scope_record_becomes_the_imported_parts_alternatives(
 
 async def test_a_converted_reading_takes_the_options_of_its_own_dataset() -> None:
     """A reading whose version 1 scope record names another base than the dataset it
-    read keeps the options of its own dataset: the user's inclusive count stays active
+    read keeps the options of its own dataset. The user's inclusive count stays active
     and asked, where the base's default is bilateral."""
     values = v1_scoped_values()
     (record,) = values.turns
@@ -266,8 +266,8 @@ async def test_a_converted_reading_takes_the_options_of_its_own_dataset() -> Non
 
 async def test_a_chip_offered_before_the_conversion_applies_to_the_converted_reading() -> None:
     """The chip the answer offered before the conversion names the version 1 dataset
-    and its choice; at ingress it names the `/v2` dataset (`canonical_request`), the
-    converted reading holds that choice, and the chip moves it, with no stale note."""
+    and its choice. At ingress it names the `/v2` dataset (`canonical_request`) and the
+    converted reading holds that choice, so the chip moves it with no stale note."""
     async with serving_apis(scope_search()):
         conversion = await converted(v1_scoped_values())
     conversation = ConversationState(conversation_id="c")
@@ -327,7 +327,7 @@ async def test_a_dataset_dfo_apis_refuses_becomes_a_history_stub() -> None:
         ),
         (problem(503, "upstream_unavailable", "retry", "down"), None, "upstream_unavailable"),
         (problem(429, "rate_limited", "retry", "slow down"), None, "rate_limited"),
-        # The route group serving the describe is not mounted: `/v2`'s own 404.
+        # The route group serving the describe is not mounted, so `/v2` answers its own 404.
         (problem(404, "not_found", "stop", "no route"), None, "route_group_absent"),
         (problem(403, "forbidden", "stop", "no grant"), None, "forbidden"),
         # A 4xx with no problem document, as a proxy answers.
@@ -615,7 +615,7 @@ _SCOPED_FETCH: Final[_Json] = {
     "args": [{"spec_id": _V1, "stat_vars": "sum", "scope": _UGANDA_SCOPE}],
 }
 # The route 5 `set` and `clear` standing for `_UGANDA_SCOPE` over the definition
-# `_V1` is imported to, which binds a provider and Kenya: the scope names no provider.
+# `_V1` is imported to, which binds a provider and Kenya. The scope names no provider.
 _UGANDA_EDIT: Final[_Json] = {
     "set": {"roles": {"recipient": ["country/UGA"]}},
     "clear": ["roles.provider"],
@@ -636,8 +636,8 @@ def _uganda_copy(body: Mapping[str, Any]) -> StubDataset | None:
 
 async def test_a_converted_card_and_chip_load_through_the_strict_models() -> None:
     """A card and a reading's fetch stored under a version 1 scope convert to the edit
-    route 5 stores for it: the card draws the copy, with its places and its arguments
-    kept, and the turn records the copy's definition; the fetch's arguments hold the
+    route 5 stores for it. The card draws the copy, with its places and its arguments
+    kept, and the turn records the copy's definition. The fetch's arguments hold the
     edit, which route 5's own model takes over the imported dataset."""
     record = _record(_DAC2A)
     record["readings"][0]["fetch"] = _SCOPED_FETCH
@@ -682,7 +682,7 @@ async def test_a_card_whose_copy_route_5_or_6_fails_to_store_loads_retryable(
     pg_engine: AsyncEngine, down: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A stored card under a version 1 scope whose copy route 5 fails to store, or route
-    6 fails to define, is not converted: the load refuses it retryable, leaves the
+    6 fails to define, is not converted. The load refuses it retryable, leaves the
     conversation unstamped, and keeps the card's scope for a later load."""
     clock = await StoreClock.start(pg_engine)
     pk = await _stored(pg_engine, "conv-card")
@@ -699,7 +699,7 @@ async def test_a_card_whose_copy_route_5_or_6_fails_to_store_loads_retryable(
     if down == "route-5":
         search = SearchStub(edits=lambda _: unavailable)
     else:
-        # Route 5 stores the copy; only route 6's read of its definition fails.
+        # Route 5 stores the copy and only route 6's read of its definition fails.
         search = SearchStub(edits=_uganda_copy, refuse={_COPY: unavailable})
 
     async with serving_apis(search):
@@ -824,7 +824,7 @@ async def test_a_conversation_changed_while_it_converts_converts_again(
     pg_engine: AsyncEngine, changes: int
 ) -> None:
     """A write landing between the conversion's read and its lock sends the conversion
-    round once more; a second such write leaves the conversation `busy`, unwritten."""
+    round once more. A second such write leaves the conversation `busy`, unwritten."""
     pk = await _stored(pg_engine, "conv-load")
     calls = 0
 
@@ -925,7 +925,7 @@ def _v1_lineage(block: _Json) -> _Json:
 
 async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -> None:
     """A converted lineage keeps the version 1 pair the version was stored under, which
-    dfo-apis' version routes serve it at; only the dataset the retrieval asked for moves
+    dfo-apis' version routes serve it at. Only the dataset the retrieval asked for moves
     to the `/v2` dataset it was imported to."""
     stored = _v1_lineage(_DAC2A)
     values = replace(_values(_record(_DAC2A)), lineages={"card_1": stored})
@@ -956,7 +956,7 @@ async def test_a_card_lineage_holds_the_version_result_of_its_stored_version() -
 
 async def test_a_frame_pair_keeps_its_version_1_dataset() -> None:
     """A `spec_id` beside a `content_version` names a stored version, which dfo-apis
-    serves at the pair it was minted as; the card's own dataset moves."""
+    serves at the pair it was minted as. The card's own dataset moves."""
     pair = {"spec_id": _V1, "content_version": _FRAME_VERSION}
     values = replace(
         _values(_record(_DAC2A)),
@@ -1086,7 +1086,7 @@ async def test_a_converted_card_changes_the_v2_dataset_its_stored_version_was_im
     pg_engine: AsyncEngine,
 ) -> None:
     """The card on a converted lineage reads its stored version at the version 1 pair and
-    changes the `/v2` dataset: the served version's dataset has no block, and its
+    changes the `/v2` dataset. The served version's dataset has no block, and its
     definition on record is the one it was imported to, so the card draws that dataset
     over the imported one's block."""
     new_id, lineage, state = await _loaded_lineage(pg_engine)

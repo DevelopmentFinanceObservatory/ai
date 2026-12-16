@@ -6,8 +6,8 @@ gathered from the pair's v1 envelope. data-mcp no longer reads v1 envelopes, so 
 equality tests compare `collect_v2` with these recorded entries.
 
 The file encodes a dataclass or `HeldBack` as an object whose `$` member names its class,
-beside its fields; a tuple as a list; and every other value as itself. A member the
-digest no longer holds (dropped scope entries, facet value lines, ambiguous source
+beside its fields; a tuple as a list; and every other value as itself. A recorded member
+the digest class has no field for (scope entries, facet value lines, ambiguous source
 wordings, the no-data gate) is left out when decoding.
 """
 

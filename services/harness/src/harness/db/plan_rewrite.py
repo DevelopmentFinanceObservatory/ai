@@ -64,9 +64,9 @@ Modes: `--count` reads every conversation in a read-only transaction and locks
 no row; like every mode it takes this tool's session advisory lock and, per
 conversation, the migrations' advisory lock (`bound_and_lock`), so it waits out
 a migration. The default dry run does every write, checks the deferred constraints,
-and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables, and
-refuses while a conversation is not converted to `/v2` datasets, whose load
-records its conversion in them.
+and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables. It
+refuses while any conversation is unconverted to `/v2` datasets, because loading
+one converts it and records the conversion in those tables.
 
 The tool has no restore. The before-images are for inspection, and
 `plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply

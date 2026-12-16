@@ -2005,8 +2005,8 @@ async def test_a_spec_pair_the_store_lost_is_asked_of_the_v2_version_route_first
     call: str, version: httpx2.Response, sent: FrameRef, paths: list[str]
 ) -> None:
     """A `spec_` pair the store holds nothing for is read on dfo-apis' `/v2` version
-    route first: a version it serves goes as that version's pair, and no version 1
-    route is asked; any other pair is asked of the version 1 rendering name route."""
+    route first. A version it serves goes as that version's pair, and no version 1
+    route is asked. Any other pair is asked of the version 1 rendering name route."""
     asked = _lookup_answering(_v2_lookup(version))
     try:
         on_the_wire = await _frame_ref_on_the_wire(call, _DERIVED_REF)
@@ -2094,9 +2094,9 @@ async def test_a_revise_sends_its_patch_frame_ref_as_given_with_no_lookup() -> N
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
 async def test_a_lost_spec_pair_with_no_record_asks_dfo_apis_for_its_name(call: str) -> None:
     """The pair goes to the platform as given, which refuses it as lost, and the rebuild
-    reads the verdict the send read: dfo-apis serves no `/v2` version and names no frame
-    under the pair, the refresh route is asked for the pair, refuses it, and the frame
-    refuses as one whose rendering no record states."""
+    reads the verdict the send read. dfo-apis serves no `/v2` version and names no frame
+    under the pair, the refresh route is asked for the pair and refuses it, and the
+    frame refuses as one whose rendering no record states."""
     asked = _lookup_answering(_lookup_problem(404, "snapshot_not_found"))
     try:
         reply, requests = await _lost_spec_reply(call)

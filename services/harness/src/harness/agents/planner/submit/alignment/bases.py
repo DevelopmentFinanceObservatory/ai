@@ -547,9 +547,10 @@ class _Origin:
     `axes` holds the part's options on each axis. `rank` is how narrow its part is
     (`_definition_rank`), `flows` where the part's flows lie (`_Flows`) and
     `own_flows` the money its reporters' own flows count, read on first use, since
-    only the provider axis reads it. `part` is the dataset's own id, the `pin` where its
-    part names none, and `actives` the option each of its axes holds. The two together are what the origin compiles to,
-    and `series` the series that is (`Series`).
+    only the provider axis reads it. `part` is the dataset's own id, the `pin` where
+    its part names none, and `actives` the option each of its axes holds. Those two
+    together are what the origin compiles to, and `series` the series that is
+    (`Series`).
     """
 
     pin: str

@@ -2,8 +2,8 @@
 (`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's root and its
 rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, and the
 window both surfaces judge a card's relative period by (`RollingCards.window`).
-A new outcome fails `test_the_table_covers_every_outcome`, and a
-new reader `test_every_reader_of_a_verdict_is_in_the_table`."""
+A new outcome fails `test_the_table_covers_every_outcome`, and a new reader fails
+`test_every_reader_of_a_verdict_is_in_the_table`."""
 
 from __future__ import annotations
 

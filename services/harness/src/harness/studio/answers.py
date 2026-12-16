@@ -471,7 +471,7 @@ async def card_move(
 
 
 def places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
-    """The 503 for a read of the places read (route 7) that failed or missed its
+    """The 503 for a read of the places from route 7 that failed or missed its
     deadline (`harness.cards.units.place_options.read_role_places`): retry shortly."""
     return tool_error_response(
         ToolError(

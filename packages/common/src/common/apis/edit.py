@@ -5,7 +5,7 @@ to route 5 (`POST /v2/datasets`).
 `clear`, each member closed to keys the contract does not name (the `Edit` and
 `DefinitionSet` schemas of dfo-apis' `/v2` openapi). A wrong key, such as a frame
 column's `measurementMethod` where the contract's facet key is `measurement_method`,
-fails where the edit is built and never reaches route 5. A whole goes through
+fails where the edit is built, before route 5 sees it. A whole goes through
 `post_dataset_whole`.
 
 Route 5 merges `set.roles` and `set.facets` by key, so a named role or facet axis is

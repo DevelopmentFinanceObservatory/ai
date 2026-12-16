@@ -888,8 +888,8 @@ async def _read_frame(
     coverage = facts.get("coverage")
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
     if type(rows) is int:
-        # Refused before any file is read, so a version past the ceiling is never held
-        # in memory; the Parquet footer's count is checked again once it is.
+        # Refused before any file is read, so a version past the ceiling stays out of
+        # memory. The Parquet footer's count is checked again once the file is read.
         _checked_against_ceiling(rows, settings=settings)
     link = _file_link(facts, "parquet", dataset=ref.spec_id, cv=ref.content_version)
     data = await _fetch_file(client, link, deadline=deadline)

@@ -408,7 +408,7 @@ def test_a_card_on_a_scoped_retrieval_reads_its_block_with_the_scope(
     card = unit_card(component, lineage, blocks)
 
     # The card reads the block's spec and draws the served copy, with the places the
-    # copy binds where they are not the block's; one matching no block draws its own.
+    # copy binds where they are not the block's. A card matching no block draws its own.
     places = {
         role: [ref.removeprefix("dcid:") for ref in refs]
         for role, refs in (scope or {}).get("entities", {}).items()
@@ -1271,7 +1271,7 @@ def test_a_years_change_keeps_the_include_on_record_or_is_refused(
 ) -> None:
     """A change of years keeps the window `include` the definition on record states. One
     outside route 5's contract refuses the change, which the route answers as one not
-    offered, where it raised."""
+    offered."""
     card = card_unit.UnitCard(spec_id=_SPEC, args={})
     offer = CardChanges(
         spec_id=_SPEC,
@@ -1292,8 +1292,8 @@ def test_a_years_change_keeps_the_include_on_record_or_is_refused(
 async def test_a_card_its_definition_states_lists_its_own_places_and_posts_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A line chart drawn with the facets its dataset's definition binds pins nothing:
-    the picker reads route 7 on the card's own dataset id and posts no edit."""
+    """A line chart drawn with the facets its dataset's definition binds pins nothing.
+    The picker reads route 7 on the card's own dataset id and posts no edit."""
     card = card_unit.UnitCard(
         spec_id=_SPEC, args={}, dataset_id=_COPY, facets={"provenance": "dcid:CRS"}
     )
@@ -1314,7 +1314,7 @@ async def test_a_card_its_definition_states_lists_its_own_places_and_posts_nothi
 
 def test_a_pick_of_several_places_posts_one_edit_holding_each_place_listed() -> None:
     """Each route 7 item's edit binds the role to its one place and closes the role the
-    dataset holds open; a pick of two posts one edit binding both, in pick order, with
+    dataset holds open. A pick of two posts one edit binding both, in pick order, with
     the role closed once."""
     opened = {"clear": ["open_roles.recipient"]}
     listed = place_options.RolePlaces(

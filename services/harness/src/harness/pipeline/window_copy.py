@@ -47,22 +47,23 @@ _EDIT_REFUSALS: Final = frozenset(
     {ToolErrorCode.REQUEST_INVALID.value, "requested_option_unavailable"}
 )
 
-# The code route 5 refuses an edit whose role member is no graph node, or a node of a
-# kind the role cannot take, with: `action: fix`, its `pointer` at that member.
+# The code route 5 refuses an edit with when a role member is no graph node, or a node
+# of a kind the role cannot take. The refusal carries `action: fix` and a `pointer` at
+# that member.
 INVALID_ROLE_REF: Final = "invalid_role_ref"
-# Where a `get_data` call's edit sits in the call, which a refusal's pointer into the
-# route 5 body it was posted as is cited under.
+# Where a `get_data` call holds its edit. A refusal's pointer into the route 5 body is
+# cited under it.
 _EDIT_POINTER: Final = "/edit"
 
-# The member of a `get_data` call that carries the edit of its dataset it reads under:
-# route 5's `set` and `clear`, the call's `spec_id` its base.
+# The member of a `get_data` call that carries the edit of the dataset it reads under.
+# Its content is route 5's `set` and `clear`, and the call's `spec_id` is its base.
 EDIT_ARG: Final = "edit"
 
 
 class WindowNotCopiedError(Exception):
-    """dfo-apis stored no readable copy: it refused the edit, or the route 6 definition of
-    the copy, `code` its code and `retryable` whether the same ask can succeed later, or
-    its route 4 answer states no spec block (`code` is `response_invalid`).
+    """dfo-apis stored no readable copy. It refused the edit or the route 6 definition of
+    the copy, or its route 4 answer states no spec block (`code` is `response_invalid`).
+    `code` is dfo-apis' code and `retryable` says whether the same ask can succeed later.
     `configuration_fault` says whether the deployment is at fault
     (`CONFIGURATION_FAULTS`)."""
 
@@ -252,9 +253,9 @@ def uncopied(exc: WindowNotCopiedError) -> dict[str, Any]:
     if exc.code == INVALID_ROLE_REF:
         return _refused(
             exc.code,
-            f"Search cannot resolve a node the edit names ({exc}). Name each place and "
-            "facet by the node id a search answer or the dataset lists, or search for a "
-            "place the conversation has not seen, and fetch again.",
+            f"A place the edit names is no place node ({exc}). Name each place by the "
+            "node id a search answer lists, or search for a place the conversation has "
+            "not seen, and fetch again.",
             RetryMode.CORRECT_AND_RETRY,
         )
     if exc.code in _EDIT_REFUSALS:

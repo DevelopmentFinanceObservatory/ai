@@ -13,7 +13,7 @@ Search does. Each version 1 block becomes that part's block
 (`harness.plan.search.answer.spec_block_view`), keeping the old block's record of the
 search that served it (`harness.plan.state.standing.SHOWING_KEYS`); each version 1
 identity becomes the imported definition; and every structured occurrence of the
-version 1 id, as a value or a map key, becomes the `/v2` id, but a frame pair's.
+version 1 id, as a value or a map key, becomes the `/v2` id, except in a frame pair.
 Free text keeps the ids it names. The conversation records `aliases`, each version 1
 id to its `/v2` id, and its stamp (`KEY_CONVERTED`), so a second run changes nothing.
 
@@ -21,15 +21,16 @@ Every version 1 shape a stored record can hold is rewritten here, so no reader a
 the load reads one. A search reading's version 1 scope record (`scope`), on a reading
 or on a plan source's `aligned_basis`, becomes the scope alternatives of the part its
 dataset was imported to (`scope_options`,
-`harness.plan.search.alternatives.settled_alternatives`), which name the `/v2` dataset's own options: each axis the
-record's choices settled by the user's words, a carried choice or a switch stays
-settled that way (`_stored_options`), so a later search carries it
-(`harness.plan.search.alternatives.carried_entries`). The record's wording, its
-dropped entries and its served-figure corrections go with it; a closed turn keeps the
-lines it showed as text (`basis_line`, its chips). A record of a dataset that was not
-imported is dropped. A choice id (`"<dataset>:<axis>"`), as an applied chip's record
-holds one, moves with its dataset, so a chip offered before the conversion, its ids
-moved at ingress (`canonical_id`), applies to the converted reading.
+`harness.plan.search.alternatives.settled_alternatives`), which name the `/v2`
+dataset's own options. Each axis the record's choices settled by the user's words, a
+carried choice or a switch stays settled that way (`_stored_options`), so a later
+search carries it (`harness.plan.search.alternatives.carried_entries`). The record's
+wording, its dropped entries and its served-figure corrections go with it; a closed
+turn keeps the lines it showed as text (`basis_line`, its chips). A record of a
+dataset that was not imported is dropped. A choice id (`"<dataset>:<axis>"`), as an
+applied chip's record holds one, moves with its dataset, so a chip offered before the
+conversion, its ids moved at ingress (`canonical_id`), applies to the converted
+reading.
 
 A stored card's version 1 `get_data` scope (`unit_card.scope`: `entities` by role,
 each place `dcid:`-marked, a `window`, `facets` by frame column) becomes the dataset it
@@ -176,11 +177,11 @@ _SCOPE_OPTIONS: Final = "scope_options"
 # (`harness.studio.edit.reads.FETCHED_KEY`), whose version 1 scope moves as a reading's
 # fetch arguments do (`_fetch_args_moved`).
 _FETCHED_WITH: Final = "fetched_with"
-# What settled a version 1 scope choice (its `provenance`), as a `/v2` part states it
-# (`harness.plan.search.alternatives.SettledBy`).
 # The axes a choice id (`"<dataset>:<axis>"`) names: a rule axis, or a count choice's
 # (`harness.cards.records.chips.count_choice_id`).
 _CHOICE_AXES: Final = frozenset({*RULE_AXES, "count"})
+# What settled a version 1 scope choice (its `provenance`), as a `/v2` part states it
+# (`harness.plan.search.alternatives.SettledBy`).
 _SETTLED_BY_PROVENANCE: Final[Mapping[str, str]] = {
     "explicit": "asked",
     "carried": "carried",
@@ -734,10 +735,10 @@ class _Moves:
 
     def lineage(self, entry: Mapping[str, Any]) -> Mapping[str, Any] | None:
         """A card's stored lineage (`StoredValues.lineages`) with each version 1 member
-        moved: its frame key and the row's kept, the dataset it asked for
-        (`requested_spec_id`) the
-        `/v2` dataset that dataset was imported to, and its manifest the version result
-        of the stored version (`version_1.version_result`). `entry` itself when it
+        moved: its frame key and the row's pair kept, the dataset it asked for
+        (`requested_spec_id`) becoming the `/v2` dataset that dataset was imported to,
+        and its manifest the version result of the stored version
+        (`version_1.version_result`). `entry` itself when it
         holds no version 1 member.
 
         `None`, which deletes the row, when a member is neither a version result nor

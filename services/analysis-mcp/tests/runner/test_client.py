@@ -885,7 +885,7 @@ async def test_a_frame_the_store_lacks_that_dfo_apis_serves_as_a_v2_version_refu
     store: InMemoryMaterialisationStore,
 ) -> None:
     """A `/v2` frame the store has lost is asked of the `/v2` version route first, so it
-    reaches no version 1 route: the verb refuses before the renderings lookup and any
+    reaches no version 1 route. The verb refuses before the renderings lookup and any
     runner call."""
     facts = {"id": _CV, "dataset": _SPEC}
     paths = _naming_apis(

@@ -415,8 +415,8 @@ async def test_a_window_copy_not_stored_just_now_or_on_this_deployment_is_not_he
     code: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Route 5 or route 6 is unavailable just now, or the deployment mounts no route 5:
-    the proposal is refused `surface_unavailable` naming the requirement and
+    """Route 5 or route 6 is unavailable just now, or the deployment mounts no route 5.
+    The proposal is refused `surface_unavailable` naming the requirement and
     dfo-apis' code, and no copy is held, so a later proposal asks for it again. The
     deployment's fault is logged as an error, and its refusal asks for another plan."""
     apis = _Route5(refused=refused, definition_refused=definition_refused)

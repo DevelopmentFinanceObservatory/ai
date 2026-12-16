@@ -337,8 +337,8 @@ def series_args(served: Served, args: Mapping[str, Any]) -> dict[str, Any]:
     """The `get_data` arguments that fetch `served` as `args`, the part's
     arguments, fetch the part: its spec_id and scope, which binds no facets,
     in place of the part's, the rest kept. A fetch's edit of the part
-    (`EDIT_ARG`) is kept as the series' edit, which states the years itself,
-    so the series takes no scope beside it; the facets it binds to one node
+    (`EDIT_ARG`) is kept as the series' edit, which states the years itself, so
+    the series takes no scope beside it. The facets the edit binds to one node
     are the series' own (`resolve_series`) and leave the edit."""
     kept = {key: value for key, value in args.items() if key not in ("spec_id", "scope", EDIT_ARG)}
     if EDIT_ARG not in args:

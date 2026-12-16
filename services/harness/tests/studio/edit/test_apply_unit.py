@@ -918,7 +918,7 @@ def test_a_card_replaces_another_only_on_the_edit_routes_which_never_pause() -> 
 
 def test_a_converted_unit_never_reaches_a_change_edit_as_a_facet() -> None:
     """A converted unit's coordinate text is no graph node, so a change's fetch binds
-    no unit facet to it: the decision or the series serves the unit."""
+    no unit facet to it. The decision or the series serves the unit."""
     facets = {"provenance": {"ref": "CRS"}, "unit": {"ref": "USD/constant/2024/donor"}}
 
     assert gate._decision_unit_facets({}, SPEC, None, facets) == {"provenance": {"ref": "CRS"}}
@@ -1243,7 +1243,7 @@ async def test_a_card_offers_its_places_and_a_change_swaps_one(pg_engine: AsyncE
         },
     ]
     # The change posts route 7's edit for Uganda, of the card's own dataset, and reads
-    # the copy route 5 stores for it; route 5 keeps the provider the base binds.
+    # the copy route 5 stores for it. Route 5 keeps the provider the base binds.
     assert places.datasets == [SPEC]
     (fetched,) = changer.asked()
     assert fetched["scope"] == {"entities": {"destination": ["dcid:country/UGA"]}}
@@ -1789,8 +1789,8 @@ async def test_after_a_change_of_places_the_years_offered_are_the_new_places(
     pg_engine: AsyncEngine, unknown: bool, window: tuple[int, int] | None
 ) -> None:
     """Kenya's data runs from 1978, Uganda's from 1999 to 2020. After the card
-    moves to Uganda, the card offers Uganda's years, widened to the years it draws;
-    where Search states none, it offers no years. The copy route 5 stored for the
+    moves to Uganda, the card offers Uganda's years, widened to the years it draws.
+    Where Search states none, it offers no years. The copy route 5 stores for the
     pick is the card's spec over Uganda, so route 4's describe of it states those
     years and the pick posts one edit, the one route 7 wrote."""
     search = _ScopedSearch(unknown=unknown)
@@ -2075,8 +2075,8 @@ async def test_the_places_a_role_can_change_to_are_read_when_asked(pg_engine: As
         "truncated": False,
     }
     assert places.asked == ["destination"]
-    # The card states nothing its dataset leaves unstated: route 7 lists the places of
-    # the card's own dataset.
+    # The card states nothing its dataset leaves unstated, so route 7 lists the places
+    # of the card's own dataset.
     assert places.datasets == [SPEC]
 
 
@@ -2914,10 +2914,10 @@ async def test_a_bar_chart_over_time_keeps_one_place(pg_engine: AsyncEngine) -> 
     assert (refused.status_code, refused.json()["constraint_id"]) == (422, "change_not_offered")
 
 
-# A retrieval scoped to Togo. The model named the places as spoken under their
-# own role names, and the fetch read route 5's copy of the dataset with Togo's ref on
-# the recipient role, and the facets `facets` binds where given (`WindowCopies`), whose
-# frame the card draws.
+# A retrieval scoped to Togo. The model named the places as spoken under their own role
+# names. The fetch read route 5's copy of the dataset with Togo's ref on the recipient
+# role and the facets `facets` binds where given (`WindowCopies`), and the card draws
+# that copy's frame.
 def _togo_ref(facets: Mapping[str, str] | None = None) -> dict[str, str]:
     edit_set: dict[str, Any] = {
         "roles": {"recipient": ["country/TGO"], "provider": ["country/FRA"]}

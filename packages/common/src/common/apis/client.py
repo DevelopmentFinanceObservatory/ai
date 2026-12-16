@@ -391,9 +391,9 @@ class LiveApisClient:
     ) -> dict[str, Any]:
         """The facts of the `/v2` dataset version `content_version` of `dataset_id`
         (`GET /v2/datasets/{id}/versions/{cv}`, route 10), which name the version by its
-        `id` and its `dataset`. The call does not follow a redirect: a `cv_` the id map
-        has as a pinned version's answers 308, which raises with that status. The route
-        reads the stored version alone, so the call starts no work on apis.
+        `id` and its `dataset`. A redirect raises with its status: a `cv_` the id map
+        has as a pinned version's answers 308. The route reads the stored version alone,
+        so the call starts no work on apis.
 
         Raises:
             LiveApisError: apis refused the call, `not_found` or `dataset_unknown` for a

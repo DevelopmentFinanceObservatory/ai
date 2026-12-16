@@ -1108,7 +1108,7 @@ class PartyTotalsCopy(StrictModel):
     """A dataset requirement `party_totals_split` added, as a copy of one that steps read
     both across its parties and for one entity's row.
 
-    `propose_plan` writes it, never the model (`Plan.party_copies`).
+    Only `propose_plan` writes it (`Plan.party_copies`).
     """
 
     copy_id: Identifier
@@ -1948,9 +1948,10 @@ def whole_history_split(
     `rolls_from_its_start` holds for that reads D through steps keeping its
     years (`passes_observation_years`). Its first year is the one
     `first_years` holds for D, or for the origin `copies` names when D is a
-    clone, D read through `aliases` first: a requirement `aliases` maps to the one it
-    copies (`party_totals_split`) reads that one's year. Where that year is at or after D's stated start, the whole
-    history and the stated period hold the same rows and nothing splits.
+    clone, D read through `aliases` first: a requirement `aliases` maps to the one
+    it copies (`party_totals_split`) reads that one's year. Where that year is at
+    or after D's stated start, the whole history and the stated period hold the
+    same rows and nothing splits.
 
     Otherwise let H be the steps on R's paths from D, D included and R left
     out, and O those of H that a step outside H and R reads or that answer

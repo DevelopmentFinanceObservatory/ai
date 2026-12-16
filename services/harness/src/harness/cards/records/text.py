@@ -250,8 +250,9 @@ class SearchReading(StrictModel):
     among its `alternatives`, set on the reading a `fetch`
     of such a spec_id gains (`harness.tools.fetch`), whose
     `counted_as` is then the offered count. `scope_options` are the part's scope
-    alternatives, `None` when its block keeps no `/v2` part, and `choice_base` the dataset their choice ids name (`held_choices`): the one a
-    switch moved this reading from, so a choice keeps its id through a switch; `None`
+    alternatives, `None` when its block keeps no `/v2` part, and `choice_base` the
+    dataset their choice ids name (`held_choices`): the one a switch moved this
+    reading from, so a choice keeps its id through a switch; `None`
     for a part no switch stored. `planner_axes` are the scope axes the planner's own
     words settled on the part (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`,
     copied from its block): their entries are the planner's.
@@ -392,8 +393,9 @@ class SearchReading(StrictModel):
 
         Besides the keys the summary holds, reads the keys
         `harness.pipeline.contracts.reading_facts` writes and `asked_roles` and
-        `open_roles` (`harness.tools.search`) when present, `scope_options` among them, `planner_axes`, `entity_groups`,
-        `entity_groups_unreadable` and `held_back` too. A `no_data` part's `reason` is the
+        `open_roles` (`harness.tools.search`) when present, `scope_options` among
+        them, `planner_axes`, `entity_groups`, `entity_groups_unreadable` and
+        `held_back` too. A `no_data` part's `reason` is the
         reading's `refusal_code` and its `category` the reading's own, and
         `counted_as` and `alternatives` are
         `harness.pipeline.contracts.measure_choice`'s.

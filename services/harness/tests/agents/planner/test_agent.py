@@ -3396,8 +3396,8 @@ _FLOWS_V2_WINDOW = {"kind": "range", "from": 2015, "to": 2024}
 
 
 def _party_divider(reader: str, input_id: str) -> ShareOfRequirement | QuotientRequirement:
-    """A share or quotient over `input_id`, whose open party role is the donor: `reader`
-    names which sides read the whole frame and which one party of it."""
+    """A share or quotient over `input_id`, whose open party role is the donor. `reader`
+    names which sides read the whole frame and which read one party of it."""
     whole = RequirementSide(input_id=input_id)
     united_states = RequirementSide(input_id=input_id, entity="United States")
     if reader == "pooled share":
@@ -3424,14 +3424,6 @@ def _party_divider(reader: str, input_id: str) -> ShareOfRequirement | QuotientR
             decision_ids=["measure"],
             numerator=united_states,
             denominator=whole,
-        )
-    if reader == "group total's share of the whole":
-        return ShareOfRequirement(
-            id="share",
-            decision_ids=["measure"],
-            numerator=RequirementSide(input_id=input_id, entity="DAC countries"),
-            denominator=whole,
-            over=("donor",),
         )
     if reader == "group total's share of the whole":
         return ShareOfRequirement(
@@ -9515,7 +9507,7 @@ def test_a_part_with_no_scope_record_counts_the_recipients_its_definition_binds(
 
 def test_an_origin_whose_part_names_no_dataset_is_its_pin() -> None:
     """Two pins whose parts name no dataset are two origins, each its own pin, so
-    alignment never reads them as one series."""
+    alignment reads them as separate series."""
     parts = {}
     for spec_id in ("spec_" + "1a" * 16, "spec_" + "2b" * 16):
         block = {**_us_health_to_africa(), "spec_id": spec_id}

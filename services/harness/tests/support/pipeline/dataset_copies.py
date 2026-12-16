@@ -5,8 +5,8 @@ and the translator's calls one recorded run made. A test that changes what admis
 route 5 for, such as a definition whose versions keep the group totals of its parties
 (`with_party_totals_kept`), posts edits the recording never saw. `CopyingSurface` answers
 each such edit of a base whose route 6 definition the recording holds as dfo-apis
-answers it: the base's definition with the edit's `set` applied, stored under an id of its
-own, with route 6 and route 4 answering for that id as they answered for the base.
+answers it, with the base's definition and the edit's `set` applied, stored under an id of
+its own, and with route 6 and route 4 answering for that id as they answered for the base.
 `CopyingTranslation` answers the translator's `resolve_definition` of a copy as the
 recording answered it for the base, so discovery describes the copy it is pinned to.
 """
@@ -28,8 +28,9 @@ from harness.pipeline.surface.tool_surface import ToolCallResult
 
 def with_party_totals_kept(recording: Mapping[str, Any]) -> dict[str, Any]:
     """`recording`, copied, with every `/v2` definition in it that leaves a role open
-    stating `"party_totals": "kept"`, as a definition imported from version 1 does: the
-    ones route 6 served, and the ones the searches and the translator's reads carried."""
+    stating `"party_totals": "kept"`, as a definition imported from version 1 does. That
+    covers the ones route 6 served and the ones the searches and the translator's reads
+    carried."""
     held = copy.deepcopy(dict(recording))
 
     def kept(value: Any) -> None:
@@ -72,9 +73,9 @@ class CopyingSurface(entry.RecordedSurface):
     @classmethod
     def from_searches(cls, recording: Mapping[str, Any]) -> CopyingSurface:
         """The surface over the dfo-apis reads `recording`'s searches made, each dataset a
-        search answered with one `definite` part described as that search answered it:
-        for a recording that keeps its dfo-apis reads under its searches and holds no
-        translator's `resolve_definition` calls."""
+        search answered with one `definite` part described as that search answered it.
+        It serves a recording that keeps its dfo-apis reads under its searches and holds
+        no translator's `resolve_definition` calls."""
         tools: dict[str, Any] = {}
         described: dict[str, Any] = {}
         for search in recording.get("searches") or ():

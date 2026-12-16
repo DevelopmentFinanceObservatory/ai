@@ -189,9 +189,9 @@ class _WindowCopies(entry.RecordedSurface):
 
     A read stating only its spec reads the years of its spec block, where the recorded
     payload stated its own, so admission posts a window edit the recording lacks. The
-    edit is answered as dfo-apis answers it: the recording's copy of the same base over
-    another window, under an id of its own and with the window asked, and the route 6
-    definition and route 4 description of that copy likewise.
+    edit is answered as dfo-apis answers it, with the recording's copy of the same base
+    over another window, under an id of its own and with the window asked, and likewise
+    the route 6 definition and route 4 description of that copy.
     """
 
     def __init__(self, results: dict[str, dict[str, Any]]) -> None:
@@ -215,8 +215,8 @@ class _WindowCopies(entry.RecordedSurface):
 
     def _copy(self, method: str, path: str, body: Any) -> dict[str, dict[str, Any]]:
         """The exchanges of a copy over the window `body` sets, made from a recorded
-        copy of the same base over another window; none where the recording holds no
-        such copy, or `body` is no window edit."""
+        copy of the same base over another window. Empty where the recording holds no
+        such copy or `body` is not a window edit."""
         if method != "POST" or path != "/v2/datasets" or not isinstance(body, dict):
             return {}
         base, window = body.get("base"), (body.get("set") or {}).get("window")

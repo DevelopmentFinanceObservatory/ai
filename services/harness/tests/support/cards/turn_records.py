@@ -1,6 +1,6 @@
 """Turn-record builders: parts, manifests, served identities and the switchable scope.
 
-A scoped part is a definite `/v2` part's reading facts: its scope alternatives
+A scoped part is a definite `/v2` part's reading facts, with its scope alternatives
 (`scope_options`) on the sector, region and measure-basis axes of US health aid to
 Africa, each option labelled for readers.
 """
@@ -158,9 +158,9 @@ def switchable_scope() -> dict[str, Any]:
     """The version 1 scope record Search's resolve route wrote for `scoped_part` (health
     as CRS 120 alone, the user's words; Africa's countries only, carried; gross
     disbursements by default, net out of reach beside CRS 120 alone), every option
-    labelled as `_EXAMPLE_LABELS` says: the record a resolve-route spec block holds
-    (`resolved.scope_choices`), which the stand-ins for dfo-apis describe as a `/v2`
-    part."""
+    labelled as `_EXAMPLE_LABELS` says. It is the record a resolve-route spec block
+    holds (`resolved.scope_choices`), which the stand-ins for dfo-apis describe as a
+    `/v2` part."""
     scope = copy.deepcopy(_SCOPE)
     for choice in scope["choices"]:
         for option in choice["options"]:

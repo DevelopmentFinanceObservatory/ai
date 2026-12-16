@@ -735,9 +735,9 @@ def _source_block(spec_id: str, source: str) -> dict[str, Any]:
 def test_a_part_with_no_words_of_its_own_is_named_by_what_it_counts_never_its_spec_id(
     block: dict[str, Any], name: str
 ) -> None:
-    """A reading with no question text and no sentence is named by the title of the dataset its `/v2` part
-    names, else "these figures", in the "Counted as" line and every sentence naming
-    it."""
+    """A reading with no question text and no sentence is named by the title of the
+    dataset its `/v2` part names, else "these figures", in the "Counted as" line and
+    every sentence naming it."""
     part = {**scoped_part(), "variable": None}
     reading = SearchReading.from_part(part)
     assert (reading.text, reading.sentence) == (None, None)
@@ -907,7 +907,7 @@ def test_a_fetch_that_named_its_places_offers_no_region_chip(
 ) -> None:
     """The chip refetches with each of the answer's fetches, and places one of
     their edits names set the role the region's members bind, so a region option
-    would change nothing; the other choices still offer theirs. No served record
+    would change nothing. The other choices still offer theirs. No served record
     is needed to tell."""
     reading = SearchReading.from_part(scoped_part())
     for edit in edits:
@@ -922,7 +922,7 @@ def test_a_fetch_that_named_its_places_offers_no_region_chip(
 
 
 def _education_part() -> dict[str, Any]:
-    """`_scoped_part` asked for as education aid, under its own spec_id, so its
+    """`scoped_part` asked for as education aid, under its own spec_id, so its
     choices are its own."""
     return {**scoped_part(), "variable": "education aid", "spec_id": "spec_edu"}
 

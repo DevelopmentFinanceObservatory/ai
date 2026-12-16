@@ -7,15 +7,15 @@ role's picker, and once more when a change of places is applied, to check
 every place it names is listed and to take their labels. Nothing is read
 when a card is drawn, and nothing is stored.
 
-Route 7 lists the places of a dataset on a role, read for the dataset the card draws
+Route 7 (`GET /v2/datasets/{id}/options?role=`, read through
+`common.apis.client.LiveApisClient.read_place_options`) lists, for a role the dataset
+binds, the places of the same type with data over the dataset's window, each with its
+coverage and the route 5 edit that picks it. It is read for the dataset the card draws
 (`harness.cards.units.card.UnitCard.drawn`), or, for a card showing one year of it or
 facets its definition leaves unstated, for the dataset route 5 stores for that one
-edit (`drawn_dataset`, `harness.cards.units.changes.drawn_set`)
-(`GET /v2/datasets/{id}/options?role=`, read through
-`common.apis.client.LiveApisClient.read_place_options`): for a role the dataset binds,
-the places of the same type with data over the dataset's window, each with its
-coverage and the route 5 edit that picks it. The role is asked under the noun the
-dataset's definition names it by (`definition_role`). It reads no model.
+edit (`drawn_dataset`, `harness.cards.units.changes.drawn_set`). The role is asked
+under the noun the dataset's definition names it by (`definition_role`). It reads no
+model.
 `read_role_places` waits at most `PLACE_OPTIONS_DEADLINE_S` and keeps at most
 `PLACE_OPTIONS_CAP` places, sorted by label. `ApisPlaceOptions` keeps a
 role's places for `PLACE_OPTIONS_TTL_S`, so a picker's read and the change

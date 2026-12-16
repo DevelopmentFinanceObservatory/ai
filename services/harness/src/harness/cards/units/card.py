@@ -249,6 +249,10 @@ class UnitCard:
     of each place a change of places set (`labels`, by ref), which the spec's Search
     block does not name.
 
+    `spec_id` stays beside `dataset_id` because it names the base Search block a
+    change is admitted against (`apply_change` matches it), while `dataset_id` names
+    the dataset the card draws.
+
     `single`, `drawn_year`, `roles`, `shown`, `facets` and `cut` are the
     card's encoding, fixed when the card is drawn (`encoded`): whether it
     shows one value per series, so its years change one at a time, and the
@@ -256,12 +260,12 @@ class UnitCard:
     the roles whose places it can change, each with whether it takes
     several, and the most places each can draw (`most`, the chart's own
     limit, `harness.cards.charts.binding.chart_draws`); the places each role
-    draws, by ref, which can be fewer than its frame holds (`drawn_places`); the facet each of `FACET_AXES` the drawn
-    series share, by axis, which a change of years or places binds so the
-    data API elects none again (`drawn_facets`); and whether its members are
-    the largest ones `make_charts` ranked at one period, so neither its years
-    nor its places can change, since another year or place has other largest
-    members. A card whose record lacks them has `roles`, `shown` and
+    draws, by ref, which can be fewer than its frame holds (`drawn_places`); the
+    facet each of `FACET_AXES` the drawn series share, by axis, which a change of
+    years or places binds so the data API elects none again (`drawn_facets`); and
+    whether its members are the largest ones `make_charts` ranked at one period, so
+    neither its years nor its places can change, since another year or place has
+    other largest members. A card whose record lacks them has `roles`, `shown` and
     `facets` `None` and `cut` false, and offers no years or places
     (`card_changes`), since whether it was cut cannot be read.
 
@@ -1130,9 +1134,9 @@ def _differ_by_scope(base: Any, served: Any, *, bound: Mapping[str, str]) -> boo
     other one `served` binds, `bound` binds to the same ref, where `bound` is the
     drawn facets a later fetch of the card binds, by frame column (`FACET_KEYS` maps
     each to its definition key). Every later fetch of the card binds its drawn facets
-    again, and a unit change binds a unit of its own. A facet the drawn facets leave out would go unbound on
-    that fetch, and the data API could elect another source, so such a served
-    definition matches no block."""
+    again, and a unit change binds a unit of its own. A facet the drawn facets leave
+    out would go unbound on that fetch, and the data API could elect another source,
+    so such a served definition matches no block."""
     if not (isinstance(base, Mapping) and isinstance(served, Mapping)):
         return False
     if base.get("identity_version") != 2 or served.get("identity_version") != 2:

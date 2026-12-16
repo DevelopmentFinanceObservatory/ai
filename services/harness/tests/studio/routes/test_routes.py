@@ -11099,8 +11099,8 @@ def _answer_of(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _scope_edit(body: Mapping[str, Any]) -> bool:
-    """Whether the route 5 `body` is the edit a `get_data` scope stands for: a `set` of
-    roles, facets or a window, with what it clears."""
+    """Whether the route 5 `body` is the edit a `get_data` scope stands for, a `set` of
+    roles, facets or a window with what it clears."""
     edit_set = body.get("set") or {}
     return (
         bool(edit_set)
@@ -11134,7 +11134,7 @@ class _CopyingApis:
 
 def _fetched(executor: ScriptedExecutor) -> list[dict[str, Any]]:
     """The arguments of each `get_data` call `executor` answered, a read of a copy under
-    a scope stated as the fetch asked it: the dataset it copies, under that scope."""
+    a scope stated as the fetch asked it, the dataset it copies under that scope."""
     return [as_asked(call["args"]) for call in executor.calls if call["tool"] == "get_data"]
 
 
@@ -11216,7 +11216,7 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
 ) -> None:
     """The chip fetches the switched reading once for each way the answer
     fetched it, under that fetch's edit and with its reading, so it changes the
-    sector alone: route 5 copies the switched dataset under each edit the answer's
+    sector alone. Route 5 copies the switched dataset under each edit the answer's
     fetches copied the answered one under."""
     executor = ScriptedExecutor()
     app, scope, search = _chip_app(

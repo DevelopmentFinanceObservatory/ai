@@ -870,7 +870,7 @@ async def test_a_parsed_search_carries_the_choices_a_route_4_reading_settled():
 
 async def test_a_search_after_a_conversion_carries_the_scope_choice_the_conversation_stored():
     """A conversation stored with a version 1 reading whose provider the user's words
-    chose (`provider:inclusive`) and whose measure basis a default settled: once
+    chose (`provider:inclusive`) and whose measure basis a default settled. Once
     converted, a later search carries the provider choice under the imported
     dataset's choice id, and not the default."""
     search = scope_search()
@@ -911,7 +911,7 @@ async def test_an_axis_the_planner_settled_is_not_carried_to_a_later_search(
     planner_axes: list[str], carried: list[str]
 ):
     """A reading's axis the planner's own words settled (`planner_axes`) carries no entry
-    to a later search; the same axis settled by the user's words still carries."""
+    to a later search. The same axis settled by the user's words carries one."""
     answer = json.loads(
         (
             Path(__file__).parents[1]

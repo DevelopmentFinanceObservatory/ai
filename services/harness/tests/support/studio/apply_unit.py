@@ -459,9 +459,9 @@ class Search:
         return stored_id(body)
 
     def definition(self, spec_id: str) -> Mapping[str, Any] | None:
-        """The `/v2` definition route 6 stores for the dataset `spec_id`: `DEFINITION`
-        for France's aid to Kenya, under each edit that stored it (`_edited`); `None`
-        for one it does not hold."""
+        """The `/v2` definition route 6 stores for the dataset `spec_id`. It is
+        `DEFINITION` (France's aid to Kenya) under each edit that stored it (`_edited`),
+        and `None` for a dataset it does not hold."""
         return self.definitions.get(spec_id)
 
     def identity(self, spec_id: str) -> Mapping[str, Any] | None:
@@ -686,8 +686,8 @@ def change_move(title: str, change: Any) -> ChangeMove:
 
 
 class Places:
-    """Route 7's places: the places of the kind each role binds, a failure when
-    `down`, or a refusal of the dataset and role when `refuses`."""
+    """Route 7's places. It lists the places of the kind each role binds, fails when
+    `down`, and refuses the dataset and role when `refuses`."""
 
     def __init__(self, *, down: bool = False, refuses: bool = False) -> None:
         self.asked: list[str] = []
@@ -845,7 +845,7 @@ def as_asked(args: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _edit_scope(edit_set: Mapping[str, Any]) -> dict[str, Any]:
-    """The `get_data` scope a route 5 `set` stands for: its roles as `entities` under
+    """The `get_data` scope a route 5 `set` stands for, with its roles as `entities` under
     their scope role keys, `dcid:`-marked, its facets by ref and its window as a
     requested window."""
     scope: dict[str, Any] = {}
@@ -862,8 +862,8 @@ def _edit_scope(edit_set: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _edited(edit: Mapping[str, Any], base: Mapping[str, Any] = DEFINITION) -> dict[str, Any]:
-    """`base`, a `/v2` definition, by default `DEFINITION`, under the route 5 `edit`:
-    `set` merging roles and facets by key and replacing the window and unit, a unit
+    """`base`, a `/v2` definition, by default `DEFINITION`, under the route 5 `edit`,
+    with `set` merging roles and facets by key and replacing the window and unit, a unit
     dropping `facets.unit`, and `clear` returning the paths it names to unstated."""
     definition = copy.deepcopy(dict(base))
     edit_set = edit.get("set") or {}
@@ -904,8 +904,8 @@ class WindowCopies:
         self._definitions = definitions
 
     def _held(self, dataset: str) -> Mapping[str, Any]:
-        """Route 6's definition of `dataset`: a copy's under its edit, else the one
-        `definitions` holds, else `DEFINITION`."""
+        """Route 6's definition of `dataset`, which is a copy's under its edit, else the
+        one `definitions` holds, else `DEFINITION`."""
         if (edit := self._edits.get(dataset)) is not None:
             return _edited(edit, self._held(str(edit["base"])))
         held = self._definitions(dataset) if self._definitions is not None else None

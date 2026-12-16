@@ -127,8 +127,8 @@ async def test_a_frame_the_store_does_not_hold_is_unusable() -> None:
 
 
 async def test_a_frame_over_the_process_row_budget_is_unusable() -> None:
-    """The recorded version's three rows on a process that reads at most two at once:
-    no later try reads them, so the statistics are unusable, not unreachable."""
+    """The recorded version's three rows on a process that reads at most two at once
+    cannot be read by any later try, so the statistics are unusable."""
     retrieved = parse_retrieved(version_result(RECORDED_VERSION))
     await _register(_recorded_frame_rows(), retrieved.frame_ref)
     set_row_budget(RowBudget(max_rows=2))

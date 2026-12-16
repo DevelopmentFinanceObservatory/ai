@@ -603,7 +603,7 @@ def test_an_admission_cost_takes_at_least_one_of_each() -> None:
 @pytest.mark.parametrize("limit_s", [EXTERNAL_CALL_LIMIT_S, 30.0, 17.0, 2.5])
 def test_a_call_budget_never_outlasts_the_servers_call_limit(limit_s: float) -> None:
     """The budget a call runs under ends before the limit that cancels the call, however
-    short the limit, and still shares its time out: pre-mint work leaves the post-mint
+    short the limit, and shares its time out so that pre-mint work leaves the post-mint
     share."""
     budget = ExternalCallBudget(deadline_s=external_deadline_s(limit_s))._budget
 

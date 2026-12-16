@@ -353,10 +353,10 @@ def manifest_spec_id(manifest: Mapping[str, Any]) -> str | None:
 def version_result(manifest: Mapping[str, Any]) -> dict[str, Any]:
     """`manifest`, a version 1 `get_data` manifest, as the version result a `get_data`
     call returns (`harness.pipeline.surface.retrieved.Retrieved`): the version its
-    content version names, of the version 1 dataset it was minted for, the pair dfo-apis
-    serves the stored version under (routes 10 and 11 read a version by its own row),
-    names, built when the mint was confirmed (`trace.confirmed_at`), its rows, series and
-    served window as its coverage, its cited sources, its dimensions, each on the flow
+    content version names, of the version 1 dataset it was minted for (the pair
+    dfo-apis serves the stored version under, since routes 10 and 11 read a version
+    by its own row), built when the mint was confirmed (`trace.confirmed_at`), its
+    rows, series and served window as its coverage, its cited sources, its dimensions, each on the flow
     axis its role column sits on, and the source revisions, facets and continuations
     its trace states; and the frame's `role_keys`, `stat_var_count` and
     `entity_labels`. The frame keeps the pair it is held under.

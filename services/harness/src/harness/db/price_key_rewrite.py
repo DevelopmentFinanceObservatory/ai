@@ -18,8 +18,8 @@ For each conversation:
 1. Read its rows in a read-only snapshot that locks nothing; a live lease is `busy`.
    A paused turn holds no lease and counts as idle.
 2. With no transaction open, convert the conversation's stored records to `/v2`
-   datasets (`Convert`, the
-   harness's `harness.turn.conversation.store.convert.converted`, read by name in
+   datasets (`Convert`, the harness's
+   `harness.turn.conversation.store.convert.converted`, read by name in
    `wired_convert`): each version 1 dataset becomes the dataset dfo-apis imports it
    to, a reading dfo-apis refuses to import becomes a history stub, each card's
    stored lineage (`conversation_card_lineage`) holds version results in place of
@@ -39,9 +39,9 @@ For each conversation:
 5. Compute each spec_id's old keys (`old_keys`) from the conversation before the
    conversion, and its new key (`new_key`) from it after: a version 1 dataset's
    old keys, and the key its block gave with the imported definition
-   (`imported_part_key`), move to the new key of the dataset it converted to. An old key held in a decision map that
-   maps to two outcomes (two new keys, or a new key and none) is a `collision`:
-   the conversation stays as it is.
+   (`imported_part_key`), move to the new key of the dataset it converted to. An old
+   key held in a decision map that maps to two outcomes (two new keys, or a new key
+   and none) is a `collision`: the conversation stays as it is.
 6. Rewrite the keys of each decision map. A key with one new key moves to it.
    Two keys landing on one key keep the decision a reader of both would read
    (`harness.cards.units.price_decisions.held_decision_at`): a `user` decision
@@ -49,13 +49,13 @@ For each conversation:
    and reported (`unmapped`), as is an old key whose spec_id has no new key
    (`no_new_key`). A key that already is a new key is left alone, so a re-run
    changes nothing.
-7. Write the converted and rekeyed rows together. A `json` column is re-encoded only where its stored
-   text is what its writer's encoder (`harness.db.jsonb.to_json_param`) gives
-   for its value (`not_round_trip` otherwise). Record the conversation in
-   `plan_rewrite_conversations` under targets `price_key_rewrite` and the
-   before-image of every changed row, the conversation's own included, in
-   `plan_rewrite_backup`; bump the conversation's `version` and each changed
-   cursor's, and clear a lapsed lease so a stalled holder's writes fail.
+7. Write the converted and rekeyed rows together. A `json` column is re-encoded only
+   where its stored text is what its writer's encoder
+   (`harness.db.jsonb.to_json_param`) gives for its value (`not_round_trip`
+   otherwise). Record the conversation in `plan_rewrite_conversations` under targets
+   `price_key_rewrite` and the before-image of every changed row, the conversation's
+   own included, in `plan_rewrite_backup`; bump the conversation's `version` and
+   each changed cursor's, and clear a lapsed lease so a stalled holder's writes fail.
 
 The job shares `harness.db.plan_rewrite`'s session lock, so the two never run
 together, and takes the migrations' advisory lock in each transaction. The tables
@@ -69,7 +69,9 @@ Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, naming its row id and public id, the
 keys moved, the datasets converted and refused, and up to 20 keys of each
 problem, and one summary line counting the conversations converted, the readings
-refused by code and the conversations left `transient`. Exit status: 0 when
+refused by code and the conversations left `transient`. A conversation's
+`transient_datasets` holds dataset ids and the component keys of cards whose
+conversion failed transiently. Exit status: 0 when
 nothing is left over, 1 when a conversation is refused or errs, or the database
 refused, 3 when only `busy` or `transient` conversations remain, 2 on a usage
 error or with no database configured.
@@ -394,7 +396,8 @@ class Conversion:
     unless `converted`): `aliases`, each version 1 dataset converted, to the `/v2`
     dataset it became; `refused`, each one dfo-apis refused to import, to the code it
     refused with; `transient`, each one whose import or describe failed for a
-    reason a later run can mend, to its code; and whether the open turn was closed
+    reason a later run can mend, and each card, by component key, whose route 5 or
+    route 6 copy failed likewise, to its code; and whether the open turn was closed
     `abandoned`."""
 
     outcome: ConversionOutcome

@@ -2141,11 +2141,11 @@ def _window_pins(
     count each member twice. Where a side naming one entity reads that requirement
     too, the readers across its parties read a copy of it first
     (`_party_totals_split`), so only the copy moves and the side keeps the row it
-    names, which may be a group's own total. The copy is wanted even when the pin is over the
-    requirement's period already, so the approved plan names a dataset whose versions
-    hold no group totals. A pin that keeps
-    them and that no such step reads keeps them, and one that leaves them
-    out, dfo-apis' default, needs no edit for them. Where dfo-apis refused such a
+    names, which may be a group's own total. The copy is wanted even when the pin is
+    over the requirement's period already, so the approved plan names a dataset whose
+    versions hold no group totals. A pin that keeps them and that no such step reads
+    keeps them, and one that leaves them out, dfo-apis' default, needs no edit for
+    them. Where dfo-apis refused such a
     copy, or its answer could not be read, the plan is refused (`PartyTotalsKept`):
     the pin's own versions would put each group total among the parties.
 
