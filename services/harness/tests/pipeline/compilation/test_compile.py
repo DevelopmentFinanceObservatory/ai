@@ -129,6 +129,7 @@ from pydantic import TypeAdapter, ValidationError
 from ...support.pipeline import three_recipients
 from ...support.pipeline.compile_plans import _draft, _pinned, _translation
 from ...support.pipeline.converted_blocks import converted_source, imported
+from ...support.search_requests import RECORDED_SEARCH_PARTS
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_OTHER = "spec_" + "b" * 32
@@ -1151,11 +1152,6 @@ def test_a_period_sum_over_groups_named_on_both_roles_is_not_wider_than_the_requ
     assert result.ok, result.issues
 
 
-_WORDS_PER_NAME_UNSTATED = (
-    "asked_rows reads a /v2 name's label as its row's text: the answer states no words "
-    "per name, so a plan naming a set in the question's words misses the row Search bound "
-    "for them"
-)
 _G7_ANSWER = json.loads(
     (
         Path(__file__).parents[4]
@@ -1163,6 +1159,8 @@ _G7_ANSWER = json.loads(
         / "aggregate--aggregate-cumulative-oda-g7-africa--recording.searches_0_envelope.json"
     ).read_text()
 )
+# The search part the answer answers.
+_G7_ASKED = RECORDED_SEARCH_PARTS["aggregate-cumulative-oda-g7-africa"]
 # The definition dfo-apis stores for the G7 dataset.
 _G7_DEFINITION = {
     "identity_version": 2,
@@ -1178,7 +1176,12 @@ def _stored_g7_source() -> SelectedSource:
     digest, with the definition the digest holds for its dataset."""
     state: dict[str, Any] = {}
     spec_id = _G7_ANSWER["parts"][0]["dataset"]["id"]
-    digest = answer_digest(_G7_ANSWER, skill_descriptions={}, definitions={spec_id: _G7_DEFINITION})
+    digest = answer_digest(
+        _G7_ANSWER,
+        skill_descriptions={},
+        request_parts=[_G7_ASKED],
+        definitions={spec_id: _G7_DEFINITION},
+    )
     store_search(state, digest)
     (block,) = state[ORCHESTRATOR_SPECS_KEY].values()
     return source_from_spec_block(block, definition=_G7_DEFINITION)
@@ -1187,11 +1190,10 @@ def _stored_g7_source() -> SelectedSource:
 def _discovered_g7_source() -> SelectedSource:
     """The G7 source as discovery reads Search's answer (`outcome_from_answer`), with
     the definition dfo-apis stores for its dataset."""
-    source = outcome_from_answer(_G7_ANSWER).sources[0]
+    source = outcome_from_answer(_G7_ANSWER, request=_G7_ASKED).sources[0]
     return source.model_copy(update={"identity": _G7_DEFINITION})
 
 
-@pytest.mark.xfail(strict=True, reason=_WORDS_PER_NAME_UNSTATED)
 @pytest.mark.parametrize("read", [_stored_g7_source, _discovered_g7_source])
 def test_a_set_search_labels_otherwise_is_named_by_the_ref_its_text_bound(
     build: Callable[..., CompileResult],
@@ -6693,7 +6695,13 @@ def _searched_source(question: str, definition: dict[str, Any]) -> SelectedSourc
     spec_id = answer["parts"][0]["dataset"]["id"]
     state: dict[str, Any] = {}
     store_search(
-        state, answer_digest(answer, skill_descriptions={}, definitions={spec_id: definition})
+        state,
+        answer_digest(
+            answer,
+            skill_descriptions={},
+            request_parts=[RECORDED_SEARCH_PARTS[question]],
+            definitions={spec_id: definition},
+        ),
     )
     return source_from_spec_block(state[ORCHESTRATOR_SPECS_KEY][spec_id], definition=definition)
 
@@ -6715,7 +6723,6 @@ def _dac_humanitarian_searched() -> SelectedSource:
         pytest.param(
             _dac_humanitarian_searched,
             id="searched-with-rows",
-            marks=pytest.mark.xfail(strict=True, reason=_WORDS_PER_NAME_UNSTATED),
         ),
     ],
 )

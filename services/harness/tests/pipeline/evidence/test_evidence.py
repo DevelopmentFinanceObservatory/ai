@@ -65,6 +65,7 @@ from ...support.pipeline.evidence_manifest import (
     _stat,
     _trace,
 )
+from ...support.search_requests import RECORDED_SEARCH_PARTS
 
 RequirementFactory = Callable[..., DatasetRequirement]
 SourceFactory = Callable[..., SelectedSource]
@@ -4082,11 +4083,6 @@ def test_a_group_restated_by_its_registered_name_names_the_members_search_bound_
     assert _entity_codes(issues) == ([] if bound else ["entity_missing"])
 
 
-_WORDS_PER_NAME_UNSTATED = (
-    "asked_rows reads a /v2 name's label as its row's text: the answer states no words "
-    "per name, so a plan naming a set in the question's words misses the row Search bound "
-    "for them"
-)
 # Dev Search's `/v2` answers, recorded for the eval tasks.
 _RECORDINGS_V2 = Path(__file__).parents[4] / "data-mcp/tests/fixtures-v2"
 # The kind of eval task each recorded task is.
@@ -4101,7 +4097,9 @@ def _searched(task: str) -> SelectedSource:
     answer = json.loads(
         (_RECORDINGS_V2 / f"{kind}--{task}--recording.searches_0_envelope.json").read_text()
     )
-    first = answer_digest(answer, skill_descriptions={})["part_digests"][0]
+    first = answer_digest(
+        answer, skill_descriptions={}, request_parts=[RECORDED_SEARCH_PARTS[task]]
+    )["part_digests"][0]
     return source_from_spec_block(first["spec_block"])
 
 
@@ -4136,7 +4134,6 @@ def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
             Entity(name="Development Assistance Committee", role="donor", members=True),
             ("groups/OECD.DAC", None, None),
             id="dac-read-as-members-under-a-total-the-set-does-not-state",
-            marks=pytest.mark.xfail(strict=True, reason=_WORDS_PER_NAME_UNSTATED),
         ),
         pytest.param(
             "series-france-oda-africa",
@@ -4165,7 +4162,6 @@ def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
             Entity(name="G7", role="donor"),
             ("GroupOfSeven", "GroupOfSeven", None),
             id="g7-bound-as-its-total",
-            marks=pytest.mark.xfail(strict=True, reason=_WORDS_PER_NAME_UNSTATED),
         ),
         pytest.param(
             "share-g7-africa-of-g7-total-aid",
@@ -4173,7 +4169,12 @@ def _role_emptied(source: SelectedSource, role: str) -> SelectedSource:
             Entity(name="G7", role="donor"),
             (None, None, None),
             id="a-whole-population-by-its-parties",
-            marks=pytest.mark.xfail(strict=True, reason=_WORDS_PER_NAME_UNSTATED),
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="answer_total_not_a_party: harness.plan.search.answer._entities leaves "
+                "out a name stating total_of, so a set read as its published total binds no "
+                "party on its role and its parties cannot name it",
+            ),
         ),
         pytest.param(
             "series-france-oda-africa",

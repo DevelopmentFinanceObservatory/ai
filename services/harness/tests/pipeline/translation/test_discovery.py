@@ -512,13 +512,6 @@ def test_a_source_counts_its_stat_vars_and_names_none(
     assert described["varies_by"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "source_of_answer sets no measure_label for a /v2 part, so compact_source "
-        "names no measure for any source Search answers"
-    ),
-)
 def test_a_source_names_its_measure() -> None:
     part = {
         "index": 0,

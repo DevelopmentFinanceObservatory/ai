@@ -847,6 +847,28 @@ def _offering(part: Mapping[str, Any], base: str, active: str, other: str) -> li
     ]
 
 
+def held_part(
+    block: Mapping[str, Any],
+    *,
+    definition: Mapping[str, Any] | None = None,
+    settled: bool = True,
+) -> PinSource:
+    """The pin source of `block`'s dataset held as a `/v2` part: the route 4 part
+    describing it (`described`), its block that part's spec block view keeping the axes
+    `block` marks as the planner's (`PLANNER_AXES_BLOCK_KEY`), and `definition`, by
+    default the definition route 6 stores for it (`definition_of`)."""
+    part = described(block)
+    view = spec_block_view(part, part=part)
+    if PLANNER_AXES_BLOCK_KEY in block:
+        view[PLANNER_AXES_BLOCK_KEY] = list(block[PLANNER_AXES_BLOCK_KEY])
+    return PinSource(
+        block=view,
+        answer=part,
+        definition=dict(definition) if definition is not None else definition_of(block),
+        settled=settled,
+    )
+
+
 def described_v1(block: Mapping[str, Any]) -> dict[str, Any]:
     """The `/v2` part route 4 describes the dataset of `block`, a recorded version 1 spec
     block, with (`described`), stating too the axes its family varies along and the
@@ -871,25 +893,3 @@ def v1_block_source(block: Mapping[str, Any]) -> SelectedSource:
     definition route 6 stores for it (`definition_of`)."""
     part = described_v1(block)
     return source_from_spec_block(spec_block_view(part, part=part), definition=definition_of(block))
-
-
-def held_part(
-    block: Mapping[str, Any],
-    *,
-    definition: Mapping[str, Any] | None = None,
-    settled: bool = True,
-) -> PinSource:
-    """The pin source of `block`'s dataset held as a `/v2` part: the route 4 part
-    describing it (`described`), its block that part's spec block view keeping the axes
-    `block` marks as the planner's (`PLANNER_AXES_BLOCK_KEY`), and `definition`, by
-    default the definition route 6 stores for it (`definition_of`)."""
-    part = described(block)
-    view = spec_block_view(part, part=part)
-    if PLANNER_AXES_BLOCK_KEY in block:
-        view[PLANNER_AXES_BLOCK_KEY] = list(block[PLANNER_AXES_BLOCK_KEY])
-    return PinSource(
-        block=view,
-        answer=part,
-        definition=dict(definition) if definition is not None else definition_of(block),
-        settled=settled,
-    )

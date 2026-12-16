@@ -83,7 +83,9 @@ def answer_digest(
 
     `request_parts` are the parts the search asked, in order, where the caller sent
     them. The answer states no `separate`: a part's summary is marked `separate` where
-    the request part at its index asked for it.
+    the request part at its index asked for it, each block's rows (`asked_rows`) take
+    the words of the entity rows that request part sent, and its source mentions
+    (`source_mentions`) the words of the source rows it sent.
 
     Raises:
         ResolverError: The answer is `declined`, with its refusal's code, detail and
@@ -106,7 +108,17 @@ def answer_digest(
             f"search asked {len(request_parts)} parts and answered {len(parts)}; "
             "a part's request cannot be told"
         )
-    summaries = [_part_summary(answer, part, definitions or {}) for part in parts]
+    requests = request_parts if request_parts is not None else [{}] * len(parts)
+    summaries = [
+        _part_summary(
+            answer,
+            part,
+            definitions or {},
+            sent=sequence(request.get("entities")),
+            sent_sources=sequence(request.get("sources")),
+        )
+        for part, request in zip(parts, requests, strict=True)
+    ]
     for summary, asked in zip(summaries, request_parts or (), strict=False):
         if asked.get("separate") is True:
             summary["separate"] = True
@@ -223,8 +235,14 @@ def _part_summary(
     answer: Mapping[str, Any],
     part: Mapping[str, Any],
     definitions: Mapping[str, Mapping[str, Any]],
+    *,
+    sent: Sequence[Mapping[str, object]] = (),
+    sent_sources: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, Any]:
-    """One `/v2` part, as the digest's `part_digests` names it.
+    """One `/v2` part, as the digest's `part_digests` names it, its blocks holding the
+    rows it bound for `sent`, the entity rows it was asked with (`asked_rows`), and its
+    source mentions keeping the words of `sent_sources`, the source rows it was asked
+    with (`source_mentions`).
 
     A `no_data` part keeps its status when it refused an ask it could not read
     (`harness.plan.search.answer.words_unread`, its `category` `unresolved`) or offers
@@ -239,7 +257,11 @@ def _part_summary(
     refusal = mapping(part.get("refusal"))
     reason, message = text(refusal.get("code")), text(refusal.get("detail"))
     offered = offered_entries(part)
-    rows = [row.model_dump(mode="json") for row in asked_rows(spec_block_view(part, part=part))]
+    mentions = source_mentions(part, sent=sent_sources)
+    rows = [
+        row.model_dump(mode="json")
+        for row in asked_rows(spec_block_view(part, part=part), sent=sent)
+    ]
     candidates = [
         {"spec_id": dataset_id(entry), "label": entry_sentence(entry) or dataset_id(entry)}
         for entry in offered
@@ -258,6 +280,8 @@ def _part_summary(
         if (window := answer_window(part, definition)) is not None:
             summary["window"] = window
         summary["spec_block"] = _with_rows(spec_block_view(part, part=part), rows)
+        if mentions:
+            summary["spec_block"]["_resolved_sources"] = mentions
         summary.update(measure_choice(summary["spec_block"]))
     elif status == "candidates":
         summary = {
@@ -296,7 +320,7 @@ def _part_summary(
         str(dataset_id(entry)): _with_rows(spec_block_view(entry, part=part), rows)
         for entry in offered
     }
-    if status in ("definite", "candidates") and (mentions := source_mentions(part)):
+    if status in ("definite", "candidates") and mentions:
         summary["resolved_sources"] = mentions
     departures = [
         {"code": str(departure["code"]), "text": str(departure["detail"])}

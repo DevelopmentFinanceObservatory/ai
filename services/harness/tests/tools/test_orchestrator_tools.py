@@ -7841,12 +7841,6 @@ async def test_source_name_choices_reach_the_agent_and_saved_ledger():
     assert "Publisher B [provenance/b]" in rendered
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a /v2 asked source keeps none of the user's words: "
-    "harness.plan.search.answer.source_mentions records the name's label as the mention's "
-    "text, so a requirement naming the source by the user's alias reads source_mismatch",
-)
 async def test_source_alias_confirmation_survives_an_orchestrator_pin():
     """Search confirms the source the user called "DAC" is OECD DAC2a, naming it as the
     source the part was asked for, so a pin of the part meets a requirement naming
@@ -7866,8 +7860,9 @@ async def test_source_alias_confirmation_survives_an_orchestrator_pin():
             }
         ],
     }
-    tools, ctx = _tools(_resolver(_digest_of(part)))
-    await tools["search"](ctx, [{"variable": "aid", "sources": [{"text": "DAC"}]}])
+    asked = {"variable": "aid", "sources": [{"text": "DAC"}]}
+    tools, ctx = _tools(_resolver(_digest_of(part, request_parts=[asked])))
+    await tools["search"](ctx, [asked])
     source = source_from_spec_block(ctx.state["orchestrator:specs"][SPEC_LIFE])
     requirement = DatasetRequirement(
         id="aid",

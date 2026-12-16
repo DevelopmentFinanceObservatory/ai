@@ -3788,12 +3788,6 @@ def _v2_view(block: dict[str, Any]) -> dict[str, Any]:
     return spec_block_view(part, part=part)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a /v2 source states no measure: harness.plan.search.answer._own_source_fields "
-    "leaves SelectedSource.measure_label and concept_label unset, so the card names a "
-    "declared whole by the planner's measure",
-)
 @pytest.mark.parametrize("derived", [True, False], ids=["whole-answer", "other-answer"])
 def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure(
     decision: DecisionFactory, derived: bool
@@ -3801,9 +3795,9 @@ def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure
     """The bilateral share of US ODA with its total declared the part's whole over
     every provider, under the planner's measure "Total aid to the world", read from
     Search's answer for it (`fixtures/turn/share_wholes_through_search.json`): the whole's
-    labels name what Search states its source fetches, and never that measure, and
-    each side names the provider option its own source counts, so the share never
-    reads as a share of itself. The whole's source reads the same built from any
+    labels name the measure Search states its source serves, and never that measure,
+    and each side names its own source's measure, bilateral ODA or all ODA, so the
+    share never reads as a share of itself. The whole's source reads the same built from any
     answer for its spec_id, which states no derived whole."""
     recorded = _SEARCH_WHOLES["us_bilateral"]
     whole = copy.deepcopy(recorded["whole"])
@@ -3819,14 +3813,11 @@ def test_a_declared_whole_is_named_off_its_source_and_never_the_planners_measure
 
     labels = [row["label"] for row in card_rows(plan)]
 
-    part = "official development assistance from United States, bilateral flows only"
-    whole = (
-        "official development assistance from United States, bilateral plus core "
-        "contributions to multilaterals"
-    )
+    part = "net disbursements (bilateral ODA)"
+    whole = "net disbursements (official development assistance)"
     assert labels == [
-        f"Fetch {part}",
-        f"Fetch {whole}",
+        f"Fetch {part} for United States",
+        f"Fetch {whole} for United States",
         f"{part[0].upper()}{part[1:]} as a share of {whole}",
     ]
     assert card_summary(plan) == (
