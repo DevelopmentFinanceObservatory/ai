@@ -785,15 +785,15 @@ def test_a_part_summary_says_a_set_is_read_as_its_published_total(
             [{"label": "net disbursements", "axis": "what", "definition": {"spec_id": "spec_n"}}],
             {"alternatives": [{"spec_id": "spec_n", "label": "net disbursements"}]},
         ),
-        # Net and gross are both published, but the basis convention settles which one
-        # answers, so search lists no basis sibling and the part offers no count to ask.
+        # An offer on the unit axis is the same count in other prices, no other count:
+        # the part offers no count to ask.
         (
             [{"label": "constant prices", "axis": "unit", "definition": {"spec_id": "spec_c"}}],
-            {"other_prices": [{"spec_id": "spec_c", "label": "constant prices"}]},
+            {},
         ),
         ([], {}),
     ],
-    ids=["basis-sibling", "convention-settled-basis", "no-sibling"],
+    ids=["basis-sibling", "unit-axis-offer", "no-sibling"],
 )
 def test_a_part_summary_offers_a_count_only_when_search_lists_a_basis_sibling(
     alternatives: list[dict[str, Any]], offered: dict[str, Any]
@@ -807,7 +807,7 @@ def test_a_part_summary_offers_a_count_only_when_search_lists_a_basis_sibling(
     (summary,) = graph_envelope({"parts": [part]})["part_digests"]
 
     assert summary.get("alternatives") == offered.get("alternatives")
-    assert summary.get("other_prices") == offered.get("other_prices")
+    assert "other_prices" not in summary
     assert ("counted_as" in summary) is bool(offered)
 
 

@@ -57,7 +57,7 @@ class TurnDraft:
     # (`harness.cards.units.price_decisions`,
     # `harness.turn.slots.keys.ORCHESTRATOR_PRICE_DECISIONS_KEY`), and the links of each series a
     # `fetch` or a card change served a part through by default,
-    # `{"part", "unit", "sibling", "facets"}` (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`).
+    # `{"part", "unit", "facets"}` (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`).
     # `ConversationState.close_turn` keeps them with the turn's record as
     # `price_decisions` and `unit_defaults`, which a later turn reads in its
     # prior ledger (`ConversationState.prior_ledger_state`).

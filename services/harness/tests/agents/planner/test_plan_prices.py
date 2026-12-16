@@ -2270,7 +2270,8 @@ async def test_a_part_read_by_request_beside_its_partner_records_its_own_route()
     assert len(us_series) == 1 and _unit_set(us_series[0])
     decision = _decision_of(conversation.state, part)
     assert decision is not None
-    assert (decision["route"], decision["sibling"]) == ("unit_request", None)
+    assert decision["route"] == "unit_request"
+    assert "sibling" not in decision
 
 
 async def test_a_part_decided_in_an_unreadable_unit_read_only_as_stated_translates() -> None:

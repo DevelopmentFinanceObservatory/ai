@@ -4,10 +4,10 @@ France to Kenya as dfo-apis' `/v2` routes serve it."""
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, override
 
-from harness.cards.records.text import CandidateReading, SearchReading, WindowReading
+from harness.cards.records.text import SearchReading, WindowReading
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import CurrencyOption, currency_items
 from harness.turn.slots.keys import (
@@ -149,7 +149,6 @@ def open_reading(
     spec_id: str,
     *,
     text: str | None = None,
-    other_prices: Sequence[Mapping[str, str]] = (),
     years: tuple[int, int] = (2018, 2022),
 ) -> dict[str, Any]:
     """A `definite` reading of `spec_id` over `years`, as `store_search` keeps it."""
@@ -158,7 +157,6 @@ def open_reading(
         status="definite",
         spec_id=spec_id,
         window=WindowReading(start=years[0], end=years[1], source="requested"),
-        other_prices=tuple(CandidateReading.model_validate(offer) for offer in other_prices),
     ).model_dump(mode="json")
 
 

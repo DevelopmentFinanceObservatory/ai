@@ -27,6 +27,7 @@ from harness.pipeline.contracts import (
     SEVERITY_TO_WIRE,
     UNSUPPORTED_WARNING,
     ResolverError,
+    measure_choice,
 )
 from harness.plan.search.answer import (
     dataset_id,
@@ -226,7 +227,10 @@ def _part_summary(
     A `no_data` part keeps its status when it refused an ask it could not read
     (`harness.plan.search.answer.words_unread`, its `category` `unresolved`) or offers
     nearest alternatives (`absent`); any other is read as `unsupported` with the
-    `no_data` warning, as the envelope's understood-but-absent part is.
+    `no_data` warning, as the envelope's understood-but-absent part is. A `definite`
+    part whose measure Search elected beside other counts carries `counted_as` and
+    `alternatives` (`harness.pipeline.contracts.measure_choice`), as the envelope's
+    part does.
     """
     status = str(part.get("status") or "unsupported")
     warnings = _wire_warnings(part_warnings(answer, part))
@@ -251,6 +255,7 @@ def _part_summary(
         if (window := answer_window(part, definition)) is not None:
             summary["window"] = window
         summary["spec_block"] = spec_block_view(part, part=part)
+        summary.update(measure_choice(summary["spec_block"]))
     elif status == "candidates":
         summary = {
             "status": "candidates",

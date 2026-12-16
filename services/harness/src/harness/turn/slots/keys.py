@@ -157,7 +157,7 @@ ORCHESTRATOR_PRICE_DECISIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_PRICE_DECISIONS_KEY, load=view_of
 )
 # The series a `fetch` or a card change served a part through in constant
-# prices by default this turn -> its links, `{"part", "unit", "sibling", "facets"}`
+# prices by default this turn -> its links, `{"part", "unit", "facets"}`
 # (`harness.cards.units.series.Served.link`, `record_unit_default`): a
 # later fetch of the part over those facets, this turn or a later one, is
 # served through the series with no resolve, and a card change on the

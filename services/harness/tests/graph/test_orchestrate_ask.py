@@ -37,13 +37,11 @@ from harness.turn.slots.units import (
     card_unit_offers,
     held_currency_offers,
     open_parts,
-    prices_forms,
     settle_unit,
     spec_price_decision,
     unit_reads,
     unit_settled,
     units_served,
-    user_prices,
 )
 from harness.turn.transcript import Transcript
 from harness.wire.units import UnitChoice
@@ -70,7 +68,6 @@ from ..support.graph.orchestrate_ask import (
     OTHER_DEFINITION,
     UnitSearch,
     fk_dataset,
-    open_reading,
 )
 
 
@@ -273,15 +270,6 @@ async def test_several_questions_pause_together_and_each_answer_is_handed_back(
 _FK_NET = FK_NET
 
 
-_USD_BLOCK_UNIT = {
-    "basis": "fallback",
-    "ref": "CurrencyUSD",
-    "label": "US Dollar",
-    "currency": "USD",
-}
-
-
-_CONSTANT = "spec_" + "d" * 32
 # The offer of a part dfo-apis converts into US dollars, current or constant at a base
 # year from 1960 to 2025, an unnamed one completing to 2024 (route 7's currencies,
 # `UnitSearch`).
@@ -312,64 +300,36 @@ def _node_ctx(state: dict[str, Any], message: str = "Aid to Kenya since 2018?") 
     )
 
 
-async def test_a_part_converted_takes_a_unit_question_and_one_with_a_constant_reading_two_options(
+async def test_a_part_converted_takes_a_unit_question_beside_a_question_keeping_its_options(
     pg_engine: AsyncEngine,
 ) -> None:
-    """Two parts whose prices are open. Search serves aid in constant prices
-    only as another reading, so its question offers that reading and the
-    part's own. Search converts GDP, so its question offers units, and a unit
-    the part is served in needs no new search."""
+    """A part whose prices are open, which Search converts, takes a unit question:
+    code fills in its units, and a unit the part is served in needs no new search. A
+    question beside it keeps the options the agent wrote."""
     gdp = UnitSearch().searched(OTHER, text="GDP")
-    aid_block = {
-        "spec_id": _GROSS,
-        "resolved": {
-            "facets": {"unit": _USD_BLOCK_UNIT},
-            "price_bases": [
-                {"prices": "current", "via": "served"},
-                {"prices": "constant", "via": "alternative"},
-            ],
-        },
-    }
     driver, paused, models = await _turn(
         pg_engine,
         "Aid and GDP, 2018-2022?",
         _ask_user(
             [
-                {"question": "Aid in which prices?", "unit_of": _GROSS},
+                {
+                    "question": "Which aid?",
+                    "options": [{"label": "gross"}, {"label": "net"}],
+                },
                 {"question": "GDP in which prices?", "unit_of": OTHER},
             ]
         ),
         text_part("Done."),
-        specs={
-            _GROSS: aid_block,
-            _CONSTANT: {"spec_id": _CONSTANT},
-            **gdp.pop(ORCHESTRATOR_SPECS_KEY),
-        },
-        state={
-            **gdp,
-            ORCHESTRATOR_SEARCHES_KEY: [
-                open_reading(
-                    _GROSS, other_prices=[{"spec_id": _CONSTANT, "label": "constant prices"}]
-                ),
-                *gdp[ORCHESTRATOR_SEARCHES_KEY],
-            ],
-        },
+        specs=gdp.pop(ORCHESTRATOR_SPECS_KEY),
+        state=gdp,
     )
 
     pause = paused.pause
     assert pause.payload["questions"] == [
         {
             "id": "q1",
-            "question": "Aid in which prices?",
-            "candidates": [
-                {"spec_id": "o1", "label": "current prices", "part": _GROSS, "prices": "current"},
-                {
-                    "spec_id": _CONSTANT,
-                    "label": "constant prices",
-                    "part": _GROSS,
-                    "prices": "constant",
-                },
-            ],
+            "question": "Which aid?",
+            "candidates": [{"spec_id": "o1", "label": "gross"}, {"spec_id": "o2", "label": "net"}],
         },
         {
             "id": "q2",
@@ -380,14 +340,14 @@ async def test_a_part_converted_takes_a_unit_question_and_one_with_a_constant_re
     ]
     await driver.answer(
         _answers(
-            q1={"kind": "option", "spec_id": _CONSTANT},
+            q1={"kind": "option", "spec_id": "o2"},
             q2={"kind": "unit", "currency": "USD", "prices": "current"},
         ),
         to=pause,
     )
 
     asked = agent_read(models.orchestrator.requests[-1])
-    assert f"1. Aid in which prices? The user chose: constant prices ({_CONSTANT})" in asked
+    assert "1. Which aid? The user chose: net" in asked
     assert (
         "2. GDP in which prices? The user chose current US dollars. "
         f"GDP ({OTHER}) is served in current US dollars: fetch it as it stands." in asked
@@ -507,12 +467,10 @@ def test_a_settled_part_is_closed_to_the_prices_gate() -> None:
     """Control for the row above: the same part is open until it is settled."""
     state = UnitSearch().searched(FK_GROSS)
     assert list(open_parts(state)) == [FK_GROSS]
-    assert prices_forms(state) == {FK_GROSS: "unit"}
 
     settle_unit(state, FK_GROSS)
 
     assert open_parts(state) == {}
-    assert prices_forms(state) == {}
 
 
 async def test_a_unit_search_does_not_serve_is_handed_back_to_fetch_as_served(
@@ -732,7 +690,7 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
     assert {spec: spec_price_decision(state, spec) for spec in {FK_GROSS, fetched}} == {
         spec: None
         if refusal is not None
-        else {"unit": kept, "route": None, "sibling": None, "source": "user", "reason": None}
+        else {"unit": kept, "route": None, "source": "user", "reason": None}
         for spec in {FK_GROSS, fetched}
     }
 
@@ -740,7 +698,6 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
 _STARTED = {
     "unit": {"currency": "USD", "prices": "constant", "base_year": 2024},
     "route": "unit_request",
-    "sibling": None,
     "source": "default",
     "reason": None,
 }
@@ -782,186 +739,6 @@ async def test_a_unit_question_left_to_the_agent_decides_its_start_unit(
 
     assert (search.unit_edits() != []) is (decision is not None)
     assert spec_price_decision(state, FK_GROSS) == decision
-
-
-_CONSTANT_2023_UNIT = {"currency": "USD", "prices": "constant", "base_year": 2023}
-
-
-@pytest.mark.parametrize(
-    ("picked", "constant_held", "unit"),
-    [
-        ("o1", True, {"currency": "USD", "prices": "current"}),
-        (_CONSTANT, True, _CONSTANT_2023_UNIT),
-        (_CONSTANT, False, _CONSTANT_2023_UNIT),
-        ("o3", True, None),
-    ],
-    ids=["current", "constant", "constant-read-off-the-part", "constant-naming-no-reading"],
-)
-async def test_an_answered_options_prices_question_decides_its_part_and_the_reading_picked(
-    picked: str, constant_held: bool, unit: dict[str, Any] | None
-) -> None:
-    """Search serves aid in constant prices only as another reading, so its
-    prices question offers that reading and the part's own. A pick of either
-    is the user's decision on the part, and on the constant reading picked,
-    in the unit the option offers: current US dollars for the part's own
-    prices, constant 2023 US dollars for the constant reading, read off its
-    block or, with none held, off the part's other measures. An option in
-    words of constant prices that offers none of them decides nothing."""
-    constant = {
-        "spec_id": _CONSTANT,
-        "definition": {
-            "spec_id": _CONSTANT,
-            "identity": {"facets": {"unit": {"state": "value", "ref": "ConstantUSD_2023"}}},
-        },
-    }
-    block = {
-        "spec_id": _GROSS,
-        "resolved": {
-            "facets": {"unit": _USD_BLOCK_UNIT},
-            "price_bases": [
-                {"prices": "current", "via": "served"},
-                {"prices": "constant", "via": "alternative"},
-            ],
-            "alternative_measures": [{"definition": constant["definition"]}],
-        },
-    }
-    held_constant = {
-        **constant,
-        "resolved": {"facets": {"unit": {"ref": "ConstantUSD_2023", "currency": "USD"}}},
-    }
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SPECS_KEY: {
-            _GROSS: block,
-            **({_CONSTANT: held_constant} if constant_held else {}),
-        },
-        ORCHESTRATOR_SEARCHES_KEY: [
-            open_reading(_GROSS, other_prices=[{"spec_id": _CONSTANT, "label": "constant prices"}])
-        ],
-    }
-    assert prices_forms(state) == {_GROSS: "options"}
-    ctx = NodeCtx(
-        key=TurnKey("user-1", "conv", 1),
-        inputs={"message": "Aid since 2018?"},
-        state=state,
-        transcript=Transcript(),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
-    node = ask_node(definition_surface=UnitSearch())
-    assert node.resume is not None
-
-    await node.resume(
-        ctx,
-        {
-            "questions": [
-                {
-                    "question": "Aid in which prices?",
-                    "unit_of": _GROSS,
-                    "options": [
-                        {"label": "current prices"},
-                        {"label": "constant prices", "spec_id": _CONSTANT},
-                        {"label": "Constant prices"},
-                    ],
-                }
-            ]
-        },
-        _answers(q1={"kind": "option", "spec_id": picked}),
-    )
-
-    decided = {spec: spec_price_decision(state, spec) for spec in (_GROSS, _CONSTANT)}
-    expected = {
-        _GROSS: unit,
-        _CONSTANT: unit if picked == _CONSTANT else None,
-    }
-    assert {spec: (d or {}).get("unit") for spec, d in decided.items()} == expected
-    assert {(d or {}).get("source") for d in decided.values() if d is not None} <= {"user"}
-
-
-_CURRENT_UNIT = {"currency": "USD", "prices": "current"}
-
-
-@pytest.mark.parametrize("held", [False, True], ids=["undecided", "user-pick-held"])
-@pytest.mark.parametrize(
-    ("answers", "others", "lead", "unit"),
-    [
-        ({"skip": True}, True, [], _CURRENT_UNIT),
-        (_answers(q1={"kind": "skipped"}), False, [], _CURRENT_UNIT),
-        (_answers(q1={"kind": "text", "text": "whichever"}), False, [], None),
-        ({"skip": True}, True, [{"label": "Whatever the source uses"}], None),
-    ],
-    ids=["whole-pause-skipped", "skipped", "free-text", "first-option-unpriced"],
-)
-async def test_a_prices_question_skipped_decides_its_first_option(
-    answers: dict[str, Any],
-    others: bool,
-    lead: list[dict[str, Any]],
-    unit: dict[str, Any] | None,
-    held: bool,
-) -> None:
-    """The user skips a prices question on aid, alone or with the whole
-    pause holding it and another question. The agent goes on with the
-    question's first option, current prices, and that is the harness's
-    decision on the part's prices (`default`), in current US dollars,
-    unless the user's own pick is held. An answer in words decides nothing,
-    since the agent acts on the user's words, and nor does a skip whose
-    first option offers no prices."""
-    block = {
-        "spec_id": _GROSS,
-        "resolved": {
-            "facets": {"unit": _USD_BLOCK_UNIT},
-            "price_bases": [
-                {"prices": "current", "via": "served"},
-                {"prices": "constant", "via": "alternative"},
-            ],
-        },
-    }
-    state: dict[str, Any] = {
-        ORCHESTRATOR_SPECS_KEY: {_GROSS: block},
-        ORCHESTRATOR_SEARCHES_KEY: [
-            open_reading(_GROSS, other_prices=[{"spec_id": _CONSTANT, "label": "constant prices"}])
-        ],
-    }
-    if held:
-        user_prices(state, [_GROSS], _CONSTANT_2023_UNIT)
-    ctx = NodeCtx(
-        key=TurnKey("user-1", "conv", 1),
-        inputs={"message": "Aid since 2018?"},
-        state=state,
-        transcript=Transcript(),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
-    node = ask_node(definition_surface=UnitSearch())
-    assert node.resume is not None
-    years = {"question": "Which years?", "options": [{"label": "All"}, {"label": "Latest"}]}
-
-    await node.resume(
-        ctx,
-        {
-            "questions": [
-                {
-                    "question": "Aid in which prices?",
-                    "unit_of": _GROSS,
-                    "options": [
-                        *lead,
-                        {"label": "current prices"},
-                        {"label": "constant prices", "spec_id": _CONSTANT},
-                    ],
-                },
-                *([years] if others else []),
-            ]
-        },
-        answers,
-    )
-
-    decision = spec_price_decision(state, _GROSS) or {}
-    assert (decision.get("source"), decision.get("unit")) == (
-        ("user", _CONSTANT_2023_UNIT)
-        if held
-        else ("default", unit)
-        if unit is not None
-        else (None, None)
-    )
 
 
 async def test_a_unit_answer_records_each_part_under_the_question_s_lead_part() -> None:

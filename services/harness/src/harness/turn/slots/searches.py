@@ -103,10 +103,7 @@ def store_search(
             facts = reading_facts(part["spec_block"])
             if part["spec_id"] not in unit_settled(state) and (
                 prices := open_prices(
-                    part["spec_block"],
-                    window=part.get("window"),
-                    other_prices=part.get("other_prices") or (),
-                    currencies=currencies,
+                    part["spec_block"], window=part.get("window"), currencies=currencies
                 )
             ):
                 reading["open_prices"] = prices

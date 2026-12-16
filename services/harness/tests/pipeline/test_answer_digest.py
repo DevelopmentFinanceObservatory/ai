@@ -68,6 +68,28 @@ def test_a_definite_part_digests_as_its_dataset() -> None:
     ]
 
 
+# dfo-apis' recorded answer whose definite part serves net ODA disbursements and offers
+# gross disbursements and commitments as other measures on axis `what`.
+_COUNTED = Path(__file__).parents[1] / (
+    "fixtures/answers_v2/search-sources-offered.exchanges_1_response_json.json"
+)
+
+
+def test_a_definite_part_states_the_count_it_serves_and_the_others_by_dataset() -> None:
+    """A part offering other counts of its flow digests with the measure it serves as
+    `counted_as` and each other count, by its dataset, as `alternatives`, which a
+    reading of it offers as count chips."""
+    answer = json.loads(_COUNTED.read_text())
+
+    (summary,) = answer_digest(answer, skill_descriptions={})["part_digests"]
+
+    assert summary["counted_as"] == "Net ODA disbursements"
+    assert summary["alternatives"] == [
+        {"spec_id": "spec_de4602b89c82d51412bbac1f5a3c4c97", "label": "gross disbursements"},
+        {"spec_id": "spec_2883ec35016752de10d422c9774e5813", "label": "commitments"},
+    ]
+
+
 def test_a_candidates_part_offers_each_candidate_with_its_block() -> None:
     candidates = [
         {"dataset": {"id": "spec_a"}, "sentence": "Aid to the Republic of the Congo."},

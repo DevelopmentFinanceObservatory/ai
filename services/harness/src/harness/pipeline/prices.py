@@ -1,11 +1,9 @@
 """The prices the user chose for a part answering an ask, held on the plan as their decision.
 
 A part is a search reading whose prices were open (`harness.cards.units.prices.open_prices`). The
-orchestrator's unit question names its part (`unit_of`): code either offers a unit, or, when Search
-serves constant prices only as another reading, gives it the part's `open_prices` entries as
-options, each marked with the part and its prices (`harness.turn.slots.asks.priced_options`).
-The planner reads the user's answers off the answered interrupt, one per
-part (`harness.agents.planner.call.prices_chosen`).
+orchestrator's unit question names its part (`unit_of`), and code offers it a unit
+(`harness.turn.slots.asks.unit_asks`). The planner reads the user's answers off the answered
+interrupt, one per part (`harness.agents.planner.call.prices_chosen`).
 
 `prices_decisions` writes each pick as a `resolved_by=user` decision fixing
 the price basis alone (`DecisionFixes.prices`), cited by every dataset

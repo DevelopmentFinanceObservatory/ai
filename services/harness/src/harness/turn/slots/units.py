@@ -22,7 +22,7 @@ from harness.cards.units.price_decisions import (
     read_decision,
     user_priced_parts,
 )
-from harness.cards.units.prices import PricesForm, open_prices, prices_form
+from harness.cards.units.prices import open_prices
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
@@ -648,23 +648,18 @@ def card_unit_offers(state: Mapping[str, Any], revision: object) -> dict[str, Un
     }
 
 
-def _reading_prices(reading: SearchReading) -> dict[str, Any]:
-    """The arguments `harness.cards.units.prices.open_prices` and `prices_form` read off
-    `reading`."""
-    return {
-        "window": reading.window.model_dump() if reading.window is not None else None,
-        "other_prices": [offer.model_dump() for offer in reading.other_prices],
-    }
+def _reading_window(reading: SearchReading) -> dict[str, Any] | None:
+    """The window `harness.cards.units.prices.open_prices` reads off `reading`."""
+    return reading.window.model_dump() if reading.window is not None else None
 
 
 def open_parts(state: SessionState) -> dict[str, list[dict[str, Any]]]:
     """The `open_prices` entries of each reading of the turn whose prices are open,
-    by its spec_id, each with its `prices`: the first the prices search read,
-    current, and each after it constant (`harness.cards.units.prices.open_prices`).
+    by its spec_id (`harness.cards.units.prices.open_prices`): each such part is asked
+    its unit.
 
     Read over the readings of `ORCHESTRATOR_SEARCHES_KEY` and the blocks of
-    `ORCHESTRATOR_SPECS_KEY`. Only code reads `prices`: the readings the model
-    reads carry the entries without it (`store_search`).
+    `ORCHESTRATOR_SPECS_KEY`, leaving out the parts whose unit the user settled.
     """
     parts: dict[str, list[dict[str, Any]]] = {}
     settled = unit_settled(state)
@@ -673,25 +668,7 @@ def open_parts(state: SessionState) -> dict[str, list[dict[str, Any]]]:
         assert reading.spec_id is not None
         if reading.spec_id in settled:
             continue
-        if entries := open_prices(block, **_reading_prices(reading), currencies=currencies):
-            parts[reading.spec_id] = [
-                {**entry, "prices": "current" if index == 0 else "constant"}
-                for index, entry in enumerate(entries)
-            ]
+        window = _reading_window(reading)
+        if entries := open_prices(block, window=window, currencies=currencies):
+            parts[reading.spec_id] = entries
     return parts
-
-
-def prices_forms(state: SessionState) -> dict[str, PricesForm]:
-    """How the prices question of each reading of the turn whose prices are open is
-    asked, by its spec_id (`harness.cards.units.prices.prices_form`): "unit" or "options"."""
-    forms: dict[str, PricesForm] = {}
-    settled = unit_settled(state)
-    currencies = held_currency_offers(state)
-    for reading, block in _turn_readings(state):
-        assert reading.spec_id is not None
-        if reading.spec_id in settled:
-            continue
-        form = prices_form(block, **_reading_prices(reading), currencies=currencies)
-        if form != "closed":
-            forms[reading.spec_id] = form
-    return forms

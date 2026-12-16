@@ -14,9 +14,7 @@ The series is a dataset dfo-apis stores for a route 5 edit of the part's dataset
 dataset in the conversation's state or listed among its currency's base years, else
 the ready edit of the unit alternative the part's `/v2` answer lists in that unit
 (`harness.plan.search.alternatives.unit_alternatives`), else `{base, set: {unit}}`
-stating the unit, with a scope's facets set beside it. On the
-`sibling` route it is the constant reading Search offered beside the part, a dataset
-of its own. data-mcp's `resolve_definition` posts the edit and describes the dataset
+stating the unit, with a scope's facets set beside it. data-mcp's `resolve_definition` posts the edit and describes the dataset
 it stores on route 4 (`edited_part`), so the series' spec_id is the one dfo-apis
 names. The harness builds no identity. The `get_data` scope keeps the entities and
 window and drops the facets, which the series binds.
@@ -104,9 +102,8 @@ class Served:
     states none; and `link`, the
     series' entry in the conversation's `unit_defaults`
     (`harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY`):
-    `{"part", "unit", "sibling", "facets"}`, the part it stands for, the unit, the
-    constant reading it was read as on the `sibling` route (`None` on the
-    `unit_request` route) and the scope's facets it was resolved with; and `edit`, the
+    `{"part", "unit", "facets"}`, the part it stands for, the unit and the scope's
+    facets it was resolved with; and `edit`, the
     route 5 edit this call posted to store the series, `None` for a series fetched by
     its link or held from an earlier read."""
 
@@ -295,16 +292,14 @@ async def resolve_series(
     unit: UnitChoice,
     scope: Mapping[str, Any] | None,
     currencies: HeldCurrencies,
-    sibling: str | None = None,
 ) -> Served | Refused:
     """The series that serves `part`, whose block is `part_block`, in `unit`,
     fetched over `scope`, a `get_data` scope, and the link that ties it to
     `part` (`Served.link`).
 
     The series is the dataset route 5 stores for `read_unit_edit` of `part_block` in
-    `unit` (`currencies` the conversation's held map), the scope's facets set beside it,
-    or with `sibling` the dataset `sibling` names, with the scope's facets set on it
-    where it names any. Its block is the route 4 part
+    `unit` (`currencies` the conversation's held map), the scope's facets set beside it.
+    Its block is the route 4 part
     describing that dataset (`edited_part`), marked `scope_unread` as any block a
     resolve posting no entries is.
 
@@ -314,14 +309,10 @@ async def resolve_series(
         had no time left to make (`not_issued`) is not retryable.
     """
     facets = scope.get("facets") if scope is not None else None
-    if sibling is not None:
-        bound = facet_set(facets)
-        edit: dict[str, Any] = {"base": sibling, **({"set": {"facets": bound}} if bound else {})}
-    else:
-        try:
-            edit = await read_unit_edit(part_block, unit, currencies=currencies, facets=facets)
-        except ValueError as exc:
-            return Refused(f"That unit is not one Search states: {exc}.", retryable=False)
+    try:
+        edit = await read_unit_edit(part_block, unit, currencies=currencies, facets=facets)
+    except ValueError as exc:
+        return Refused(f"That unit is not one Search states: {exc}.", retryable=False)
     try:
         block = scope_unread(resolved_spec(await edited_part(surface, edit)))
     except DefinitionNotResolvedError as exc:
@@ -336,7 +327,6 @@ async def resolve_series(
     link = {
         "part": part,
         "unit": unit.model_dump(mode="json", exclude_none=True),
-        "sibling": sibling,
         "facets": ref_facets(facets),
     }
     return Served(str(block["spec_id"]), block, series_scope(scope), link, edit=edit)

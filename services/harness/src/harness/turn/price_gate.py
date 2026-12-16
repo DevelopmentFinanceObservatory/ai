@@ -50,7 +50,7 @@ from harness.cards.units.series import (
     series_scope,
 )
 from harness.pipeline.compilation.unit_pairs import unit_groups
-from harness.pipeline.contracts import HarnessCode, measure_choice, settled_window
+from harness.pipeline.contracts import HarnessCode, settled_window
 from harness.pipeline.prices import source_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
@@ -97,7 +97,7 @@ from harness.wire.units import UnitChoice
 logger = logging.getLogger(__name__)
 
 # The series each part is served through this turn: part spec_id -> the JSON
-# of the unit, sibling and facets it was resolved with (`_link_key`) ->
+# of the unit and facets it was resolved with (`_link_key`) ->
 # `{"spec_id", "link"}`, or `None` for one `get_data` refused as not held or
 # stale (`_held_series`).
 PRICE_SERIES_KEY = "orchestrator:price_series"
@@ -353,7 +353,6 @@ def price_wanted(
     return price_default(
         [block],
         window=settled_window({**block, "definition": definition}),
-        other_prices=measure_choice(dict(block)).get("other_prices") or (),
         currencies=currencies,
     )
 
@@ -418,25 +417,22 @@ def unit_refusal(
     }
 
 
-def _wanted_link(
-    part: str, scope: Mapping[str, Any] | None, unit: UnitChoice, sibling: str | None
-) -> dict[str, Any]:
-    """The link of a series serving `part` in `unit`, on the `sibling`
-    route when one is named, over `scope`'s facets (`harness.cards.units.series.Served.link`)."""
+def _wanted_link(part: str, scope: Mapping[str, Any] | None, unit: UnitChoice) -> dict[str, Any]:
+    """The link of a series serving `part` in `unit` over `scope`'s facets
+    (`harness.cards.units.series.Served.link`)."""
     return {
         "part": part,
         "unit": unit.model_dump(mode="json", exclude_none=True),
-        "sibling": sibling,
         "facets": ref_facets((scope or {}).get("facets")),
     }
 
 
 def _link_key(link: Mapping[str, Any]) -> str:
     """The JSON of what a series is resolved with, from its `link`: the
-    unit, the sibling and the scope's facets. A part's series this turn are
+    unit and the scope's facets. A part's series this turn are
     held under it (`PRICE_SERIES_KEY`), so a decision on another unit never
     finds the series held for the first."""
-    return json.dumps({key: link.get(key) for key in ("unit", "sibling", "facets")}, sort_keys=True)
+    return json.dumps({key: link.get(key) for key in ("unit", "facets")}, sort_keys=True)
 
 
 # What discovery adds to a source beyond its block: the entities and groups
@@ -493,8 +489,8 @@ class _PlanRead:
 
     @property
     def block(self) -> Mapping[str, Any] | None:
-        """The block of the part's origin: the block its searched unit, its
-        sibling offers and its wording are read from."""
+        """The block of the part's origin: the block its searched unit and its
+        wording are read from."""
         return self.unit.part.block
 
 
@@ -1111,7 +1107,7 @@ async def _series_source(
             )
         kept = scope_unread(resolved)
         on_record = own_block(state, source.spec_id) is not None
-    link = _wanted_link(read.part.spec_id, None, unit, None)
+    link = _wanted_link(read.part.spec_id, None, unit)
     return _SeriesRead(source, Served(source.spec_id, kept, None, link, edit=edit), on_record)
 
 
@@ -1471,14 +1467,13 @@ def _held_series(
     part: str,
     scope: Mapping[str, Any] | None,
     unit: UnitChoice,
-    sibling: str | None,
 ) -> Served | None:
-    """The series that serves `part` in `unit`, on the `sibling` route,
-    over `scope`'s facets: the one this turn resolved (`PRICE_SERIES_KEY`), with the
-    route 5 edit that stored it, else the newest one a read linked to the part with that unit, route and
-    facets, this turn or an earlier one (`unit_defaults`); `None` for none,
-    or one `get_data` refused as stale this turn (`_drop_series`)."""
-    wanted = _wanted_link(part, scope, unit, sibling)
+    """The series that serves `part` in `unit` over `scope`'s facets: the one this
+    turn resolved (`PRICE_SERIES_KEY`), with the route 5 edit that stored it, else
+    the newest one a read linked to the part with that unit and facets, this turn or
+    an earlier one (`unit_defaults`); `None` for none, or one `get_data` refused as
+    stale this turn (`_drop_series`)."""
+    wanted = _wanted_link(part, scope, unit)
     turn = PRICE_SERIES_SLOT.read(state).get(part) or {}
     key = _link_key(wanted)
     if key in turn:
@@ -1601,7 +1596,6 @@ async def _serve_series(
     part: str,
     block: Mapping[str, Any],
     unit: UnitChoice,
-    sibling: str | None,
     args: dict[str, Any],
     surface: ToolSurface | None,
     get_data: GetData,
@@ -1616,7 +1610,7 @@ async def _serve_series(
     scope = args.get("scope")
     failed: _SeriesFailed | None = None
     for _ in range(2):
-        served = _held_series(state, part, scope, unit, sibling)
+        served = _held_series(state, part, scope, unit)
         if served is None:
             if surface is None:
                 return _SeriesFailed("Search cannot be read here.", fetched=False)
@@ -1627,7 +1621,6 @@ async def _serve_series(
                 unit=unit,
                 scope=scope,
                 currencies=held_currency_offers(state),
-                sibling=sibling,
             )
             if isinstance(resolved, Refused):
                 return _SeriesFailed(resolved.reason, retryable=resolved.retryable, fetched=False)
@@ -1801,7 +1794,6 @@ async def serve_part(
             part=part,
             block=block,
             unit=unit,
-            sibling=None,
             args=args,
             surface=surface,
             get_data=get_data,
@@ -1844,13 +1836,11 @@ async def serve_part(
             )
         assert block, "a read with no block is never open"
         default = verdict.wanted
-        sibling = default.spec_id if default.route == "sibling" else None
         attempt = await _serve_series(
             state,
             part=part,
             block=block,
             unit=default.unit,
-            sibling=sibling,
             args=args,
             surface=surface,
             get_data=get_data,
@@ -1872,7 +1862,7 @@ async def serve_part(
                 answered_earlier=answered_earlier,
                 deadline=deadline,
             )
-        written = decided(default.unit, source="default", sibling=sibling)
+        written = decided(default.unit, source="default")
         if (kept := decide_price(state, identity, written, part)) != written:
             # Another read decided the part while this one read its series:
             # the part is read by the decision held.

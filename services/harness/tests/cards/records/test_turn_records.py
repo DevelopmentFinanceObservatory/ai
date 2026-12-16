@@ -43,6 +43,8 @@ from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, se
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
 from harness.plan.model.text import CUT_MARKER
+from harness.plan.search.answer import spec_block_view
+from harness.plan.search.dataset_definition import held_currency_map
 from harness.plan.search.scope_choices import (
     SERVED_OTHERWISE,
     ServedComponent,
@@ -65,7 +67,7 @@ from ...support.cards.turn_records import (
     switchable_scope,
     top_donors_plan,
 )
-from ...support.cards.v2_units import constant_usd, v2_block
+from ...support.cards.v2_units import constant_usd, unit_option, v2_block
 from ...support.plan.split_plan import SPEC_DEBT, stored_split_plan
 
 _BILATERAL_SPEC = "spec_4b23d29a5d384574e1a40d2ffb22e952"
@@ -274,7 +276,8 @@ def test_plan_record_reads_each_source_no_search_returned() -> None:
 def test_a_later_turns_reading_of_a_source_states_how_it_is_counted() -> None:
     """A translator-found source offering net beside gross reaches a later
     turn's ledger, through the stored record, with both counts and the net
-    spec_id. A price alternative is listed under other prices."""
+    spec_id. A stored price alternative is left out: a part lists other prices
+    on its unit axis."""
     raw = copy.deepcopy(FIXTURE["plans"]["guatemala_top_donors"])
     (source,) = raw["workflow"]["sources"]
     net, constant = "spec_" + "e" * 32, "spec_" + "f" * 32
@@ -293,9 +296,9 @@ def test_a_later_turns_reading_of_a_source_states_how_it_is_counted() -> None:
     rendered = render_readings(readings, budget=10_000)
 
     assert (
-        f"   counted as gross disbursements; other counts: net disbursements [{net}]; "
-        f"other prices: constant prices [{constant}]"
+        f"   counted as gross disbursements; other counts: net disbursements [{net}]"
     ) in rendered.text.splitlines()
+    assert constant not in rendered.text
     assert rendered.other_counts == (net,)
 
 
@@ -574,15 +577,14 @@ def test_comparison_intent_survives_reading_serialization(separate: bool | None)
     [
         ({"other_count_of": "spec_gross"}, "spec_gross"),
         ({"sibling_of": {"spec_id": "spec_gross", "axis": "what"}}, "spec_gross"),
-        ({"sibling_of": {"spec_id": "spec_gross", "axis": "unit"}}, None),
     ],
-    ids=["stored-before-sibling-of", "another-count", "other-prices"],
+    ids=["stored-before-sibling-of", "another-count"],
 )
 def test_a_stored_sibling_reading_names_the_reading_that_offered_it(
     stored: dict[str, Any], count_of: str | None
 ) -> None:
     """A reading stored with `other_count_of` reads as another count of the
-    reading it names. A sibling on axis `unit` has no `other_count_of`."""
+    reading it names."""
     reading = SearchReading.model_validate(
         {"text": "aid", "status": "chosen", "spec_id": "spec_net", **stored}
     )
@@ -2055,154 +2057,77 @@ def test_plan_record_names_the_requirements_the_model_wrote(decision: Any) -> No
     ]
 
 
-_USD = {"basis": "fallback", "ref": "CurrencyUSD", "label": "US Dollar", "currency": "USD"}
-_CONSTANT_OFFER = {"spec_id": "spec_c", "label": "constant prices"}
 _SEVERAL_YEARS = {"start": 2015, "end": 2023, "source": "requested"}
-_BOTH_BASES = [
-    {"prices": "current", "via": "served"},
-    {"prices": "constant", "via": "unit_request"},
-]
-_CONVERSION = {
-    "currencies": [
-        {
-            "code": "USD",
-            "noun": "US dollars",
-            "current_years": {"start_year": 2000, "end_year": 2023},
-            "constant_years": {"start_year": 2000, "end_year": 2023},
-            "base_year_min": 2000,
-            "base_year_max": 2023,
-        }
-    ],
-    "default_base_year": 2023,
-}
+_EUROS = unit_option("EUR", "euros")
+_CONSTANT_2022_USD = unit_option("USD", "US dollars", base_year=2022)
+_CONSTANT_2022_EUR = unit_option("EUR", "euros", base_year=2022)
+_YEARS = {"label": "Years"}
 
 
 @pytest.mark.parametrize(
-    ("window", "unit", "unit_request", "other_prices", "options"),
+    ("window", "block", "options"),
     [
         (
             _SEVERAL_YEARS,
-            _USD,
-            None,
-            [],
+            v2_block(_CONSTANT_2022_USD),
             [{"label": "current prices"}, {"label": "constant prices"}],
         ),
         (
             _SEVERAL_YEARS,
-            _USD,
-            None,
-            [_CONSTANT_OFFER],
-            [{"label": "current prices"}, _CONSTANT_OFFER],
-        ),
-        (
-            _SEVERAL_YEARS,
-            {
-                **_USD,
-                "basis": "bound",
-                "request_basis": {"currency": "bound", "prices": "fallback"},
-            },
-            {"currency": "EUR", "prices": "current"},
-            [],
+            v2_block(_CONSTANT_2022_EUR, served=_EUROS, node=None),
             [{"label": "current prices"}, {"label": "constant prices"}],
         ),
-        ({"start": 2023, "end": 2023, "source": "requested"}, _USD, None, [_CONSTANT_OFFER], []),
+        ({"start": 2023, "end": 2023, "source": "requested"}, v2_block(_CONSTANT_2022_USD), []),
         (
             _SEVERAL_YEARS,
-            {
-                "basis": "bound",
-                "ref": "ConstantUSD_2022",
-                "label": "Constant US Dollar",
-                "request_basis": {"currency": "bound", "prices": "bound", "base_year": "bound"},
-            },
-            {"currency": "USD", "prices": "constant", "base_year": 2022},
-            [],
+            v2_block(unit_option("USD", "US dollars"), served=_CONSTANT_2022_USD, node=None),
             [],
         ),
-        (
-            _SEVERAL_YEARS,
-            {**_USD, "basis": "bound", "request_basis": {"currency": "bound", "prices": "bound"}},
-            {"currency": "USD", "prices": "current"},
-            [],
-            [],
-        ),
-        (_SEVERAL_YEARS, {"basis": "fallback", "ref": "Year", "label": "Years"}, None, [], []),
-        (_SEVERAL_YEARS, {"basis": "fallback", "ref": "ConstantUSD_2022"}, None, [], []),
-        (None, _USD, None, [], []),
+        (_SEVERAL_YEARS, v2_block(_CONSTANT_2022_USD, served=_YEARS, node=None), []),
+        (None, v2_block(_CONSTANT_2022_USD), []),
     ],
     ids=[
         "several-years-unstated",
-        "several-years-unstated-with-offer",
-        "currency-stated-prices-unstated",
+        "served-in-another-currency",
         "one-year",
-        "stated-constant",
-        "stated-current",
+        "served-constant",
         "not-money",
-        "native-constant",
         "no-window",
     ],
 )
 def test_prices_are_open_over_several_years_of_current_money_the_user_left_unpriced(
-    window: dict[str, Any] | None,
-    unit: dict[str, Any],
-    unit_request: dict[str, Any] | None,
-    other_prices: list[dict[str, str]],
-    options: list[dict[str, str]],
+    window: dict[str, Any] | None, block: dict[str, Any], options: list[dict[str, str]]
 ) -> None:
-    identity: dict[str, Any] = {}
-    if unit_request is not None:
-        identity["facets"] = {"unit": {"state": "value", "request": unit_request}}
-    block = {
-        "spec_id": "spec_a",
-        "definition": {"identity": identity},
-        "resolved": {
-            "facets": {"unit": unit},
-            "price_bases": _BOTH_BASES,
-            "unit_conversion": _CONVERSION,
-        },
-    }
-
-    assert open_prices(block, window=window, other_prices=other_prices) == options
-
-
-def _open_block(**resolved: Any) -> dict[str, Any]:
-    """A part whose prices are open by every check but the price_bases gate."""
-    return {
-        "spec_id": "spec_a",
-        "definition": {"identity": {}},
-        "resolved": {"facets": {"unit": _USD}, **resolved},
-    }
+    """A part served in current money over several years, listing constant prices on its
+    unit axis, offers both prices; one read over one year or none, served in constant
+    prices, or not money offers none."""
+    assert open_prices(block, window=window) == options
 
 
 @pytest.mark.parametrize(
-    ("resolved", "other_prices", "form"),
+    ("block", "form"),
     [
-        ({"price_bases": _BOTH_BASES, "unit_conversion": _CONVERSION}, [], "unit"),
-        ({"price_bases": _BOTH_BASES}, [_CONSTANT_OFFER], "options"),
-        ({"price_bases": _BOTH_BASES}, [{"label": "constant prices"}], "closed"),
-        ({"price_bases": _BOTH_BASES}, [], "closed"),
-        ({"price_bases": [{"prices": "current", "via": "served"}]}, [_CONSTANT_OFFER], "closed"),
-        ({"price_bases": []}, [_CONSTANT_OFFER], "closed"),
-        ({"unit_conversion": _CONVERSION}, [_CONSTANT_OFFER], "closed"),
+        (v2_block(_CONSTANT_2022_USD), "unit"),
+        (v2_block(), "closed"),
+        (v2_block(constant_usd(2022, available=False)), "closed"),
+        (v2_block(_EUROS), "closed"),
+        (v2_block(_CONSTANT_2022_USD, served=_YEARS, node=None), "closed"),
+        ({"spec_id": "spec_a", "resolved": {}}, "closed"),
     ],
     ids=[
         "convertible",
-        "alternative-route-with-spec-id",
-        "alternative-route-without-spec-id",
-        "no-route-to-constant-data",
-        "current-served-alone",
+        "no-other-unit",
+        "constant-unavailable",
+        "current-in-another-currency-alone",
         "not-money",
-        "price_bases-absent",
+        "no-v2-part",
     ],
 )
 def test_prices_form_is_closed_unless_the_harness_can_serve_both_bases(
-    resolved: dict[str, Any], other_prices: list[dict[str, str]], form: str
+    block: dict[str, Any], form: str
 ) -> None:
-    block = _open_block(**resolved)
-
-    assert prices_form(block, window=_SEVERAL_YEARS, other_prices=other_prices) == form
-    assert bool(open_prices(block, window=_SEVERAL_YEARS, other_prices=other_prices)) == (
-        form != "closed"
-    )
+    assert prices_form(block, window=_SEVERAL_YEARS) == form
+    assert bool(open_prices(block, window=_SEVERAL_YEARS)) == (form != "closed")
 
 
 def test_a_stored_reading_carrying_a_category_reads_back() -> None:
@@ -2220,166 +2145,134 @@ def test_a_stored_reading_carrying_a_category_reads_back() -> None:
     assert SearchReading.model_validate(reading.model_dump()) == reading
 
 
-# dev Search's block for US total ODA, net disbursements, 2010 to 2023, in
-# current US dollars, with the units it converts into: US dollars in constant
-# prices at a base year from 1960 to 2025, completing to 2024
-# (`fixtures/turn/share_wholes_through_search.json`).
-_US_TOTAL = json.loads(
-    (
-        Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
-    ).read_text()
-)["us_total"]["part"]
-_TREND = {"start": 2010, "end": 2022, "source": "requested"}
-
-
-def _us_total(**resolved: Any) -> dict[str, Any]:
-    """`_US_TOTAL` with each of `resolved` set on its `resolved` block, `None` removing a key."""
-    block = copy.deepcopy(_US_TOTAL)
-    for key, value in resolved.items():
-        if value is None:
-            block["resolved"].pop(key, None)
-        else:
-            block["resolved"][key] = value
-    return block
-
-
-def _usd_range(high: int) -> dict[str, Any]:
-    """`_US_TOTAL`'s conversion with US dollars alone, its base years ending at `high`."""
-    conversion = copy.deepcopy(_US_TOTAL["resolved"]["unit_conversion"])
-    conversion["currencies"] = [
-        {**currency, "base_year_max": high}
-        for currency in conversion["currencies"]
-        if currency["code"] == "USD"
-    ]
-    return conversion
-
-
-def _sibling_block() -> dict[str, Any]:
-    """`_US_TOTAL` served in constant prices only as another reading, `spec_c`,
-    whose unit id names constant 2022 US dollars."""
-    block = _us_total(
-        unit_conversion=None,
-        price_bases=[
-            {"prices": "current", "via": "served"},
-            {"prices": "constant", "via": "alternative"},
-        ],
+@pytest.mark.parametrize(
+    ("stored", "sibling_of"),
+    [
+        (
+            {
+                "other_prices": [{"spec_id": "spec_c", "label": "constant prices"}],
+                "sibling_of": {"spec_id": "spec_b", "axis": "what", "label": "net"},
+            },
+            SiblingReading(spec_id="spec_b", axis="what", label="net"),
+        ),
+        ({"sibling_of": {"spec_id": "spec_b", "axis": "unit", "label": "constant prices"}}, None),
+    ],
+    ids=["other-prices", "fetched-in-other-prices"],
+)
+def test_a_stored_reading_holding_other_prices_reads_back_without_them(
+    stored: dict[str, Any], sibling_of: SiblingReading | None
+) -> None:
+    """A turn record holding a reading's other prices, or a reading fetched as one of
+    them, still loads: the other prices and the link to them are dropped, and a link to
+    another count is kept."""
+    reading = SearchReading.model_validate(
+        {"text": "aid", "status": "definite", "spec_id": "spec_a", **stored}
     )
-    identity = {
-        **block["definition"]["identity"],
-        "facets": {"unit": {"state": "value", "ref": "ConstantUSD_2022"}},
-    }
-    block["resolved"]["alternative_measures"] = [
-        {
-            "axis": "unit",
-            "label": "constant prices",
-            "definition": {"spec_id": "spec_c", "identity": identity},
-        }
-    ]
-    return block
+
+    assert reading.sibling_of == sibling_of
+    assert "other_prices" not in reading.model_dump()
 
 
-def _bound_prices() -> dict[str, Any]:
-    block = _us_total()
-    block["resolved"]["facets"]["unit"]["request_basis"] = {"prices": "bound"}
-    return block
-
-
-def _native_constant() -> dict[str, Any]:
-    block = _us_total()
-    block["resolved"]["facets"]["unit"]["ref"] = "ConstantUSD_2022"
-    return block
-
-
-def _in_euros() -> dict[str, Any]:
-    """`_US_TOTAL` as Search reads it in current euros, by the request form."""
-    block = _us_total()
-    block["definition"]["identity"]["facets"] = {
-        "unit": {"state": "value", "request": {"currency": "EUR", "prices": "current"}}
-    }
-    return block
-
-
+_TREND = {"start": 2010, "end": 2022, "source": "requested"}
 _CONSTANT_2024 = UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2024)
 
 
+def _held_usd(spec_id: str, *, high: int, base_year: int) -> dict[str, list[dict[str, Any]]]:
+    """Route 7's currencies of the dataset `spec_id`: US dollars at current prices and at
+    constant prices at a base year from 1960 to `high`, completing an unnamed one to
+    `base_year`."""
+    coverage = {"from": 2010, "to": 2022}
+    unit = {"currency": "USD", "prices": "constant", "base_year": base_year}
+    current = {"currency": "USD", "prices": "current"}
+    return {
+        spec_id: [
+            {
+                "id": "USD",
+                "label": "US dollars",
+                "current": {
+                    "coverage": coverage,
+                    "edit": {"base": spec_id, "set": {"unit": current}},
+                },
+                "constant": {
+                    "coverage": coverage,
+                    "base_years": {"from": 1960, "to": high},
+                    "base_year": base_year,
+                    "edit": {"base": spec_id, "set": {"unit": unit}},
+                },
+            }
+        ]
+    }
+
+
+_HELD = held_currency_map(
+    {
+        **_held_usd("spec_a", high=2025, base_year=2024),
+        **_held_usd("spec_b", high=2023, base_year=2023),
+        **_held_usd("spec_c", high=2025, base_year=2030),
+    }
+)
+
+
 @pytest.mark.parametrize(
-    ("blocks", "window", "other_prices", "expected"),
+    ("blocks", "window", "expected"),
     [
-        ([_us_total()], _TREND, [], PriceDefault(_CONSTANT_2024, "unit_request")),
+        ([v2_block()], _TREND, PriceDefault(_CONSTANT_2024)),
         (
-            [_us_total(unit_conversion={**_usd_range(2025), "default_base_year": 2030})],
+            [v2_block(spec_id="spec_c")],
             _TREND,
-            [],
-            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2025}), "unit_request"),
+            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2025})),
         ),
         (
-            [_us_total(), _us_total(unit_conversion=_usd_range(2023))],
+            [v2_block(), v2_block(spec_id="spec_b")],
             _TREND,
-            [],
-            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2023}), "unit_request"),
+            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2023})),
         ),
+        ([v2_block()], {"start": 2022, "end": 2022, "source": "elected"}, "single_period"),
+        ([v2_block()], None, "single_period"),
         (
-            [_sibling_block()],
+            [v2_block(unit_option("USD", "US dollars"), served=_CONSTANT_2022_USD, node=None)],
             _TREND,
-            [_CONSTANT_OFFER],
-            PriceDefault(
-                _CONSTANT_2024.model_copy(update={"base_year": 2022}), "sibling", "spec_c"
-            ),
+            "not_current_money",
         ),
-        ([_us_total()], {"start": 2022, "end": 2022, "source": "elected"}, [], "single_period"),
-        ([_us_total()], None, [], "single_period"),
-        ([_bound_prices()], _TREND, [], "prices_bound"),
-        ([_native_constant()], _TREND, [], "not_current_money"),
-        ([_us_total(price_bases=None)], _TREND, [], "bases_not_listed"),
+        ([v2_block(spec_id="spec_d")], _TREND, "constant_not_served"),
         (
-            [_us_total(price_bases=[{"prices": "current", "via": "served"}])],
+            [v2_block(), v2_block(spec_id="spec_d")],
             _TREND,
-            [],
             "constant_not_served",
         ),
         (
-            [_us_total(), _us_total(price_bases=[{"prices": "current", "via": "served"}])],
+            [v2_block(), v2_block(_CONSTANT_2022_EUR, served=_EUROS, node=None, spec_id="spec_d")],
             _TREND,
-            [],
-            "constant_not_served",
+            "no_shared_unit",
         ),
-        ([_us_total(), _in_euros()], _TREND, [], "no_shared_unit"),
         (
-            [v2_block(constant_usd(2015), constant_usd(2022))],
+            [v2_block(constant_usd(2015), constant_usd(2022), spec_id="spec_d")],
             _TREND,
-            [],
-            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2022}), "unit_request"),
+            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2022})),
         ),
-        ([v2_block()], _TREND, [], "constant_not_served"),
     ],
     ids=[
         "trend-in-current-dollars",
         "default-base-year-clamped",
         "parts-share-the-base-years-both-serve",
-        "constant-reading-offered",
         "one-year",
         "no-window",
-        "prices-the-user-stated",
         "already-constant",
-        "price-bases-absent",
         "current-only",
         "one-part-current-only-moves-none",
         "parts-in-different-currencies",
         "v2-part-listing-constant-units",
-        "v2-part-listing-no-other-unit",
     ],
 )
 def test_a_trend_in_current_money_defaults_to_constant_prices(
-    blocks: list[dict[str, Any]],
-    window: dict[str, Any] | None,
-    other_prices: list[dict[str, str]],
-    expected: PriceDefault | str,
+    blocks: list[dict[str, Any]], window: dict[str, Any] | None, expected: PriceDefault | str
 ) -> None:
     """Figures read over several years in current money whose prices the user
-    left open default to constant prices at the latest base year every part
-    serves, or to the constant reading Search offers beside the part; any
-    other part stays in the prices it is served in, with the reason."""
-    found = price_default(blocks, window=window, other_prices=other_prices)
+    left open default to constant prices at the base year route 7 completes an
+    unnamed one to, clamped into the base years every part serves, or the latest a
+    part's unit axis lists; any other part stays in the prices it is served in, with
+    the reason."""
+    found = price_default(blocks, window=window, currencies=_HELD)
 
     if isinstance(expected, str):
         assert found == NoPriceDefault(expected)
@@ -2387,10 +2280,20 @@ def test_a_trend_in_current_money_defaults_to_constant_prices(
         assert found == expected
 
 
+# dfo-apis' recorded answer for health aid to Nigeria, whose part lists its unit
+# options: current and constant 2024 US dollars, Nigerian naira and euros.
+_UNIT_ROWS = (
+    Path(__file__).parents[2]
+    / "fixtures/answers_v2/unit_rows/answer-definite-fetch.exchanges_0_response_json.json"
+)
+
+
 def test_the_recorded_trend_block_is_one_whose_prices_are_open() -> None:
-    """The control: dev Search's US total ODA block over 2010 to 2022 asks its
-    prices in the "unit" form, served in current US dollars."""
-    assert prices_form(_US_TOTAL, window=_TREND, other_prices=[]) == "unit"
+    """The control: a recorded dfo-apis part served in current US dollars, read over
+    several years, asks its prices in the "unit" form."""
+    (part,) = json.loads(_UNIT_ROWS.read_text())["parts"]
+
+    assert prices_form(spec_block_view(part, part=part), window=_TREND) == "unit"
 
 
 def test_a_scope_choice_counts_the_options_served_for_some_years_apart() -> None:
@@ -2408,22 +2311,18 @@ def test_a_scope_choice_counts_the_options_served_for_some_years_apart() -> None
 
 
 _COUNTS = [CandidateReading(spec_id=f"spec_{n}", label=f"count {n}") for n in "ab"]
-_PRICES = [CandidateReading(spec_id="spec_p", label="constant prices")]
 
 
 @pytest.mark.parametrize(
     ("cap", "text"),
     [
         pytest.param(
-            None,
-            "counted as gross; other counts: count a [spec_a], count b [spec_b]; "
-            "other prices: constant prices [spec_p]",
-            id="no-cap",
+            None, "counted as gross; other counts: count a [spec_a], count b [spec_b]", id="no-cap"
         ),
         pytest.param(
             64,
             "counted as gross; other counts: count a [spec_a]",
-            id="the-second-count-is-left-out-whole-and-every-offer-after-it",
+            id="the-second-count-is-left-out-whole",
         ),
         pytest.param(20, "", id="nothing-fits"),
     ],
@@ -2431,20 +2330,7 @@ _PRICES = [CandidateReading(spec_id="spec_p", label="constant prices")]
 def test_a_count_text_leaves_out_an_offer_past_the_cap_whole_with_every_offer_after_it(
     cap: int | None, text: str
 ) -> None:
-    assert measure_choice_text("gross", _COUNTS, other_prices=_PRICES, cap=cap) == text
-
-
-def test_a_count_text_lists_no_prices_once_a_count_was_left_out() -> None:
-    """The prices would fit the cap on their own; they follow a left-out count, so go too."""
-    counts = [
-        CandidateReading(spec_id="spec_a", label="a"),
-        CandidateReading(spec_id="spec_b", label="b" * 60),
-    ]
-    prices = [CandidateReading(spec_id="spec_p", label="p")]
-
-    text = measure_choice_text("gross", counts, other_prices=prices, cap=80)
-
-    assert text == "counted as gross; other counts: a [spec_a]"
+    assert measure_choice_text("gross", _COUNTS, cap=cap) == text
 
 
 _SPEC = "spec_" + "1" * 32

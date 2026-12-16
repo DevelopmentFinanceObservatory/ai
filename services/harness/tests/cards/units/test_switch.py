@@ -230,26 +230,6 @@ async def test_a_series_is_the_dataset_its_unit_edit_stores() -> None:
     assert result.link["facets"] == {"provenance": {"ref": "p"}}
 
 
-async def test_a_sibling_series_is_that_reading_with_the_scopes_facets_set() -> None:
-    search = _Search()
-    sibling = "spec_" + "b" * 32
-
-    result = await resolve_series(
-        search,  # ty: ignore[invalid-argument-type] -- a stub of the one tool read
-        currencies={},
-        part=_DATASET,
-        part_block=_block(_PART),
-        unit=UnitChoice.model_validate(_CONSTANT),
-        scope={"facets": {"provenance": "p"}},
-        sibling=sibling,
-    )
-
-    assert search.posted == [{"spec_id": sibling, "set": {"facets": {"provenance": "p"}}}]
-    assert isinstance(result, Served)
-    assert result.edit == _route_5_body(search.posted[0])
-    assert result.link["sibling"] == sibling
-
-
 async def test_a_series_search_does_not_reach_is_refused_to_be_asked_again() -> None:
     result = await resolve_series(
         _Search(refusal={"code": "upstream_error", "retry_mode": "retry_after_delay"}),  # ty: ignore[invalid-argument-type] -- a stub of the one tool read

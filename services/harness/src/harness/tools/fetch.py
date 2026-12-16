@@ -201,8 +201,7 @@ def _attach_fetch(
     call's arguments that shape its frame (`FetchReading.args`).
 
     A spec_id that no reading of this turn holds as its own, but one offered
-    as a candidate, as another count (`SearchReading.alternatives`) or as
-    the same count in other prices (`SearchReading.other_prices`), first
+    as a candidate or as another count (`SearchReading.alternatives`), first
     gains a reading of its own, read from its block (`chosen_part`) with the
     offering reading's text, skills and departures and asked parties and
     its own warnings, else the offering reading's. The offering reading is
@@ -211,10 +210,9 @@ def _attach_fetch(
     fetch of what an earlier answer offered, a count chip's included, reads as that offer, and this
     turn's offer
     wins over an older one (`_offering`). A spec_id offered as another
-    count or in other prices is a sibling, and its reading names the
-    reading it is a sibling of (`SearchReading.sibling_of`) and the count
-    it reads. Another count names the count Search elected for the part
-    (`_elected_count`), and a fetch
+    count is a sibling, and its reading names the count Search elected for the
+    part (`SearchReading.sibling_of`, `_elected_count`) and the count it reads,
+    and a fetch
     of a count Search elected, or of one any reading holds as its own
     count, is no sibling: its reading states its block's own count.
     """
@@ -232,7 +230,7 @@ def _attach_fetch(
     found = _offering(newest_first, spec_id)
     if block and found is not None and all(r.spec_id != spec_id for r in searches):
         offered, link = found
-        if link is not None and link.axis == "what":
+        if link is not None:
             root = _elected_count(newest_first, offered)
             elected = root == spec_id or any(
                 r.spec_id == spec_id and r.other_count_of is None for r in newest_first
@@ -253,8 +251,7 @@ def _attach_fetch(
             "open_roles": offered.open_roles,
         }
         if link is not None:
-            counted_as = link.label if link.axis == "what" else offered.counted_as
-            update |= {"sibling_of": link, "counted_as": counted_as}
+            update |= {"sibling_of": link, "counted_as": link.label}
         searches.append(chosen.model_copy(update=update))
     ORCHESTRATOR_SEARCHES_SLOT.write(
         state,
@@ -284,8 +281,7 @@ def _offering(
 ) -> tuple[SearchReading, SiblingReading | None] | None:
     """The first of `readings` offering `spec_id`, with the link a reading of
     `spec_id` keeps to it: `None` for a candidate, a `SiblingReading` for
-    another count (axis `what`) or the same count in other prices (axis
-    `unit`). Each reading's candidates, other counts and other prices are
+    another count (axis `what`). Each reading's candidates and other counts are
     read together, so the newest reading offering `spec_id` wins.
     `None` when no reading offers `spec_id`."""
     for reading in readings:
@@ -293,10 +289,11 @@ def _offering(
             return reading, None
         if reading.spec_id is None:
             continue
-        for axis, offers in (("what", reading.alternatives), ("unit", reading.other_prices)):
-            label = next((offer.label for offer in offers if offer.spec_id == spec_id), None)
-            if label is not None:
-                return reading, SiblingReading(spec_id=reading.spec_id, axis=axis, label=label)
+        label = next(
+            (offer.label for offer in reading.alternatives if offer.spec_id == spec_id), None
+        )
+        if label is not None:
+            return reading, SiblingReading(spec_id=reading.spec_id, axis="what", label=label)
     return None
 
 

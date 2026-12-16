@@ -367,8 +367,7 @@ class PlanRecord(StrictModel):
         reading carries no spec block, so a later pin of it is confirmed by
         a fresh search. The reading states the source's measure, spec_id,
         coverage kind, origin, how it is counted, the other counts it
-        offers (`ElectedMeasure.other_counts`) and the other prices it offers
-        (its alternatives on axis `unit`) and, when the record states
+        offers (`ElectedMeasure.other_counts`) and, when the record states
         coverage, its window.
         """
         return tuple(
@@ -380,13 +379,6 @@ class PlanRecord(StrictModel):
                 alternatives=tuple(
                     CandidateReading(spec_id=other.spec_id, label=other.label)
                     for other in source.elected_measure.other_counts()
-                )
-                if source.elected_measure
-                else (),
-                other_prices=tuple(
-                    CandidateReading(spec_id=other.spec_id, label=other.label)
-                    for other in source.elected_measure.alternatives
-                    if other.axis == "unit"
                 )
                 if source.elected_measure
                 else (),

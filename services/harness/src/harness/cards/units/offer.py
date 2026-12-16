@@ -22,7 +22,7 @@ user picks is one Search serves for each part the offer covers.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from pydantic import ValidationError
@@ -376,33 +376,6 @@ def ref_unit(ref: object) -> UnitChoice | None:
             currency=reading.currency, prices=UnitPrices.CONSTANT, base_year=reading.base_year
         )
     return UnitChoice(currency=reading.currency, prices=UnitPrices.CURRENT)
-
-
-def priced_unit(
-    block: Mapping[str, Any],
-    prices: str,
-    *,
-    spec_id: str | None,
-    block_of: Callable[[str], Mapping[str, Any] | None],
-    currencies: HeldCurrencies = NO_HELD_CURRENCIES,
-) -> UnitChoice | None:
-    """The unit an option offering `prices` on the part whose block is
-    `block` names. An option naming a reading (`spec_id`) names the unit
-    that reading is served in, its block's, read through `block_of`. Any other
-    names the part's own unit (`served_unit`) when it is in `prices`, else
-    `prices` in the part's currency as `block` converts it (`constant_unit`, with
-    `currencies`, the held map). `None` when none of these reads."""
-    if spec_id is not None:
-        held = block_of(spec_id)
-        return served_unit(held) if held else None
-    own = served_unit(block)
-    if own is None:
-        return None
-    if own.prices.value == prices:
-        return own
-    if prices == UnitPrices.CONSTANT.value:
-        return constant_unit([block], currency=own.currency, currencies=currencies)
-    return None
 
 
 def unit_words(unit: UnitChoice, offer: UnitOffer | None = None) -> str:

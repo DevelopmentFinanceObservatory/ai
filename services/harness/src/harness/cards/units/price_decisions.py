@@ -1,18 +1,19 @@
 """Each part's prices decision: the one record of the unit a part is served in.
 
-A decision (`decided`) is `{"unit", "route", "sibling", "source", "reason"}`
+A decision (`decided`) is `{"unit", "route", "source", "reason"}`
 by part key (`part_key`), so a re-search of the part under another
 window or spec_id finds it. Its `source` says who decided: `default`, the
-part's first read served it through a series in constant prices, `unit` (on
-the `route` `harness.cards.units.prices.PriceDefault` names, `sibling` the constant
-reading on the `sibling` route), or the user left a unit question to the
-harness and the part goes on in its start unit; `default_refused`, that read
+part's first read served it through a series in constant prices, `unit`, re-read
+in `unit` through a route 5 edit (`route` `unit_request`), or the user left a unit
+question to the harness and the part goes on in its start unit; `default_refused`, that read
 served it in `unit`, the unit it is searched in or its scope named (`None`
 when the harness reads none), for `reason`, a sentence; or `user`, the user
 picked `unit`. A `default` or `user` decision always names its unit, so a
 writer that reads none writes no decision. A `default` lasts the
 conversation and is written once; a `default_refused` lasts the turn; a
-`user` decision replaces any other. These helpers import no graph state, so the conversation state
+`user` decision replaces any other. A stored decision may also hold a `sibling`
+member, a constant reading Search offered as a dataset of its own, which no reader
+reads. These helpers import no graph state, so the conversation state
 (`harness.turn.conversation.state`) can read them.
 """
 
@@ -238,7 +239,6 @@ def decided(
     unit: HeldUnit,
     *,
     source: Literal["default", "user"],
-    sibling: str | None = None,
     reason: str | None = None,
 ) -> dict[str, Any]: ...
 
@@ -248,7 +248,6 @@ def decided(
     unit: HeldUnit | None,
     *,
     source: Literal["default_refused"],
-    sibling: str | None = None,
     reason: str | None = None,
 ) -> dict[str, Any]: ...
 
@@ -257,7 +256,6 @@ def decided(
     unit: HeldUnit | None,
     *,
     source: PriceSource,
-    sibling: str | None = None,
     reason: str | None = None,
 ) -> dict[str, Any]:
     """A decision as the record holds it. A `default` or `user` decision
@@ -274,8 +272,7 @@ def decided(
     )
     return {
         "unit": stated,
-        "route": None if source != "default" else "sibling" if sibling else "unit_request",
-        "sibling": sibling,
+        "route": "unit_request" if source == "default" else None,
         "source": source,
         "reason": reason,
     }
@@ -320,14 +317,21 @@ def merged_links(*held: Mapping[str, Iterable[Any]]) -> dict[str, list[dict[str,
     """The links of each series a `fetch` or a card change served a part
     through by default, over each of `held` in order (series -> links, as
     `harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY` holds them), each
-    `{"part", "unit", "sibling", "facets"}` (`harness.cards.units.series.Served.link`)
+    `{"part", "unit", "facets"}` (`harness.cards.units.series.Served.link`)
     once: two parts one identity apart in facets the scope replaces can share
-    a series. An entry that is no mapping naming a part is dropped."""
+    a series. An entry that is no mapping naming a part is dropped. A stored link
+    may name a `sibling`, a constant reading Search offered as a dataset of its
+    own: a link naming one is dropped, since its series is no re-read of the part
+    in a unit, and an empty `sibling` member is left out."""
     merged: dict[str, dict[str, dict[str, Any]]] = {}
     for defaults in held:
         for series, links in defaults.items():
             kept = merged.setdefault(series, {})
             for link in links:
-                if isinstance(link, Mapping) and isinstance(link.get("part"), str):
-                    kept.setdefault(json.dumps(link, sort_keys=True), dict(link))
+                if not isinstance(link, Mapping) or not isinstance(link.get("part"), str):
+                    continue
+                if link.get("sibling") is not None:
+                    continue
+                read = {key: value for key, value in link.items() if key != "sibling"}
+                kept.setdefault(json.dumps(read, sort_keys=True), read)
     return {series: list(links.values()) for series, links in merged.items()}

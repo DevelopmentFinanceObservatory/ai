@@ -24,7 +24,7 @@ from data_mcp.search.answer import ambiguous_entities, source_codes
 from pydantic import ValidationError
 
 from harness.plan.search.alternatives import answered_part, settled_alternatives
-from harness.plan.search.answer import elected_measure_of
+from harness.plan.search.answer import measure_alternatives, measure_label
 from harness.plan.search.envelope import bound_refs, resolved_source_mentions, warning_code
 from harness.plan.search.families import DESCRIBED_SHAPE_KIND, open_entity_axes_of
 from harness.plan.search.groups import readable_groups, readable_wire_groups, total_reading
@@ -465,8 +465,8 @@ def graph_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
     `definite` part binding a named set as its published total carries
     `group_readings`, a sentence each saying so (`_total_readings`). A
     `definite` part whose count Search elected beside others carries
-    `counted_as`, with `alternatives` (other counts) and `other_prices`, each
-    by its own spec_id (`measure_choice`), and `source_codes`, the publisher
+    `counted_as`, with `alternatives`, the other counts, each by its own
+    spec_id (`measure_choice`), and `source_codes`, the publisher
     codes of the family it found, each with its source's label when the part
     binds that source (`data_mcp.search.answer.source_codes`). The top-level fields
     above read the first part only.
@@ -640,7 +640,7 @@ def chosen_part(spec: Mapping[str, Any], *, variable: str | None) -> dict[str, A
 
     `status` is `chosen`, and `variable` is the text of the part that offered
     it. Window, `wide`, the resolved sentence and the count Search elected
-    with the other counts and prices the block offers (`measure_choice`) are
+    with the other counts the block offers (`measure_choice`) are
     read from the block the way a `definite` part's are, so a reading of
     another count offers the way back to the count that offered it.
     """
@@ -730,26 +730,27 @@ def _held_runs(spec: Mapping[str, Any]) -> list[HeldBack]:
 
 
 def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """The count Search elected for `spec` and the other counts and prices it offers, as data.
+    """The count Search elected for `spec` and the other counts it offers, as data.
 
-    For a block keeping a `/v2` part (`answered_part`), `counted_as` is the part's
-    `measure` name and the offers are its `measure` alternatives
-    (`harness.plan.search.answer.elected_measure_of`); for a resolve block,
-    `counted_as` is `resolved.measure_label` and the offers its
+    For a block keeping a `/v2` part (`answered_part`), `counted_as` is the label of
+    the measure the part serves and the offers are its `measure` alternatives
+    (`harness.plan.search.answer.measure_label`, `measure_alternatives`, read here
+    and not through `harness.plan.search.part_reads`, which imports the dfo-apis
+    client this module stays clear of); for a resolve block, `counted_as` is `resolved.measure_label` and the offers its
     `resolved.alternative_measures`. `alternatives` holds each offer on axis "what"
-    (another count, "net disbursements") and `other_prices` each on axis "unit" (the
-    same count in other prices, "constant prices"), both as `{spec_id, label}` in wire
-    order. An entry missing its spec_id or label is left out, as data-mcp's
-    `digest.measure_choice` leaves it out, and so is a list left empty. Empty when no
+    (another count, "net disbursements") as `{spec_id, label}` in wire order. An offer
+    on another axis is left out: a `/v2` part lists other units on its unit axis
+    (`harness.plan.search.part_reads.unit_options`), each with the route 5 edit
+    storing the part's dataset in it. An entry missing its spec_id or label is left
+    out, as data-mcp's `digest.measure_choice` leaves it out. Empty when no
     alternative remains.
     """
     part = answered_part(spec)
     if part is not None:
-        elected = elected_measure_of(part)
-        label = elected.label if elected is not None else None
+        label = measure_label(part)
         offers = [
             (alternative.axis, alternative.spec_id, alternative.label)
-            for alternative in (elected.alternatives if elected is not None else ())
+            for alternative in measure_alternatives(part)
         ]
     else:
         resolved = spec.get("resolved") or {}
@@ -760,18 +761,14 @@ def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
             if alternative.get("label")
             and (spec_id := (alternative.get("definition") or {}).get("spec_id"))
         ]
-    choice: dict[str, Any] = {}
-    for axis, key in (("what", "alternatives"), ("unit", "other_prices")):
-        offered = [
-            {"spec_id": spec_id, "label": offer_label}
-            for offer_axis, spec_id, offer_label in offers
-            if offer_axis == axis
-        ]
-        if offered:
-            choice[key] = offered
-    if not isinstance(label, str) or not label or not choice:
+    offered = [
+        {"spec_id": spec_id, "label": offer_label}
+        for axis, spec_id, offer_label in offers
+        if axis == "what"
+    ]
+    if not isinstance(label, str) or not label or not offered:
         return {}
-    return {"counted_as": label, **choice}
+    return {"counted_as": label, "alternatives": offered}
 
 
 def _total_readings(spec: Mapping[str, Any]) -> list[str]:

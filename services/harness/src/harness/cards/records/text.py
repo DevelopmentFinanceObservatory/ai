@@ -162,17 +162,15 @@ class CandidateReading(StrictModel):
 
 
 class SiblingReading(StrictModel):
-    """The reading that offered a reading's spec_id as another reading of its flow.
+    """The reading that offered a reading's spec_id as another count of its flow.
 
-    `spec_id` is the offering reading's own. `axis` is `what` for another
-    count (`SearchReading.alternatives`) and `unit` for the same count in
-    other prices (`SearchReading.other_prices`). `label` is the offer's own
-    label ("net disbursements", "constant prices"), `None` when the
-    stored reading carries no label.
+    `spec_id` is the offering reading's own. `axis` is `what`: the spec_id is one
+    of its other counts (`SearchReading.alternatives`). `label` is the offer's own
+    label ("net disbursements"), `None` when the stored reading carries no label.
     """
 
     spec_id: str
-    axis: Literal["what", "unit"]
+    axis: Literal["what"]
     label: str | None = None
 
 
@@ -252,15 +250,13 @@ class SearchReading(StrictModel):
     `unbound_qualifiers` and `flagged_match` explain a
     `qualifier_not_bound` refusal: its rejected phrase and the broader match
     search left unused. `fetch` is what a later `fetch` of `spec_id` returned.
-    `counted_as` is the measure the part's block names, `alternatives`
-    each other way of counting the flow it offers and `other_prices` the
-    same count in each other prices it offers, each with its spec_id
-    (`harness.pipeline.contracts.measure_choice`); all empty when it offers
+    `counted_as` is the measure the part's block names and `alternatives`
+    each other way of counting the flow it offers, each with its spec_id
+    (`harness.pipeline.contracts.measure_choice`); both empty when it offers
     none. `sibling_of` names the reading that offered this one's spec_id
-    among its `alternatives` or `other_prices`, set on the reading a `fetch`
+    among its `alternatives`, set on the reading a `fetch`
     of such a spec_id gains (`harness.tools.fetch`), whose
-    `counted_as` is then the count it reads: the offered count, or the
-    offering reading's own in other prices. `scope` is how search counted
+    `counted_as` is then the offered count. `scope` is how search counted
     the part (`harness.plan.search.scope_choices.PartScope`), its scope choices with
     their options and the entries that settled them; `None` when the part's
     block carries none. `scope_options` are the scope alternatives of a `/v2` part,
@@ -315,9 +311,6 @@ class SearchReading(StrictModel):
     fetch: FetchReading | None = None
     counted_as: str | None = None
     alternatives: tuple[CandidateReading, ...] = ()
-    other_prices: tuple[CandidateReading, ...] = Field(
-        default=(), exclude_if=lambda prices: not prices
-    )
     sibling_of: SiblingReading | None = Field(default=None, exclude_if=lambda link: link is None)
     scope: PartScope | None = Field(default=None, exclude_if=lambda scope: scope is None)
     scope_options: PartAlternatives | None = Field(
@@ -350,6 +343,25 @@ class SearchReading(StrictModel):
 
     @model_validator(mode="before")
     @classmethod
+    def _stored_other_prices(cls, data: Any) -> Any:
+        """Drop a stored reading's `other_prices`, the same count in other prices
+        as another dataset, and a `sibling_of` on axis `unit`, the link of a
+        reading fetched as one of them: Search lists other prices on a part's unit
+        axis, and no reader reads either."""
+        if not isinstance(data, Mapping):
+            return data
+        link = data.get("sibling_of")
+        unit_link = isinstance(link, Mapping) and link.get("axis") == "unit"
+        if "other_prices" not in data and not unit_link:
+            return data
+        return {
+            key: value
+            for key, value in data.items()
+            if key != "other_prices" and not (key == "sibling_of" and unit_link)
+        }
+
+    @model_validator(mode="before")
+    @classmethod
     def _stored_share_over(cls, data: Any) -> Any:
         """Drop a stored `share_over`, a field of earlier readings. A
         conversation can be reopened at any time, and a reading that fails
@@ -378,8 +390,7 @@ class SearchReading(StrictModel):
         """The spec_id of the reading that offered this one as another count of
         its flow (`sibling_of` on axis `what`): search elected that reading's
         measure for the part, not this one's `counted_as`. `None` for any other
-        reading, a fetched price sibling included, whose count is the one search
-        elected."""
+        reading, whose count is the one search elected."""
         link = self.sibling_of
         return link.spec_id if link is not None and link.axis == "what" else None
 
@@ -400,8 +411,8 @@ class SearchReading(StrictModel):
         among them, `planner_axes`, `entity_groups`,
         `entity_groups_unreadable` and `held_back` too. A `no_data` part's `reason` is the
         reading's `refusal_code` and its `category` the reading's own, and
-        `counted_as`, `alternatives` and
-        `other_prices` are `harness.pipeline.contracts.measure_choice`'s.
+        `counted_as` and `alternatives` are
+        `harness.pipeline.contracts.measure_choice`'s.
         """
         window = part.get("window")
         return cls(
@@ -463,7 +474,6 @@ class SearchReading(StrictModel):
             ),
             counted_as=str_or_none(part.get("counted_as")),
             alternatives=_offers(part.get("alternatives")),
-            other_prices=_offers(part.get("other_prices")),
             scope=part.get("scope"),
             scope_options=part.get("scope_options"),
             choice_base=str_or_none(part.get("choice_base")),
@@ -532,33 +542,26 @@ def measure_choice_text(
     counted_as: str,
     alternatives: Sequence[CandidateReading | MeasureAlternative],
     *,
-    other_prices: Sequence[CandidateReading] = (),
     cap: int | None = None,
 ) -> str:
-    """How a source is counted, each other count and each other prices, with its spec_id.
+    """How a source is counted and each other count, with its spec_id.
 
     For example "counted as gross disbursements; other counts: net
-    disbursements [spec_…]; other prices: constant prices [spec_…]", at
-    most `cap` characters when set. An offer past the cap is left out
-    whole, since a cut spec_id pins nothing, and so is every offer after it.
-    Empty when none is offered or none fits.
+    disbursements [spec_…]", at most `cap` characters when set. An offer past
+    the cap is left out whole, since a cut spec_id pins nothing, and so is every
+    offer after it. Empty when none is offered or none fits.
     """
     text = f"counted as {counted_as}"
-    offered = False
-    for lead, offers in (("other counts", alternatives), ("other prices", other_prices)):
-        listed: list[str] = []
-        for offer in offers:
-            entry = f"{offer.label} [{offer.spec_id}]"
-            section = f"; {lead}: " + ", ".join([*listed, entry])
-            if cap is not None and len(text) + len(section) > cap:
-                break
-            listed.append(entry)
-        if listed:
-            text += f"; {lead}: " + ", ".join(listed)
-            offered = True
-        if len(listed) < len(offers):
+    listed: list[str] = []
+    for offer in alternatives:
+        entry = f"{offer.label} [{offer.spec_id}]"
+        if (
+            cap is not None
+            and len(text) + len("; other counts: " + ", ".join([*listed, entry])) > cap
+        ):
             break
-    return text if offered else ""
+        listed.append(entry)
+    return f"{text}; other counts: " + ", ".join(listed) if listed else ""
 
 
 # What marks a search part as a loose match: its departure saying the answer
@@ -1105,9 +1108,7 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
 def _measure_choice(reading: SearchReading) -> str:
     if reading.counted_as is None:
         return ""
-    return measure_choice_text(
-        reading.counted_as, reading.alternatives, other_prices=reading.other_prices
-    )
+    return measure_choice_text(reading.counted_as, reading.alternatives)
 
 
 def _scope_text(choice: ScopeChoice, *, detail: int) -> str:
@@ -1135,21 +1136,15 @@ def _scope_text(choice: ScopeChoice, *, detail: int) -> str:
 
 
 def _sibling_text(reading: SearchReading) -> str:
-    """What a fetched sibling reads and the reading that offered it.
-
-    "counted as net disbursements, another count of spec_…" on axis
-    `what`; "counted as gross disbursements in constant prices, other prices
-    of spec_…" on axis `unit`. Empty for a reading no other offered.
+    """What a fetched other count reads and the reading that offered it:
+    "counted as net disbursements, another count of spec_…". Empty for a reading
+    no other offered.
     """
     link = reading.sibling_of
     if link is None:
         return ""
-    if link.axis == "what":
-        measure = f"counted as {reading.counted_as}, " if reading.counted_as else ""
-        return f"{measure}another count of {link.spec_id}"
-    prices = f" in {link.label}" if link.label else ""
-    measure = f"counted as {reading.counted_as}{prices}, " if reading.counted_as else ""
-    return f"{measure}other prices of {link.spec_id}"
+    measure = f"counted as {reading.counted_as}, " if reading.counted_as else ""
+    return f"{measure}another count of {link.spec_id}"
 
 
 def _reading_facts(reading: SearchReading) -> str:

@@ -42,7 +42,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
-from harness.turn.slots.units import definitions_on_record, open_parts, prices_forms
+from harness.turn.slots.units import definitions_on_record, open_parts
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -238,16 +238,14 @@ def asks_across_years(asks: Sequence[AskedOutput]) -> list[int]:
 
 def _named_spec_ids(call: OrchestratorCall) -> set[str]:
     """Every spec_id this turn's search results named: each part's own and each
-    candidate's (`ORCHESTRATOR_SPECS_KEY`), and each other count and other
-    prices a part's result offers (`measure_choice`)."""
+    candidate's (`ORCHESTRATOR_SPECS_KEY`), and each other count a part's result
+    offers (`measure_choice`)."""
     specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     named = set(specs)
     for block in specs.values():
-        choice = measure_choice(block or {})
         named.update(
             alternative["spec_id"]
-            for key in ("alternatives", "other_prices")
-            for alternative in choice.get(key) or ()
+            for alternative in measure_choice(block or {}).get("alternatives") or ()
         )
     return named
 
@@ -417,8 +415,7 @@ def build_ask_user(ctx: ToolContext) -> FunctionType:
         call's result.
         """
         parts = open_parts(call.state)
-        forms = prices_forms(call.state)
-        questions = [prices_question(question, parts, forms) for question in questions]
+        questions = [prices_question(question, parts) for question in questions]
         blocks = ORCHESTRATOR_SPECS_SLOT.read(call.state)
         definitions = definitions_on_record(call.state)
         refused = _questions_refusal(

@@ -50,7 +50,7 @@ from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.plan import PlanRecord, RecordedIdentity
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import whole_unit_options, whole_units
-from harness.cards.units.price_decisions import part_key
+from harness.cards.units.price_decisions import merged_links, part_key
 from harness.db import engine as engine_module
 from harness.db.commit import transaction_committed
 from harness.pipeline.surface.context import current_conversation_key
@@ -1420,7 +1420,7 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
 
     specs = [part, window["spec_id"], drawn, searched, read_again]
     assert {spec: state.price_decision(spec) for spec in specs} == dict.fromkeys(specs)
-    user = {"unit": _CURRENT_USD, "route": None, "sibling": None, "source": "user", "reason": None}
+    user = {"unit": _CURRENT_USD, "route": None, "source": "user", "reason": None}
     state.turns[0]["price_decisions"] = {part: user}
     assert state.price_decision(part) == user
     # A default under the part's identity yields to the user's pick under
@@ -2666,6 +2666,23 @@ async def test_a_readings_scope_choices_survive_the_turns_close_and_a_reload(
     assert reading.scope == scoped.scope
 
 
+def test_a_stored_link_naming_a_sibling_reading_is_dropped_and_an_empty_one_loads() -> None:
+    """A turn record's unit defaults may hold links with a `sibling` member: a link
+    naming a constant reading Search offered beside the part is dropped, since its
+    series is no re-read of the part, and an empty `sibling` loads without it."""
+    unit = {"currency": "USD", "prices": "constant", "base_year": 2022}
+    stored = {
+        "spec_series": [
+            {"part": "spec_a", "unit": unit, "sibling": None, "facets": None},
+            {"part": "spec_b", "unit": unit, "sibling": "spec_c", "facets": None},
+        ]
+    }
+
+    assert merged_links(stored) == {
+        "spec_series": [{"part": "spec_a", "unit": unit, "facets": None}]
+    }
+
+
 async def test_round_trip_of_every_durable_field(new_store) -> None:
     """Every durable field survives a save on one store and a load on a
     SECOND store over the same ledger -- the actual cross-instance case,
@@ -2688,11 +2705,9 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     state.turn.readings = [_READING_JSON]
     state.turn.skills = {"dac-oda": "How DAC counts ODA."}
     state.turn.price_decisions = {
-        "spec_a": {"unit": None, "route": None, "sibling": None, "source": "user", "reason": None}
+        "spec_a": {"unit": None, "route": None, "source": "user", "reason": None}
     }
-    state.turn.unit_defaults = {
-        "spec_b": [{"part": "spec_a", "unit": None, "sibling": None, "facets": None}]
-    }
+    state.turn.unit_defaults = {"spec_b": [{"part": "spec_a", "unit": None, "facets": None}]}
     state.turn.imported = {
         "spec_a": {"dataset_id": "spec_c", "definition": {"identity_version": 2}},
         "spec_b": {"refused": "no_family"},
@@ -5238,7 +5253,7 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
     state.begin_turn()
     state.turn.user_message = "aid to kenya"
     state.user_prices(["spec_part", "spec_series"], UnitChoice.model_validate(_CURRENT_USD))
-    link = {"part": "spec_part", "unit": _CURRENT_USD, "sibling": None, "facets": None}
+    link = {"part": "spec_part", "unit": _CURRENT_USD, "facets": None}
     state.turn.unit_defaults = {"spec_series": [link]}
     turn_1_trace_id = state.trace_id
     # The record build fails from here; the user's pick above keys its parts through
@@ -5271,7 +5286,7 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
         "price_decisions",
         "unit_defaults",
     } | ({"error"} if error else set())
-    user = {"unit": _CURRENT_USD, "route": None, "sibling": None, "source": "user", "reason": None}
+    user = {"unit": _CURRENT_USD, "route": None, "source": "user", "reason": None}
     assert (record["price_decisions"], record["unit_defaults"]) == (
         {"spec_part": user, "spec_series": user},
         {"spec_series": [link]},
