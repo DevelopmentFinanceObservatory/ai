@@ -87,7 +87,7 @@ def changed_title(title: Any, move: ChangeMove) -> str:
     from the block's facts, with the new period or the one its title ended
     on, since other years or places can add up another number."""
     text = title if isinstance(title, str) else ""
-    card = replace(move.card, scope=move.scope)
+    card = replace(move.card, places=move.places)
     summed = move.card.total is not None and _counts_members(text, move)
     if isinstance(move.change, WindowChange):
         period = period_words(move.change.start_year, move.change.end_year)

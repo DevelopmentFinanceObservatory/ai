@@ -11,11 +11,14 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from common.apis.edit import DatasetEdit
 from harness.cards.frames.provenance import (
     CardLineage,
     lineage_retrieval_date,
@@ -553,6 +556,123 @@ async def test_a_load_whose_conversion_fails_serves_nothing(pg_engine: AsyncEngi
     assert KEY_CONVERTED not in turn_state
 
 
+# A card stored before the conversion, drawing `_V1` for Uganda as the recipient
+# under its version 1 scope, and the fetch a reading of `_V1` stored the same way.
+_UGANDA_SCOPE: Final[_Json] = {"entities": {"destination": ["dcid:country/UGA"]}}
+_SCOPED_CARD: Final[_Json] = {
+    "type": "line_chart",
+    "unit_card": {"spec_id": _V1, "args": {"stat_vars": "sum"}, "scope": _UGANDA_SCOPE},
+}
+_SCOPED_FETCH: Final[_Json] = {
+    "summary": "fetched",
+    "args": [{"spec_id": _V1, "stat_vars": "sum", "scope": _UGANDA_SCOPE}],
+}
+# The route 5 `set` and `clear` standing for `_UGANDA_SCOPE` over the definition
+# `_V1` is imported to, which binds a provider and Kenya: the scope names no provider.
+_UGANDA_EDIT: Final[_Json] = {
+    "set": {"roles": {"recipient": ["country/UGA"]}},
+    "clear": ["roles.provider"],
+}
+_COPY: Final = "spec_" + "c" * 32
+
+
+def _uganda_copy(body: Mapping[str, Any]) -> StubDataset | None:
+    """Route 5's copy of `_IMPORTED` for Uganda, for the edit `_UGANDA_EDIT` of it."""
+    if dict(body) != {"base": _IMPORTED.id, **_UGANDA_EDIT}:
+        return None
+    definition = {**_IMPORTED.definition, "roles": {"recipient": ["country/UGA"]}}
+    return StubDataset(
+        part={**_IMPORTED.part, "dataset": {"id": _COPY, "href": f"/v2/datasets/{_COPY}"}},
+        definition=definition,
+    )
+
+
+async def test_a_converted_card_and_chip_load_through_the_strict_models() -> None:
+    """A card and a reading's fetch stored under a version 1 scope convert to the edit
+    route 5 stores for it: the card draws the copy, with its places and its arguments
+    kept, and the turn records the copy's definition; the fetch's arguments hold the
+    edit, which route 5's own model takes over the imported dataset."""
+    record = _record(_DAC2A)
+    record["readings"][0]["fetch"] = _SCOPED_FETCH
+    values = replace(_values(record), components={"card_1": _SCOPED_CARD})
+    search = SearchStub(edits=_uganda_copy)
+    async with serving_apis(search):
+        conversion = await converted(values)
+
+    assert conversion.outcome is ConversionOutcome.CONVERTED
+    new_id = conversion.aliases[_V1]
+    assert [body for body in search.edited() if "base" in body] == [
+        {"base": new_id, **_UGANDA_EDIT}
+    ]
+    card = card_unit.UnitCard.from_json(conversion.values.components["card_1"]["unit_card"])
+    assert card is not None
+    assert (card.spec_id, card.dataset_id, card.places, card.args) == (
+        new_id,
+        _COPY,
+        {"destination": ["country/UGA"]},
+        {"stat_vars": "sum"},
+    )
+    (turn,) = conversion.values.turns
+    assert turn["identities"][_COPY] == {"identity": dict(_uganda_copy_definition())}
+    reading = SearchReading.model_validate(turn["readings"][0])
+    assert reading.fetch is not None
+    (args,) = reading.fetch.args
+    assert args == {"spec_id": new_id, "stat_vars": "sum", "edit": _UGANDA_EDIT}
+    edit = DatasetEdit.model_validate({"base": args["spec_id"], **args["edit"]})
+    assert edit.body() == {"base": new_id, **_UGANDA_EDIT}
+
+
+def _uganda_copy_definition() -> Mapping[str, Any]:
+    copied = _uganda_copy({"base": _IMPORTED.id, **_UGANDA_EDIT})
+    assert copied is not None
+    return copied.definition
+
+
+@pytest.mark.parametrize("down", ["route-5", "route-6"])
+async def test_a_card_whose_copy_route_5_or_6_fails_to_store_loads_retryable(
+    pg_engine: AsyncEngine, down: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A stored card under a version 1 scope whose copy route 5 fails to store, or route
+    6 fails to define, is not converted: the load refuses it retryable, leaves the
+    conversation unstamped, and keeps the card's scope for a later load."""
+    clock = await StoreClock.start(pg_engine)
+    pk = await _stored(pg_engine, "conv-card")
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO conversation_components (conversation, component_id, entry) "
+                "VALUES (:pk, 'card_1', CAST(:entry AS jsonb))"
+            ),
+            {"pk": pk, "entry": json.dumps(_SCOPED_CARD)},
+        )
+    store = StudioStore(pg_engine, **clock.store_kwargs)
+    unavailable = problem(503, "upstream_unavailable", "retry", "down")
+    if down == "route-5":
+        search = SearchStub(edits=lambda _: unavailable)
+    else:
+        # Route 5 stores the copy; only route 6's read of its definition fails.
+        search = SearchStub(edits=_uganda_copy, refuse={_COPY: unavailable})
+
+    async with serving_apis(search):
+        with (
+            caplog.at_level(logging.WARNING, logger="harness.turn.conversation.store.store"),
+            pytest.raises(ConversionPendingError) as pending,
+        ):
+            await store.load("p", "conv-card")
+
+    assert pending.value.retryable
+    assert pending.value.outcome == "transient"
+    [left] = [r for r in caplog.records if hasattr(r, "transient")]
+    assert left.transient == {"card_1": "upstream_unavailable"}
+    assert [body["base"] for body in search.edited() if "base" in body] == [_IMPORTED.id]
+    assert (_COPY in search.read) is (down == "route-6")
+    async with pg_engine.connect() as conn:
+        turn_state = (await conn.execute(text("SELECT turn_state FROM conversations"))).scalar_one()
+        entry = (await conn.execute(text("SELECT entry FROM conversation_components"))).scalar_one()
+    assert KEY_CONVERTED not in turn_state
+    assert entry == _SCOPED_CARD
+
+
 async def test_a_load_converts_under_its_row_lock_alone(pg_engine: AsyncEngine) -> None:
     """The load's conversion takes no DDL and not the migrations' advisory lock: it
     converts while another session holds that lock, and under an event trigger
@@ -918,7 +1038,8 @@ async def test_a_converted_card_changes_the_v2_dataset_its_stored_version_was_im
 ) -> None:
     """The card on a converted lineage reads its stored version at the version 1 pair and
     changes the `/v2` dataset: the served version's dataset has no block, and its
-    definition on record is the one it was imported to."""
+    definition on record is the one it was imported to, so the card draws that dataset
+    over the imported one's block."""
     new_id, lineage, state = await _loaded_lineage(pg_engine)
     blocks = card_unit.ConversationBlocks(
         state.turn.specs, state.turns, definitions=state.held_definition
@@ -928,7 +1049,9 @@ async def test_a_converted_card_changes_the_v2_dataset_its_stored_version_was_im
     card = card_unit.unit_card(component, lineage, blocks)
 
     assert card is not None
-    assert (card.spec_id, card.scope) == (new_id, None)
+    # The card draws the served version's dataset, which binds no other places.
+    served = parse_retrieved(lineage.lineage[0].manifest).version.dataset
+    assert (card.spec_id, card.dataset_id, card.places) == (new_id, served, None)
 
 
 async def test_a_load_deletes_the_card_lineage_of_a_refused_dataset(

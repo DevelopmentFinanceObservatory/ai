@@ -14,6 +14,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
+from common.apis.edit import DatasetEdit
 from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
@@ -405,8 +406,18 @@ def test_a_card_on_a_scoped_retrieval_reads_its_block_with_the_scope(
 
     card = unit_card(component, lineage, blocks)
 
+    # The card reads the block's spec and draws the served copy, with the places the
+    # copy binds where they are not the block's; one matching no block draws its own.
+    places = {
+        role: [ref.removeprefix("dcid:") for ref in refs]
+        for role, refs in (scope or {}).get("entities", {}).items()
+    }
     assert card is not None
-    assert (card.spec_id, card.scope) == (spec_id, scope)
+    assert (card.spec_id, card.dataset_id, card.places) == (
+        spec_id,
+        _SPEC if scope is not None else None,
+        places or None,
+    )
 
 
 _OTHER_BASE = "spec_" + "c" * 32
@@ -452,7 +463,7 @@ def test_a_scoped_retrieval_reads_the_spec_it_asked_for(
 
     assert card is not None
     assert card.spec_id == spec_id
-    assert (card.scope is None) is (requested is None)
+    assert (card.dataset_id is None) is (requested is None)
 
 
 def test_a_lineage_keeps_the_spec_its_retrieval_asked_for() -> None:
@@ -468,7 +479,7 @@ def test_a_card_offers_the_places_it_draws_of_its_frame() -> None:
     scoped = card_unit.UnitCard(
         spec_id=block["spec_id"],
         args={},
-        scope={"entities": {"destination": ["dcid:country/KEN", "dcid:country/UGA"]}},
+        places={"destination": ["country/KEN", "country/UGA"]},
         labels={"country/KEN": "Kenya", "country/UGA": "Uganda"},
     )
     intent = {"type": "line_chart", "select": {"destination": "dcid:country/KEN"}}
@@ -491,6 +502,11 @@ def test_a_card_offers_the_places_it_draws_of_its_frame() -> None:
 _DATASET = f"spec_{'f' * 32}"
 
 
+def _pick(ref: str, role: str = "recipient", base: str = _DATASET) -> dict[str, Any]:
+    """The route 5 edit route 7 writes for picking `ref` on `role` of `base`."""
+    return {"base": base, "set": {"roles": {role: [ref]}}}
+
+
 class _Door:
     """Route 7's places: lists `listed` places, fails with `fail`, and with `stall`
     waits past the deadline."""
@@ -500,13 +516,15 @@ class _Door:
 
     async def __call__(
         self, *, dataset_id: str, role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
+    ) -> tuple[tuple[place_options.PlaceItem, ...], bool]:
         del dataset_id, role
         if self.stall:
             await asyncio.sleep(60)
         if self.fail:
             raise LiveApisError(status=503, code=None, retryable=True)
-        return tuple((f"country/C{n}", f"Place {n}") for n in range(self.listed)), False
+        return tuple(
+            (f"country/C{n}", f"Place {n}", _pick(f"country/C{n}")) for n in range(self.listed)
+        ), False
 
 
 @pytest.mark.parametrize(
@@ -544,7 +562,9 @@ class _Client:
     and role, or the failure `fails` names."""
 
     def __init__(self) -> None:
-        self.items: list[dict[str, Any]] = [{"id": "country/UGA", "label": "Uganda"}]
+        self.items: list[dict[str, Any]] = [
+            {"id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")}
+        ]
         self.fails: BaseException | None = None
         self.asked = 0
         # The dataset and role of each read, in order.
@@ -658,7 +678,11 @@ async def test_an_apis_mounting_no_datasets_routes_stops_the_offers_until_the_tt
     read = await _read(reader)
 
     assert (offered_after_404, asked_while_off, offered_after_ttl) == (False, 1, True)
-    assert read == place_options.RolePlaces(places=(("country/UGA", "Uganda"),), truncated=False)
+    assert read == place_options.RolePlaces(
+        places=(("country/UGA", "Uganda"),),
+        truncated=False,
+        edits={"country/UGA": _pick("country/UGA")},
+    )
 
 
 class _Route7:
@@ -688,7 +712,8 @@ class _Route7:
 
 async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> None:
     """The reader asks route 7 for the card's dataset and the role's definition noun,
-    page by page, and posts nothing to the version 1 options door."""
+    page by page, posts nothing, and keeps the route 5 edit route 7 wrote for each
+    place, which names the card's dataset as its base."""
     apis = _Route7()
     reader = place_options.ApisPlaceOptions(
         base_url="http://apis.test",
@@ -702,7 +727,9 @@ async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> No
         await reader.aclose()
 
     assert read == place_options.RolePlaces(
-        places=(("country/KEN", "Kenya"), ("country/UGA", "Uganda")), truncated=False
+        places=(("country/KEN", "Kenya"), ("country/UGA", "Uganda")),
+        truncated=False,
+        edits={"country/KEN": _pick("country/KEN"), "country/UGA": _pick("country/UGA")},
     )
     assert [(r.method, r.url.path, r.url.params["role"]) for r in apis.requests] == [
         ("GET", f"/v2/datasets/{_DATASET}/options", "recipient")
@@ -711,13 +738,15 @@ async def test_a_roles_places_are_read_from_route_7_by_the_cards_dataset() -> No
 
 async def test_a_role_is_read_from_route_7_under_its_definition_noun() -> None:
     """A card's role key is asked under the noun the dataset's definition names it by,
-    and an item outside the contract is left out while the rest stay readable."""
+    and an item outside the contract, one with no edit among them, is left out while
+    the rest stay readable."""
     client = _Client()
     client.items = [
-        {"id": "country/UGA", "label": "Uganda"},
-        {"id": "", "label": "No node"},
-        {"id": "country/TZA", "label": 7},
-        {"id": "country/RWA"},
+        {"id": "country/UGA", "label": "Uganda", "edit": _pick("country/UGA")},
+        {"id": "", "label": "No node", "edit": _pick("country/X")},
+        {"id": "country/TZA", "label": 7, "edit": _pick("country/TZA")},
+        {"id": "country/BDI", "label": "Burundi"},
+        {"id": "country/RWA", "edit": _pick("country/RWA")},
     ]
     reader = _reader(client, [0.0])
 
@@ -725,7 +754,9 @@ async def test_a_role_is_read_from_route_7_under_its_definition_noun() -> None:
 
     assert client.asked_for == [(_DATASET, "recipient")]
     assert read == place_options.RolePlaces(
-        places=(("country/RWA", "country/RWA"), ("country/UGA", "Uganda")), truncated=False
+        places=(("country/RWA", "country/RWA"), ("country/UGA", "Uganda")),
+        truncated=False,
+        edits={"country/RWA": _pick("country/RWA"), "country/UGA": _pick("country/UGA")},
     )
 
 
@@ -844,7 +875,7 @@ async def test_concurrent_reads_of_one_role_make_one_call(fails: bool) -> None:
         await reader(dataset_id=_DATASET, role="destination")
         assert client.asked == 2
     else:
-        assert answers == [((("country/UGA", "Uganda"),), False)] * 20
+        assert answers == [((("country/UGA", "Uganda", _pick("country/UGA")),), False)] * 20
 
 
 @pytest.mark.parametrize(
@@ -1129,46 +1160,53 @@ _PROJECTED = {"kind": "all", "include": ["projected"]}
 
 
 @pytest.mark.parametrize(
-    ("drawn", "years", "block_window", "scope_window", "window"),
+    ("drawn", "years", "drawn_window", "pinned"),
     [
-        ({"type": "stat_card", "period": "2023"}, (2023, 2023), None, None, (2023, None)),
-        ({"type": "stat_card", "period": "2023"}, None, _PROJECTED, None, (2023, ["projected"])),
+        (
+            {"type": "stat_card", "period": "2023"},
+            (2023, 2023),
+            None,
+            {"kind": "range", "from": 2023, "to": 2023},
+        ),
+        (
+            {"type": "stat_card", "period": "2023"},
+            None,
+            _PROJECTED,
+            {"kind": "range", "from": 2023, "to": 2023, "include": ["projected"]},
+        ),
         (
             {"type": "stat_card", "period": "2020"},
             None,
-            _PROJECTED,
-            {"kind": "range", "start_year": 2020, "end_year": 2020, "include": ["partial"]},
-            (2020, ["partial"]),
+            {"kind": "range", "from": 2015, "to": 2020, "include": ["partial"]},
+            {"kind": "range", "from": 2020, "to": 2020, "include": ["partial"]},
         ),
-        ({"type": "line_chart"}, None, None, None, None),
+        ({"type": "line_chart"}, None, None, None),
     ],
     ids=[
         "key-number-on-one-year-of-data",
-        "key-number-whose-block-asks-for-projected-years",
-        "the-scope-window-replaces-the-blocks",
-        "line-chart-reads-the-blocks-window",
+        "key-number-whose-dataset-asks-for-projected-years",
+        "key-number-on-a-copy-keeps-its-include",
+        "line-chart-reads-the-dataset-as-it-stands",
     ],
 )
-def test_a_change_of_places_reads_the_year_the_card_draws(
+async def test_the_picker_and_a_change_of_places_read_one_dataset(
+    monkeypatch: pytest.MonkeyPatch,
     drawn: dict[str, Any],
     years: tuple[int, int] | None,
-    block_window: dict[str, Any] | None,
-    scope_window: dict[str, Any] | None,
-    window: tuple[int, list[str] | None] | None,
+    drawn_window: dict[str, Any] | None,
+    pinned: dict[str, Any] | None,
 ) -> None:
-    """The fetch a change of places makes reads the card's drawn year and the `include`
-    of the window it reads, over the `/v2` definition on record for its dataset, and
-    the places picked beside the other role's. A key number fetches the year it shows
-    even where its data holds that year alone, so a place's figure for another year
-    never shows under its title."""
+    """The picker lists places from route 7 for the dataset the card draws, posting
+    only the one edit that pins what the card shows and its definition leaves unstated:
+    the year a key number draws, with the `include` of the window it reads, and the
+    facets the card was drawn with. A change of places posts the edit route 7 wrote for
+    the place picked, of that same dataset, and draws the places picked beside the
+    other role's. A card whose definition states it all lists the places of its own
+    dataset and posts nothing."""
     block = _france_kenya_block(years or (1978, 2024))
-    definition = {**_FK_DEFINITION, **({"window": block_window} if block_window else {})}
+    definition = {**_FK_DEFINITION, **({"window": drawn_window} if drawn_window else {})}
     card = card_unit.encoded(
-        card_unit.UnitCard(
-            spec_id=block["spec_id"],
-            args={},
-            scope={"window": scope_window} if scope_window else None,
-        ),
+        card_unit.UnitCard(spec_id=block["spec_id"], args={}, dataset_id=_COPY),
         block,
         intent={"type": drawn["type"], "select": {"stat_var": "dcid:Aid"}},
         component={"payload": {"component": drawn}},
@@ -1176,28 +1214,87 @@ def test_a_change_of_places_reads_the_year_the_card_draws(
     card = replace(card, facets={"provenance": "dcid:CRS", "unit": "dcid:USD"})
     offer = changes.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True)
     assert offer is not None
-    listed = place_options.RolePlaces(places=(("country/UGA", "Uganda"),), truncated=False)
-    change = PlacesChange(kind="places", role="destination", entities=["country/UGA"])
+    posted: list[DatasetEdit] = []
 
-    moved = moves._places_move(
-        "cmp_1", "Aid to Kenya", card, block, definition, offer, change, listed
+    class Apis:
+        async def post_dataset_edit(self, *, edit: DatasetEdit) -> dict[str, Any]:
+            posted.append(edit)
+            return {"id": _PINNED}
+
+    monkeypatch.setattr(place_options, "record_lookup_client", Apis)
+    asked: list[str] = []
+
+    async def door(*, dataset_id: str, role: str) -> Any:
+        asked.append(dataset_id)
+        return (("country/UGA", "Uganda", _pick("country/UGA", base=dataset_id)),), False
+
+    facets = card_unit.bound_facets(card, definition)
+    listed = await place_options.read_role_places(
+        door,
+        dataset_id=await place_options.drawn_dataset(
+            card.drawn, changes.drawn_set(card, definition, facets)
+        ),
+        role="destination",
     )
+    change = PlacesChange(kind="places", role="destination", entities=["country/UGA"])
+    moved = moves._places_move("cmp_1", "Aid to Kenya", card, block, offer, change, listed)
     assert isinstance(moved, moves.ChangeMove)
 
-    expected = (
-        None
-        if window is None
-        else {
-            "kind": "range",
-            "start_year": window[0],
-            "end_year": window[0],
-            **({"include": window[1]} if window[1] else {}),
-        }
+    expected = {
+        **({"window": pinned} if pinned is not None else {}),
+        "facets": {"provenance": "CRS", "unit": "USD"},
+    }
+    assert [edit.body() for edit in posted] == [{"base": _COPY, "set": expected}]
+    assert asked == [_PINNED]
+    assert moved.edit.body() == _pick("country/UGA", base=_PINNED)
+    assert moved.places == {"destination": ["country/UGA"], "origin": ["country/FRA"]}
+
+
+async def test_a_card_its_definition_states_lists_its_own_places_and_posts_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line chart drawn with the facets its dataset's definition binds pins nothing:
+    the picker reads route 7 on the card's own dataset id and posts no edit."""
+    card = card_unit.UnitCard(
+        spec_id=_SPEC, args={}, dataset_id=_COPY, facets={"provenance": "dcid:CRS"}
     )
-    assert moved.scope.get("window") == expected
-    assert moved.scope["entities"] == {
-        "destination": ["dcid:country/UGA"],
-        "origin": ["dcid:country/FRA"],
+    definition = {**_FK_DEFINITION, "facets": {"provenance": "CRS"}}
+
+    def no_client() -> None:
+        raise AssertionError("posted an edit")
+
+    monkeypatch.setattr(place_options, "record_lookup_client", no_client)
+
+    dataset = await place_options.drawn_dataset(
+        card.drawn,
+        changes.drawn_set(card, definition, card_unit.bound_facets(card, definition)),
+    )
+
+    assert dataset == _COPY
+
+
+def test_a_pick_of_several_places_posts_one_edit_holding_each_place_listed() -> None:
+    """Each route 7 item's edit binds the role to its one place and closes the role the
+    dataset holds open; a pick of two posts one edit binding both, in pick order, with
+    the role closed once."""
+    opened = {"clear": ["open_roles.recipient"]}
+    listed = place_options.RolePlaces(
+        places=(("country/KEN", "Kenya"), ("country/UGA", "Uganda")),
+        truncated=False,
+        edits={
+            "country/KEN": {**_pick("country/KEN"), **opened},
+            "country/UGA": {**_pick("country/UGA"), **opened},
+        },
+    )
+
+    one = place_options.picked_edit(listed, ["country/KEN"])
+    both = place_options.picked_edit(listed, ["country/UGA", "country/KEN"])
+
+    assert one.body() == {**_pick("country/KEN"), **opened}
+    assert both.body() == {
+        "base": _DATASET,
+        "set": {"roles": {"recipient": ["country/UGA", "country/KEN"]}},
+        "clear": ["open_roles.recipient"],
     }
 
 
@@ -1219,8 +1316,8 @@ async def test_a_roles_places_are_listed_by_label() -> None:
         ("country/CMR", "Cameroon"),
     )
 
-    async def door(**_: Any) -> tuple[tuple[tuple[str, str], ...], bool]:
-        return listed, False
+    async def door(**_: Any) -> tuple[tuple[place_options.PlaceItem, ...], bool]:
+        return tuple((ref, label, _pick(ref)) for ref, label in listed), False
 
     read = await place_options.read_role_places(door, dataset_id=_DATASET, role="destination")
 
@@ -1393,8 +1490,10 @@ def _f91b184f_from_json(stored: Any) -> tuple[str, dict[str, Any]] | None:
 
 
 _ARGS = {"breakdown": {"code_system": "crsPurpose", "level": 0}}
-_YEARS_SCOPE = {"window": {"kind": "range", "start_year": 2015, "end_year": 2020}}
-_PLACES_SCOPE = {"entities": {"destination": ["dcid:country/UGA", "dcid:country/KEN"]}}
+_COPY = "spec_" + "d" * 32
+# The dataset route 5 stores for the edit pinning what a card shows.
+_PINNED = "spec_" + "e" * 32
+_PLACES = {"destination": ["country/UGA", "country/KEN"]}
 
 
 def _drawn_on_a_scoped_retrieval() -> card_unit.UnitCard:
@@ -1407,7 +1506,7 @@ def _drawn_on_a_scoped_retrieval() -> card_unit.UnitCard:
     )
     card = unit_card(_component(), lineage, blocks)
     assert card is not None
-    assert card.scope
+    assert card.dataset_id == _SPEC
     return card
 
 
@@ -1416,7 +1515,7 @@ def _summed_and_scoped() -> card_unit.UnitCard:
     return card_unit.UnitCard(
         spec_id=_SPEC,
         args=_ARGS,
-        scope=_YEARS_SCOPE,
+        dataset_id=_COPY,
         total=card_unit.SummedFrame(
             frame=_OPS, root=(_SPEC, _CV), served=(_SPEC, _CV), parameters=_SUM
         ),
@@ -1426,22 +1525,25 @@ def _summed_and_scoped() -> card_unit.UnitCard:
 @pytest.mark.parametrize(
     ("build", "offered"),
     [
-        (lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS, scope=_YEARS_SCOPE), False),
-        (lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS, scope=_PLACES_SCOPE), False),
+        (lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS, dataset_id=_COPY), False),
+        (
+            lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS, dataset_id=_COPY, places=_PLACES),
+            False,
+        ),
         (_drawn_on_a_scoped_retrieval, False),
         (_summed_and_scoped, False),
         (lambda: card_unit.UnitCard(spec_id=_SPEC, args=_ARGS), True),
     ],
     ids=["years-change", "places-change", "drawn-scoped", "summed-and-scoped", "unscoped"],
 )
-def test_the_rolled_back_release_offers_no_unit_change_on_a_card_with_a_scope(
+def test_the_rolled_back_release_offers_no_unit_change_on_a_card_drawing_a_copy(
     build: Any, offered: bool
 ) -> None:
-    """A card with a scope, whether a change set it or its retrieval named
-    it, is stored where the f91b184f reader finds no arguments, so that
-    release, which fetches a unit change without the scope, offers the card
-    none. A card on a sum is stored under `summed` whatever its scope. An
-    unscoped card keeps the shape that release reads. This harness reads
+    """A card drawing route 5's copy of its spec, whether a change made it or its
+    retrieval read it, is stored where the f91b184f reader finds no arguments, so that
+    release, which fetches a unit change of the spec as stored, offers the card
+    none. A card on a sum is stored under `summed` whatever it draws. A card
+    drawing its spec keeps the shape that release reads. This harness reads
     each record back as the card it stored."""
     card = build()
     stored = json.loads(json.dumps(card.as_json()))
@@ -1453,18 +1555,21 @@ def test_the_rolled_back_release_offers_no_unit_change_on_a_card_with_a_scope(
     assert card_unit.UnitCard.from_json(stored) == card
 
 
-@pytest.mark.parametrize(
-    "scope", [_YEARS_SCOPE, _PLACES_SCOPE], ids=["years-change", "places-change"]
-)
-def test_a_scoped_card_stored_with_its_arguments_at_the_top_level_reads_back(
-    scope: dict[str, Any],
+@pytest.mark.parametrize("places", [None, _PLACES], ids=["years-change", "places-change"])
+def test_a_card_drawing_a_copy_stored_with_its_arguments_at_the_top_level_reads_back(
+    places: dict[str, list[str]] | None,
 ) -> None:
-    """A record of a scoped card whose arguments sit at the top level beside
-    `scope` reads as the same card."""
-    stored = {"spec_id": _SPEC, "args": _ARGS, "scope": scope}
+    """A record of a card drawing a copy whose arguments sit at the top level beside
+    its `dataset_id` reads as the same card."""
+    stored = {
+        "spec_id": _SPEC,
+        "args": _ARGS,
+        "dataset_id": _COPY,
+        **({"places": places} if places else {}),
+    }
 
     assert card_unit.UnitCard.from_json(stored) == card_unit.UnitCard(
-        spec_id=_SPEC, args=_ARGS, scope=scope
+        spec_id=_SPEC, args=_ARGS, dataset_id=_COPY, places=places
     )
 
 
@@ -1618,7 +1723,7 @@ def _summed_card(shown: dict[str, list[str]], *, cut: bool = False) -> card_unit
     return card_unit.UnitCard(
         spec_id=block["spec_id"],
         args={},
-        scope={"entities": {role: [f"dcid:{ref}" for ref in refs] for role, refs in shown.items()}},
+        places={role: list(refs) for role, refs in shown.items()},
         labels={"country/KEN": "Kenya", "country/FRA": "France", "country/DEU": "Germany"},
         roles=dict.fromkeys(shown, True),
         shown=shown,
@@ -1716,12 +1821,7 @@ def test_a_summed_card_keeps_several_places_where_the_sum_adds_up_another_role()
     card = card_unit.UnitCard(
         spec_id=block["spec_id"],
         args={},
-        scope={
-            "entities": {
-                "destination": ["dcid:country/KEN"],
-                "origin": ["dcid:country/FRA", "dcid:country/DEU"],
-            }
-        },
+        places={"destination": ["country/KEN"], "origin": ["country/FRA", "country/DEU"]},
         labels={"country/KEN": "Kenya", "country/FRA": "France", "country/DEU": "Germany"},
         total=card_unit.SummedFrame(
             frame=_OPS, root=(_SPEC, _CV), served=(_SPEC, _CV), parameters=_SUM
@@ -1786,7 +1886,7 @@ def test_a_role_its_select_leaves_unbound_offers_the_places_it_draws(
     card = card_unit.UnitCard(
         spec_id=block["spec_id"],
         args={},
-        scope={"entities": {"destination": ["dcid:country/KEN", "dcid:country/UGA"]}},
+        places={"destination": ["country/KEN", "country/UGA"]},
         labels={"country/KEN": "Kenya", "country/UGA": "Uganda", "country/FRA": "France"},
     )
     intent = {"type": "line_chart", "select": select}

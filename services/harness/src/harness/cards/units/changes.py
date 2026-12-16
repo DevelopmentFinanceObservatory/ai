@@ -7,6 +7,7 @@ from typing import Any
 
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
+    FACET_KEYS,
     SummedFrame,
     UnitCard,
     block_places,
@@ -82,7 +83,7 @@ def card_changes(
 
     `window` is offered when the card draws one year or a range and its data
     holds more than one: the years the part the block keeps covers
-    (`years_held`), widened to the years the card draws. A card whose scope names other places than the
+    (`years_held`), widened to the years the card draws. A card whose copy binds other places than the
     block offers the years Search stated for them (`UnitCard.years`), and
     none while it states none for its spec and places. With `places`
     (the places read (route 7) is on), `places` holds each role whose places the
@@ -134,26 +135,13 @@ def years_held(block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
     return (span[0], span[1], []) if span is not None else None
 
 
-def _scoped_entities(card: UnitCard) -> dict[str, list[str]] | None:
-    """The places `card`'s scope names, by role, refs without the `dcid:`
-    mark; `None` when it names none."""
-    scoped = (card.scope or {}).get("entities")
-    if not isinstance(scoped, Mapping):
-        return None
-    return {
-        str(role): [str(ref).removeprefix("dcid:") for ref in refs]
-        for role, refs in scoped.items()
-        if isinstance(refs, list)
-    }
-
-
 def scope_needs_years(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[str]] | None:
-    """The places `card`'s scope names when they are not `block`'s own, so
+    """The places the copy `card` draws binds when they are not `block`'s own, so
     the block's years do not describe the card and Search must be read for
     them (`UnitCard.years`); `None` when the block's years do. Roles compare by
     the noun a `/v2` definition names them under (`definition_role`), so a role
     keyed by its axis and the same role keyed by its noun are one."""
-    scoped = _scoped_entities(card)
+    scoped = card.places
     if scoped is None or _by_noun(scoped) == _by_noun(block_places(block)):
         return None
     return scoped
@@ -166,7 +154,7 @@ def _by_noun(places: Mapping[str, list[str]]) -> dict[str, list[str]]:
 
 def _years_of(card: UnitCard, block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
     """The years `card`'s spec holds over the places it shows: the block's
-    (`years_held`), else, for a scope naming other places, the ones Search
+    (`years_held`), else, for a copy binding other places, the ones Search
     stated for those places and that spec (`UnitCard.years`)."""
     scoped = scope_needs_years(card, block)
     if scoped is None:
@@ -182,46 +170,58 @@ def _years_of(card: UnitCard, block: Mapping[str, Any]) -> tuple[int, int, list[
     return years.first, years.last, list(years.gaps)
 
 
-def window_include(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The `include` of the window `card` reads, as `{"include": [...]}`, or
-    `{}` for none. The window is its scope's, which replaces the dataset's
-    whole, else the one `definition`, the `/v2` definition on record for its
-    dataset, asks for."""
-    window = (card.scope or {}).get("window")
-    if not isinstance(window, Mapping):
-        window = (definition or {}).get("window")
+def window_include(definition: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The `include` of the window `definition`, the `/v2` definition on record for the
+    dataset a card draws, asks for, as `{"include": [...]}`, or `{}` for none."""
+    window = (definition or {}).get("window")
     include = window.get("include") if isinstance(window, Mapping) else None
     return {"include": list(include)} if isinstance(include, list) and include else {}
 
 
 def drawn_window(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """The `get_data` window `card` reads over its dataset, whose `/v2` definition on
-    record is `definition`, with the `include` of the window it reads
-    (`window_include`). A card showing one value per series reads the one year it
-    draws (`drawn_year`), whatever its data holds and its scope or dataset
-    requests, so the picker lists the places with a value that year and a change
-    of its places fetches it, which its title keeps. Any other card reads its
-    scope's window; `None` when the scope names none, so the dataset's own
+    """The `/v2` window, as route 5's `set` takes it, that pins the one year `card`
+    draws over the dataset it draws, whose definition on record is `definition`, with
+    that definition's `include` (`window_include`): a card showing one value per
+    series reads the one year it draws (`drawn_year`), whatever its data holds, so the
+    picker lists the places with a value that year and a change of its places fetches
+    it, which its title keeps. `None` for any other card, whose dataset's own window
     applies."""
-    if card.single and card.drawn_year is not None:
-        year = card.drawn_year
-        return {
-            "kind": "range",
-            "start_year": year,
-            "end_year": year,
-            **window_include(card, definition),
-        }
-    window = (card.scope or {}).get("window")
-    return dict(window) if isinstance(window, Mapping) else None
+    if not card.single or card.drawn_year is None:
+        return None
+    year = card.drawn_year
+    return {"kind": "range", "from": year, "to": year, **window_include(definition)}
 
 
 def facets_held(card: UnitCard, definition: Mapping[str, Any] | None) -> bool:
     """Whether a change's fetch of `card` binds every facet the card was drawn
-    with (`bound_facets`, over `definition`, the `/v2` definition on record for its
-    dataset), so a fetch over more years than the card draws elects none the card
-    does not show. A card whose dataset requests a unit does not, and `strayed_facets`
-    would refuse a redraw the wider fetch elected another facet for."""
-    return set(card.facets or {}) <= set(bound_facets(card, definition) or {})
+    with (`bound_facets`, over `definition`, the `/v2` definition on record for the
+    dataset it draws), so a fetch over more years than the card draws elects none
+    the card does not show. A card whose dataset requests a unit does not, and
+    `strayed_facets` would refuse a redraw the wider fetch elected another facet for."""
+    drawn = {FACET_KEYS.get(axis, axis) for axis in card.facets or {}}
+    return drawn <= set(bound_facets(card, definition) or {})
+
+
+def drawn_set(
+    card: UnitCard,
+    definition: Mapping[str, Any] | None,
+    facets: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """The route 5 `set` that pins, over the dataset `card` draws, whose `/v2`
+    definition on record is `definition`, what the card shows and that definition
+    leaves unstated: the one year a card showing one value per series draws
+    (`drawn_window`), and each facet of `facets`, by the contract's keys, the
+    definition binds otherwise (`bound_facets` gives them). `{}` when the definition
+    states it all, so route 7 lists the places of the dataset itself."""
+    pinned: dict[str, Any] = {}
+    window = drawn_window(card, definition)
+    if window is not None:
+        pinned["window"] = window
+    stated = (definition or {}).get("facets") or {}
+    unstated = {axis: node for axis, node in (facets or {}).items() if stated.get(axis) != node}
+    if unstated:
+        pinned["facets"] = unstated
+    return pinned
 
 
 def _latest_end(end: Any) -> int | None:
@@ -317,25 +317,6 @@ def _period_year(period: Any, *, end: int, first_year: int | None) -> int | None
     if first_year is None:
         return max(end + offset, end - _OFFSET_FLOOR)
     return max(end + offset, min(first_year, end))
-
-
-def picker_scope(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The `get_data` scope the places `card` can change to are listed under, over
-    `definition`, the `/v2` definition on record for its dataset: the places its scope
-    names, the window it draws (`drawn_window`), and the facets a change's fetch binds
-    (`bound_facets`), so route 7 lists the places with data in what the card shows
-    (`harness.pipeline.window_copy.scoped_dataset`)."""
-    scope: dict[str, Any] = {}
-    entities = (card.scope or {}).get("entities")
-    if isinstance(entities, Mapping):
-        scope["entities"] = dict(entities)
-    window = drawn_window(card, definition)
-    if window is not None:
-        scope["window"] = window
-    facets = bound_facets(card, definition)
-    if facets is not None:
-        scope["facets"] = dict(facets)
-    return scope
 
 
 def _window_offer(

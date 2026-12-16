@@ -31,6 +31,21 @@ imported is dropped. A choice id (`"<dataset>:<axis>"`), as an applied chip's re
 holds one, moves with its dataset, so a chip offered before the conversion, its ids
 moved at ingress (`canonical_id`), applies to the converted reading.
 
+A stored card's version 1 `get_data` scope (`unit_card.scope`: `entities` by role,
+each place `dcid:`-marked, a `window`, `facets` by frame column) becomes the dataset it
+draws (`harness.cards.units.card.UnitCard.dataset_id`): the dataset route 5 stores for
+the edit of the card's `/v2` dataset that reads it there (`_scope_set`, every member
+the scope replaced whole written as route 5's `set` and `clear` over the imported
+definition), with the places it binds (`UnitCard.places`), and the definition route 6
+stores for that copy recorded on the newest turn, as a fetched copy's is. A scope that
+names a place by anything but its node, or a facet column with no contract key, or
+that route 5 refuses for good, leaves the card with no `unit_card`, so it offers no
+change; route 5 or 6 failing any other way converts nothing, as a failed import does.
+A reading's stored `fetch` arguments (`FetchReading.args`) holding a version 1 `scope`
+hold its edit instead (`edit`, `_scope_set`), so a chip's fetch of a converted reading
+validates; a scope that cannot be written so is dropped from them, and the chip reads
+the dataset as stored.
+
 A stored frame or version keeps the pair it was minted as, a `spec_id` with a
 `content_version` beside it, its version 1 id included: dfo-apis' version routes read a
 version by its own row, so the version 1 pair is the one they serve it at. Each card's
@@ -82,6 +97,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
+from common.apis.edit import DatasetEdit
+from common.apis.errors import LiveApisError
+from common.materialisation.records.record_lookup import record_lookup_client
+from pydantic import ValidationError
+
 from harness.db import version_1
 from harness.db.price_key_rewrite import (
     Conversion,
@@ -97,12 +117,20 @@ from harness.plan.search.alternatives import (
     settled_alternatives,
 )
 from harness.plan.search.answer import spec_block_view
-from harness.plan.search.dataset_definition import IMPORTER_REFUSALS, import_definition
+from harness.plan.search.dataset_definition import (
+    APIS_UNAVAILABLE,
+    IMPORTER_REFUSALS,
+    DefinitionNotReadError,
+    definition_role,
+    import_definition,
+    stored_definition,
+)
 from harness.plan.search.dataset_edit import (
     DESCRIBE_NOT_DEFINITE,
     EditNotAppliedError,
     described_answer,
 )
+from harness.plan.state.plan_slots import dataset_window, definition_window, requested_window
 from harness.plan.state.standing import SHOWING_KEYS
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.serialize import (
@@ -176,6 +204,14 @@ class _Failed:
     code: str
 
 
+@dataclass(frozen=True, slots=True)
+class _CardsFailed:
+    """The cards whose copy route 5 or route 6 failed to give, as component key to
+    code."""
+
+    codes: dict[str, str]
+
+
 async def converted(values: StoredValues) -> Conversion:
     """`values`, a conversation's stored values, converted to `/v2` datasets and stamped;
     `values` as they are when stamped already, or when an import or describe failed
@@ -217,12 +253,28 @@ async def converted(values: StoredValues) -> Conversion:
     turn_state = moves.draft(held.turn_state)
     turn_state[KEY_ALIASES] = {**(held.turn_state.get(KEY_ALIASES) or {}), **aliases}
     turn_state[KEY_CONVERTED] = True
+    turns = [moves.record(record) for record in held.turns]
+    components = {key: moves.value(entry) for key, entry in held.components.items()}
+    definitions = {one.dataset_id: one.definition for one in imported.values()}
+    cards = await _drawn_cards(components, definitions)
+    if isinstance(cards, _CardsFailed):
+        return Conversion(
+            ConversionOutcome.TRANSIENT, values, aliases, refused, transient=cards.codes
+        )
+    components, copies = cards
+    if copies and turns:
+        newest = dict(turns[-1])
+        newest["identities"] = {
+            **(newest.get("identities") or {}),
+            **{copy: {"identity": dict(one)} for copy, one in copies.items()},
+        }
+        turns[-1] = newest
     return Conversion(
         ConversionOutcome.CONVERTED,
         StoredValues(
             turn_state=turn_state,
-            turns=tuple(moves.record(record) for record in held.turns),
-            components={key: moves.value(entry) for key, entry in held.components.items()},
+            turns=tuple(turns),
+            components=components,
             open_turn=held.open_turn,
             lineages={
                 key: moved
@@ -234,6 +286,191 @@ async def converted(values: StoredValues) -> Conversion:
         refused,
         abandoned=abandoned,
     )
+
+
+# The key a stored card entry keeps its `harness.cards.units.card.UnitCard` under
+# (`CARD_UNIT_KEY`), and the key a version 1 one held its `get_data` scope under.
+_CARD_UNIT: Final = "unit_card"
+# The contract's facet key of each frame column a version 1 scope bound a facet by.
+_FACET_KEYS: Final = {
+    "provenance": "provenance",
+    "measurementMethod": "measurement_method",
+    "measurement_method": "measurement_method",
+    "unit": "unit",
+}
+# The statuses route 5 refuses an edit with for good.
+_REFUSED_STATUSES: Final = frozenset({400, 404, 409, 422})
+
+
+def _scope_set(scope: Mapping[str, Any], definition: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The route 5 `set` and `clear` that read the dataset whose `/v2` definition is
+    `definition` under `scope`, a version 1 `get_data` scope, each of whose members
+    replaced that member whole: roles by the noun the definition names them under
+    (`definition_role`), each place's `dcid:` mark dropped, every role the scope leaves
+    out and the definition binds cleared, and a role the definition holds open closed;
+    facets by the contract's keys (`_FACET_KEYS`), every axis the scope leaves out
+    cleared; the window as a definition states one (`dataset_window`). `None` where
+    the scope restates the definition.
+
+    Raises:
+        ValueError: If the scope names a place by anything but its `dcid:`-marked node,
+            or binds a facet on a column with no contract key.
+    """
+    edit_set: dict[str, Any] = {}
+    clear: list[str] = []
+    entities = scope.get("entities")
+    if isinstance(entities, Mapping):
+        roles: dict[str, list[str]] = {}
+        for role, refs in entities.items():
+            if not all(isinstance(ref, str) and ref.startswith("dcid:") for ref in refs):
+                raise ValueError(f"the scope names a place of {role} by no node: {list(refs)}")
+            roles[definition_role(str(role))] = [ref.removeprefix("dcid:") for ref in refs]
+        bound = definition.get("roles") or {}
+        if {r: sorted(v) for r, v in roles.items()} != {r: sorted(v) for r, v in bound.items()}:
+            if roles:
+                edit_set["roles"] = roles
+            clear += [f"roles.{role}" for role in bound if role not in roles]
+            clear += [
+                f"open_roles.{role}" for role in definition.get("open_roles") or () if role in roles
+            ]
+    facets = scope.get("facets")
+    if isinstance(facets, Mapping):
+        nodes: dict[str, Any] = {}
+        for axis, binding in facets.items():
+            if axis not in _FACET_KEYS:
+                raise ValueError(f"no definition facet is bound by the column {axis!r}")
+            ref = binding.get("ref") if isinstance(binding, Mapping) else binding
+            nodes[_FACET_KEYS[axis]] = ref.removeprefix("dcid:") if isinstance(ref, str) else ref
+        stated = definition.get("facets") or {}
+        if nodes != dict(stated):
+            if nodes:
+                edit_set["facets"] = nodes
+            clear += [f"facets.{axis}" for axis in stated if axis not in nodes]
+    window = scope.get("window")
+    if isinstance(window, Mapping) and requested_window(definition_window(definition)) != dict(
+        window
+    ):
+        edit_set["window"] = dataset_window(window)
+    if not edit_set and not clear:
+        return None
+    return {**({"set": edit_set} if edit_set else {}), **({"clear": clear} if clear else {})}
+
+
+def _fetch_args_moved(args: object, definition: Mapping[str, Any] | None) -> object:
+    """`args`, a reading's stored `fetch` arguments (`FetchReading.args`), each one
+    holding a version 1 `scope` holding its edit (`_scope_set`) over `definition`, the
+    `/v2` definition of the reading's dataset, instead. A scope that cannot be written
+    so, or with no definition, is dropped."""
+    if not isinstance(args, list):
+        return args
+    moved: list[Any] = []
+    for one in args:
+        if not isinstance(one, Mapping) or "scope" not in one:
+            moved.append(one)
+            continue
+        kept = {key: value for key, value in one.items() if key != "scope"}
+        scope = one["scope"]
+        try:
+            edit = (
+                _scope_set(scope, definition)
+                if isinstance(scope, Mapping) and definition is not None
+                else None
+            )
+        except ValueError as exc:
+            logger.info("a stored fetch's version 1 scope is dropped: %s", exc)
+            edit = None
+        if edit is not None:
+            kept["edit"] = edit
+        moved.append(kept)
+    return moved
+
+
+async def _drawn_cards(
+    components: Mapping[str, Any], definitions: Mapping[str, Mapping[str, Any]]
+) -> tuple[dict[str, Any], dict[str, Mapping[str, Any]]] | _CardsFailed:
+    """`components`, the moved card entries, each card whose `unit_card` holds a
+    version 1 `scope` drawing the dataset route 5 stores for it (`_drawn_card`) over
+    `definitions`, the `/v2` definition of each imported dataset by its id, with the
+    route 6 definition of each copy by its id; `_CardsFailed`, each failed card's
+    component key with its code, where route 5 or 6 failed for a reason a later run
+    can mend."""
+    held = {
+        key: entry
+        for key, entry in components.items()
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get(_CARD_UNIT), Mapping)
+        and entry[_CARD_UNIT].get("scope")
+    }
+    drawn = await asyncio.gather(
+        *(_drawn_card(entry[_CARD_UNIT], definitions) for entry in held.values())
+    )
+    moved = dict(components)
+    copies: dict[str, Mapping[str, Any]] = {}
+    if failed := {
+        key: card.code for key, card in zip(held, drawn, strict=True) if isinstance(card, _Failed)
+    }:
+        return _CardsFailed(failed)
+    for key, card in zip(held, drawn, strict=True):
+        assert not isinstance(card, _Failed)
+        entry = {k: v for k, v in held[key].items() if k != _CARD_UNIT}
+        if card is not None:
+            unit, copy, definition = card
+            entry[_CARD_UNIT] = unit
+            copies[copy] = definition
+        moved[key] = entry
+    return moved, copies
+
+
+async def _drawn_card(  # noqa: PLR0911 -- one outcome per way a card draws no copy
+    unit: Mapping[str, Any], definitions: Mapping[str, Mapping[str, Any]]
+) -> tuple[dict[str, Any], str, Mapping[str, Any]] | _Failed | None:
+    """`unit`, a stored `UnitCard` holding a version 1 `scope`, drawing the dataset
+    route 5 stores for that scope's edit of its `/v2` dataset (`_scope_set`), with the
+    copy's id and its route 6 definition; `None` where the card cannot draw one (its
+    dataset not imported, a scope `_scope_set` cannot write, or one route 5 refuses for
+    good); `_Failed` where route 5 or 6 failed otherwise."""
+    spec_id, scope = unit.get("spec_id"), unit["scope"]
+    kept = {k: v for k, v in unit.items() if k != "scope"}
+    definition = definitions.get(spec_id) if isinstance(spec_id, str) else None
+    if definition is None or not isinstance(scope, Mapping):
+        logger.info("a converted card of %s keeps no change: its dataset was not imported", spec_id)
+        return None
+    try:
+        edit_body = _scope_set(scope, definition)
+        if edit_body is None:
+            return kept, str(spec_id), definition
+        edit = DatasetEdit.model_validate({"base": spec_id, **edit_body})
+    except (ValueError, ValidationError) as exc:
+        logger.info("a converted card of %s keeps no change: %s", spec_id, exc)
+        return None
+    client = record_lookup_client()
+    if client is None:
+        return _Failed(APIS_UNAVAILABLE)
+    try:
+        copy = str((await client.post_dataset_edit(edit=edit))["id"])
+        copied = await stored_definition(copy)
+    except LiveApisError as exc:
+        if exc.status in _REFUSED_STATUSES and not exc.retryable:
+            logger.info("a converted card of %s keeps no change: route 5 refused %s", spec_id, exc)
+            return None
+        return _Failed(exc.code or IMPORT_UNAVAILABLE)
+    except DefinitionNotReadError as exc:
+        return _Failed(exc.code or IMPORT_UNAVAILABLE)
+    entities = scope.get("entities")
+    places = (
+        {
+            str(role): [str(ref).removeprefix("dcid:") for ref in refs]
+            for role, refs in entities.items()
+        }
+        if isinstance(entities, Mapping)
+        else None
+    )
+    moved = {**kept, "dataset_id": copy, **({"places": places} if places else {})}
+    # A card drawing a copy keeps its arguments under `scoped`, as `UnitCard.as_json`
+    # writes it.
+    if "args" in moved and "summed" not in moved:
+        moved["scoped"] = {"args": moved.pop("args")}
+    return moved, copy, copied
 
 
 def version_1_identities(values: Iterable[object]) -> dict[str, Mapping[str, Any]]:
@@ -349,6 +586,7 @@ class _Moves:
         self.imported = imported
         self.refused = refused
         self.aliases = {spec_id: one.dataset_id for spec_id, one in imported.items()}
+        self.definitions = {one.dataset_id: one.definition for one in imported.values()}
 
     def record(self, record: Mapping[str, Any]) -> dict[str, Any]:
         """A turn record moved, each reading of a refused dataset a history stub, and
@@ -457,6 +695,11 @@ class _Moves:
             out[moved_key] = self.value(
                 member, key if key in self.imported else None, history=history
             )
+        fetch = out.get("fetch")
+        if isinstance(fetch, Mapping) and isinstance(fetch.get("args"), list):
+            reading = out.get("spec_id")
+            definition = self.definitions.get(reading) if isinstance(reading, str) else None
+            out["fetch"] = {**fetch, "args": _fetch_args_moved(fetch["args"], definition)}
         return out
 
     def _scope_moved(self, holder: Mapping[str, Any]) -> dict[str, Any]:

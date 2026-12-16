@@ -145,6 +145,10 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
         await reading
 
 
+# Route 7's edit binding the recipient to the United States.
+_USA = {"base": "spec_a", "set": {"roles": {"recipient": ["country/USA"]}}}
+
+
 async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
     pg_database_url: str,
 ) -> None:
@@ -160,7 +164,7 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
         ) -> tuple[list[dict[str, Any]], bool]:
             del dataset_id, role, limit
             self.reads += 1
-            return [{"id": "country/USA", "label": "United States"}], False
+            return [{"id": "country/USA", "label": "United States", "edit": _USA}], False
 
         async def aclose(self) -> None:
             pass
@@ -174,7 +178,7 @@ async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
         kept = await places(dataset_id="spec_a", role="recipient")
     await built.aclose()
 
-    assert kept == ((("country/USA", "United States"),), False)
+    assert kept == ((("country/USA", "United States", _USA),), False)
     with pytest.raises(PlacesUnavailableError):
         await places(dataset_id="spec_a", role="recipient")
     assert apis.reads == 1

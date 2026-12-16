@@ -11,7 +11,7 @@ from types import FunctionType
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx2
-from common.apis.edit import ClearPath, EditSet
+from common.apis.edit import ClearPath, EditWindow
 from data_mcp.get_data.models import Breakdown
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.tool import SearchPart
@@ -72,16 +72,43 @@ _FETCHES_KEY = "orchestrator:fetches"
 _FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of_dict)
 
 
+class FetchFacets(BaseModel):
+    """The facet axes a fetch's edit binds, each to one node; an axis left out stays as
+    the dataset binds it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    provenance: str | None = Field(default=None, description="Source node.")
+    measurement_method: str | None = Field(default=None, description="Method node.")
+    unit: str | None = Field(default=None, description="Unit node.")
+
+
+class FetchSet(BaseModel):
+    """What a fetch's edit sets: the members of route 5's `set`
+    (`common.apis.edit.EditSet`) the model writes. A unit, a currency or party totals
+    are Studio's to set, so the model's declaration carries none of their schemas. Names
+    and nodes are plain text here; route 5's own constraints hold them when the fetch
+    reads (`read_as_stored`), which refuses an edit outside them to correct and retry."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    roles: dict[str, list[str]] | None = Field(default=None, description="Role -> place node ids.")
+    open_roles: list[str] | None = Field(default=None, description="Roles listed member by member.")
+    window: EditWindow | None = Field(default=None, description="The years.")
+    facets: FetchFacets | None = Field(default=None, description="Facet axis -> node id.")
+
+
 class FetchEdit(BaseModel):
     """An edit of the searched dataset, with the semantics of dfo-apis' route 5: `set`
     replaces the roles and facet axes it names and keeps the rest, and replaces the
     window whole; `clear` returns the roles, open roles or facet axes it names to
     unstated. The fetch reads the dataset route 5 stores for the edit
-    (`read_as_stored`)."""
+    (`read_as_stored`), which holds it to route 5's contract
+    (`common.apis.edit.DatasetEdit`)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    set: EditSet | None = Field(
+    set: FetchSet | None = Field(
         default=None,
         description="What to change. Places are node ids as a search answer lists them; "
         "for a place not yet searched, search first.",

@@ -7,9 +7,10 @@ role's picker, and once more when a change of places is applied, to check
 every place it names is listed and to take their labels. Nothing is read
 when a card is drawn, and nothing is stored.
 
-Route 7 lists the places of a dataset on a role, read for the dataset route 5 stores
-for the card's dataset under the places, years and facets the card shows
-(`harness.cards.units.card_edit.card_edit`)
+Route 7 lists the places of a dataset on a role, read for the dataset the card draws
+(`harness.cards.units.card.UnitCard.drawn`), or, for a card showing one year of it or
+facets its definition leaves unstated, for the dataset route 5 stores for that one
+edit (`drawn_dataset`, `harness.cards.units.changes.drawn_set`)
 (`GET /v2/datasets/{id}/options?role=`, read through
 `common.apis.client.LiveApisClient.read_place_options`): for a role the dataset binds,
 the places of the same type with data over the dataset's window, each with its
@@ -18,10 +19,12 @@ dataset's definition names it by (`definition_role`). It reads no model.
 `read_role_places` waits at most `PLACE_OPTIONS_DEADLINE_S` and keeps at most
 `PLACE_OPTIONS_CAP` places, sorted by label. `ApisPlaceOptions` keeps a
 role's places for `PLACE_OPTIONS_TTL_S`, so a picker's read and the change
-applied from it make one call. The change itself reads route 5's copy of the
-dataset under the places picked (`harness.pipeline.window_copy.read_as_stored`).
-A route 5 or route 6 answer of `route_group_absent`, or a process with no dfo-apis
-client, raises `PlacesNotServedError` as route 7's does.
+applied from it make one call. A pick posts the edit route 7 wrote for the place picked
+as written, and a pick of several places one edit holding every listed edit's places
+on the role (`picked_edit`); the change reads route 5's copy of the dataset under it
+(`harness.pipeline.window_copy.read_as_stored`). A route 5 answer of
+`route_group_absent` to `drawn_dataset`, or a process with no dfo-apis client, raises
+`PlacesNotServedError` as route 7's does.
 
 Route 7 refuses a role the dataset does not take with a 400 `request_invalid`, and a
 derived dataset, which lists no options, with a 404 `not_found`; `read_role_places`
@@ -41,24 +44,20 @@ import logging
 import time
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
+from common.apis.edit import DatasetEdit
 from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
+from common.materialisation.records.record_lookup import record_lookup_client
 from common.service.caller import shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
 from common.service.lifecycle import LIFECYCLE
+from pydantic import ValidationError
 
-from harness.cards.units.card_edit import card_dataset, card_edit
-from harness.plan.search.dataset_definition import (
-    APIS_UNAVAILABLE,
-    DefinitionNotReadError,
-    definition_role,
-    stored_definition,
-)
-from harness.plan.search.dataset_edit import EditNotAppliedError
+from harness.plan.search.dataset_definition import APIS_UNAVAILABLE, definition_role
 
 logger = logging.getLogger(__name__)
 
@@ -74,13 +73,17 @@ PLACE_OPTIONS_TTL_S = 60.0
 _REFUSED_STATUSES = frozenset({400, 404, 422})
 
 
+# A place route 7 lists: its node, its label and the route 5 edit that picks it.
+type PlaceItem = tuple[str, str, dict[str, Any]]
+
+
 class PlaceOptionsReader(Protocol):
     """Reads the places the dataset `dataset_id` can bind on role `role`, a card's role
-    key, each as `(ref, label)`, and whether more were listed."""
+    key, each as `(ref, label, edit)`, and whether more were listed."""
 
     async def __call__(
         self, *, dataset_id: str, role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]: ...
+    ) -> tuple[tuple[PlaceItem, ...], bool]: ...
 
 
 class PlacesUnavailableError(Exception):
@@ -101,10 +104,13 @@ class PlacesRefusedError(Exception):
 class RolePlaces:
     """The places a role can change to: `(ref, label)` in label order, case
     and accents ignored, ties by ref, at most `PLACE_OPTIONS_CAP`, and
-    whether more were listed (`truncated`)."""
+    whether more were listed (`truncated`), with the route 5 edit route 7 wrote for
+    each, by ref (`edits`), each naming the dataset the places were listed for as
+    its base."""
 
     places: tuple[tuple[str, str], ...]
     truncated: bool
+    edits: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 class ApisPlaceOptions:
@@ -134,19 +140,15 @@ class ApisPlaceOptions:
         self._clock = clock
         # Until when the routes count as not served, on `clock`.
         self._unserved_until = float("-inf")
-        self._kept: dict[
-            tuple[str, str], tuple[float, tuple[tuple[tuple[str, str], ...], bool]]
-        ] = {}
+        self._kept: dict[tuple[str, str], tuple[float, tuple[tuple[PlaceItem, ...], bool]]] = {}
         # The lookup running for each key, which every read of the key awaits. A lookup
         # leaves it in the step that ends it, before any callback runs, so a read
         # arriving after it ends, however it ended, starts a lookup of its own.
-        self._running: SingleFlight[tuple[str, str], tuple[tuple[tuple[str, str], ...], bool]] = (
+        self._running: SingleFlight[tuple[str, str], tuple[tuple[PlaceItem, ...], bool]] = (
             SingleFlight(on_failure=None)
         )
 
-    async def __call__(
-        self, *, dataset_id: str, role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
+    async def __call__(self, *, dataset_id: str, role: str) -> tuple[tuple[PlaceItem, ...], bool]:
         """The places the dataset `dataset_id` can bind on `role`, and whether more were
         listed.
 
@@ -181,7 +183,7 @@ class ApisPlaceOptions:
             logger.warning("places not read: role=%s: the place reader is closed", role)
             raise PlacesUnavailableError(role) from None
 
-    async def _read(self, key: tuple[str, str]) -> tuple[tuple[tuple[str, str], ...], bool]:
+    async def _read(self, key: tuple[str, str]) -> tuple[tuple[PlaceItem, ...], bool]:
         """Read the places of `key`, a dataset and a definition role, from route 7 and
         keep them under `key`."""
         now = self._clock()
@@ -217,20 +219,105 @@ class ApisPlaceOptions:
         await self._client.aclose()
 
 
-def _listed(items: list[dict[str, Any]]) -> tuple[tuple[str, str], ...]:
-    """Each route 7 item as `(ref, label)`, in the order listed. An item naming no node
-    or with a label that is no text is outside the contract and is left out, logged, so
-    one bad item leaves the rest of the list readable."""
-    listed = []
+def _listed(items: list[dict[str, Any]]) -> tuple[PlaceItem, ...]:
+    """Each route 7 item as `(ref, label, edit)`, in the order listed. An item naming
+    no node, with a label that is no text, or with no edit is outside the contract and
+    is left out, logged, so one bad item leaves the rest of the list readable."""
+    listed: list[PlaceItem] = []
     for index, item in enumerate(items):
-        ref, label = item.get("id"), item.get("label")
-        if not isinstance(ref, str) or not ref or not isinstance(label, str | None):
+        ref, label, edit = item.get("id"), item.get("label"), item.get("edit")
+        if (
+            not isinstance(ref, str)
+            or not ref
+            or not isinstance(label, str | None)
+            or not isinstance(edit, Mapping)
+        ):
             logger.warning(
                 "options item %d is outside the contract and is left out: %.200r", index, item
             )
             continue
-        listed.append((ref, label or ref))
+        listed.append((ref, label or ref, dict(edit)))
     return tuple(listed)
+
+
+async def drawn_dataset(
+    dataset_id: str,
+    pinned: Mapping[str, Any],
+    *,
+    conversation_id: str = "",
+    component_id: str = "",
+) -> str:
+    """The dataset a card drawing `dataset_id` lists its places for: `dataset_id`
+    itself, or, where `pinned` (`harness.cards.units.changes.drawn_set`) pins what the
+    card shows and its definition leaves unstated, the dataset route 5 stores for that
+    edit, posted under `PLACE_OPTIONS_DEADLINE_S`.
+
+    Raises:
+        PlacesNotServedError: apis mounts no `/v2` datasets routes, or the process
+            holds no dfo-apis client.
+        PlacesRefusedError: route 5 refused the edit for good (a 400, 404 or 422), or
+            the edit is outside route 5's contract.
+        PlacesUnavailableError: route 5 failed or missed the deadline.
+    """
+    if not pinned:
+        return dataset_id
+    try:
+        edit = DatasetEdit.model_validate({"base": dataset_id, "set": dict(pinned)})
+    except ValidationError as exc:
+        logger.warning(
+            "places refused: conversation=%s component=%s: the drawn edit is outside "
+            "route 5's contract: %s",
+            conversation_id,
+            component_id,
+            exc,
+        )
+        raise PlacesRefusedError(dataset_id) from exc
+    client = record_lookup_client()
+    if client is None:
+        logger.error(
+            "places not served: conversation=%s component=%s code=%s",
+            conversation_id,
+            component_id,
+            APIS_UNAVAILABLE,
+        )
+        raise PlacesNotServedError(dataset_id)
+    try:
+        async with asyncio.timeout(PLACE_OPTIONS_DEADLINE_S):
+            stored = await client.post_dataset_edit(edit=edit)
+    except LiveApisError as exc:
+        if exc.code == ROUTE_GROUP_ABSENT:
+            logger.error(
+                "places not served: conversation=%s component=%s code=%s",
+                conversation_id,
+                component_id,
+                exc.code,
+            )
+            raise PlacesNotServedError(dataset_id) from exc
+        if exc.status in _REFUSED_STATUSES:
+            logger.warning(
+                "places refused: conversation=%s component=%s: route 5 status=%s code=%s",
+                conversation_id,
+                component_id,
+                exc.status,
+                exc.code,
+            )
+            raise PlacesRefusedError(dataset_id) from exc
+        logger.warning(
+            "places not read: conversation=%s component=%s: route 5: %r",
+            conversation_id,
+            component_id,
+            exc,
+        )
+        raise PlacesUnavailableError(dataset_id) from exc
+    except (OSError, TimeoutError) as exc:
+        logger.warning(
+            "places not read: conversation=%s component=%s: route 5: %r",
+            conversation_id,
+            component_id,
+            exc,
+        )
+        raise PlacesUnavailableError(dataset_id) from exc
+    return str(stored["id"])
 
 
 async def read_role_places(
@@ -238,50 +325,27 @@ async def read_role_places(
     *,
     dataset_id: str,
     role: str,
-    scope: Mapping[str, Any] | None = None,
-    definition: Mapping[str, Any] | None = None,
     conversation_id: str = "",
     component_id: str = "",
 ) -> RolePlaces:
-    """The places role `role` of the dataset `dataset_id`, a card's, can change to under
-    `scope` (`harness.cards.units.changes.picker_scope`), over `definition`, the `/v2`
-    definition on record for the dataset, read from route 6 where none is: route 7's
-    places of the dataset route 5 stores for that scope (`card_edit`), or of
-    `dataset_id` where the scope restates its definition, read under
-    `PLACE_OPTIONS_DEADLINE_S`. A failed read logs the conversation and the card it was
-    read for.
+    """The places role `role` of the dataset `dataset_id` can change to, read from route
+    7 under `PLACE_OPTIONS_DEADLINE_S`, each with the route 5 edit route 7 wrote for
+    it. Nothing is posted. A failed read logs the conversation and the card it was read
+    for.
 
     Raises:
-        PlacesNotServedError: apis mounts no `/v2` datasets routes (`ApisPlaceOptions`,
-            or route 5 or 6 answering `route_group_absent`), or the process holds no
-            dfo-apis client.
-        PlacesRefusedError: route 7 or route 5 refused the dataset and role for good,
-            or the card's scope is not one route 5 reads.
-        PlacesUnavailableError: a route failed or missed the deadline, or the reader
+        PlacesNotServedError: apis mounts no `/v2` datasets routes (`ApisPlaceOptions`).
+        PlacesRefusedError: route 7 refused the dataset and role for good.
+        PlacesUnavailableError: route 7 failed or missed the deadline, or the reader
             had closed.
     """
     started = time.monotonic()
     try:
         async with asyncio.timeout(PLACE_OPTIONS_DEADLINE_S):
-            if scope and definition is None:
-                definition = await stored_definition(dataset_id)
-            edit = card_edit(dataset_id, scope, definition or {}) if scope else None
-            dataset = await card_dataset(dataset_id, edit)
-            listed, truncated = await reader(dataset_id=dataset, role=role)
-    except (
-        LiveApisError,
-        EditNotAppliedError,
-        DefinitionNotReadError,
-        ValueError,
-        OSError,
-        TimeoutError,
-    ) as exc:
-        code = (
-            exc.code
-            if isinstance(exc, LiveApisError | EditNotAppliedError | DefinitionNotReadError)
-            else None
-        )
-        if code in (ROUTE_GROUP_ABSENT, APIS_UNAVAILABLE):
+            listed, truncated = await reader(dataset_id=dataset_id, role=role)
+    except (LiveApisError, OSError, TimeoutError) as exc:
+        code = exc.code if isinstance(exc, LiveApisError) else None
+        if code == ROUTE_GROUP_ABSENT:
             logger.error(
                 "places not served: conversation=%s component=%s role=%s code=%s",
                 conversation_id,
@@ -290,15 +354,13 @@ async def read_role_places(
                 code,
             )
             raise PlacesNotServedError(role) from exc
-        if isinstance(exc, ValueError) or (
-            isinstance(exc, LiveApisError) and exc.status in _REFUSED_STATUSES
-        ):
+        if isinstance(exc, LiveApisError) and exc.status in _REFUSED_STATUSES:
             logger.warning(
                 "places refused: conversation=%s component=%s role=%s status=%s code=%s: %s",
                 conversation_id,
                 component_id,
                 role,
-                getattr(exc, "status", None),
+                exc.status,
                 code,
                 exc,
             )
@@ -317,11 +379,39 @@ async def read_role_places(
         (time.monotonic() - started) * 1000,
         len(listed),
     )
-    ordered = sorted(listed, key=lambda place: (_label_key(place[1]), place[0]))
+    ordered = sorted(listed, key=lambda place: (_label_key(place[1]), place[0]))[:PLACE_OPTIONS_CAP]
     return RolePlaces(
-        places=tuple(ordered[:PLACE_OPTIONS_CAP]),
+        places=tuple((ref, label) for ref, label, _ in ordered),
         truncated=truncated or len(listed) > PLACE_OPTIONS_CAP,
+        edits={ref: edit for ref, _, edit in ordered},
     )
+
+
+def picked_edit(listed: RolePlaces, picked: list[str]) -> DatasetEdit:
+    """The route 5 edit a pick of `picked`, places `listed` lists, posts: the edit
+    route 7 wrote for the one place picked, as written; for several, that edit of the
+    first with the places every picked edit sets on each role, in pick order, and every
+    path any of them clears.
+
+    Raises:
+        KeyError: If a place picked has no edit listed.
+        ValueError: If the edit is outside route 5's contract.
+    """
+    edits = [listed.edits[ref] for ref in picked]
+    if len(edits) == 1:
+        return DatasetEdit.model_validate(edits[0])
+    first = dict(edits[0])
+    roles: dict[str, list[str]] = {}
+    clear: list[str] = []
+    for edit in edits:
+        for role, refs in ((edit.get("set") or {}).get("roles") or {}).items():
+            held = roles.setdefault(str(role), [])
+            held += [str(ref) for ref in refs if ref not in held]
+        clear += [str(path) for path in edit.get("clear") or () if path not in clear]
+    merged: dict[str, Any] = {**first, "set": {**(first.get("set") or {}), "roles": roles}}
+    if clear:
+        merged["clear"] = clear
+    return DatasetEdit.model_validate(merged)
 
 
 def _label_key(label: str) -> str:

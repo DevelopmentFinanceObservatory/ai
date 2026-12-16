@@ -183,7 +183,7 @@ class FetchReading(StrictModel):
     the figures served were counted, kept for a reading with scope choices
     whose retrieval stated it. `args` holds, for each distinct `fetch` of the
     reading that returned data, oldest first, the arguments that shaped its
-    frame (`scope`, `stat_vars`, `breakdown`), as JSON, so a chip fetches the
+    frame (`edit`, `stat_vars`, `breakdown`), as JSON, so a chip fetches the
     switched reading, or the other count it moves to, each of those ways
     (`harness.graph.nodes.switch.apply_stored_choice`)."""
 
