@@ -1,5 +1,6 @@
-"""`get_data` through dfo-apis' `/v2` version routes (`data_mcp.get_data.version_path`).
-The mint path the calls those routes do not answer take is `test_tool.py`'s."""
+"""`get_data` through dfo-apis' `/v2` version routes (`data_mcp.get_data.version_path`):
+a foreground read, a background version request, a recorded root read again, and the
+refusal of a call asking for a derived dataset."""
 
 from __future__ import annotations
 
@@ -18,17 +19,21 @@ from common.materialisation.frame_codec import (
 )
 from common.materialisation.frame_name import frame_ref_for
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
+from common.service.call_limit import CallDeadline
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data import version_path
+from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY, background_outcome
+from data_mcp.upstream import holder as client_holder
 from dfo_frame_grammar import Frame, frame_sha256
 from testkit.clock import FakeClock
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.get_data_tool import _call_get_data, _StubStore
-from ..support.upstream_client import text_of
+from ..support.get_data_tool import _BACKGROUND_META, _as_the_harness, _call_get_data, _StubStore
+from ..support.upstream_client import _client, text_of
 
 _DATASET = "spec_" + "a" * 32
 _OLD_ID = "spec_" + "b" * 32
@@ -593,3 +598,209 @@ async def test_a_version_past_the_series_cap_states_its_split(
     assert "Place 0" not in text
     assert "The data is split by 6 recipients, and 12 combinations have data." in text
     assert meta[DIGEST_LIST_LINES_META_KEY] == []
+
+
+_REFUSED_SHAPES = [
+    ({"scope": {"entities": {"recipient": ["Kenya"]}}}, ["scope"]),
+    ({"scope": {"entities": {}}}, ["scope"]),
+    ({"scope": {"window": {"kind": "range", "start_year": 2020, "end_year": 2024}}}, ["scope"]),
+    ({"scope": {"facets": {"unit": {"ref": "CurrencyUSD"}}}}, ["scope"]),
+    ({"stat_vars": "sum"}, ["stat_vars"]),
+    ({"breakdown": {"code_system": "crsPurpose", "level": 0}}, ["breakdown"]),
+    (
+        {"scope": {"entities": {}}, "breakdown": {"code_system": "crsPurpose", "level": 0}},
+        ["scope", "breakdown"],
+    ),
+    ({"scope": {"entities": {}}, "stat_vars": "sum"}, ["scope", "stat_vars"]),
+]
+
+
+@pytest.mark.parametrize("background", [False, True])
+@pytest.mark.parametrize(("arguments", "asks"), _REFUSED_SHAPES)
+async def test_a_call_asking_for_a_derived_dataset_refuses_before_any_request(
+    frame_store: InMemoryMaterialisationStore,
+    arguments: dict[str, object],
+    asks: list[str],
+    background: bool,
+) -> None:
+    """The `/v2` routes build no derived dataset and the v1 mint door refuses a `/v2`
+    id, so the call refuses by name and sends nothing: the fake fails any request."""
+    apis = _apis({})
+    definitions = _StubStore(None)
+
+    with _as_the_harness():
+        result = await _call_get_data(
+            apis,
+            definitions,
+            {"spec_id": _DATASET, **arguments},
+            meta=_BACKGROUND_META if background else None,
+            routes_nodes=True,
+        )
+
+    assert apis.calls == []
+    assert definitions.get_calls == []
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "derived_dataset_unavailable"
+    assert result.structured_content["retry_mode"] == "do_not_retry"
+    assert result.structured_content["fix"] == {"asks": asks}
+    assert await frame_store.list_frames() == []
+
+
+# A background call: the version request alone, answered at once.
+
+
+@pytest.mark.parametrize(
+    ("answer", "outcome"),
+    [
+        (httpx2.Response(200, json=_facts()), "minted"),
+        (httpx2.Response(202, json={"id": _JOB, "status": "queued"}), "queued"),
+    ],
+    ids=["stored", "building"],
+)
+async def test_a_background_call_sends_the_version_request_alone_and_answers_at_once(
+    frame_store: InMemoryMaterialisationStore, answer: httpx2.Response, outcome: str
+) -> None:
+    apis = _apis({("POST", _VERSIONS): [answer]})
+
+    with _as_the_harness():
+        result = await _call_get_data(
+            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_BACKGROUND_META
+        )
+
+    assert result.is_error is False
+    assert apis.routes() == [f"POST {_VERSIONS}"]
+    assert apis.calls[0].headers["Prefer"] == "wait=0"
+    assert json.loads(apis.calls[0].content) == {}
+    assert background_outcome(result.structured_content) == outcome
+    assert await frame_store.list_frames() == []
+
+
+async def test_a_background_call_refused_by_dfo_apis_answers_the_refusal() -> None:
+    apis = _apis({("POST", _VERSIONS): [_problem(404, "dataset_unknown", "stop")]})
+
+    with _as_the_harness():
+        result = await _call_get_data(
+            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_BACKGROUND_META
+        )
+
+    assert background_outcome(result.structured_content) == "definition_not_held"
+
+
+async def test_a_background_mark_from_an_outside_client_reads_in_the_foreground(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    with _as_the_harness(harness=False):
+        result = await _call_get_data(
+            apis, _StubStore(None), {"spec_id": _DATASET}, meta=_BACKGROUND_META
+        )
+
+    assert result.is_error is False, result.structured_content
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
+    assert result.structured_content is not None
+    assert "frame_ref" in result.structured_content
+
+
+@pytest.mark.parametrize(
+    ("structured", "word"),
+    [
+        ({"spec_id": "s", BACKGROUND_OUTCOME_KEY: "queued"}, "queued"),
+        ({"code": "service_unavailable", "fix": {}}, "service_unavailable"),
+        ({"spec_id": "s"}, "answered"),
+        (None, "answered"),
+    ],
+    ids=["outcome", "refusal", "frame", "nothing"],
+)
+def test_a_background_calls_answer_reads_as_one_word(
+    structured: dict[str, Any] | None, word: str
+) -> None:
+    assert background_outcome(structured) == word
+
+
+# A recorded root read again for a refresh or a rolling replay.
+
+
+def _record(**fields: Any) -> MintRecord:
+    pair = FrameRef(spec_id=_DATASET, content_version="cv_" + "0" * 32)
+    return MintRecord(frame=pair, dataset=pair, options=dict(DEFAULT_MINT_OPTIONS), **fields)
+
+
+async def _read_root(record: MintRecord, apis: _Apis) -> Any:
+    client_holder.set_client(_client(apis))
+    return await version_path.read_recorded_root(record, deadline=CallDeadline.after(60.0))
+
+
+async def test_a_recorded_root_is_read_at_its_datasets_latest_version(
+    frame_store: InMemoryMaterialisationStore,
+) -> None:
+    apis = _apis({("POST", _VERSIONS): [httpx2.Response(200, json=_facts())], **_STORED_FILE})
+
+    read = await _read_root(_record(), apis)
+
+    pair = FrameRef(spec_id=_DATASET, content_version=_CV)
+    assert read == version_path.RootRead(frame=pair, dataset=pair)
+    assert apis.routes() == [f"POST {_VERSIONS}", f"GET {_ROWS}"]
+    assert await frame_store.get(pair) is not None
+
+
+async def test_a_recorded_root_with_type_columns_is_read_with_the_places_types(
+    frame_store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    csv_bytes = _flow_csv()
+    _serve_files(monkeypatch, csv_bytes)
+    apis = _flow_apis(csv_bytes)
+    record = _record()
+    record = record.model_copy(
+        update={"options": {**record.options, "columns": ["party_kind", "type"]}}
+    )
+
+    read = await _read_root(record, apis)
+
+    assert isinstance(read, version_path.RootRead)
+    assert read.dataset == FrameRef(spec_id=_DATASET, content_version=_CV)
+    assert read.frame != read.dataset
+    assert [r.url.params["format"] for r in apis.calls[1:]] == ["parquet", "csv"]
+    assert await frame_store.get(read.frame) is not None
+
+
+async def test_a_recorded_root_whose_version_is_building_answers_pending_at_once() -> None:
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [
+                httpx2.Response(
+                    202, json={"id": _JOB, "status": "running"}, headers={"Retry-After": "7"}
+                )
+            ]
+        }
+    )
+
+    read = await _read_root(_record(), apis)
+
+    assert read == version_path.VersionPending(job_id=_JOB, status="running", retry_after_s=7.0)
+    assert apis.routes() == [f"POST {_VERSIONS}"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "options", "asks"),
+    [
+        ({"scope": {"window": {"kind": "latest"}}}, {}, ["scope"]),
+        ({}, {"groupby": {"by": ["time_period"], "op": "sum"}}, ["stat_vars"]),
+        ({}, {"without_party_totals": True}, ["without_party_totals"]),
+        ({}, {"columns": ["financingProvider_label"]}, ["columns"]),
+    ],
+    ids=["scope", "sum", "cut", "other-columns"],
+)
+async def test_a_recorded_root_asking_for_a_derived_dataset_refuses_before_any_request(
+    fields: dict[str, Any], options: dict[str, Any], asks: list[str]
+) -> None:
+    apis = _apis({})
+    record = _record(**fields)
+    record = record.model_copy(update={"options": {**record.options, **options}})
+
+    read = await _read_root(record, apis)
+
+    assert apis.calls == []
+    assert read.structured_content["code"] == "derived_dataset_unavailable"
+    assert read.structured_content["fix"] == {"asks": asks}

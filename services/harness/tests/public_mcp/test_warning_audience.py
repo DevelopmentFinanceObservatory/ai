@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import pytest
 from common.mcp.warning_audience import WARNING_AUDIENCE
-from data_mcp.get_data.mint import INCOMPLETE_METADATA_WARNING
 from dfo_spec_kit.registry import REGISTRY
 from harness.pipeline.contracts import NO_DATA_WARNING, UNSUPPORTED_WARNING
 
@@ -34,7 +33,7 @@ def test_every_registered_warning_has_an_audience(code: str) -> None:
 
 @pytest.mark.parametrize(
     "code",
-    sorted({INCOMPLETE_METADATA_WARNING, NO_DATA_WARNING, UNSUPPORTED_WARNING}),
+    sorted({NO_DATA_WARNING, UNSUPPORTED_WARNING}),
 )
 def test_every_dfo_ai_warning_has_an_audience(code: str) -> None:
     assert code in WARNING_AUDIENCE

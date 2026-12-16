@@ -13,7 +13,6 @@ from __future__ import annotations
 import ast
 import asyncio
 import csv
-import dataclasses
 import hashlib
 import importlib.metadata
 import io
@@ -66,11 +65,9 @@ from common.mcp.meta_keys import (
     VIEW_STATE_META_KEY,
 )
 from common.mcp.refusal import RetryMode, internal_error_message, refusal_meta
-from common.moves import jev as jev_
 from common.moves import rules as next_moves
-from common.moves.jev import JevSettings, jev_settings
+from common.moves.jev import jev_settings
 from common.moves.rules import FrameMoves
-from common.reading.breakdown_labels import CellLabels
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.service.caller import supplied_caller
@@ -83,12 +80,8 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
 from data_mcp.export import artifact_resource
-from data_mcp.frames.parse import frame_from_parquet_bytes
-from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
-from data_mcp.get_data import mint, version_path
 from data_mcp.get_data import tool as get_data_tool
-from data_mcp.get_data.ledger import MintLedger
-from data_mcp.get_data.statistics_digest import GetDataDigest
+from data_mcp.get_data import version_path
 from data_mcp.refusals import codes as refusals_codes
 from data_mcp.refusals import refusal as refusals_refusal
 from data_mcp.settings import Settings as DataMcpSettings
@@ -704,19 +697,15 @@ async def _serving_every_tool(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> AsyncIterator[tuple[Any, dict[str, tuple[str, dict[str, Any]]]]]:
     """The harness app, under a running lifespan, on which each call it yields succeeds:
-    dfo-apis answers search, one stored version, one mint, its snapshot and an export,
+    dfo-apis answers search, one stored version, a snapshot and an export,
     the analysis fixture frames are held, and the platform draws charts and holds
     components."""
-    manifest, frame = minted_with_a_scalar_rank_by()
+    manifest, _ = minted_with_a_scalar_rank_by()
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
     pair = {"spec_id": spec_id, "content_version": manifest["content_version"]}
     snapshot = f"/api/datasets/{spec_id}/{manifest['content_version']}"
     digest = "sha256:" + "d" * 64
-
-    async def materialise(**_: Any) -> MaterialisationOutcome:
-        outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
-        return dataclasses.replace(outcome, frame_ref=ref)
 
     export = {
         "export_id": _EXPORT_ID,
@@ -738,7 +727,6 @@ async def _serving_every_tool(
     # Each path's status and response arguments, built into a fresh response per request.
     answers: dict[str, tuple[int, dict[str, Any]]] = {
         "/v2/search/resolve": (200, {"json": _NO_MATCH}),
-        "/api/datasets": (200, {"json": manifest}),
         _STORED_VERSIONS: (200, {"json": _STORED_FACTS}),
         snapshot: (200, {"json": {"artifacts": [snapshot_entry]}}),
         "/api/datasets/exports": (200, {"json": export}),
@@ -754,7 +742,6 @@ async def _serving_every_tool(
         status, response = answers.get(path, (404, {"json": {}}))
         return httpx2.Response(status, **response)
 
-    monkeypatch.setattr(mint, "materialise_and_register", materialise)
     monkeypatch.setattr(
         version_path,
         "storage_transport",
@@ -794,7 +781,6 @@ async def _serving_every_tool(
         calls = {
             "search": ("search", {"parts": [{"variable": "number of lighthouses"}]}),
             "get_data": ("get_data", {"spec_id": _STORED_DATASET}),
-            "get_data minted": ("get_data", {"spec_id": spec_id, "scope": _WINDOWED}),
             "get_skill": ("get_skill", {"skill_id": "oda-concepts"}),
             "export_data": ("export_data", {"frame_ref": pair}),
             "run_steps": ("run_steps", _one_step("aggregate", aggregate)),
@@ -836,7 +822,6 @@ _SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo"
     [
         "search",
         "get_data",
-        "get_data minted",
         "get_skill",
         "export_data",
         "run_steps",
@@ -2379,8 +2364,8 @@ LIMIT_S = 0.5
 _CLIENT_TIMEOUT_S = 10
 
 _ARTIFACT_URI = f"dfo://artifact/spec_{'5' * 32}/cv_1/sha256:{'1' * 64}"
-# A spec the definition store does not hold, which a public `get_data` mints on the
-# registry-fallback path.
+# A spec the definition store does not hold, whose stored version a public `get_data`
+# requests by its id.
 _UNSTORED_IDENTITY = {
     "identity_version": "spec1",
     "shape": {"id": "LimitTestShape", "kind": "stat_var"},
@@ -2390,10 +2375,6 @@ _UNSTORED_IDENTITY = {
     "slots": [],
 }
 _UNSTORED_SPEC = spec_id_for(canonicalize(_UNSTORED_IDENTITY))
-# A window override. A `get_data` call that narrows its dataset mints through
-# `/api/datasets`; a call for the dataset as it stands reads its stored version through
-# the `/v2` version routes (`data_mcp.get_data.version_path`).
-_WINDOWED = {"window": {"kind": "range", "start_year": 2020, "end_year": 2024}}
 
 
 class _StalledUpstream:
@@ -2430,14 +2411,6 @@ def stalled_upstream() -> Iterator[_StalledUpstream]:
     finally:
         upstream.release.set()
         client_holder.set_client(None)
-
-
-@pytest.fixture
-def empty_mint_ledger(monkeypatch: pytest.MonkeyPatch) -> MintLedger:
-    """A fresh mint ledger, so a mint one test holds is not held in the next."""
-    ledger = MintLedger()
-    monkeypatch.setattr(mint, "_mint_ledger", ledger)
-    return ledger
 
 
 def _limited_app(*, call_limit_s: float = LIMIT_S, **settings: Any) -> Any:
@@ -2546,117 +2519,6 @@ async def test_a_stalled_resource_read_is_stopped_at_the_limit(
     assert stalled_upstream.cancelled == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
 
 
-async def test_a_get_data_mint_stopped_at_the_limit_keeps_its_mint_ledger_slot(
-    monkeypatch: pytest.MonkeyPatch,
-    stalled_upstream: _StalledUpstream,
-    empty_mint_ledger: MintLedger,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-) -> None:
-    """apis keeps running a mint whose client went away, so the slot the
-    cancelled POST took stays held, and a repeat of the call refuses rather than
-    starting the same mint twice. The call overruns its own deadline
-    (`_overrun_the_limit`), so the limit stops it."""
-    _overrun_the_limit(monkeypatch)
-    app = _limited_app()
-
-    async with (
-        running_lifespan(app),
-        Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
-    ):
-        stopped = await client.call_tool(
-            "get_data", {"spec_id": _UNSTORED_SPEC, "scope": _WINDOWED}, raise_on_error=False
-        )
-        repeated = await client.call_tool(
-            "get_data", {"spec_id": _UNSTORED_SPEC, "scope": _WINDOWED}, raise_on_error=False
-        )
-
-    assert envelope_of(stopped) == _stopped_envelope("get_data")
-    assert stalled_upstream.cancelled == ["/api/datasets"]
-    assert len(empty_mint_ledger._held) == 1
-    assert repeated.structured_content is None
-    assert envelope_of(repeated)["code"] == "service_unavailable"
-    assert envelope_of(repeated)["fix"]["spec_id"] == _UNSTORED_SPEC
-
-
-def _unstored_spec(index: int) -> str:
-    """A spec the definition store does not hold, distinct for each `index`."""
-    identity = {**_UNSTORED_IDENTITY, "shape": {"id": f"WaitTestShape{index}", "kind": "stat_var"}}
-    return spec_id_for(canonicalize(identity))
-
-
-@pytest.mark.parametrize("same_request", [False, True], ids=["distinct", "identical"])
-async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_settings(
-    empty_mint_ledger: MintLedger,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    same_request: bool,
-) -> None:
-    """At the defaults, 16 calls in flight and one outside mint per process, apis holds
-    one mint POST open while 15 more outside `get_data` calls ask for a mint, each its
-    own or each the held one. Four wait (`EXTERNAL_MINT_WAITERS`), queued for the slot
-    or joining the open POST, and the other 11 refuse at once, so a `search` sent then
-    is admitted and reaches apis."""
-    release = asyncio.Event()
-    paths: list[str] = []
-
-    async def handler(request: httpx2.Request) -> httpx2.Response:
-        paths.append(request.url.path)
-        if request.url.path == "/api/datasets":
-            trace = request.extensions.get("trace")
-            if trace is not None:
-                await trace("http11.send_request_body.started", {"request": request})
-            await release.wait()
-        return httpx2.Response(400)
-
-    client_holder.set_client(
-        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
-    )
-    app = _limited_app(call_limit_s=EXTERNAL_CALL_LIMIT_S)
-    try:
-        async with (
-            running_lifespan(app),
-            Client(
-                mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S
-            ) as client,
-        ):
-
-            def get_data(index: int) -> asyncio.Task[Any]:
-                return asyncio.create_task(
-                    client.call_tool(
-                        "get_data",
-                        {"spec_id": _unstored_spec(index), "scope": _WINDOWED},
-                        raise_on_error=False,
-                    )
-                )
-
-            holding = get_data(0)
-            await until(lambda: paths == ["/api/datasets"])
-            asking = [get_data(0 if same_request else index) for index in range(1, 16)]
-
-            def waiting_calls() -> int:
-                return len(empty_mint_ledger._queue) + empty_mint_ledger._joining
-
-            await until(lambda: waiting_calls() + sum(task.done() for task in asking) == 15)
-            waiting = waiting_calls()
-            refused = [task.result() for task in asking if task.done()]
-            searched = await client.call_tool(
-                "search", {"parts": [{"variable": "aid to Kenya"}]}, raise_on_error=False
-            )
-            release.set()
-            await asyncio.gather(holding, *asking)
-    finally:
-        client_holder.set_client(None)
-
-    assert envelope_of(searched)["code"] == "upstream_error"
-    assert "/v2/search/resolve" in paths
-    assert waiting == 4
-    assert len(refused) == 11
-    assert {envelope_of(result)["code"] for result in refused} == {"service_unavailable"}
-    if not same_request:
-        assert {envelope_of(result)["fix"].get("waiting_ahead") for result in refused} == {4}
-
-
 class _JumpingClock:
     """Real monotonic time plus an offset a test moves forward."""
 
@@ -2676,37 +2538,28 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
     poll_time_left_s: float,
     outcome: str,
     monkeypatch: pytest.MonkeyPatch,
-    empty_mint_ledger: MintLedger,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """apis accepts the mint as a background operation that never finishes.
-    When the POST is answered, the call's deadline clock jumps so its poll has
-    `poll_time_left_s` of real time left. With that inside the limit, `get_data`
-    answers its own refusal; past it, the limit stops the call. The call's deadline is the
-    standard one (`_overrun_the_limit`), past this short limit."""
+    """apis answers the version request with a job that never ends. When the POST is
+    answered, the call's deadline clock jumps so its job reads have `poll_time_left_s`,
+    and less than a second more, of real time left. With that inside the limit, `get_data` answers its own refusal;
+    past it, the limit stops the call. The call's deadline is the standard one
+    (`_overrun_the_limit`), past this short limit."""
     _overrun_the_limit(monkeypatch)
     limit_s = 1.5
     clock = _JumpingClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
-    operation = {
-        "operation_id": "op_" + "0" * 64,
-        "status": "running",
-        "poll": "/api/datasets/operations/op_" + "0" * 64,
-        "retry_after_ms": 50,
-    }
+    job = {"id": "job_" + "0" * 26, "status": "running"}
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            assert EXTERNAL_CALL_BUDGET.deadline_s is not None
-            clock.offset += (
-                EXTERNAL_CALL_BUDGET.deadline_s
-                - EXTERNAL_CALL_BUDGET.post_mint_reserve_s
-                - poll_time_left_s
-            )
-            return httpx2.Response(202, json={"operation": operation})
-        assert request.url.path == operation["poll"]
-        return httpx2.Response(200, json={"operation": operation})
+        if request.url.path == f"/v2/datasets/{_UNSTORED_SPEC}/versions":
+            # `Prefer: wait` is the call's time left, less one second, in whole seconds.
+            waited = int(request.headers["Prefer"].removeprefix("wait="))
+            clock.offset += waited + 1 - poll_time_left_s
+            return httpx2.Response(202, json=job)
+        assert request.url.path == f"/v2/jobs/{job['id']}"
+        return httpx2.Response(200, json=job)
 
     client_holder.set_client(
         UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
@@ -2721,7 +2574,7 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
         ):
             started = time.monotonic()
             result = await client.call_tool(
-                "get_data", {"spec_id": _UNSTORED_SPEC, "scope": _WINDOWED}, raise_on_error=False
+                "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
             )
             answered_after = time.monotonic() - started
     finally:
@@ -2737,12 +2590,11 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
 
 async def test_get_data_at_a_short_limit_refuses_on_its_own_deadline(
     stalled_upstream: _StalledUpstream,
-    empty_mint_ledger: MintLedger,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """At a short limit the call's deadline is scaled inside it, so a mint apis does not
-    answer ends with `get_data`'s own refusal, not the limit's stop."""
+    """At a short limit the call's deadline is scaled inside it, so a version request
+    apis does not answer ends with `get_data`'s own refusal, not the limit's stop."""
     app = _limited_app()
 
     async with (
@@ -2750,13 +2602,13 @@ async def test_get_data_at_a_short_limit_refuses_on_its_own_deadline(
         Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
     ):
         refused = await client.call_tool(
-            "get_data", {"spec_id": _UNSTORED_SPEC, "scope": _WINDOWED}, raise_on_error=False
+            "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
         )
 
     envelope = envelope_of(refused)
     assert envelope != _stopped_envelope("get_data")
     assert envelope["code"] == "service_unavailable"
-    assert envelope["fix"]["spec_id"] == _UNSTORED_SPEC
+    assert envelope["fix"]["service"] == "dfo-apis"
 
 
 @REVISIONS
@@ -4780,128 +4632,6 @@ def test_every_refusal_code_a_server_writes_is_in_the_pinned_registry(codes: set
         or not REGISTRY[code].permits(endpoint="mcp.tools", channel="mcp_refusal")
     }
     assert unmapped == set()
-
-
-async def _get_data_served(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-    *,
-    goal: str | None = None,
-) -> Any:
-    """`get_data` of `minted_with_a_scalar_rank_by`'s mint, called on `/mcp/` with a
-    window override, so it mints."""
-    manifest, frame = minted_with_a_scalar_rank_by()
-    identity = manifest["definition"]["identity"]
-    spec_id = manifest["definition"]["spec_id"]
-    ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
-
-    async def materialise(**_: Any) -> MaterialisationOutcome:
-        outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
-        return dataclasses.replace(outcome, frame_ref=ref)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(200, json=manifest)
-        return httpx2.Response(404, json={})
-
-    monkeypatch.setattr(mint, "materialise_and_register", materialise)
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    arguments: dict[str, Any] = {"spec_id": spec_id, "scope": _WINDOWED}
-    if goal is not None:
-        arguments["goal"] = goal
-
-    async with running_lifespan(app):
-        store = InMemoryDefinitionStore()
-        await store.put_many(
-            [
-                StoredDefinition(
-                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
-                )
-            ]
-        )
-        set_store(store)
-        client_holder.set_client(
-            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
-        )
-        try:
-            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
-                return await client.call_tool("get_data", arguments)
-        finally:
-            client_holder.set_client(None)
-
-
-# What the labelled render adds to `get_data`'s digest in
-# `test_jev_reads_the_label_free_get_data_digest_during_the_label_read`.
-_LABELLED = "Labelled cells."
-
-
-async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    """Jev reads the digest `get_data` renders before its breakdown labels, the body
-    data-mcp sent Jev when it rendered the line itself, and the exchange starts while
-    the label read is still waiting: the read does not return until Jev is asked."""
-    reading = asyncio.Event()
-    asked = asyncio.Event()
-    asked_while_reading: list[bool] = []
-    sent: list[dict[str, Any]] = []
-
-    async def labels(*_: Any, **__: Any) -> CellLabels:
-        reading.set()
-        await asyncio.wait_for(asked.wait(), 5)
-        reading.clear()
-        return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
-
-    real_compose = mint.compose_get_data_digest
-
-    def compose(**kwargs: Any) -> GetDataDigest:
-        digest = real_compose(**kwargs)
-        cell_labels = kwargs.get("cell_labels")
-        if not (cell_labels and cell_labels.labels):
-            return digest
-        return dataclasses.replace(digest, text=f"{digest.text}\n\n{_LABELLED}")
-
-    def jev(request: httpx2.Request) -> httpx2.Response:
-        asked_while_reading.append(reading.is_set())
-        asked.set()
-        body = json.loads(request.content)
-        sent.append(body)
-        return httpx2.Response(
-            200, json={"answers": {verb: {"noul": 0.5} for verb in body["questions"]}}
-        )
-
-    jev_client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
-
-    async def shared() -> httpx2.AsyncClient:
-        return jev_client
-
-    monkeypatch.setattr(jev_, "_shared_client", shared)
-    jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
-    monkeypatch.setattr(mint, "_fetch_cell_labels", labels)
-    monkeypatch.setattr(mint, "compose_get_data_digest", compose)
-    result = await _get_data_served(
-        monkeypatch,
-        running_lifespan,
-        mounted_mcp_transport,
-        pg_database_url,
-        goal="top donors",
-    )
-
-    digest, _, line = result.content[0].text.rpartition("\n\n")
-    assert line.startswith("Next: ")
-    # The public parent writes the frame line after the digest data-mcp rendered.
-    digest, _, frame = digest.rpartition("\n\n")
-    assert frame.startswith("Frame: spec_id=")
-    label_free = digest.removesuffix(f"\n\n{_LABELLED}")
-    assert label_free != digest
-    [body] = sent
-    assert body["state"] == {"user_question": "top donors", "frame_digest": label_free}
-    assert asked_while_reading == [True]
 
 
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

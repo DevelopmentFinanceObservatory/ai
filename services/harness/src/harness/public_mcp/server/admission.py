@@ -434,9 +434,8 @@ class CallLimit(Middleware):
     method's limit and stays well inside the upstream client's 120 s retry budget.
 
     Cancelling unwinds the call. The upstream client's connection pool closes
-    the connection a cancelled request held, and a `get_data` mint POST
-    cancelled while it waits keeps its mint-ledger slot until apis has
-    stopped running the mint (`data_mcp.get_data.ledger`). Work a tool handed to
+    the connection a cancelled request held, and a `get_data` version build
+    dfo-apis started keeps running there as a job. Work a tool handed to
     a thread runs to its end, and its result is dropped.
     """
 

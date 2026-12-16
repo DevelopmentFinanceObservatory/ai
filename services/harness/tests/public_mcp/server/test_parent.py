@@ -10,35 +10,34 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import hashlib
 import json
 import re
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, override
 
 import httpx2
 import pytest
 import tiktoken
 from analysis_mcp.server import mcp as analysis_mcp
-from common.materialisation.frame_ref import FrameRef
-from common.materialisation.records.mint_record import MintRecord
-from common.materialisation.stores.holder import get_store as get_frame_store
+from common.materialisation.frame_codec import (
+    frame_from_verified_parquet_bytes,
+    frame_to_parquet_bytes,
+)
 from common.mcp.component_pin import component_pin
 from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves.rules import FrameMoves, Move
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
-from data_mcp.definitions.holder import set_store
-from data_mcp.definitions.identity import canonicalize
-from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.parse import frame_from_parquet_bytes
-from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
-from data_mcp.get_data import mint
+from data_mcp.get_data import version_path
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
+from dfo_frame_grammar import Frame, frame_sha256
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, compact_json
@@ -221,88 +220,125 @@ async def test_the_served_surface_stays_within_its_token_bound(
     assert counted["instructions"] <= INSTRUCTIONS_TOKEN_BOUND, counted
 
 
-# Search's answer to a part it could not match: one `no_data` part that offers nothing
-# nearby, so nothing to register.
-_NO_MATCH = {
-    "schema_version": 1,
-    "kind": "resolution",
-    "query_echo": {"entry_path": "parsed", "extract_skipped": False},
-    "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
-    "parts": [
-        {
-            "variable_text": "number of lighthouses",
-            "status": "no_data",
-            "warnings": [],
-            "no_data": {"category": "unresolved", "reason": "variable_not_resolved"},
-        }
-    ],
-}
+# Route 4's answer for a measure it could not resolve, one of the generated `/v2`
+# answers data-mcp's tests hold.
+_NO_MATCH = json.loads(
+    (
+        Path(__file__).parents[4]
+        / "data-mcp/tests/fixtures-v2"
+        / "aggregate--aggregate-cumulative-debt-flows-china-kenya--recording.searches_1_envelope.json"
+    ).read_text()
+)
 
 
 @dataclasses.dataclass
-class _Minted:
-    """A frame `get_data` mints through `/mcp`, and the dfo-apis paths the calls read."""
+class _Stored:
+    """A dataset whose stored version `get_data` reads through `/mcp`, and the dfo-apis
+    paths the calls read."""
 
     spec_id: str
-    snapshot: str
+    versions: str
     requested: list[str]
 
 
+_SIGNED_URLS = {
+    file_format: f"https://storage.test/working/stored.{file_format}?ttl=300"
+    for file_format in ("parquet", "csv")
+}
+
+
+def _canonical(kinds_frame: bytes) -> bytes:
+    """The canonical frame of `kinds_frame`'s rows: the file a stored version holds."""
+    parsed = frame_from_parquet_bytes(kinds_frame)
+    rows = [
+        {
+            column: value
+            for column, value in zip(parsed.columns, row, strict=True)
+            if column != "status" and not column.endswith(_KIND_SUFFIXES)
+        }
+        for row in parsed.rows
+    ]
+    return frame_to_parquet_bytes(
+        Frame.build(role_keys=["financingProvider", "financingRecipient"], rows=rows)
+    )
+
+
+_KIND_SUFFIXES = ("_party_kind", "_party_class", "_party_whole")
+
+
 @contextlib.asynccontextmanager
-async def _minting_app(
+async def _stored_app(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
-) -> AsyncIterator[tuple[Any, _Minted]]:
+) -> AsyncIterator[tuple[Any, _Stored]]:
     """The harness app with dfo-apis answering search with `_NO_MATCH` and holding one
-    minted frame, whose file's facts the snapshot states, under a running lifespan."""
-    manifest, frame = minted_with_a_scalar_rank_by()
-    identity = manifest["definition"]["identity"]
+    stored version of a dataset, whose Parquet file the rows route redirects to, under
+    a running lifespan."""
+    manifest, kinds_frame = minted_with_a_scalar_rank_by()
+    frame = _canonical(kinds_frame)
+    # The CSV apis writes beside the Parquet file. Its header names no place or party
+    # column, so the frame is read as the Parquet file holds it.
+    files = {
+        "parquet": frame,
+        "csv": ",".join(frame_from_verified_parquet_bytes(frame).columns).encode(),
+    }
     spec_id = manifest["definition"]["spec_id"]
-    ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
-    minted = _Minted(
-        spec_id=spec_id,
-        snapshot=f"/api/datasets/{spec_id}/{manifest['content_version']}",
-        requested=[],
-    )
-    digest = "sha256:" + "d" * 64
-
-    async def materialise(**_: Any) -> MaterialisationOutcome:
-        outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
-        return dataclasses.replace(outcome, frame_ref=ref)
+    cv = manifest["content_version"]
+    stored = _Stored(spec_id=spec_id, versions=f"/v2/datasets/{spec_id}/versions", requested=[])
+    rows = f"{stored.versions}/{cv}/data"
+    facts = {
+        "id": cv,
+        "dataset": spec_id,
+        "built_at": "2026-12-14T10:00:00Z",
+        "sentence": "Official development assistance by donor.",
+        "rows_sha256": frame_sha256(frame_from_verified_parquet_bytes(frame)),
+        "coverage": {"rows": frame_from_verified_parquet_bytes(frame).num_rows},
+        "series": [],
+        "citation": [{"source": "OECD DAC1"}],
+        "files": {
+            file_format: {
+                "href": f"{rows}?format={file_format}",
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "state": "stored",
+            }
+            for file_format, data in files.items()
+        },
+    }
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        minted.requested.append(request.url.path)
-        if request.url.path == "/api/search/resolve":
+        stored.requested.append(request.url.path)
+        if request.url.path == "/v2/search/resolve":
             return httpx2.Response(200, json=_NO_MATCH)
-        if request.url.path == "/api/datasets":
-            return httpx2.Response(200, json=manifest)
-        if request.url.path == minted.snapshot:
-            entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
-            return httpx2.Response(200, json={"artifacts": [entry]})
+        if request.method == "POST" and request.url.path == stored.versions:
+            return httpx2.Response(200, json=facts)
+        if request.url.path == rows:
+            location = _SIGNED_URLS[request.url.params["format"]]
+            return httpx2.Response(302, headers={"Location": location})
         return httpx2.Response(404, json={})
 
-    monkeypatch.setattr(mint, "materialise_and_register", materialise)
+    monkeypatch.setattr(
+        version_path,
+        "storage_transport",
+        httpx2.MockTransport(
+            lambda request: httpx2.Response(
+                200,
+                content=next(
+                    files[file_format]
+                    for file_format, url in _SIGNED_URLS.items()
+                    if str(request.url) == url
+                ),
+            )
+        ),
+    )
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
-        store = InMemoryDefinitionStore()
-        await store.put_many(
-            [
-                StoredDefinition(
-                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
-                )
-            ]
-        )
-        set_store(store)
-        await get_frame_store().put_mint_record(
-            MintRecord(frame=ref, dataset=ref, options={}, artifact_digest=digest)
-        )
         client_holder.set_client(
             UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
         )
         try:
-            yield app, minted
+            yield app, stored
         finally:
             client_holder.set_client(None)
 
@@ -314,29 +350,28 @@ async def test_a_search_and_a_get_data_run_through_mcp(
     pg_database_url: str,
 ) -> None:
     """`search`'s answer to a part it could not match points at `describe`.
-    `get_data`'s line offers `top_n` from the facts the frame's own file states in
-    dfo-apis' snapshot, read through its mint record, the facts `top_n` itself reads."""
+    `get_data` reads the dataset's stored version, and its line offers the moves the
+    frame's rows allow."""
     async with (
-        _minting_app(monkeypatch, running_lifespan, pg_database_url) as (app, minted),
+        _stored_app(monkeypatch, running_lifespan, pg_database_url) as (app, stored),
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
     ):
         searched = await client.call_tool(
             "search", {"parts": [{"variable": "number of lighthouses"}]}
         )
-        fetched = await client.call_tool("get_data", {"spec_id": minted.spec_id})
+        fetched = await client.call_tool("get_data", {"spec_id": stored.spec_id})
 
-    assert minted.requested[:2] == ["/api/search/resolve", "/api/datasets"]
-    assert minted.snapshot in minted.requested
-    assert searched.content[0].text.startswith("Search could not resolve this ask.")
+    assert stored.requested[:2] == ["/v2/search/resolve", stored.versions]
+    assert searched.content[0].text.startswith("Could not match ")
     # `/mcp` lists no `sources` tool: its digest points at `describe`.
     assert searched.content[0].text.endswith(PUBLIC_SOURCES_POINTER)
     assert fetched.is_error is False
-    assert minted.spec_id in fetched.content[0].text
+    assert stored.spec_id in fetched.content[0].text
     # Each answer is the digest, with no structured content.
     assert (searched.structured_content, fetched.structured_content) == (None, None)
-    # The line offers the frame's moves as `run_steps` operations, and the moves are not
-    # passed on.
-    assert fetched.content[0].text.rpartition("\n\n")[2] == "Next: top_n, share_of, filter, chart"
+    # The line offers the moves the frame's rows allow, since a stored version states no
+    # move facts, as `run_steps` operations, and the moves are not passed on.
+    assert fetched.content[0].text.rpartition("\n\n")[2] == "Next: filter, chart"
     assert MOVES_META_KEY not in (fetched.meta or {})
 
 
@@ -396,12 +431,12 @@ async def test_a_text_only_client_reads_a_charts_lead_summary_and_source_from_te
     component and returns the same summary and source."""
     monkeypatch.setattr(server, "PlatformAssembler", _HoldingPlatform)
     async with (
-        _minting_app(monkeypatch, running_lifespan, pg_database_url) as (app, minted),
+        _stored_app(monkeypatch, running_lifespan, pg_database_url) as (app, stored),
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="legacy") as client,
     ):
         assert client.protocol_version == "2025-11-25"
         await client.call_tool("search", {"parts": [{"variable": "what data do you have"}]})
-        fetched = await client.call_tool("get_data", {"spec_id": minted.spec_id})
+        fetched = await client.call_tool("get_data", {"spec_id": stored.spec_id})
         [frame] = _FRAME_IN_TEXT.findall(_texts(fetched))[-1:]
         charted = await client.call_tool(
             "chart",

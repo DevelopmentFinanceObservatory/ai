@@ -106,9 +106,6 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             "deflator_projected",
             "withheld_by_registry",
             "un_system_unavailable",
-            # dfo-ai's own: a file rendered after a failed graph read
-            # (`data_mcp.get_data.mint.INCOMPLETE_METADATA_WARNING`).
-            "metadata_incomplete",
         ),
         # Caller input the model can fix, and the reason a part refused, which
         # is the only statement of why.

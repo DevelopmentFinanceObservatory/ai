@@ -447,25 +447,20 @@ class McpExecutor:
         return outcome
 
     async def get_data_in_background(self, args: dict[str, Any]) -> str:
-        """One `get_data` call with `args`, its mint marked background, and the
-        outcome as a word (`data_mcp.get_data.admission.background_outcome`):
-        data-mcp's `"minted"`, `"queued"`, `"posted"` or `"joined"` (a POST of
-        the same request was already open), `"declined"` when apis had no room
-        for it, or another refusal's code. data-mcp answers `"posted"` as soon as the mint POST is
-        written out, so apis' own answer, a decline included, mostly arrives
-        after this returns; data-mcp logs it (`background mint answered`).
+        """One `get_data` call with `args`, marked background, and the outcome as a
+        word (`data_mcp.get_data.admission.background_outcome`): data-mcp's `"minted"`
+        when dfo-apis stores the dataset's latest version, `"queued"` when a job builds
+        it, or a refusal's code. data-mcp sends the version request with
+        `Prefer: wait=0` and answers once dfo-apis has answered it
+        (`data_mcp.get_data.version_path.request_in_background`).
 
-        The mark rides the request `_meta` (`data_mcp.get_data.admission`), so apis
-        admits the mint only while it has room and declines it at once
-        otherwise, and data-mcp answers once the mint POST has been written
-        out, keeping the POST itself open until apis answers. Sent
-        once, without `_retried`, and nothing is
-        written to the provenance store: the call only warms the frame
-        execution will ask for (`harness.pipeline.early_mint`). It adds one
-        `dfo.tool_result` marked background, inside a `turn.early_mint` root
+        The mark rides the request `_meta` (`data_mcp.get_data.admission`). Sent
+        once, without `_retried`, and nothing is written to the provenance store: the
+        call only starts the build execution will read (`harness.pipeline.early_mint`).
+        It adds one `dfo.tool_result` marked background, inside a `turn.early_mint` root
         on the turn's trace when it ends after the segment that offered it
-        (`record_get_data`), and the turn hears no fetched spec from it. A
-        failed call raises, as `InProcessCalls.call` does.
+        (`record_get_data`), and the turn hears no fetched spec from it. A failed call
+        raises, as `InProcessCalls.call` does.
         """
         result = await self._recorded_get_data(args, background=True)
         return background_outcome(result.structured_content)

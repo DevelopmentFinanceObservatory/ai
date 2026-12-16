@@ -5,7 +5,7 @@ dataset version is replayed after the dataset moves.
 analysis-mcp in process, as in `test_executor_integration.py`, and the
 verbs compute on dfo-apis' analysis runner, replayed from its recorded answers
 (`conftest.runner`), which stores each frame with its recipe. The replay mints
-its root through data-mcp's `mint_recorded_root`, whose upstream is a canned
+its root through data-mcp's `read_recorded_root`, whose upstream is a canned
 apis mint with the artifact fetch patched at the function nothing threads a
 transport into, and reads recipes and replay keys from a fake apis that defers
 to the runner for the frames it stored, so no socket opens.

@@ -91,7 +91,7 @@ from common.telemetry.tracing import (
     use_request_span,
     work_span,
 )
-from data_mcp.get_data.mint import RootMint
+from data_mcp.get_data.version_path import RootRead
 from dfo_analysis_engine.spec.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
@@ -461,9 +461,9 @@ class _RootCheck:
 
 
 def _kinds_from_record(record: MintRecord) -> bool:
-    """Whether a replay mints `record`'s root with party kinds. A replay mints it with
-    the recorded options (`data_mcp.get_data.mint.mint_recorded_root`), so its recorded
-    columns decide, and a recorded stamp says yes: only a mint that asked for kinds
+    """Whether a replay reads `record`'s root with party kinds. A replay reads it with
+    the places' types its recorded columns name
+    (`data_mcp.get_data.version_path.read_recorded_root`), so those columns decide, and a recorded stamp says yes: only a mint that asked for kinds
     keeps one (`recorded_stamp`)."""
     return record.enrichment_stamp is not None or requests_kinds(
         record.options.get("columns") or ()
@@ -809,7 +809,7 @@ class LiveRefresh:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]] | None = None,
-        minted: Sequence[RootMint | None] = (),
+        minted: Sequence[RootRead | None] = (),
     ) -> Replayed | Pending | Refused:
         """Replay `recipe` with this refresh's clients, for `surface`
         (`harness.cards.rolling.recipe_replay.replay_recipe`).

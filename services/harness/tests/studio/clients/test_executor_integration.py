@@ -32,8 +32,7 @@ from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.service.call_limit import CallDeadline
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.get_data.manifest import SeriesStatisticsModel
-from data_mcp.get_data.mint import RootMint
+from data_mcp.get_data.version_path import RootRead
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
 from harness.agents.host.surface import child_executor
@@ -183,20 +182,12 @@ def _stub_fetch_series_statistics(
     monkeypatch: pytest.MonkeyPatch, _stats_registry: _StatsRegistry
 ) -> None:
     """Read per-series statistics from `_stats_registry` (`_register_statistics` populates
-    it) in both places this suite's real servers read them, called in process: the
-    harness's evidence check, which reads a retrieval's from its frame
-    (`stub_frame_series_statistics`), and data-mcp's mint digest, which fetches a mint's
-    statistics artifact. This suite proves the executor's evidence-check wiring across the
-    real child servers, not how the statistics are read.
+    it) where the harness's evidence check reads a retrieval's from its frame
+    (`stub_frame_series_statistics`). This suite proves the executor's evidence-check wiring
+    across the real child servers, not how the statistics are read.
     """
 
-    async def _stub(*, subject_id: str, content_version: str, artifact: Any, **_: Any) -> Any:
-        del artifact
-        rows = _stats_registry.get((subject_id, content_version), [])
-        return [SeriesStatisticsModel.model_validate(row) for row in rows]
-
     stub_frame_series_statistics(monkeypatch, _stats_registry)
-    monkeypatch.setattr("data_mcp.get_data.mint.fetch_series_statistics", _stub)
 
 
 def _register_statistics(registry: _StatsRegistry, response: dict[str, Any]) -> dict[str, Any]:
@@ -1932,7 +1923,7 @@ async def _studio_session(
             deadline: CallDeadline,
             surface: str,
             populations: Sequence[Mapping[str, Any]],
-            minted: Sequence[RootMint | None],
+            minted: Sequence[RootRead | None],
         ) -> Replayed | Pending | ReplayRefused:
             replays.append(populations)
             if pending:

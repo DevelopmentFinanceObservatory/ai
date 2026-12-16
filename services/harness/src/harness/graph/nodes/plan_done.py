@@ -11,7 +11,7 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, cast
+from typing import Any, NamedTuple
 
 from data_mcp.refusals.codes import ToolErrorCode
 
@@ -52,7 +52,6 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_PLAN_RAN_STATUS,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
-    ORCHESTRATOR_READINGS_SLOT,
     ORCHESTRATOR_REPLANNED_STOP_SLOT,
     ORCHESTRATOR_RETRY_NOTE_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
@@ -847,9 +846,7 @@ def record_plan(
     The record (`harness.cards.records.plan.PlanRecord`) joins
     `ORCHESTRATOR_PLAN_RECORDS_KEY`, which `harness.studio` keeps with the
     turn, so the next turn can recall it and keep the spec blocks of the
-    sources it used. Each step's StatVar reading joins
-    `ORCHESTRATOR_READINGS_KEY`, so `fetch` reads such a spec the way the
-    plan did. `failed` is the run's `failed_step` as `execute` hands it,
+    sources it used. `failed` is the run's `failed_step` as `execute` hands it,
     naming the step that failed, a copy the split added included. Refused
     with `capability_unavailable`, it marks that step's own spec_id
     unavailable to `fetch` for the rest of the turn. `stopped` maps each step
@@ -863,12 +860,7 @@ def record_plan(
     planner prices answer, are decided `user` in the unit the plan holds
     them to (`harness.turn.slots.units.record_user_priced`).
     """
-    readings = dict(ORCHESTRATOR_READINGS_SLOT.read(state))
     unavailable = dict(ORCHESTRATOR_UNAVAILABLE_SLOT.read(state))
-    for row in steps_.step_rows(plan):
-        args = cast("dict[str, Any]", row["args"])
-        if args.get("spec_id") and args.get("stat_vars"):
-            readings[args["spec_id"]] = args["stat_vars"]
     failed_step = failed.get("step_id") if failed is not None else None
     if stopped is None:
         stopped = _stop_causes(plan, failed_step)
@@ -878,7 +870,6 @@ def record_plan(
                 unavailable[str(step.args["spec_id"])] = str(
                     authored_report(failed, plan).get("message") or ""
                 )
-    ORCHESTRATOR_READINGS_SLOT.write(state, readings)
     ORCHESTRATOR_UNAVAILABLE_SLOT.write(state, unavailable)
     plan_record = PlanRecord.from_plan(
         plan,

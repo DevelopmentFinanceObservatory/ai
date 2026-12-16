@@ -81,9 +81,6 @@ in the text, and their code in `_meta`, through `common.mcp.refusal_result.refus
 as data-mcp's and analysis-mcp's `to_tool_result` do. A resource read has no envelope, so
 its failures put the code at the head of the `ResourceError` text, as
 `"<code>: <prose>"`, as data-mcp's artifact resource does.
-
-data-mcp limits the apis mint slots outside callers hold, since only it
-knows when an upstream mint has ended (`data_mcp.get_data.ledger`).
 """
 
 from __future__ import annotations

@@ -3,7 +3,7 @@ filter-then-growth frame is refreshed after its dataset moves.
 
 The verbs run through analysis-mcp in process on dfo-apis' analysis runner,
 replayed from its recorded answers (`conftest.runner`), and the root is minted
-through data-mcp's `mint_recorded_root` over a canned mint, as in
+through data-mcp's `read_recorded_root` over a canned mint, as in
 `test_recipe_replay_integration.py`. apis is
 `live_refresh_support.RecordedApis`, whose answers on the live-refresh routes are
 the recorded ones and which reads the recipe of a frame the runner stored from
