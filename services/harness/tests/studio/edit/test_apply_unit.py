@@ -110,7 +110,6 @@ from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer, sw
 from ...support.pipeline.version_results import version_facts, version_result
 from ...support.studio.apply_unit import (
     CONSTANT_2023,
-    DEFINITION,
     RECIPIENTS,
     REF,
     SERVED_IDENTITY,
@@ -136,6 +135,7 @@ from ...support.studio.apply_unit import (
     in_units,
     spec_block,
     spec_part,
+    stored_id,
     usd_currency,
     written_component,
 )
@@ -460,19 +460,6 @@ def _new_ref(spec_id: str) -> dict[str, str]:
 
 
 _CURRENT = {"currency": "USD", "prices": "current"}
-
-
-# A unit change after a change of places reads the part in the new unit, whose route 5
-# edit double (`_edited_identity`) records a version 1 identity, and `WindowCopies`
-# serves every dataset it did not copy as `DEFINITION`. A fetch over a scope draws
-# route 5's copy, whose `/v2` definition the fetch reads and records nowhere on the
-# turn, so the card drawn on it finds no definition (`ConversationBlocks.definition`).
-_SCOPED_CHANGE = pytest.mark.xfail(
-    strict=True,
-    reason="a unit change's copy is served as DEFINITION with no unit facet by the "
-    "doubles, and a fetch over a scope records no definition of the copy it draws, so "
-    "its card offers no change",
-)
 
 
 @pytest.mark.parametrize(
@@ -1303,7 +1290,6 @@ def _assert_records_drawn(
     assert SPEC not in json.dumps(record["readings"])
 
 
-@_SCOPED_CHANGE
 async def test_a_unit_change_after_a_change_of_places_records_the_retrieval_it_drew(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -1321,7 +1307,8 @@ async def test_a_unit_change_after_a_change_of_places_records_the_retrieval_it_d
     )
     app.state.studio.place_options = Places()
     changer = Changer(search=search)
-    async with app_client(app) as client:
+    copies = WindowCopies(definitions=search.definition)
+    async with serving_apis(copies), app_client(app) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
         app.state.studio.recorder._executor = changer
         moved = await stream_frames(
@@ -1342,7 +1329,7 @@ async def test_a_unit_change_after_a_change_of_places_records_the_retrieval_it_d
     _assert_records_drawn(conversation, created["component_id"], drawn_spec, {"country/UGA"})
     recorded = conversation.recorded_identity(drawn_spec)
     assert recorded is not None
-    assert recorded.identity["facets"]["unit"] == {"state": "value", "request": CONSTANT_2023}
+    assert recorded.identity["unit"] == CONSTANT_2023
     record = conversation.turns[-1]
     assert in_unit not in json.dumps(record["readings"])
     assert in_unit not in record["user"]
@@ -3002,38 +2989,50 @@ async def test_a_bar_chart_over_time_keeps_one_place(pg_engine: AsyncEngine) -> 
     assert (refused.status_code, refused.json()["constraint_id"]) == (422, "change_not_offered")
 
 
-# A retrieval scoped to Togo. The model named the place as spoken under its
-# own role name, and the data API served the dataset's definition with Togo's ref
-# on the recipient role.
-_TOGO_REF = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
-_TOGO_IDENTITY = {
-    **DEFINITION,
-    "roles": {"provider": ["country/FRA"], "recipient": ["country/TGO"]},
-}
+# A retrieval scoped to Togo. The model named the places as spoken under their
+# own role names, and the fetch read route 5's copy of the dataset with Togo's ref on
+# the recipient role, and the facets `facets` binds where given (`WindowCopies`), whose
+# frame the card draws.
+def _togo_ref(facets: Mapping[str, str] | None = None) -> dict[str, str]:
+    edit_set: dict[str, Any] = {
+        "roles": {"recipient": ["country/TGO"], "provider": ["country/FRA"]}
+    }
+    if facets is not None:
+        edit_set["facets"] = dict(facets)
+    copied = stored_id({"base": SPEC, "set": edit_set})
+    return {"spec_id": copied, "content_version": "cv_" + "7" * 32}
+
+
+_TOGO_REF = _togo_ref()
 
 
 def _togo_app(
     pg_engine: AsyncEngine,
-    identity: Mapping[str, Any],
     labels: Mapping[str, str] | None = None,
     title: str = "Aid to Togo",
     part: Mapping[str, Any] | None = None,
+    facets: Mapping[str, str] | None = None,
 ) -> Any:
+    scope: dict[str, Any] = {
+        "entities": {"recipient": ["dcid:country/TGO"], "provider": ["dcid:country/FRA"]}
+    }
+    if facets is not None:
+        scope["facets"] = {axis: {"ref": ref} for axis, ref in facets.items()}
+    ref = _togo_ref(facets)
     return build_app(
         search_call("aid from France to Togo"),
-        fetch_call(SPEC, stat_vars="sum", scope={"entities": {"recipient": ["dcid:country/TGO"]}}),
-        make_charts_call(chart(frame_id_for(_TOGO_REF), type_=TYPE, title="Aid to Togo")),
+        fetch_call(SPEC, stat_vars="sum", scope=scope),
+        make_charts_call(chart(frame_id_for(ref), type_=TYPE, title="Aid to Togo")),
         text_part("Here is the card."),
         resolver=Answers(answer(part)),
         executor=ScriptedExecutor(
             [
-                {"outcome": "ok", "frame_refs": [_TOGO_REF], "summary": "fetched"},
+                {"outcome": "ok", "frame_refs": [ref], "summary": "fetched"},
                 VIEW,
                 written_component(
                     "cmp_01unit0001",
-                    _TOGO_REF,
+                    ref,
                     title,
-                    identity=identity,
                     entity_labels={"country/TGO": "Togo"} if labels is None else labels,
                 ),
             ]
@@ -3049,7 +3048,7 @@ async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
     """The card reads the places Search served under the block's roles: its
     places read posts a role the block binds, and a change of the other role
     fetches it again by Togo's ref."""
-    app = _togo_app(pg_engine, _TOGO_IDENTITY)
+    app = _togo_app(pg_engine)
     places = Places()
     app.state.studio.place_options = places
     changer = Changer()
@@ -3084,7 +3083,7 @@ async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
 @pytest.mark.parametrize(
     ("facets", "offers"),
     [
-        pytest.param(None, True, marks=_SCOPED_CHANGE, id="no-facets"),
+        pytest.param(None, True, id="no-facets"),
         pytest.param({"provenance": "OECD_DAC2A"}, False, id="facets"),
     ],
 )
@@ -3094,8 +3093,7 @@ async def test_a_card_fetched_with_facets_offers_no_change(
     """A served definition that differs from the dataset's in a facet the card
     was not drawn with is a source the scope cannot name, so the card offers no
     change of years or places. The same card served without it offers them."""
-    served = {**_TOGO_IDENTITY, **({"facets": facets} if facets is not None else {})}
-    app = _togo_app(pg_engine, served)
+    app = _togo_app(pg_engine, facets=facets)
     app.state.studio.place_options = Places()
     async with app_client(app) as client:
         first = await stream_frames(
@@ -3314,7 +3312,7 @@ async def test_a_place_with_no_name_is_never_shown_by_its_ref(pg_engine: AsyncEn
     """A card whose retrieval named no label for Togo offers no change of
     Togo's role, and a title built after a change of its other role names
     no ref and leaves the places out."""
-    app = _togo_app(pg_engine, _TOGO_IDENTITY, labels={}, title="Aid in 2023 to Togo")
+    app = _togo_app(pg_engine, labels={}, title="Aid in 2023 to Togo")
     app.state.studio.place_options = Places()
     changer = Changer()
     changer.title = "Aid in 2023 to Togo"
@@ -3362,7 +3360,7 @@ async def test_a_places_change_while_the_offers_are_stopped_is_capability_unavai
 def _places_only_app(pg_engine: AsyncEngine) -> Any:
     """France's aid to Togo on a spec Search converts into no other unit, a
     card whose one possible change is of its places."""
-    return _togo_app(pg_engine, _TOGO_IDENTITY, part=spec_part(converts=False))
+    return _togo_app(pg_engine, part=spec_part(converts=False))
 
 
 async def _stop_offers(app: Any) -> list[float]:
@@ -3432,7 +3430,6 @@ async def test_a_card_rebuilt_while_the_offers_are_stopped_offers_places_once_th
                     "cmp_01unit0009",
                     _TOGO_REF,
                     args["intent"]["title"],
-                    identity=_TOGO_IDENTITY,
                     entity_labels={"country/TGO": "Togo"},
                 )
             return VIEW if tool == "describe_frame" else {"outcome": "ok", "frame_refs": []}

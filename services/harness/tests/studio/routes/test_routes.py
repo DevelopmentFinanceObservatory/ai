@@ -11097,10 +11097,22 @@ def _answer_of(part: Mapping[str, Any]) -> dict[str, Any]:
     return {"status": part["status"], "release": "b" * 64, "parts": [dict(part)]}
 
 
+def _scope_edit(body: Mapping[str, Any]) -> bool:
+    """Whether the route 5 `body` is the edit a `get_data` scope stands for: a `set` of
+    roles, facets or a window, with what it clears."""
+    edit_set = body.get("set") or {}
+    return (
+        bool(edit_set)
+        and set(edit_set) <= {"roles", "facets", "window"}
+        and set(body) <= {"base", "set", "clear"}
+    )
+
+
 class _CopyingApis:
-    """dfo-apis' `/v2` routes for a turn whose fetches set a window, which Studio reads
-    from route 5's copy of the dataset over it (`read_as_stored`): `WindowCopies` stores
-    and describes each copy, and `search`, where given, answers every other call."""
+    """dfo-apis' `/v2` routes for a turn whose fetches set a scope, which Studio reads
+    from route 5's copy of the dataset under it (`read_as_stored`): `WindowCopies` stores
+    and describes each copy, an edit setting only roles, facets or a window, and
+    `search`, where given, answers every other call."""
 
     def __init__(self, search: SearchStub | None = None) -> None:
         self.search = search
@@ -11110,7 +11122,7 @@ class _CopyingApis:
         body = json.loads(request.content) if request.content else {}
         path = request.url.path
         copy = (
-            (request.method == "POST" and "window" in (body.get("set") or {}))
+            (request.method == "POST" and _scope_edit(body))
             or str(body.get("base")) in WINDOW_COPIES
             or path.removeprefix("/v2/datasets/") in WINDOW_COPIES
         )
@@ -11120,8 +11132,8 @@ class _CopyingApis:
 
 
 def _fetched(executor: ScriptedExecutor) -> list[dict[str, Any]]:
-    """The arguments of each `get_data` call `executor` answered, a read of a copy over
-    a window stated as the fetch asked it: the dataset it copies, over that window."""
+    """The arguments of each `get_data` call `executor` answered, a read of a copy under
+    a scope stated as the fetch asked it: the dataset it copies, under that scope."""
     return [as_asked(call["args"]) for call in executor.calls if call["tool"] == "get_data"]
 
 
@@ -11170,7 +11182,7 @@ _TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
             [
                 {
                     "scope": {
-                        "entities": {"destination": ["Ghana", "Kenya"]},
+                        "entities": {"destination": ["dcid:country/GHA", "dcid:country/KEN"]},
                         "window": _TWO_YEARS,
                     },
                     "stat_vars": "sum",
@@ -11180,8 +11192,8 @@ _TWO_YEARS = {"kind": "range", "start_year": 2015, "end_year": 2020}
         ),
         pytest.param(
             [
-                {"scope": {"entities": {"destination": ["Ghana"]}}},
-                {"scope": {"entities": {"destination": ["Kenya"]}}},
+                {"scope": {"entities": {"destination": ["dcid:country/GHA"]}}},
+                {"scope": {"entities": {"destination": ["dcid:country/KEN"]}}},
             ],
             id="ghana-then-kenya",
         ),

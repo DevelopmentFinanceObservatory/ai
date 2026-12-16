@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
@@ -383,15 +383,30 @@ def oda_dataset(
     )
 
 
-def _set_on(definition: Mapping[str, Any], edit_set: Mapping[str, Any]) -> dict[str, Any]:
-    """The definition route 5 stores for the edit setting `edit_set` on a dataset whose
-    definition is `definition`, as the contract's `DefinitionSet` states it: `facets`
-    merge by axis, `window` and `unit` replace the base's whole."""
-    whole = {key: value for key, value in edit_set.items() if key != "facets"}
+def _set_on(
+    definition: Mapping[str, Any], edit_set: Mapping[str, Any], clear: Sequence[str] = ()
+) -> dict[str, Any]:
+    """The definition route 5 stores for the edit setting `edit_set` and clearing the
+    paths `clear` names on a dataset whose definition is `definition`, as the contract's
+    `DefinitionSet` states it: `roles` and `facets` merge by key, `window` and `unit`
+    replace the base's whole, and a cleared `roles.X`, `facets.X` or `open_roles.X`
+    returns to unstated."""
+    whole = {key: value for key, value in edit_set.items() if key not in _MERGED}
     edited = edited_definition(definition, whole)
-    if facets := edit_set.get("facets"):
-        edited["facets"] = {**(definition.get("facets") or {}), **facets}
+    for member in _MERGED:
+        if added := edit_set.get(member):
+            edited[member] = {**(definition.get(member) or {}), **added}
+    for path in clear:
+        member, key = path.split(".", 1)
+        if member == "open_roles":
+            edited["open_roles"] = [r for r in edited.get("open_roles") or () if r != key]
+        else:
+            edited[member] = {k: v for k, v in (edited.get(member) or {}).items() if k != key}
     return edited
+
+
+# The members of a route 5 `set` that merge into the base's by key.
+_MERGED = ("roles", "facets")
 
 
 def in_unit(definition: Mapping[str, Any], unit: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -423,7 +438,8 @@ class _UnitSearch(Route5Edits):
 
     The routes hold US total ODA (`_US_TOTAL_ID`) and its copy in constant 2022 US
     dollars (`US_TOTAL_2022_ID`), and each dataset a test holds (`hold`). Route 5 stores
-    each edit setting a window, a unit or facets on a held dataset as the definition it
+    each edit setting a window, a unit, roles or facets on a held dataset, and clearing
+    what it names, as the definition it
     makes (`_set_on`), one id per definition (`minted_id`), described as `oda_part`
     describes its base, in the unit it sets, else its base's, over the years its window
     keeps, with route 7 listing US dollars for it in that unit, and answers each other
@@ -496,11 +512,11 @@ class _UnitSearch(Route5Edits):
                     "retry" if retryable else "fix",
                     str(self.refusal.get("message") or "Search does not serve this unit here."),
                 )
-        if set(body) != {"base", "set"}:
+        if not {"base", "set"} <= set(body) <= {"base", "set", "clear"}:
             return super().__call__(body)
-        if not edit_set or not set(edit_set) <= {"window", "unit", "facets"}:
+        if not edit_set or not set(edit_set) <= {"window", "unit", "facets", "roles"}:
             return None
-        definition = _set_on(base.definition, edit_set)
+        definition = _set_on(base.definition, edit_set, body.get("clear") or ())
         names = {name["kind"]: name["node"] for name in base.part["names"]}
         unit_ref = _unit_ref(unit) if isinstance(unit, Mapping) else names["unit"]
         coverage = base.part["coverage"]
@@ -630,14 +646,18 @@ def _sibling_part() -> dict[str, Any]:
     return block
 
 
+# The members of a route 5 `set` a `get_data` scope stands for.
+_SCOPE_MEMBERS = frozenset({"roles", "facets", "window"})
+
+
 def as_asked(search: _UnitSearch, dataset_id: str) -> str:
     """`dataset_id`, a dataset `get_data` read, named as the dataset it copies where
-    route 5 stored it as that dataset's copy over a window (`StubDataset.made_by`), as
-    a fetch over a window reads (`harness.pipeline.window_copy.read_as_stored`); else
-    `dataset_id` itself."""
+    route 5 stored it as that dataset's copy under a scope, an edit setting only roles,
+    facets or a window (`StubDataset.made_by`), as a fetch over a scope reads
+    (`harness.pipeline.window_copy.read_as_stored`); else `dataset_id` itself."""
     held = search.search.datasets.get(dataset_id)
     for body in held.made_by if held is not None else ():
-        if set(body.get("set") or {}) == {"window"}:
+        if (body.get("set") or body.get("clear")) and set(body.get("set") or {}) <= _SCOPE_MEMBERS:
             return str(body["base"])
     return dataset_id
 

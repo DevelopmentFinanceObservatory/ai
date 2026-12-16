@@ -545,7 +545,16 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             held = definition if sent["spec_id"] == spec_id else None
             data, copied = await within(read_as_stored(sent, stored, definition=held), seconds)
             if copied is not None:
-                copies[copied] = sent["spec_id"]
+                copies[copied.spec_id] = sent["spec_id"]
+                # The copy's definition is kept as a fetched dataset's is, so a card
+                # drawn on the copy reads it (`ConversationBlocks.definition`).
+                ORCHESTRATOR_DEFINITIONS_SLOT.write(
+                    call.state,
+                    {
+                        **ORCHESTRATOR_DEFINITIONS_SLOT.read(call.state),
+                        copied.spec_id: copied.identity,
+                    },
+                )
             return data
 
         gated = await serve_part(

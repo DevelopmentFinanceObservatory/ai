@@ -422,6 +422,7 @@ class Search:
     ) -> None:
         self._currencies = currencies
         self.identities: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(dict(SERVED_IDENTITY))}
+        self.definitions: dict[str, dict[str, Any]] = {SPEC: copy.deepcopy(DEFINITION)}
         self.search = _ServingStub(
             edits=self._edit, describe=self.part_for, imports=self._imports()
         )
@@ -442,6 +443,7 @@ class Search:
         imported = recorded_import(SERVED_IDENTITY)
         assert isinstance(imported, StubDataset)
         self.identities[imported.id] = copy.deepcopy(dict(SERVED_IDENTITY))
+        self.definitions[imported.id] = copy.deepcopy(DEFINITION)
         if self._currencies is not None:
             imported = replace(imported, currencies=self._currencies(imported.id))
         return {SPEC: imported}
@@ -453,6 +455,12 @@ class Search:
     def stored(self, body: Mapping[str, Any]) -> str:
         """The id route 5 stored the edit `body` under."""
         return stored_id(body)
+
+    def definition(self, spec_id: str) -> Mapping[str, Any] | None:
+        """The `/v2` definition route 6 stores for the dataset `spec_id`: `DEFINITION`
+        for France's aid to Kenya, under each edit that stored it (`_edited`); `None`
+        for one it does not hold."""
+        return self.definitions.get(spec_id)
 
     def identity(self, spec_id: str) -> Mapping[str, Any] | None:
         """The identity the dataset `spec_id` stands for, a retrieval a `Changer` served
@@ -470,10 +478,12 @@ class Search:
             return None
         stored = self.stored(body)
         self.identities[stored] = _edited_identity(base, body)
+        if (held := self.definitions.get(str(body.get("base")))) is not None:
+            self.definitions[stored] = _edited(body, held)
         part = self.part_for(self.identities[stored], stored)
         return StubDataset(
             part=part,
-            definition={"base": stored},
+            definition=self.definitions.get(stored) or {"base": stored},
             made_by=(dict(body),),
             currencies=self._currencies(stored) if self._currencies is not None else (),
         )
@@ -837,16 +847,20 @@ def _edit_scope(edit_set: Mapping[str, Any]) -> dict[str, Any]:
     return scope
 
 
-def _edited(edit: Mapping[str, Any]) -> dict[str, Any]:
-    """`DEFINITION` under the route 5 `edit`: `set` merging roles and facets by key and
-    replacing the window, `clear` returning the paths it names to unstated."""
-    definition = copy.deepcopy(DEFINITION)
+def _edited(edit: Mapping[str, Any], base: Mapping[str, Any] = DEFINITION) -> dict[str, Any]:
+    """`base`, a `/v2` definition, by default `DEFINITION`, under the route 5 `edit`:
+    `set` merging roles and facets by key and replacing the window and unit, a unit
+    dropping `facets.unit`, and `clear` returning the paths it names to unstated."""
+    definition = copy.deepcopy(dict(base))
     edit_set = edit.get("set") or {}
     for member in ("roles", "facets"):
         if member in edit_set:
             definition[member] = {**(definition.get(member) or {}), **edit_set[member]}
     if "window" in edit_set:
         definition["window"] = dict(edit_set["window"])
+    if "unit" in edit_set:
+        definition["unit"] = dict(edit_set["unit"])
+        (definition.get("facets") or {}).pop("unit", None)
     for path in edit.get("clear") or ():
         member, key = path.split(".", 1)
         if member == "open_roles":
@@ -863,11 +877,25 @@ class WindowCopies:
     `facets` or `window`, with any `clear`, as a copy under an id hashing the body
     (`WINDOW_COPIES`), which route 6 serves `DEFINITION` under that edit for and route
     4 describes as France's aid to the places it binds over its years (`_part_for`).
-    Any other edit answers 422. `posted` holds each route 5 body, in order."""
+    Any other edit answers 422. `posted` holds each route 5 body, in order.
+    `definitions`, where given, is route 6's definition of each dataset it holds, which
+    route 6 serves in place of `DEFINITION` and route 5 copies from (`Search.definition`).
+    """
 
-    def __init__(self) -> None:
+    def __init__(
+        self, definitions: Callable[[str], Mapping[str, Any] | None] | None = None
+    ) -> None:
         self.posted: list[dict[str, Any]] = []
         self._edits: dict[str, dict[str, Any]] = {}
+        self._definitions = definitions
+
+    def _held(self, dataset: str) -> Mapping[str, Any]:
+        """Route 6's definition of `dataset`: a copy's under its edit, else the one
+        `definitions` holds, else `DEFINITION`."""
+        if (edit := self._edits.get(dataset)) is not None:
+            return _edited(edit, self._held(str(edit["base"])))
+        held = self._definitions(dataset) if self._definitions is not None else None
+        return held if held is not None else DEFINITION
 
     async def __call__(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
@@ -890,7 +918,7 @@ class WindowCopies:
             copied = str(json.loads(request.content).get("base"))
             if copied not in self._edits:
                 return httpx2.Response(404, json={"code": "dataset_unknown"})
-            definition = _edited(self._edits[copied])
+            definition = self._held(copied)
             window = definition["window"]
             years = (window.get("from") or 2010, window.get("to") or 2024)
             identity = {**SERVED_IDENTITY, **_edit_scope({"roles": definition.get("roles") or {}})}
@@ -900,9 +928,7 @@ class WindowCopies:
             )
         if request.method == "GET" and path.startswith("/v2/datasets/"):
             dataset = path.removeprefix("/v2/datasets/")
-            edit = self._edits.get(dataset)
-            definition = _edited(edit) if edit is not None else DEFINITION
             return httpx2.Response(
-                200, json={"id": dataset, "kind": "base", "definition": definition}
+                200, json={"id": dataset, "kind": "base", "definition": self._held(dataset)}
             )
         return httpx2.Response(404, json={"code": "route_unknown"})

@@ -47,6 +47,10 @@ class _Route5:
         return httpx2.Response(200, json={"release": "r" * 64, "parts": [_PART]})
 
 
+# The arguments of a `get_data` call besides its dataset and scope.
+_UNSCOPED = {"stat_vars": "sum", "place_types": True, "party_totals": "cut"}
+
+
 @pytest.mark.parametrize(
     ("scope", "edit"),
     [
@@ -89,7 +93,8 @@ async def test_a_scope_reads_route_5s_copy_under_it_with_no_scope_sent(
     """Each scope member replaces that member of the stored definition: route 5 is
     posted one edit with the roles by their definition nouns, the facets by node and
     the window as a `/v2` window, clearing what the scope leaves out, and `get_data`
-    reads the copy as stored."""
+    reads the copy as stored with every other argument of the call. The copy is held
+    with the definition route 6 stores for it."""
     apis = _Route5()
     sent: list[dict[str, Any]] = []
 
@@ -104,12 +109,18 @@ async def test_a_scope_reads_route_5s_copy_under_it_with_no_scope_sent(
     )
     try:
         data, copied = await read_as_stored(
-            {"spec_id": _BASE, "scope": scope}, get_data, definition=_DEFINITION
+            {"spec_id": _BASE, "scope": scope, **_UNSCOPED}, get_data, definition=_DEFINITION
         )
     finally:
         await reset_record_lookup()
 
-    assert (data, copied, sent) == ({"outcome": "ok"}, _COPY, [{"spec_id": _COPY}])
+    assert copied is not None
+    assert (data, copied.spec_id, sent) == (
+        {"outcome": "ok"},
+        _COPY,
+        [{"spec_id": _COPY, **_UNSCOPED}],
+    )
+    assert (copied.windowed_from, copied.identity) == (_BASE, _DEFINITION)
     assert apis.requests[0] == ("POST", "/v2/datasets", {"base": _BASE, **edit})
 
 

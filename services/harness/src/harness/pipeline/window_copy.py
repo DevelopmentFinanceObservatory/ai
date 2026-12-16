@@ -109,9 +109,10 @@ async def read_as_stored(
     get_data: GetData,
     *,
     definition: Mapping[str, Any] | None = None,
-) -> tuple[dict[str, Any], str | None]:
+) -> tuple[dict[str, Any], WindowedPin | None]:
     """`get_data`'s answer to `sent`, a `get_data` call whose scope may set `entities`,
-    `facets` or a `window`, and the copy it read, `None` for none. `get_data` reads a
+    `facets` or a `window`, and the copy it read, with the definition dfo-apis stores
+    for it (`WindowedPin.identity`), `None` for none. `get_data` reads a
     dataset as stored and refuses any scope, so the scope is never sent: the call reads
     the dataset's copy under it (`set_copy`, with `scope_edit`'s `set` and `clear`) with
     the rest of the call unchanged. A scope the dataset's definition states already,
@@ -141,7 +142,7 @@ async def read_as_stored(
     except WindowNotCopiedError as exc:
         return _uncopied(exc), None
     data = await get_data({**read, "spec_id": copy.spec_id})
-    return _refusal_named_as_asked(data, copy.spec_id, spec_id), copy.spec_id
+    return _refusal_named_as_asked(data, copy.spec_id, spec_id), copy
 
 
 async def scoped_dataset(

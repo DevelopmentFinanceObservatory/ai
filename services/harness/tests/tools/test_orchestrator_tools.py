@@ -1661,7 +1661,7 @@ WINDOW_2023 = {"kind": "range", "start_year": 2023, "end_year": 2023}
         # The identities differ in the entities no scope replaces.
         (GHANA, {"window": WINDOW_2023}, 2),
         # The scope replaces the entities the identities differ in.
-        (GHANA, {"entities": {"destination": ["Kenya"]}}, 1),
+        (GHANA, {"entities": {"destination": ["dcid:country/KEN"]}}, 1),
     ],
 )
 async def test_fetch_of_the_same_data_twice_in_a_turn_retrieves_it_once(
@@ -4773,10 +4773,10 @@ async def test_make_charts_ranks_parties_only_over_the_cap(
     assert _kind_reads(executor) == (0 if carried else 1)
 
 
-# The scope the wide retrieval's mint record states.
-_WIDE_SCOPE = {"financingRecipient": ["country/KEN"]}
-# The kind read of the wide retrieval, as its mint record states it.
-_WIDE_KIND_READ = {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE, "place_types": True}
+# The scope the wide retrieval was fetched over.
+_WIDE_SCOPE = {"entities": {"origin": ["dcid:country/FRA"], "destination": ["dcid:country/KEN"]}}
+# The kind read of the wide retrieval, named as the dataset its copy copies.
+_WIDE_KIND_READ = {"spec_id": SPEC_AID, "place_types": True}
 
 
 @pytest.mark.parametrize(
@@ -4804,11 +4804,14 @@ async def test_make_charts_reads_the_kinds_of_a_frame_with_no_store_pair_by_its_
     asked: dict[str, Any] | None,
 ) -> None:
     """A frame with no complete store pair names no mint record, so its kinds are read
-    by asking its fetch again, scope included. A frame a plan step registered carries
+    by asking its fetch again, scope included, which reads route 5's copy under the
+    scope with no scope sent. A frame a plan step registered carries
     no fetch arguments: its kinds are read from its spec alone. An analysis result,
     which no retrieval serves, is not narrowed. An entry that states no store pair, or
     one with a member missing, is read from the store by its own pair."""
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(wide=WIDE_REF))
+    _role_open_block(SPEC_AID)
+    search = _copying(**{SPEC_AID: _DEFINITIONS[SPEC_AID]})
     executor = WideFrameExecutor()
     tools, ctx = _tools(executor=executor)
     ref = {**WIDE_REF, "spec_id": spec_id}
@@ -4821,12 +4824,20 @@ async def test_make_charts_reads_the_kinds_of_a_frame_with_no_store_pair_by_its_
         [{"frame": "fplan", "type": "table", "title": "t", "select_json": select}], ctx
     )
 
-    calls = [args for tool, args in executor.calls if tool == "get_data"]
+    calls = [
+        {**args, "spec_id": as_asked(search, args["spec_id"])}
+        for tool, args in executor.calls
+        if tool == "get_data"
+    ]
     if asked is None:
         assert calls == []
         assert "error" in result["charts"][0]
     else:
         assert calls == [asked]
+        copied = [
+            args["spec_id"] != SPEC_AID for tool, args in executor.calls if tool == "get_data"
+        ]
+        assert copied == ["fetch_args" in stored]
         assert result["charts"][0]["title"] == "t, 2023 to 2024 (24 largest of 30 in 2024)"
 
 
