@@ -39,7 +39,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from harness.studio.clients.summaries import manifest_summary
+from harness.studio.clients.summaries import retrieval_summary
 from harness.studio.translate.details import (
     SEED_UNUSED,
     SEEDS_UNUSED,
@@ -424,8 +424,8 @@ class RecordingExecutor:
 def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
     """A `ToolCallResult` in the outcome grammar `Translator._drain_recorder` reads.
 
-    A successful `get_data` call's summary is its manifest's one line, the
-    one a direct fetch shows (`harness.studio.clients.summaries.manifest_summary`), beside
+    A successful `get_data` call's summary is its version's one line, the
+    one a direct fetch shows (`harness.studio.clients.summaries.retrieval_summary`), beside
     the `period_note` of its coverage (`common.reading.period_note.period_note`)
     when there is one, as a direct fetch states it. Any other successful
     call has no summary, since its plan step's label already says what it
@@ -448,7 +448,7 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
         return {
             "outcome": "ok",
             "frame_refs": [],
-            "summary": manifest_summary(body),
+            "summary": retrieval_summary(body),
             **({"period_note": note} if note else {}),
         }
     if not result.is_error:

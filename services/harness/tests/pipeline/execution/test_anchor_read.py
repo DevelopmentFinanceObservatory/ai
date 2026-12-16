@@ -15,7 +15,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from data_mcp.frames.series_statistics import SeriesStatisticsSchemaError
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.upstream.errors import UpstreamError
@@ -27,6 +26,10 @@ from harness.cards.plan_card.steps import step_rows
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, RefusalKind
+from harness.pipeline.execution.statistics import (
+    StatisticsUnreachableError,
+    StatisticsUnusableError,
+)
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.describe import requirement_revision
@@ -54,7 +57,7 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import SelectedSource
 
 from ...support.plan.requirement_builders import filter_of, growth_of
-from .conftest import ScriptedSurface, ok, refusal
+from .conftest import ScriptedSurface, frame_role_keys, ok, refusal
 
 LAST_FIVE = RollingWindow(
     window_start=RelativePeriod(offset=-5), window_end=RelativePeriod(offset=0)
@@ -140,7 +143,7 @@ def _script_analysis(surface: ScriptedSurface, plan: Plan) -> None:
                             "spec_id": "ops_" + "2" * 32,
                             "content_version": "ocv_" + "3" * 32,
                             "rows": 1,
-                            "role_keys": list(step.expected_role_keys),
+                            "role_keys": frame_role_keys(step.expected_role_keys),
                             "stat_var_count": 1,
                         }
                     )
@@ -593,19 +596,19 @@ async def test_a_resolution_refused_at_translation_goes_back_by_whose_stop_it_is
     assert context.plan() == draft
 
 
-async def _times_out(**_kwargs: Any) -> None:
-    raise TimeoutError("signed artifact GET timed out")
+async def _times_out(_retrieved: Any) -> None:
+    raise StatisticsUnreachableError("the frame store did not answer")
 
 
-async def _fails_its_digest(**_kwargs: Any) -> None:
-    raise SeriesStatisticsSchemaError("fetched artifact bytes do not hash to the advertised digest")
+async def _fails_its_schema(_retrieved: Any) -> None:
+    raise StatisticsUnusableError("the frame's series statistics do not match their schema")
 
 
 @pytest.mark.parametrize(
     ("fetch", "held", "stop_code", "kind"),
     [
         (_times_out, "country/KEN", "transport_failed", ReferralKind.SURFACE_UNAVAILABLE),
-        (_fails_its_digest, "country/KEN", "step_result_unusable", ReferralKind.INTERNAL_FAILURE),
+        (_fails_its_schema, "country/KEN", "step_result_unusable", ReferralKind.INTERNAL_FAILURE),
         (None, "country/UGA", "entity_no_series", ReferralKind.REQUIREMENT_UNMEETABLE),
     ],
     ids=["transport", "malformed", "shortfall"],
@@ -621,15 +624,13 @@ async def test_a_statistics_check_that_stops_at_translation_goes_back_by_whose_s
     stop_code: str,
     kind: ReferralKind,
 ) -> None:
-    """A statistics artifact that cannot be fetched now is a later try's to get past, and
-    one the run cannot trust is the harness's; only statistics that hold no series for
-    Kenya are the data's, for the user to decide. The failures are injected at the download helper, so
-    `harness.pipeline.execution.statistics.default_fetch_series_stats` reads them as production
-    does."""
+    """Statistics that cannot be read now are a later try's to get past, and statistics
+    the run cannot trust are the harness's; only statistics that hold no series for Kenya
+    are the data's, for the user to decide. The failures are injected at the frame read,
+    so `harness.pipeline.execution.statistics.default_fetch_series_stats` reads them as
+    production does."""
     if fetch is not None:
-        monkeypatch.setattr(
-            "harness.pipeline.execution.statistics.fetch_series_statistics_table", fetch
-        )
+        monkeypatch.setattr("harness.pipeline.execution.statistics.frame_series_statistics", fetch)
     draft = rolling_draft()
     context = _Context(draft, source())
     retrieved = manifest()

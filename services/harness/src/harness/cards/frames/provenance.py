@@ -66,6 +66,8 @@ from typing import Any, Protocol
 from data_mcp.frames.stat_var_list import with_stat_var_list
 from fastmcp.exceptions import ResourceError
 
+from harness.pipeline.surface.retrieved import RetrievedError, parse_retrieved
+
 logger = logging.getLogger(__name__)
 
 # Per-conversation ceiling on the entries outside the keys the conversation's
@@ -119,12 +121,12 @@ class ProvenanceInput:
 
     @property
     def served_ref(self) -> dict[str, str | None]:
-        """The `{spec_id, content_version}` the apis datasets door serves this
-        retrieval under: the manifest's `definition.spec_id` and `content_version`.
+        """The `{spec_id, content_version}` dfo-apis serves this retrieval's version
+        under (`served_frame_ref`).
 
-        The frame key can differ. A frame minted with extra columns is held under a
-        `content_version` of its own (`retrieval_frame_ref`), which the datasets door
-        does not serve. A manifest that states no pair gives the frame key.
+        The frame key can differ. A frame read with its places' types is held under a
+        `content_version` of its own (`retrieval_frame_ref`), which the version routes
+        do not serve. A stored body that is not a version result gives the frame key.
         """
         served = served_frame_ref(self.manifest)
         if served["spec_id"] and served["content_version"]:
@@ -615,79 +617,66 @@ def retrieval_frame_ref(result: Mapping[str, Any]) -> dict[str, str | None]:
 
 
 def served_frame_ref(manifest: Mapping[str, Any]) -> dict[str, str | None]:
-    """The manifest's own `{spec_id, content_version}`: its `definition.spec_id` and
-    `content_version`, the pair apis mints and serves the frame under. A member
-    the manifest does not state is `None`."""
-    definition = manifest.get("definition")
-    spec_id = definition.get("spec_id") if isinstance(definition, Mapping) else None
-    return {"spec_id": spec_id, "content_version": manifest.get("content_version")}
+    """The `{spec_id, content_version}` dfo-apis serves a retrieval's version under:
+    the version's dataset and id (`Retrieved.version_ref`). Both are `None` for a
+    stored body that is not a version result, such as a v1 manifest a card stored."""
+    try:
+        served = parse_retrieved(manifest).version_ref
+    except RetrievedError:
+        return {"spec_id": None, "content_version": None}
+    return {"spec_id": served.spec_id, "content_version": served.content_version}
 
 
 def merged_manifest(lineage: Lineage) -> dict[str, Any]:
-    """Fold a lineage into one manifest-shaped dict.
+    """Fold the version results of a lineage into the one dict the card's wire shapes
+    read (`harness.studio.clients.summaries`), claiming only what a version states:
 
-    A one-input lineage returns that input's manifest object itself, so a
-    frame resting on one retrieval reads exactly as that retrieval's
-    manifest. A longer lineage returns a new dict carrying the fields
-    `harness.studio.clients.executor` reads, combined so the result claims only what an
-    input claims:
+    - `citation.sources`: each version's cited sources (`version.citation`), one per
+      name, in lineage order, each with its name as `label` and `ref` and its
+      `licence` as `license`.
+    - `citation.text`: the distinct citation texts (`Retrieved.citation_text`), in
+      lineage order, joined with "; ".
+    - `coverage.window.end_year`: the earliest last year a version covers, since a
+      derived result cannot extend past the least-covered input. Absent when any
+      version states none.
+    - `warnings`: every version's warnings, each tagged, when the lineage holds more
+      than one retrieval, with the `spec_id` of the retrieval it came from.
 
-    - `citation.sources`: the inputs' sources, one per `ref` (`label` when a
-      source has no `ref`), in lineage order. A source with neither is left
-      out.
-    - `citation.text`: the distinct citation texts, in lineage order, joined
-      with "; ".
-    - `artifacts`: one entry whose `created_at` is the oldest input date,
-      since a derived result is only as fresh as its stalest input. Absent
-      when any input has no readable `created_at`.
-    - `coverage.window.end_year`: the earliest input end year, since a
-      derived result cannot extend past the least-covered input. Absent when
-      any input has no readable end year.
-    - `trace.resolved_stat_vars`: the inputs' entries, one per `ref`. An entry
-      with no `ref` is left out.
-    - `warnings`: every input's warnings, each tagged with the `spec_id` of
-      the retrieval it came from.
+    A member whose stored body is not a version result, such as a v1 manifest a card
+    stored, states nothing here.
     """
-    if len(lineage) == 1:
-        return lineage[0].manifest
     citation_texts: list[str] = []
     sources: dict[str, dict[str, Any]] = {}
-    stat_vars: dict[str, dict[str, Any]] = {}
     warnings: list[dict[str, Any]] = []
-    created: list[date | None] = []
     end_years: list[int | None] = []
     for member in lineage:
-        manifest = member.manifest
-        citation = manifest.get("citation") or {}
-        text = citation.get("text")
-        if text and text not in citation_texts:
-            citation_texts.append(str(text))
-        for source in citation.get("sources") or []:
-            source_key = source.get("ref") or source.get("label")
-            if source_key:
-                sources.setdefault(str(source_key), source)
-        for stat_var in (manifest.get("trace") or {}).get("resolved_stat_vars") or []:
-            if stat_var.get("ref"):
-                stat_vars.setdefault(str(stat_var["ref"]), stat_var)
-        for warning in manifest.get("warnings") or []:
+        try:
+            retrieved = parse_retrieved(member.manifest)
+        except RetrievedError:
+            end_years.append(None)
+            continue
+        version = retrieved.version
+        if (text := retrieved.citation_text) and text not in citation_texts:
+            citation_texts.append(text)
+        for cited in version.citation:
+            if cited.source:
+                sources.setdefault(
+                    cited.source,
+                    {"ref": cited.source, "label": cited.source, "license": cited.licence},
+                )
+        for warning in version.warnings:
             tagged = dict(warning)
-            if member.spec_id is not None:
+            if len(lineage) > 1 and member.spec_id is not None:
                 tagged["spec_id"] = member.spec_id
             if tagged not in warnings:
                 warnings.append(tagged)
-        created.append(_iso_date(data_artifact(manifest.get("artifacts") or []).get("created_at")))
-        window = (manifest.get("coverage") or {}).get("window") or {}
-        end_years.append(_year(window.get("end_year")))
+        end_years.append(version.coverage.end)
     merged: dict[str, Any] = {
         "citation": {"text": "; ".join(citation_texts), "sources": list(sources.values())},
-        "trace": {"resolved_stat_vars": list(stat_vars.values())},
         "warnings": warnings,
     }
-    known_dates = [when for when in created if when is not None]
-    if len(known_dates) == len(created):
-        merged["artifacts"] = [{"created_at": min(known_dates).isoformat()}]
     known_years = [year for year in end_years if year is not None]
-    if len(known_years) == len(end_years):
+    if known_years and len(known_years) == len(end_years):
         merged["coverage"] = {"window": {"end_year": min(known_years)}}
     return merged
 
@@ -837,34 +826,36 @@ def _refs_with_rows(manifest: dict[str, Any]) -> frozenset[str]:
     return frozenset(kept)
 
 
-def data_artifact(artifacts: list[dict[str, Any]]) -> dict[str, Any]:
-    """The first entry in `artifacts` that is not the statistics artifact, or `{}`.
-
-    A manifest with `series_count` not `None` carries one `rendering: {"statistics": "series"}`
-    entry (`data_mcp.frames.series_statistics.find_statistics_artifact`'s own match)
-    alongside its data artifact, in no wire-guaranteed order -- reading `artifacts[0]`
-    blindly for a `created_at` would read the statistics artifact's own, unrelated to the
-    data itself, whenever it happens to sort first. `harness.studio.clients.executor`'s
-    single-manifest freshness reading uses this too.
-    """
-    return next((a for a in artifacts if "statistics" not in (a.get("rendering") or {})), {})
+def retrieval_date(result: Mapping[str, Any]) -> date | None:
+    """The day the version a `get_data` result read was built (`version.built_at`, read
+    through `harness.pipeline.surface.retrieved.Retrieved`): the date its data was
+    retrieved. `None` for a body that is not a version result, such as the v1 mint
+    manifest a card's lineage stored before `get_data` read versions."""
+    try:
+        return parse_retrieved(result).version.built_at.date()
+    except RetrievedError:
+        return None
 
 
-def _iso_date(created_at: object) -> date | None:
-    """The date part of an ISO-8601 timestamp, or `None` when there is none to read."""
-    if not created_at:
+def retrieval_stat_var_count(lineage: Lineage) -> int | None:
+    """The StatVars the frame of a one-retrieval `lineage` carries, as its version result
+    states (`Retrieved.stat_var_count`). `None` for a lineage of several retrievals, and
+    for a stored body that is not a version result."""
+    if len(lineage) != 1:
         return None
     try:
-        return date.fromisoformat(str(created_at).split("T", maxsplit=1)[0])
-    except ValueError:
+        return parse_retrieved(lineage[0].manifest).stat_var_count
+    except RetrievedError:
         return None
 
 
-def _year(value: object) -> int | None:
-    try:
-        return int(str(value))
-    except ValueError:
-        return None
+def lineage_retrieval_date(lineage: Lineage) -> date | None:
+    """The oldest `retrieval_date` of the retrievals `lineage` rests on, since a frame
+    derived from several is only as fresh as its stalest input; `None` when any of them
+    states none."""
+    dates = [retrieval_date(member.manifest) for member in lineage]
+    known = [when for when in dates if when is not None]
+    return min(known) if known and len(known) == len(dates) else None
 
 
 __all__ = [
@@ -877,6 +868,8 @@ __all__ = [
     "ProvenanceInput",
     "ProvenanceStore",
     "lineage_from_json",
+    "lineage_retrieval_date",
     "merged_manifest",
+    "retrieval_stat_var_count",
     "summed_stat_var_count",
 ]

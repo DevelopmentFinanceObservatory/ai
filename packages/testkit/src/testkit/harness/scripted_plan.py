@@ -25,9 +25,10 @@ from typing import Any, Final
 
 import pyarrow as pa
 from data_mcp.frames.series_statistics import series_statistics_table
-from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel
+from data_mcp.get_data.manifest import SeriesStatisticsModel
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.plan import Plan
@@ -169,44 +170,47 @@ _SCRIPTED_SERIES: list[dict[str, Any]] = [
 ]
 
 
-def scripted_manifest(spec_id: str) -> dict[str, Any]:
-    """The `get_data` manifest `ScriptedSurface` answers a retrieval of `spec_id` with.
+def scripted_version_result(spec_id: str) -> dict[str, Any]:
+    """The `get_data` result `ScriptedSurface` answers a retrieval of `spec_id` with.
 
-    Sixty-four annual observations, 1960 to 2023, matching `_scripted_source`
-    identically (same spec_id, same identity, same resolved entity), so
-    `Run._check_evidence` (`harness.pipeline.execution.run`) finds no drift between what was
-    approved and what came back. Carries no statistics artifact of its own
-    -- `series_count` states there is one series, and `scripted_fetch_series_stats`
-    (this module's own `FetchSeriesStats`, wired in wherever a scripted
-    workflow is built) answers `_SCRIPTED_SERIES` for it directly, without
-    a real fetch, since a scripted run makes no upstream call.
+    Sixty-four annual observations, its years unstated, read from a version of `spec_id`, so
+    `Run._check_evidence` (`harness.pipeline.execution.run`) finds no drift between the
+    approved dataset and the one read. A version names its series by label alone, so
+    `scripted_fetch_series_stats` (this module's own `FetchSeriesStats`, wired in
+    wherever a scripted workflow is built) answers `_SCRIPTED_SERIES` for it directly,
+    since a scripted run makes no upstream call.
     """
+    pair = {"spec_id": spec_id, "content_version": _MANIFEST_CONTENT_VERSION}
     return {
-        "schema_version": 1,
-        "definition": {
-            "schema_version": 1,
-            "spec_id": spec_id,
-            "identity": copy.deepcopy(SCRIPTED_DEFINITION),
+        "version": {
+            "id": _MANIFEST_CONTENT_VERSION,
+            "dataset": spec_id,
+            "built_at": "2026-12-14T10:00:00Z",
+            "sentence": "Life expectancy at birth in Kenya, 1960 to 2023.",
+            "coverage": {"rows": 64, "series": 1},
+            "series": [],
+            "series_total": len(_SCRIPTED_SERIES),
+            "citation": [{"source": "World Development Indicators"}],
+            "dimensions": [],
+            "trace": {"sources": [{"source": "dc/base/WorldDevelopmentIndicators"}]},
+            "warnings": [],
+            "files": {},
         },
-        "content_version": _MANIFEST_CONTENT_VERSION,
-        "coverage": {"rows": 64, "dimensions": []},
-        "citation": {"text": "World Development Indicators", "sources": []},
-        "trace": {"resolved_stat_vars": [{"ref": "dcid:LifeExpectancy_Person", "roles": []}]},
-        "warnings": [],
-        "artifacts": [],
-        "series_count": len(_SCRIPTED_SERIES),
-        "frame_ref": {"spec_id": spec_id, "content_version": _MANIFEST_CONTENT_VERSION},
+        "frame_ref": pair,
+        "role_keys": ["country"],
+        "stat_var_count": 1,
+        "entity_labels": {},
     }
 
 
-async def scripted_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
+async def scripted_fetch_series_stats(retrieved: Retrieved) -> pa.Table | None:
     """`harness.pipeline.execution.records.FetchSeriesStats` for a scripted run:
-    `_SCRIPTED_SERIES`, always,
-    never a real fetch. `scripted_manifest` is the only manifest a scripted run mints, so
-    there is nothing to key this on; a caller passing this in for any other manifest shape
-    is a wiring bug, not a case this function needs to detect.
+    `_SCRIPTED_SERIES`, always, never a read. `scripted_version_result` is the only
+    result a scripted run reads, so there is nothing to key this on; a caller passing
+    this in for any other retrieval is a wiring bug, not a case this function needs to
+    detect.
     """
-    del manifest
+    del retrieved
     return series_statistics_table(
         [SeriesStatisticsModel.model_validate(row) for row in _SCRIPTED_SERIES]
     )

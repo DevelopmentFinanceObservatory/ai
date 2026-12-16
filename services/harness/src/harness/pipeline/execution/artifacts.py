@@ -13,7 +13,6 @@ from collections.abc import Iterable, Mapping
 
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
-from data_mcp.get_data.manifest import Manifest
 from dfo_frame_grammar.grammar import FrameError, normalize_role_keys
 from pydantic import ValidationError
 
@@ -25,6 +24,7 @@ from harness.pipeline.execution.outcomes import (
 )
 from harness.pipeline.surface.capabilities import Extract
 from harness.pipeline.surface.frame_columns import FrameColumns, frame_columns
+from harness.pipeline.surface.retrieved import Retrieved, RetrievedError, parse_retrieved
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +38,11 @@ def extract_frame_ref(
 ) -> FrameRef:
     """Read a frame reference from `structured_content` the way `extract` says to.
 
-    `get_data`'s result is a definition manifest with the frame's reference beside
-    it as `frame_ref`. The manifest's own pair names apis' materialisation, and
-    a frame minted with extra columns is held under a `content_version` of its own
-    (`common.materialisation.frame_name.frame_ref_for`), so the reference later steps
-    read is `frame_ref`. `manifest_frame_ref` reads the manifest's own pair.
+    `get_data`'s result is a version result (`read_retrieval`), whose `frame_ref` names
+    the pair the frame is held under, the reference later steps read. A frame that
+    carries the places' types is held under a pair of its own
+    (`common.materialisation.frame_name.frame_ref_for`), and `Retrieved.version_ref`
+    names the pair dfo-apis serves the version under.
 
     Raises:
         ArtifactError: If the content is missing, is not what the extractor
@@ -50,10 +50,9 @@ def extract_frame_ref(
     """
     if structured_content is None:
         raise ArtifactError("the tool returned no structured content")
+    if extract is Extract.FRAME_REF_FROM_MANIFEST:
+        return read_retrieval(structured_content).frame_ref
     try:
-        if extract is Extract.FRAME_REF_FROM_MANIFEST:
-            parse_manifest(structured_content)
-            return FrameRef.model_validate(structured_content.get("frame_ref"))
         if extract is Extract.FRAME_REF_PAIR:
             return FrameRef.model_validate(
                 {
@@ -67,25 +66,16 @@ def extract_frame_ref(
     raise ArtifactError(f"{extract.value!r} does not yield a frame reference")
 
 
-def manifest_frame_ref(structured_content: Mapping[str, object]) -> FrameRef:
-    """The manifest's own `{spec_id, content_version}` in `get_data`'s result.
-
-    apis serves the frame under this pair, so it is the pair a retrieval is
-    described and drawn by. A frame minted with extra columns is held by data-mcp
-    under a `content_version` of its own (`extract_frame_ref`), which apis
-    never minted and does not serve.
+def read_retrieval(structured_content: Mapping[str, object]) -> Retrieved:
+    """`get_data`'s structured result, read as the `Retrieved` it is.
 
     Raises:
-        ArtifactError: If the content is not a manifest, or its pair is not a
-            valid `FrameRef`.
+        ArtifactError: If the content is not a version result.
     """
-    manifest = parse_manifest(structured_content)
     try:
-        return FrameRef(
-            spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-        )
-    except ValidationError as exc:
-        raise ArtifactError(f"the manifest does not name a valid frame: {exc}") from exc
+        return parse_retrieved(structured_content)
+    except RetrievedError as exc:
+        raise ArtifactError(str(exc)) from exc
 
 
 def declared_shape(
@@ -94,9 +84,8 @@ def declared_shape(
     """`(rows, role_keys, stat_var_count)` as a successful call declared them
     in its own `structured_content` (`analysis_mcp.summary.result.VerbResult`'s wire
     fields), or `None` per field when the content carries none. `get_data`'s
-    structured result is a `Manifest`, which declares no `rows`, with the
-    frame's `role_keys` and `stat_var_count` beside it whenever data-mcp read
-    the frame; a verb result too large to state carries `role_keys: null`,
+    structured result is a version result (`Retrieved`), which declares no `rows`,
+    with the frame's `role_keys` and `stat_var_count`; a verb result too large to state carries `role_keys: null`,
     the keys unknown; and any of the three can be individually absent from a
     malformed payload.
 
@@ -146,7 +135,7 @@ def declared_dropped_key_counts(
     `join` that matched in no period, and the members of each side of a
     `compare` or `sum_of` with `on` that found no partner or shared period.
 
-    0 for a count the content does not carry, as `get_data`'s manifest
+    0 for a count the content does not carry, as `get_data`'s version result
     carries neither, and for a member that is not a count, read the way
     `declared_shape` reads a malformed `stat_var_count` as absent.
     """
@@ -251,36 +240,19 @@ def retrieved_frame_columns(
 ) -> FrameColumns | None:
     """Bind `compiled` to the columns of the frame `get_data`'s result names.
 
-    Reads the frame's `role_keys`, which `get_data` reports beside the
-    manifest whenever it read or parsed the frame, and the flow `axis` of
-    each of the manifest's coverage dimensions. `None` when the result
-    carries no `role_keys`: the frame's columns are unknown, and the plan's
-    own spelling stands.
+    Reads the frame's `role_keys` and the flow `axis` of each of the version's
+    dimensions (`Retrieved.axis_by_column`). `None` when the result carries no
+    `role_keys`: the frame's columns are unknown, and the plan's own spelling stands.
 
     Raises:
-        ArtifactError: If the content is not a manifest, or its `role_keys`
+        ArtifactError: If the content is not a version result, or its `role_keys`
             are not valid role columns (`declared_shape`).
     """
     _rows, role_keys, _stat_var_count = declared_shape(structured_content)
     if role_keys is None:
         return None
-    manifest = parse_manifest(structured_content)
     return frame_columns(
         role_keys=role_keys,
-        axis_by_column={
-            dimension.label: dimension.axis for dimension in manifest.coverage.dimensions
-        },
+        axis_by_column=read_retrieval(structured_content).axis_by_column,
         compiled=compiled,
     )
-
-
-def parse_manifest(structured_content: Mapping[str, object]) -> Manifest:
-    """Read `get_data`'s structured result as the `Manifest` it is.
-
-    Raises:
-        ArtifactError: If the content is not a manifest.
-    """
-    try:
-        return Manifest.model_validate(dict(structured_content))
-    except ValidationError as exc:
-        raise ArtifactError(f"the result is not a manifest: {exc}") from exc

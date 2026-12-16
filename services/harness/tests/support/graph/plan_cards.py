@@ -35,24 +35,19 @@ from harness.plan.terms.workflow import (
 )
 
 from ..agents.route5_wholes import described
+from ..pipeline.version_results import version_facts, version_result
 
 SPEC_A = "spec_" + "a" * 32
 
 
 def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
-    """A minimal valid `get_data` manifest. The hand-built workflows below
-    carry no `evidence_bindings`, so only its shape (a definition manifest and
-    the `frame_ref` beside it, which `extract_frame_ref` reads) matters."""
-    return {
-        "schema_version": 1,
-        "definition": {"schema_version": 1, "spec_id": spec_id, "identity": {}},
-        "content_version": "cv_" + "1" * 32,
-        "coverage": {"rows": 10, "dimensions": []},
-        "citation": {"text": "Test source", "sources": []},
-        "trace": {},
-        "artifacts": [],
-        "frame_ref": {"spec_id": spec_id, "content_version": "cv_" + "1" * 32},
-    }
+    """A minimal valid `get_data` version result. The hand-built workflows below
+    carry no `evidence_bindings`, so only its shape (the version and the `frame_ref`
+    beside it, which `extract_frame_ref` reads) matters."""
+    facts = version_facts(
+        dataset=spec_id, version="cv_" + "1" * 32, citation=[{"source": "Test source"}]
+    )
+    return version_result(facts)
 
 
 def _analysis_result(*, spec_id: str = "ops_" + "2" * 32) -> dict[str, Any]:

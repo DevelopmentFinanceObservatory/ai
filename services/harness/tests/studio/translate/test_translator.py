@@ -194,6 +194,7 @@ from ...support.graph.plan_path import (
     describes,
 )
 from ...support.graph.plan_turns import approve_answer, plan_nodes
+from ...support.pipeline.version_results import version_facts, version_result
 from ...support.resolved_revision import resolved_revision
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 
@@ -1538,8 +1539,15 @@ def _settled(
 
 
 def _step_answer(summary: str) -> ToolCallResult:
-    """A `get_data` answer whose one-line summary is `summary`."""
-    return ToolCallResult(is_error=False, structured_content={"citation": summary}, text="d")
+    """A `get_data` answer whose one-line summary is `summary`: a version of no rows,
+    cited to `summary`."""
+    facts = version_facts(
+        dataset="spec_" + "1" * 32,
+        version="cv_" + "1" * 32,
+        rows=0,
+        citation=[{"source": summary}],
+    )
+    return ToolCallResult(is_error=False, structured_content=version_result(facts), text="d")
 
 
 def _refused_call(code: str, retry_mode: str, fix: dict[str, Any] | None = None) -> ToolCallResult:

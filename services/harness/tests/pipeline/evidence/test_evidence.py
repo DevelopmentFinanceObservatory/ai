@@ -30,12 +30,13 @@ from harness.pipeline.evidence.entities import (
 )
 from harness.pipeline.evidence.series import (
     SeriesEvidence,
-    evidence_from_manifest,
+    evidence_from_retrieved,
     evidence_from_source,
     unlabelled_series_cells,
     with_series_labels,
 )
 from harness.pipeline.evidence.units import UNREADABLE_UNIT_CHARS
+from harness.pipeline.surface.retrieved import Retrieved
 from harness.plan.model.requirements import Coverage, DatasetRequirement, Entity, Unit, open_window
 from harness.plan.model.text import truncate
 from harness.plan.search.envelope import source_from_spec_block
@@ -64,7 +65,9 @@ from ...support.pipeline.evidence_manifest import (
     _series_stats,
     _stat,
     _trace,
+    evidence_from_manifest,
 )
+from ...support.pipeline.version_results import RECORDED_VERSION, version_facts, version_result
 from ...support.search_requests import RECORDED_SEARCH_PARTS
 
 RequirementFactory = Callable[..., DatasetRequirement]
@@ -3435,6 +3438,64 @@ def test_an_identity_that_drifted_stacks_no_membership_finding(
 
     assert [i.code for i in errors(issues)] == [EvidenceIssueCode.SOURCE_DRIFT]
     assert EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT not in [i.code for i in issues]
+
+
+def test_a_version_result_gives_its_dataset_sources_and_column_axes_as_evidence() -> None:
+    retrieved = Retrieved.model_validate(
+        version_result(RECORDED_VERSION, role_keys=("financingProvider", "financingRecipient"))
+    )
+
+    evidence = evidence_from_retrieved(retrieved, series_stats=_default_series_stats())
+
+    assert evidence.spec_id == RECORDED_VERSION["dataset"]
+    assert evidence.rows == 3
+    assert evidence.has_data
+    assert evidence.provenance_ref == "provenance/OECDDAC2A"
+    assert evidence.provenance_label == "OECD DAC2A"
+    assert evidence.axis_by_column == {
+        "financingProvider": "origin",
+        "financingRecipient": "destination",
+        "years": None,
+    }
+    assert evidence.stat_vars == ("DebtServicePaid",)
+    # A `/v2` dataset id names its definition, and a version states no StatVar binding.
+    assert (evidence.identity, evidence.resolved_stat_vars, evidence.family_member_digest) == (
+        None,
+        None,
+        None,
+    )
+
+
+def test_a_version_of_another_dataset_than_the_approved_one_is_drift(
+    requirement: RequirementFactory, source: SourceFactory
+) -> None:
+    retrieved = Retrieved.model_validate(version_result(RECORDED_VERSION))
+
+    issues = check_evidence(
+        requirement(),
+        evidence_from_retrieved(retrieved, series_stats=_default_series_stats()),
+        approved=source(),
+    )
+
+    assert EvidenceIssueCode.SOURCE_DRIFT in [i.code for i in errors(issues)]
+
+
+def test_a_version_of_the_approved_dataset_leaves_its_membership_unverified(
+    requirement: RequirementFactory, source: SourceFactory
+) -> None:
+    """The version states no StatVar binding, so membership is a WARNING, not drift."""
+    facts = version_facts(dataset=SPEC, version="cv_" + "1" * 32)
+    retrieved = Retrieved.model_validate(version_result(facts))
+
+    issues = check_evidence(
+        requirement(),
+        evidence_from_retrieved(retrieved, series_stats=_default_series_stats()),
+        approved=source(),
+    )
+
+    assert EvidenceIssueCode.SOURCE_DRIFT not in [i.code for i in issues]
+    (membership,) = [i for i in issues if i.code is EvidenceIssueCode.STAT_VAR_MEMBERSHIP_DRIFT]
+    assert membership.severity is Severity.WARNING
 
 
 def test_a_manifest_whose_trace_states_no_resolved_stat_vars_warns(
