@@ -567,6 +567,38 @@ async def test_a_not_held_code_after_the_version_request_refuses_with_its_own_co
     assert "POST /api/datasets" not in apis.routes()
 
 
+async def test_a_version_read_leaving_the_mint_too_little_time_refuses_on_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A version request that answers `dataset_unknown` once less than the mint's
+    pre-mint reserve (50 s of the 165 s deadline) is left refuses retryably before any
+    of the mint's work, the definition store read among it."""
+    clock = FakeClock()
+    monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
+
+    def spend_the_deadline() -> None:
+        clock.now = 165.0 - 40.0
+
+    apis = _apis(
+        {
+            ("POST", _VERSIONS): [_problem(404, "dataset_unknown", "fix")],
+            ("POST", "/api/datasets"): [httpx2.Response(500)],
+        },
+        on_call=spend_the_deadline,
+    )
+
+    definitions = _StubStore(None)
+
+    result = await _call_get_data(apis, definitions, {"spec_id": _DATASET})
+
+    assert result.is_error is True
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "service_unavailable"
+    assert result.structured_content["retry_mode"] == "retry_after_delay"
+    assert apis.routes() == [f"POST {_VERSIONS}"]
+    assert definitions.get_calls == []
+
+
 async def test_a_second_read_of_a_held_version_requests_no_file(
     monkeypatch: pytest.MonkeyPatch, frame_store: InMemoryMaterialisationStore
 ) -> None:

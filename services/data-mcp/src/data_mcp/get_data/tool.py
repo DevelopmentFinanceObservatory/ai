@@ -45,7 +45,7 @@ from data_mcp.get_data.mint import (
 from data_mcp.get_data.models import Breakdown, GetDataScope, entity_dcid
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import EntityCandidate
-from data_mcp.settings import settings
+from data_mcp.settings import Settings, settings
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import current_call_budget
 from data_mcp.upstream.errors import UpstreamError
@@ -316,6 +316,28 @@ def _report_progress(ctx: Context) -> OnPoll:
     return on_poll
 
 
+async def _version_read(
+    spec_id: str, *, config: Settings, deadline: CallDeadline
+) -> ToolResult | None:
+    """`get_data`'s result for `spec_id` through the `/v2` version routes, or `None` when
+    dfo-apis holds no dataset under it (`version_path.NotServed`), so the call goes on to
+    the v1 mint, which sends the identity the definition store holds. That mint needs
+    its pre-mint reserve (`CallBudget.pre_mint_reserve_s`) of `deadline` left, and the
+    call refuses retryably when the version read left less."""
+    read = await version_path.read_stored_version(
+        client=get_client(),
+        dataset_id=spec_id,
+        settings=config,
+        writer=current_writer(),
+        deadline=deadline,
+    )
+    if not isinstance(read, version_path.NotServed):
+        return read
+    if deadline.remaining() <= current_call_budget().pre_mint_reserve_s:
+        return pre_mint_deadline_refusal(service="dfo-apis", step="the version read")
+    return None
+
+
 async def get_data(
     spec_id: Annotated[
         str,
@@ -504,16 +526,8 @@ async def get_data(
         without_party_totals=without_party_totals,
         background=admission is not None,
     ):
-        # A version dfo-apis does not hold is `NotServed`, and the call goes on to the
-        # mint below, which sends the identity the definition store holds.
-        read = await version_path.read_stored_version(
-            client=get_client(),
-            dataset_id=spec_id,
-            settings=config,
-            writer=current_writer(),
-            deadline=deadline,
-        )
-        if not isinstance(read, version_path.NotServed):
+        read = await _version_read(spec_id, config=config, deadline=deadline)
+        if read is not None:
             return read
     if breakdown is not None and stat_vars == "sum":
         return to_tool_result(
