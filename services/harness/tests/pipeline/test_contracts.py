@@ -1,27 +1,22 @@
-"""What a stored search reading keeps of a `/v2` part (`harness.pipeline.contracts`), the
-scope records Search writes (`harness.plan.search.scope_choices.PartScope`), and the
-`search` tool's digest of a `/v2` answer (`harness.pipeline.answer_digest`)."""
+"""What a stored search reading keeps of a `/v2` part (`harness.pipeline.contracts`) and
+the `search` tool's digest of a `/v2` answer (`harness.pipeline.answer_digest`)."""
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.search.scope import REASON_COPY, ScopeEntry
+from data_mcp.search.scope import ScopeEntry
 from data_mcp.search.tool import SearchContext
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.contracts import reading_facts
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.groups import block_groups, wire_groups
-from harness.plan.search.scope_choices import PartScope
 from harness.plan.terms.workflow import ResolvedGroup
 from pydantic import ValidationError
-
-from ..support.agents.basis_alignment import dac1_with_contributions
 
 _DATA_MCP_FIXTURES = Path(__file__).parents[3] / "data-mcp" / "tests" / "fixtures"
 
@@ -37,169 +32,6 @@ def _definite(spec_id: str, **fields: Any) -> dict[str, Any]:
         "alternatives": [],
         **fields,
     }
-
-
-def _scope_choices() -> dict[str, Any]:
-    """A part's `resolved.scope_choices` as dfo-apis writes it."""
-    return json.loads(
-        (_DATA_MCP_FIXTURES / "definitions" / "scope_choices_us_health_africa.json").read_text()
-    )
-
-
-def test_a_field_search_adds_to_scope_choices_is_ignored() -> None:
-    """A field a later dfo-apis release adds, on the record or inside an option, leaves
-    the part's scope choices readable, which a strict read refuses."""
-    added = _scope_choices()
-    added["rule_digest"] = "r1"
-    added["choices"][0]["options"][0]["availability"]["note"] = "new"
-
-    scope = PartScope.from_search(added)
-
-    assert scope == PartScope.model_validate(_scope_choices())
-    with pytest.raises(ValidationError):
-        PartScope.model_validate(added)
-
-
-def _provider_choice(scope_id: str, *, active: str) -> dict[str, Any]:
-    """A provider choice holding a bilateral option and one of a provider scope this
-    release does not read, "pooled" (`provider:pooled`, bound either way a later
-    dfo-apis release could write it), `active` the one it holds."""
-    available = {"status": "available", "detail": {}}
-    return {
-        "id": f"{scope_id}:provider",
-        "axis": "provider",
-        "rule": "test_provider",
-        "provenance": "default",
-        "active": active,
-        "options": [
-            {
-                "option_id": "provider:bilateral",
-                "label": "bilateral flows only",
-                "binding": {"kind": "provider", "scope": "bilateral"},
-                "availability": available,
-            },
-            {
-                "option_id": "provider:pooled",
-                "label": "pooled funds",
-                "binding": {"kind": "provider", "scope": "pooled"},
-                "availability": available,
-            },
-            {
-                "option_id": "provider:pooled_total",
-                "label": "pooled funds total",
-                "binding": {
-                    "kind": "slot",
-                    "slot": "dac1AidType",
-                    "state": "value",
-                    "refs": ["DAC1AidType/9999"],
-                },
-                "availability": available,
-            },
-        ],
-    }
-
-
-def test_a_value_search_adds_to_an_open_vocabulary_degrades_only_what_holds_it() -> None:
-    """A later dfo-apis release adds an axis, a provider scope, a reason code, a
-    component role and a dropped entry's code. The record stays readable: the choice
-    and entry on the unknown axis and the option of the unknown provider scope are
-    left out, the provider choice keeping its other options, the unknown reason code
-    reads as none, the role is kept as written, and the dropped entry's code follows
-    its provenance."""
-    added = _scope_choices()
-    added["choices"].append(_provider_choice(added["id"], active="provider:bilateral"))
-    unknown_option = {
-        "option_id": "channel:ngo",
-        "label": "through NGOs",
-        "binding": {"kind": "provider", "scope": "bilateral"},
-        "availability": {"status": "available", "detail": {}},
-    }
-    added["choices"].append(
-        {
-            "id": f"{added['id']}:channel",
-            "axis": "channel",
-            "rule": "test_channel",
-            "provenance": "explicit",
-            "active": "channel:ngo",
-            "options": [unknown_option],
-        }
-    )
-    unknown_entry = {
-        "axis": "channel",
-        "option_id": "channel:ngo",
-        "provenance": "explicit",
-        "origin": {"kind": "text", "text": "NGOs", "start": 0, "end": 4},
-    }
-    added["entries"].append(unknown_entry)
-    added["choices"][2]["options"][1]["availability"]["code"] = "netting_withdrawn"
-    added["compiled"]["components"] = [{"role": "pooled", "identity": {}}]
-    added["dropped_entries"] = [
-        {"entry": added["entries"][0], "code": "entry_superseded", "cause": "superseded"},
-        {"entry": unknown_entry, "cause": "axis_absent"},
-    ]
-
-    scope = PartScope.from_search(added)
-
-    assert [choice.axis for choice in scope.choices] == [
-        "sector",
-        "region",
-        "measure_basis",
-        "provider",
-    ]
-    assert [option.option_id for option in scope.choices[3].options] == ["provider:bilateral"]
-    assert [entry.axis for entry in scope.entries] == ["sector", "region"]
-    assert scope.choices[2].options[1].availability.code is None
-    assert [component.role for component in scope.compiled.components] == ["pooled"]
-    assert [(d.entry.axis, d.code) for d in scope.dropped_entries] == [
-        ("sector", "stated_choice_not_applied")
-    ]
-
-
-def test_a_dac1_total_reads_with_its_contributions_provider_scope() -> None:
-    """The US DAC1 total with the provider choice dfo-apis gives a DAC1 total: the
-    contributions option is read as the one active, beside the basis choice. Its
-    bilateral option binds DAC1 bilateral ODA's aid-type code in place of a provider
-    scope and still counts bilateral flows; the inclusive option is unavailable for
-    the reason worded for it. The stored reading keeps every option."""
-    raw = dac1_with_contributions()["resolved"]["scope_choices"]
-    scope = PartScope.from_search(raw)
-
-    assert [(c.axis, c.active) for c in scope.choices] == [
-        ("measure_basis", "measure_basis:gross"),
-        ("provider", "provider:contributions"),
-    ]
-    provider = scope.choices[1]
-    assert [
-        (
-            o.option_id,
-            o.binding.kind,
-            o.provider_scope,
-            o.availability.status,
-            o.availability.code,
-        )
-        for o in provider.options
-    ] == [
-        ("provider:bilateral", "slot", "bilateral", "available", None),
-        ("provider:inclusive", "provider", "inclusive", "unavailable", "contributions_counted"),
-        ("provider:contributions", "provider", "contributions", "available", None),
-    ]
-    assert "contributions_counted" in REASON_COPY
-    assert PartScope.model_validate(scope.model_dump(mode="json")) == scope
-
-
-@pytest.mark.parametrize("active", ["provider:pooled", "provider:pooled_total"])
-def test_a_provider_choice_holding_an_unknown_scope_is_left_out_alone(active: str) -> None:
-    """A provider choice whose active option counts a provider scope this release
-    does not read: the choice is left out, since without that option it would hold
-    nothing, and every other choice stays, so measure-basis alignment still reads
-    the part."""
-    added = _scope_choices()
-    added["choices"].append(_provider_choice(added["id"], active=active))
-
-    scope = PartScope.from_search(added)
-
-    assert [choice.axis for choice in scope.choices] == ["sector", "region", "measure_basis"]
-    assert PartScope.model_validate(scope.model_dump(mode="json")) == scope
 
 
 def test_a_part_summary_carries_the_departures_search_states() -> None:

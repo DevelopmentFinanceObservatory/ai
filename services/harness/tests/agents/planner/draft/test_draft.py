@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
+import httpx2
 import pytest
 import rfc8785
 from evals.planner_entry import entry, recordings, validate
@@ -182,9 +183,84 @@ def arguments(proposal: Proposal) -> dict[str, Any]:
     }
 
 
-async def admitted(task: Any, payload: Any) -> dict[str, Any]:
-    """The entry's state once `propose_plan` admits `payload`, translation not run."""
-    run = await validate.accepted_run(task, recordings.load_recording(task.id), payload)
+class _WindowCopies(entry.RecordedSurface):
+    """A recorded surface that also stores route 5 copies over windows the recording
+    never asked for.
+
+    A read stating only its spec reads the years of its spec block, where the recorded
+    payload stated its own, so admission posts a window edit the recording lacks. The
+    edit is answered as dfo-apis answers it: the recording's copy of the same base over
+    another window, under an id of its own and with the window asked, and the route 6
+    definition and route 4 description of that copy likewise.
+    """
+
+    def __init__(self, results: dict[str, dict[str, Any]]) -> None:
+        super().__init__(results)
+        self._recorded = results
+        self._copies: dict[str, dict[str, Any]] = {}
+
+    async def apis_exchange(self, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path + (f"?{request.url.query.decode()}" if request.url.query else "")
+        body = json.loads(request.content) if request.content else None
+        key = entry.apis_key(request.method, path, body)
+        if key not in self._recorded and (copy := self._copy(request.method, path, body)):
+            self._copies.update(copy)
+        if (answer := self._copies.get(key)) is not None:
+            return httpx2.Response(
+                answer["status"],
+                json=answer["body"],
+                headers={"location": answer["location"]} if answer.get("location") else None,
+            )
+        return await super().apis_exchange(request)
+
+    def _copy(self, method: str, path: str, body: Any) -> dict[str, dict[str, Any]]:
+        """The exchanges of a copy over the window `body` sets, made from a recorded
+        copy of the same base over another window; none where the recording holds no
+        such copy, or `body` is no window edit."""
+        if method != "POST" or path != "/v2/datasets" or not isinstance(body, dict):
+            return {}
+        base, window = body.get("base"), (body.get("set") or {}).get("window")
+        if window is None or set(body) != {"base", "set"} or set(body["set"]) != {"window"}:
+            return {}
+        for key, answer in self._recorded.items():
+            if not key.startswith(f"{entry.APIS_EXCHANGE} POST /v2/datasets {{"):
+                continue
+            sent = json.loads(key.split(" ", 3)[3])["body"]
+            if sent.get("base") != base or set(sent.get("set") or {}) != {"window"}:
+                continue
+            recorded_id = answer["body"]["id"]
+            copy_id = "spec_" + hashlib.sha256(rfc8785.dumps(body)).hexdigest()[:32]
+            stored = {**answer["body"]["definition"], "window": window}
+
+            def moved(value: Any, recorded_id: str = recorded_id, copy_id: str = copy_id) -> Any:
+                return json.loads(json.dumps(value).replace(recorded_id, copy_id))
+
+            definition = moved({**answer["body"], "definition": stored})
+            described = self._recorded.get(
+                entry.apis_key("POST", "/v2/search/resolve", {"base": recorded_id})
+            )
+            copies = {
+                entry.apis_key(method, path, body): {**moved(answer), "body": definition},
+                entry.apis_key("GET", f"/v2/datasets/{copy_id}", None): {
+                    "status": 200,
+                    "body": definition,
+                },
+            }
+            if described is not None:
+                copies[entry.apis_key("POST", "/v2/search/resolve", {"base": copy_id})] = moved(
+                    described
+                )
+            return copies
+        return {}
+
+
+async def admitted(task: Any, payload: Any, *, copies: bool = False) -> dict[str, Any]:
+    """The entry's state once `propose_plan` admits `payload`, translation not run.
+    With `copies`, route 5 stores a copy over any window the recording lacks one for
+    (`_WindowCopies`)."""
+    recording = recordings.load_recording(task.id)
+    surface = _WindowCopies(recording.get("tools") or {}) if copies else None
+    run = await validate.accepted_run(task, recording, payload, surface=surface)
     assert run.plan is not None, run.calls[-1]["response"]
     return run.state
 
@@ -276,7 +352,9 @@ async def test_each_payload_lowers_to_its_own_workflow(task: Any) -> None:
 @pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])
 async def test_a_pinned_read_stating_only_its_spec_is_admitted(task: Any) -> None:
     """Each pinned read of each payload's draft, its years dropped too, keeps the
-    payload admissible: the reading's spec block supplies every other read field."""
+    payload admissible: the reading's spec block supplies every other read field.
+    Dropped years can ask route 5 for a copy over a window the recording lacks, which
+    `_WindowCopies` stores."""
     entry.quiet_logs()
     for payload in validate.task_payloads(task):
         if f"{task.id}/{payload.label}" in INEXPRESSIBLE:
@@ -291,7 +369,9 @@ async def test_a_pinned_read_stating_only_its_spec_is_admitted(task: Any) -> Non
             steps[index] = Step(id=step.id, op=Op.READ, ask=step.ask, spec=step.spec)
             bare = draft.model_copy(update={"steps": tuple(steps)})
             await admitted(
-                task, dataclasses.replace(payload, body=arguments(lower(bare, readings)))
+                task,
+                dataclasses.replace(payload, body=arguments(lower(bare, readings))),
+                copies=True,
             )
 
 

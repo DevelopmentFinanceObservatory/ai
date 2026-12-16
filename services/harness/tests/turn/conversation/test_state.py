@@ -2639,7 +2639,7 @@ async def test_a_readings_scope_choices_survive_the_turns_close_and_a_reload(
     ledger = loaded.prior_ledger_state()
     assert ledger is not None
     (reading,) = (SearchReading.model_validate(stored) for stored in ledger["readings"])
-    assert reading.scope == scoped.scope
+    assert reading.scope_options == scoped.scope_options
 
 
 def test_a_stored_link_naming_a_sibling_reading_is_dropped_and_an_empty_one_loads() -> None:

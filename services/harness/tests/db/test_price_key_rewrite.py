@@ -9,6 +9,7 @@ edited since stays out of the comparison.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import copy
 import hashlib
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
-from harness.db import plan_rewrite, price_key_rewrite
+from harness.db import migrate, plan_rewrite, price_key_rewrite
 from harness.db.price_key_rewrite import (
     Conversion,
     ConversionOutcome,
@@ -485,6 +486,36 @@ async def test_a_transient_conversion_leaves_the_conversation_as_stored(
     assert summary["left"] == {"transient": [pk]}
     assert summary["transient"] == 1
     assert await _snapshot(pg_engine) == before
+
+
+async def test_the_job_reads_no_conversation_while_a_migration_runs(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    """The job's snapshot read takes the migrations' advisory lock, as every other
+    transaction of the job does, so no conversation is read, nor converted, until a
+    running migration ends."""
+    await _seed(pg_engine, "conv-migrating")
+    converted = asyncio.Event()
+
+    async def convert(values: StoredValues) -> Conversion:
+        converted.set()
+        return Conversion(ConversionOutcome.STAMPED, values)
+
+    async with pg_engine.connect() as migration:
+        await migration.execute(
+            text("SELECT pg_advisory_lock(:key)"), {"key": migrate._ADVISORY_LOCK_KEY}
+        )
+        job = asyncio.create_task(_run(pg_engine, Mode.APPLY, convert=convert))
+        await asyncio.sleep(0.5)
+        assert not converted.is_set()
+        await migration.execute(
+            text("SELECT pg_advisory_unlock(:key)"), {"key": migrate._ADVISORY_LOCK_KEY}
+        )
+        await migration.commit()
+    status, summary, _ = await job
+
+    assert converted.is_set()
+    assert (status, summary["rewritten"]) == (0, 1)
 
 
 def test_the_command_line_refuses_without_a_database(monkeypatch: pytest.MonkeyPatch) -> None:

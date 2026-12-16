@@ -124,8 +124,8 @@ async def served_pairs(
 ) -> list[dict[str, Any]] | None:
     """The store pairs of the frames a kinds read's `get_data` call `arguments` served
     through `executor` (`harness.cards.charts.rows.KindRead`), None when the call failed, ran
-    past its deadline or was refused for good. A scope setting a window, as a fetch's
-    arguments carry, reads the dataset's copy over it as stored
+    past its deadline or was refused for good. An edit of the dataset, as a fetch's
+    arguments carry, reads the dataset route 5 stores for it
     (`harness.pipeline.window_copy.read_as_stored`), as the fetch did.
 
     Raises:
@@ -184,7 +184,7 @@ async def read_kinds(
 def _fetched_again(frame: Mapping[str, Any]) -> dict[str, Any]:
     """The `get_data` arguments of a kinds read of the registered `frame` that names no
     mint record, with `place_types`: the arguments of the fetch that retrieved it,
-    scope included, whose window `served_pairs` reads as the fetch did, or for a frame
+    its edit included, which `served_pairs` reads as the fetch did, or for a frame
     a plan step registered, which carries none, its spec alone."""
     args = frame.get("fetch_args") or {"spec_id": str(frame["ref"]["spec_id"])}
     return {**args, "place_types": True}

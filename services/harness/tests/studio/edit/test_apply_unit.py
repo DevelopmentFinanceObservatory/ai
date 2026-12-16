@@ -24,9 +24,8 @@ from typing import Any, override
 
 import httpx2
 import pytest
-from common.apis.client import LiveApisClient
+from common.apis.edit import DatasetEdit
 from common.apis.errors import ROUTE_GROUP_ABSENT, LiveApisError
-from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from common.mcp.refusal import RetryMode
 from dfo_frame_grammar import Frame
@@ -60,7 +59,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSurfaceUnavailableError,
 )
-from harness.plan.search.dataset_definition import read_dataset_definition
+from harness.plan.search.dataset_definition import definition_role, read_dataset_definition
 from harness.studio.edit import decide, gate
 from harness.studio.edit import reads as reads_
 from harness.studio.edit.decide import _redrawn_edit, redrawn
@@ -157,7 +156,7 @@ from ...support.studio.studio_app import (
     turn_endpoint,
     view_with,
 )
-from ...support.tools.orchestrator_tools import FRANCE_KENYA_NET
+from ...support.tools.orchestrator_tools import FRANCE_KENYA_NET, fetch_edit
 
 
 async def test_a_card_drawn_on_a_converted_spec_offers_its_units(pg_engine: AsyncEngine) -> None:
@@ -1140,8 +1139,8 @@ def _kept(fetched: Mapping[str, Any], step: str) -> bool:
     return {
         "unit": fetched["spec_id"] != SPEC,
         "years": scope.get("window") == {"kind": "range", "start_year": 2010, "end_year": 2024},
-        "places": scope.get("entities")
-        == {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]},
+        # Route 5 merges roles by key, so the provider stays as the base binds it.
+        "places": (scope.get("entities") or {}).get("destination") == ["dcid:country/UGA"],
     }[step]
 
 
@@ -1152,7 +1151,7 @@ def _kept(fetched: Mapping[str, Any], step: str) -> bool:
 async def test_a_second_change_keeps_the_first_and_is_offered_after_it(
     pg_engine: AsyncEngine, first: str, second: str
 ) -> None:
-    """Each change carries the card's scope and spec on: years, places and unit
+    """Each change edits the dataset the card draws: years, places and unit
     each survive a change of another, and the card offers the second change
     after the first. The state read marks each change's turn with the card
     it named and what changed."""
@@ -1234,10 +1233,11 @@ async def test_a_card_offers_its_places_and_a_change_swaps_one(pg_engine: AsyncE
             "max": LIMITS.line_chart_series,
         },
     ]
+    # The change posts route 7's edit for Uganda, of the card's own dataset, and reads
+    # the copy route 5 stores for it; route 5 keeps the provider the base binds.
+    assert places.datasets == [SPEC]
     (fetched,) = changer.asked()
-    assert fetched["scope"] == {
-        "entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}
-    }
+    assert fetched["scope"] == {"entities": {"destination": ["dcid:country/UGA"]}}
     created = frame_of(frames, "component.created")
     assert created["replaces"] == "cmp_01unit0001"
     write = next(call for call in changer.calls if call["tool"] == "write_component")
@@ -1250,10 +1250,13 @@ async def test_a_card_offers_its_places_and_a_change_swaps_one(pg_engine: AsyncE
     _assert_records_drawn(conversation, created["component_id"], drawn_spec, {"country/UGA"})
     # The reading is of Search's part for Uganda.
     assert "Kenya" not in json.dumps(conversation.turns[-1]["readings"])
-    # The change itself is kept as it was asked, over the card's own spec.
+    # The card keeps its own spec's block and draws the copy, whose definition the
+    # turn records.
     stored = conversation.components[created["component_id"]][card_unit.CARD_UNIT_KEY]
     assert stored["spec_id"] == SPEC
-    assert stored["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
+    assert stored["dataset_id"] == drawn_spec
+    assert stored["places"] == {"destination": ["country/UGA"], "origin": ["country/FRA"]}
+    assert drawn_spec in conversation.turns[-1]["identities"]
 
 
 def _assert_names_served(
@@ -1378,94 +1381,6 @@ async def test_a_unit_change_whose_drawn_retrieval_search_refuses_closes_its_pri
         (conversation.price_decision(spec) or {}).get("source")
         for spec in (card_spec, in_unit, drawn)
     ] == ["user"] * 3
-
-
-async def test_a_unit_change_whose_served_retrieval_states_no_identity_records_its_own_reading(
-    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """After the card moves to Uganda, a unit change whose served dataset route 6
-    serves no definition of has no retrieval Search could read again: the turn records
-    the unit change's own reading, and its line and the card's `fetched_with` name the
-    card's spec over its scope."""
-
-    async def no_definition(_: str) -> None:
-        return None
-
-    monkeypatch.setattr(reads_, "read_dataset_definition", no_definition)
-    search = Search()
-    app = build_app(
-        *first_turn(),
-        resolver=Answers(search=search),
-        executor=ScriptedExecutor(first_turn_results()),
-        tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool a change reads
-        engine=pg_engine,
-    )
-    app.state.studio.place_options = Places()
-    # It knows the identity of the first card's spec only, so the unit
-    # change's retrieval is served with none.
-    changer = Changer()
-    async with app_client(app) as client:
-        await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
-        app.state.studio.recorder._executor = changer
-        moved = await stream_frames(
-            client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, UGANDA)
-        )
-        posted = len(search.posted)
-        frames = await stream_frames(
-            client, "/api/studio/turn", _unit_step(frame_of(moved, "component.created"))
-        )
-
-    _, fetched = changer.asked()
-    in_unit = fetched["spec_id"]
-    asked = [search.stored(p) for p in search.posted[posted:]]
-    assert in_unit in asked
-    # The retrieval it drew is served under a spec of its own, never read.
-    assert changer.redrawn[-1] != in_unit
-    assert changer.redrawn[-1] not in asked
-    created = frame_of(frames, "component.created")
-    conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
-    record = conversation.turns[-1]
-    assert [r["spec_id"] for r in record["readings"]] == [in_unit]
-    assert f"(get_data {json.dumps(fetched, sort_keys=True)})" in record["user"]
-    assert conversation.components[created["component_id"]][FETCHED_KEY] == fetched
-    assert changer.redrawn[-1] not in (record.get("identities") or {})
-    assert changer.redrawn[-1] not in record["user"]
-
-
-@pytest.mark.parametrize("served", [True, False], ids=["route-6-serves", "route-6-unread"])
-async def test_a_served_retrieval_is_the_version_s_dataset_with_its_route_6_definition(
-    served: bool,
-) -> None:
-    """A changed card's one retrieval is a version result, which states no definition:
-    the retrieval is the version's dataset, with the definition route 6 stores for it,
-    and no dataset at all when route 6 serves none."""
-    copy = f"spec_{'c' * 32}"
-    facts = version_facts(dataset=copy, version="cv_" + "1" * 32)
-    member = ProvenanceInput(copy, facts["id"], version_result(facts))
-    lineage = CardLineage(
-        component_id="cmp_1", frame=(copy, facts["id"]), lineage=(member,), stat_var_count=1
-    )
-    definition = {"identity_version": 2, "roles": {"recipient": ["country/UGA"]}}
-    asked: list[str] = []
-
-    def route6(request: httpx2.Request) -> httpx2.Response:
-        asked.append(request.url.path)
-        if not served:
-            return httpx2.Response(503, json={"code": "service_unavailable"})
-        return httpx2.Response(200, json={"id": copy, "kind": "base", "definition": definition})
-
-    set_record_lookup(
-        LiveApisClient(
-            base_url="http://apis.test", transport=httpx2.MockTransport(route6), max_attempts=1
-        )
-    )
-    try:
-        retrieval = await reads_.served_retrieval(lineage)
-    finally:
-        await reset_record_lookup()
-
-    assert asked == [f"/v2/datasets/{copy}"]
-    assert retrieval == ((copy, definition) if served else None)
 
 
 async def test_a_change_of_places_whose_card_write_fails_ends_the_turn_once(
@@ -2032,6 +1947,13 @@ _ELECTED = {
     "measurementMethod": "GrantEquivalent",
     "unit": "CurrencyUSD",
 }
+# `_ELECTED` as a route 5 edit binds them, under the contract's facet keys, as the read
+# of the copy under that edit states them (`as_asked`).
+_ELECTED_BOUND = {
+    "provenance": {"ref": "provenance/OECDDAC2A"},
+    "measurement_method": {"ref": "GrantEquivalent"},
+    "unit": {"ref": "CurrencyUSD"},
+}
 
 
 def _faceted(outcome: dict[str, Any], facets: Mapping[str, str]) -> dict[str, Any]:
@@ -2087,8 +2009,7 @@ async def test_a_change_keeps_the_facets_the_card_was_drawn_with(
         )
 
     (fetched,) = changer.asked()
-    bound = {axis: {"ref": ref} for axis, ref in _ELECTED.items()}
-    assert fetched["scope"]["facets"] == bound
+    assert fetched["scope"]["facets"] == _ELECTED_BOUND
     created = [f for f in frames if f["event"] == "component.created"]
     assert bool(created) is lands
     if not lands:
@@ -2153,6 +2074,9 @@ async def test_the_places_a_role_can_change_to_are_read_when_asked(pg_engine: As
         "truncated": False,
     }
     assert places.asked == ["destination"]
+    # The card states nothing its dataset leaves unstated: route 7 lists the places of
+    # the card's own dataset.
+    assert places.datasets == [SPEC]
 
 
 @pytest.mark.parametrize(
@@ -3013,15 +2937,15 @@ def _togo_app(
     part: Mapping[str, Any] | None = None,
     facets: Mapping[str, str] | None = None,
 ) -> Any:
-    scope: dict[str, Any] = {
-        "entities": {"recipient": ["dcid:country/TGO"], "provider": ["dcid:country/FRA"]}
+    edit_set: dict[str, Any] = {
+        "roles": {"recipient": ["country/TGO"], "provider": ["country/FRA"]}
     }
     if facets is not None:
-        scope["facets"] = {axis: {"ref": ref} for axis, ref in facets.items()}
+        edit_set["facets"] = dict(facets)
     ref = _togo_ref(facets)
     return build_app(
         search_call("aid from France to Togo"),
-        fetch_call(SPEC, stat_vars="sum", scope=scope),
+        fetch_call(SPEC, stat_vars="sum", edit={"set": edit_set}),
         make_charts_call(chart(frame_id_for(ref), type_=TYPE, title="Aid to Togo")),
         text_part("Here is the card."),
         resolver=Answers(answer(part)),
@@ -3129,7 +3053,7 @@ def test_a_composed_title_keeps_its_period_whole_and_counts_the_places_it_cannot
     card = UnitCard(
         spec_id=SPEC,
         args={},
-        scope={"entities": {"donor": [f"dcid:{r}" for r in refs]}},
+        places={"donor": list(refs)},
         labels=dict(zip(refs, names, strict=True)),
     )
 
@@ -3465,7 +3389,7 @@ def test_long_places_give_way_before_the_subject(origin: str, destination: str) 
     card = UnitCard(
         spec_id=SPEC,
         args={},
-        scope={"entities": {"origin": ["dcid:org/IBRD"], "destination": ["dcid:country/COD"]}},
+        places={"origin": ["org/IBRD"], "destination": ["country/COD"]},
         labels={"org/IBRD": origin, "country/COD": destination},
     )
 
@@ -4029,7 +3953,7 @@ async def test_a_sum_binds_the_facets_its_series_share_and_checks_them_again(
         )
 
     (fetched,) = changer.asked()
-    assert fetched["scope"]["facets"] == {axis: {"ref": ref} for axis, ref in _ELECTED.items()}
+    assert fetched["scope"]["facets"] == _ELECTED_BOUND
     assert len(surface.summed) == 1
     assert frame_of(frames, "component.created")["replaces"] == "cmp_01unit0001"
 
@@ -4396,7 +4320,10 @@ def _recorded_move(name: str, role: str, chosen: list[str], entities: list[str])
         card["title"],
         UnitCard(spec_id=SPEC, args={}),
         change,
-        {},
+        DatasetEdit.model_validate(
+            {"base": SPEC, "set": {"roles": {definition_role(role): list(entities)}}}
+        ),
+        None,
         "",
         offer,
         spec_block(),
@@ -4567,7 +4494,7 @@ def test_a_gated_change_redraws_the_card_without_a_unit_it_no_longer_serves(
 ) -> None:
     """A card on France's aid to Kenya, drawn in `drawn` with a provenance
     facet, is read through the series that serves the part in constant
-    2023 US dollars. The card redrawn names that series and scope, and drops
+    2023 US dollars. The card redrawn draws that series, and drops
     its unit facet when the card was drawn in another unit."""
     card = UnitCard(
         spec_id=SPEC,
@@ -4578,7 +4505,7 @@ def test_a_gated_change_redraws_the_card_without_a_unit_it_no_longer_serves(
     series = default_series()
     read = reads_.Read(
         spec_id=series,
-        scope=dict(_TREND),
+        edit=None,
         specs={},
         readings=[],
         phrase="for 2010 to 2022",
@@ -4587,7 +4514,7 @@ def test_a_gated_change_redraws_the_card_without_a_unit_it_no_longer_serves(
 
     redrawn = gate.gated_card(card, read, lambda _spec: None)
 
-    assert (redrawn.spec_id, redrawn.scope) == (series, _TREND)
+    assert (redrawn.spec_id, redrawn.dataset_id) == (series, None)
     assert redrawn.facets == (
         {"unit": drawn, "provenance": "provenance/ONEDAC2a"}
         if kept
@@ -4670,7 +4597,7 @@ def _defaulted_app(
     scope = {**_TREND, **({"facets": dict(facets)} if facets else {})}
     app = build_app(
         search_call("aid from France to Kenya"),
-        fetch_call(SPEC, stat_vars="sum", scope=scope),
+        fetch_call(SPEC, stat_vars="sum", edit=fetch_edit(scope)),
         make_charts_call(chart(frame_id_for(ref), type_=TYPE, title=TITLE)),
         text_part("Here is the card."),
         resolver=Answers(search=search),
@@ -4749,10 +4676,15 @@ async def test_an_edit_card_rebuild_of_a_defaulted_card_names_the_part(
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     entry = conversation.components["cmp_01unit0009"]
     assert entry[FETCHED_KEY]["spec_id"] == SPEC
-    assert entry[FETCHED_KEY]["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
-    assert entry[FETCHED_KEY]["scope"].get("facets") == facets
+    assert entry[FETCHED_KEY]["edit"]["set"]["roles"] == {
+        "provider": ["country/FRA"],
+        "recipient": ["country/UGA"],
+    }
     changed_entry = conversation.components[changed_id]
-    assert changed_entry[FETCHED_KEY]["scope"].get("facets") == facets
+    assert changed_entry[FETCHED_KEY]["spec_id"] == SPEC
+    assert changed_entry[FETCHED_KEY]["edit"]["set"]["roles"] == {"recipient": ["country/UGA"]}
+    expected = {key: facet["ref"] for key, facet in (facets or {}).items()}
+    assert (changed_entry[FETCHED_KEY]["edit"]["set"].get("facets") or {}) == expected
     assert (
         f"get_data {json.dumps(changed_entry[FETCHED_KEY], sort_keys=True)}"
         in conversation.turns[1]["user"]
@@ -4778,9 +4710,7 @@ async def test_a_place_change_of_a_defaulted_card_names_no_series(
     entry = conversation.components[created["component_id"]]
     assert entry[FETCHED_KEY] == {
         "spec_id": SPEC,
-        "scope": {
-            "entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}
-        },
+        "edit": {"set": {"roles": {"recipient": ["country/UGA"]}}},
     }
     assert f"get_data {json.dumps(entry[FETCHED_KEY], sort_keys=True)}" in record["user"]
     assert entry[reads_.UNIT_SERVED_KEY]["source"] == "default"
@@ -5598,7 +5528,7 @@ async def test_a_widened_fetch_of_a_part_refused_a_default_asks_the_same_unit(
     )
     window = {"kind": "range", "start_year": start, "end_year": 2020}
     assert isinstance(move, ChangeMove)
-    assert move.scope["window"] == window
+    assert move.edit.body()["set"]["window"] == {"kind": "range", "from": start, "to": 2020}
     search = Search()
     changer = Changer(search=search)
     read = await gate.read_change(search, move, conversation)
@@ -5681,7 +5611,7 @@ def test_a_key_numbers_fetch_widens_only_at_a_year_it_can_bound(
         assert (moved, drawn_at) == (move, None)
     else:
         assert isinstance(moved, ChangeMove)
-        assert moved.scope["window"] == {"kind": "range", "start_year": start, "end_year": 2020}
+        assert moved.edit.body()["set"]["window"] == {"kind": "range", "from": start, "to": 2020}
         assert drawn_at == 2020
 
 

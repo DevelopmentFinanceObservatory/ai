@@ -79,7 +79,6 @@ from harness.studio.edit.reads import (
     drawn_period,
     drawn_readings,
     refused,
-    served_retrieval,
     step,
     summed_again,
     swapped,
@@ -109,10 +108,10 @@ async def change_events(
     Every change reads the card, reads its data and redraws it
     (`_change_flow`). A unit change has Search read the card's spec in the
     new unit (`harness.cards.units.switch.resubmit_unit`, through `surface`). A
-    change of years or places reads the card's spec over the new `scope`.
-    Either way `get_data` fetches the spec with the arguments that shaped the
-    card's frame (`harness.cards.units.card.UnitCard.args`) and the scope the card
-    carries, and the card is written again from its stored intent on the new
+    change of years or places reads route 5's edit of the dataset the card draws
+    (`harness.cards.units.moves.ChangeMove.edit`). Either way `get_data` fetches with
+    the arguments that shaped the card's frame
+    (`harness.cards.units.card.UnitCard.args`), and the card is written again from its stored intent on the new
     frame and takes its own slot, as an Edit Card recreate does. Its select,
     window, order and change are decided as a create of the same request on
     the new frame is, over the frame's view and rows (`redrawn`), each read
@@ -123,8 +122,8 @@ async def change_events(
     (`harness.cards.units.moves.retitled`). A change of years or places builds its
     title again from its parts and drops the meta words that may name the
     old ones (`redrawn_intent`). The new card carries fresh offers, places
-    among them where `places` says the places read (route 7) is on, and the scope
-    it was fetched over, so a later change keeps this one.
+    among them where `places` says the places read (route 7) is on, and the dataset
+    it draws, so a later change keeps this one.
 
     A card on a sum of its retrieval (`harness.cards.units.card.UnitCard.total`)
     changes its years or places the same way, with one more call: once the
@@ -139,18 +138,16 @@ async def change_events(
     change and the `get_data` arguments that draw the new card, which its
     entry keeps too (`FETCHED_KEY`), and the reading of the retrieval it drew
     joins the turn's readings with its block, so the next turn's model and
-    planner read the card as it is. A unit change of a card with no scope
+    planner read the card as it is. A unit change of a card drawing its spec
     reads that retrieval from Search before the fetch (`resubmit_unit`). A
-    card fetched over a scope is served under a spec of its own, which its
-    lineage names with its identity: the record line and the card's entry
-    name that spec with the card's arguments, and the turn keeps its
-    identity (`TurnDraft.identities`), all written with the
-    card. A lineage that states no served identity leaves the record naming
-    the card's spec over its scope, with the change's own readings. A change
+    card read under an edit draws route 5's copy, which the gate read with its
+    definition (`Read.copy`): the record line and the card's entry name that copy
+    with the card's arguments, and the turn keeps its definition
+    (`TurnDraft.identities`), all written with the card. A change
     of years or places reads the part the card is drawn on through the price
     gate (`gated_fetch`), which follows the decision on its prices: a card
     on a default's series, or on a part decided in another unit, fetches the
-    series in that unit over the new scope, and the change is refused when
+    series in that unit under the change's edit, and the change is refused when
     that series cannot be served. Where a series serves it, the record line
     and the entry name the part with the card's arguments and the unit
     served (`UNIT_SERVED_KEY`), and the turn keeps no identity or reading of
@@ -232,7 +229,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     # (`resubmit_unit`); a change of years or places binds them all on the
     # fetch, so the data API elects none of them again.
     card = changed_card(move, read)
-    # The years held over the new places depend on the spec and its scope
+    # The years held over the new places depend on the spec and its places
     # alone, so Search reads them while the data is fetched. A change refused
     # meanwhile drops them with the card.
     years = asyncio.create_task(with_years(surface, conversation, card, read))
@@ -255,7 +252,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 return
             card = replace(card, facets=kept or None)
         facets = (
-            bound_facets(card, conversation.held_definition(card.spec_id))
+            bound_facets(card, conversation.held_definition(read.dataset or read.spec_id))
             if isinstance(move, ChangeMove)
             else None
         )
@@ -391,23 +388,22 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             f"(get_data {json.dumps(fetch_args, sort_keys=True)}{summed_with})."
         )
 
-    # A card fetched over a scope is served under a spec of its own, which its
-    # lineage names. The record and the card's entry name that spec with the
-    # card's arguments, and the turn keeps its identity, as the card is
+    # A card read under an edit draws the copy route 5 stored for it, which the gate
+    # read with its definition. The record and the card's entry name that copy with
+    # the card's arguments, and the turn keeps its definition, as the card is
     # written, so a turn cut after the card lands still names it.
     served = (
-        await served_retrieval(recorder.card_lineage(written["component"]))
-        if read.scope is not None and read.part is None
+        (read.copy.spec_id, read.copy.identity)
+        if read.copy is not None and read.part is None
         else None
     )
-    fetched_with = card.fetch_args(served[0], None) if served is not None else None
+    fetched_with = card.fetch_args(served[0]) if served is not None else None
     unit_served: dict[str, Any] | None = None
     if read.part is not None:
         # A card drawn on a default's series is named by the part the series
-        # stood for and the unit it is served in, so no surface the model
-        # reads names the series.
-        asked = move.scope if isinstance(move, ChangeMove) else move.card.scope
-        fetched_with = card.fetch_args(read.part.spec_id, asked, facets=read.part.facets)
+        # stood for, under the edit read, and the unit it is served in, so no
+        # surface the model reads names the series.
+        fetched_with = card.fetch_args(read.part.spec_id, edit=read.edit)
         unit_served = read.part.unit_served
         record_line = (
             f"Changed {move.title} to {shown} "
@@ -416,10 +412,8 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         )
     elif fetched_with is not None:
         record_line = line(fetched_with)
-    elif read.scope is None:
-        record_line = f"Changed {move.title} to {shown} ({read.spec_id})."
     else:
-        record_line = line(card.fetch_args(read.spec_id, read.scope, facets=facets))
+        record_line = f"Changed {move.title} to {shown} ({read.spec_id})."
     display_line = f"Change {move.title} to {shown}."
     held = (
         {served[0]: RecordedIdentity(identity=dict(served[1])).model_dump(mode="json")}
@@ -434,7 +428,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         if isinstance(move, UnitMove):
             # The unit picked decides the prices of the card's spec, of the
             # part a default's series on it stood for, of the spec Search read
-            # in the unit and of the retrieval a scope-served card draws,
+            # in the unit and of the copy a card read under an edit draws,
             # whether or not Search reads that retrieval again below.
             linked = [link["part"] for link in work.unit_defaults().get(move.card.spec_id, ())]
             work.user_prices(

@@ -62,6 +62,7 @@ from harness.graph.nodes import switch as switch_module
 from harness.graph.nodes.approve import offer
 from harness.graph.nodes.plan_done import record_plan
 from harness.graph.nodes.switch import SCOPE_CHOICE_NOT_APPLIED, SWITCH_CANCELLED, SwitchFailedError
+from harness.pipeline.contracts import reading_facts
 from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.ledger import InMemoryRunLedger
@@ -86,7 +87,7 @@ from harness.plan.model.requirements import DatasetRequirement, Entity, RankRequ
 from harness.plan.search.answer import ANSWER_ENTRY_KEY, measure_alternatives, spec_block_view
 from harness.plan.search.dataset_definition import CurrencyOption, currency_items
 from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
 from harness.plan.state.held_plan import decision_pick, load_plan, save_decision_pick, save_plan
 from harness.plan.state.plan_slots import (
     DECISION_PICK_STATE_KEY,
@@ -1917,9 +1918,7 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
             "variable": "US net ODA",
             "status": "definite",
             "spec_id": pin,
-            "scope": PartScope.from_search(bilateral["resolved"]["scope_choices"]).model_dump(
-                mode="json"
-            ),
+            **reading_facts(spec_block_view(shown)),
             "asked_roles": ["donor"],
         }
     )

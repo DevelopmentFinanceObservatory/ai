@@ -39,14 +39,12 @@ from harness.cards.records.text import (
     Origin,
     PlanPeriod,
     PlanStep,
-    RoleNarrowing,
     SearchReading,
     WindowReading,
     YearSpan,
     args,
     cut,
     first_line,
-    narrowed,
     period_basis,
     periods,
     reading,
@@ -105,11 +103,7 @@ class PlanSource(StrictModel):
     out when alignment moved none onto it. `aligned_basis` is how the source
     counts those inputs, which `basis_line` states, since the turn holds no
     reading of a compile; left out when alignment moved none onto it or its
-    block carries no scope choices. `narrowed` is the level of place each filter
-    reading the source's rows keeps on a role (`RoleNarrowing`), so the basis
-    line states a stated scope entry Search dropped on that role's axis as
-    read through the filter (`basis_line`); left out when no filter keeps a
-    level on a role.
+    block carries no scope choices.
 
     A record ignores keys it does not declare, so ledger records that carry a
     `stat_vars` list still load.
@@ -138,7 +132,6 @@ class PlanSource(StrictModel):
     windowed_from: str | None = Field(default=None, exclude_if=lambda origin: origin is None)
     aligned_from: tuple[str, ...] = Field(default=(), exclude_if=lambda stated: not stated)
     aligned_basis: AlignedBasis | None = Field(default=None, exclude_if=lambda basis: basis is None)
-    narrowed: tuple[RoleNarrowing, ...] = Field(default=(), exclude_if=lambda kept: not kept)
 
 
 class RecordedIdentity(StrictModel):
@@ -575,7 +568,6 @@ def _sources(
             windowed_from=windowed_from.get(source.spec_id),
             aligned_from=tuple(sorted(aligned_from.get(compiled, ()))),
             aligned_basis=aligned_bases.get(compiled) if compiled in aligned_from else None,
-            narrowed=narrowed(plan, source.spec_id),
         )
     return tuple(seen.values())
 

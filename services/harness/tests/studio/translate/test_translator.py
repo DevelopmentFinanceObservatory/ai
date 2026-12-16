@@ -4775,7 +4775,7 @@ async def test_a_turn_its_cards_answer_closes_with_the_notes_line_and_chips(
 
 
 async def test_an_answer_using_no_part_with_scope_choices_states_no_basis_line() -> None:
-    unscoped = fetched_part({**example_part(), "scope": None})
+    unscoped = fetched_part({**example_part(), "scope_options": None})
 
     _, frames = await _answered([unscoped])
 

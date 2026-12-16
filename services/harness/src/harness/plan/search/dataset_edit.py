@@ -3,8 +3,8 @@ dataset, route 4 describes it.
 
 An available scope option a route 4 part lists and does not count on carries its
 `edit` (`harness.plan.search.alternatives.ScopeAlternative.edit`), the route 5 body that
-stores the part's dataset counted on that option. `edited_answer` posts it unchanged
-through the process's dfo-apis client
+stores the part's dataset counted on that option. `ready_edit` reads it as a
+`common.apis.edit.DatasetEdit`, and `edited_answer` posts that through the process's dfo-apis client
 (`common.materialisation.records.record_lookup.record_lookup_client`), then reads the
 answer describing the dataset route 5 answered with (`{"base": id}`), which makes no
 model call. The harness builds no identity, entry or group for the switch.
@@ -22,7 +22,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
-from common.apis.errors import LiveApisError
+from common.apis.edit import DatasetEdit
+from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.materialisation.records.record_lookup import record_lookup_client
 from pydantic import ValidationError
 
@@ -71,7 +72,22 @@ class EditNotAppliedError(Exception):
         self.alternatives = alternatives
 
 
-async def edited_answer(edit: Mapping[str, Any]) -> dict[str, Any]:
+def ready_edit(edit: Mapping[str, Any]) -> DatasetEdit:
+    """`edit`, a ready edit a route 4 answer offers, as the `DatasetEdit` route 5 takes.
+
+    Raises:
+        EditNotAppliedError: If `edit` is not one (`response_invalid`): dfo-apis wrote
+            it outside its own contract.
+    """
+    try:
+        return DatasetEdit.model_validate(edit)
+    except ValidationError as exc:
+        raise EditNotAppliedError(
+            f"the edit dfo-apis offers is outside its contract: {exc}", code=RESPONSE_INVALID
+        ) from exc
+
+
+async def edited_answer(edit: DatasetEdit) -> dict[str, Any]:
     """The route 4 answer describing the dataset `edit` stores: one `definite` part
     naming that dataset.
 

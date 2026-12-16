@@ -117,7 +117,7 @@ elect the rest. The harness adds a "Counted as" line with buttons for other
 choices, so leave those out.
 - `open_prices` (over several years only): fetch the reading search gave;
 the result's `unit_served` names the unit the harness served, which you
-state. A scope whose facets name `unit` fetches that unit as asked.
+state. An edit whose facets name `unit` fetches that unit as asked.
 Ask the unit only
 when the question turns on it and nothing settles it: one question per
 measure, `unit_of` its spec_id, `prices` set when a skill prefers one, one
@@ -200,7 +200,7 @@ series, bind all but one dimension to one value. A refusal marked
 do_not_retry is not drawn again.
 
 A period counted back from now ("over the past decade") keeps moving: fetch
-with scope window {"kind": "range", "start_year": Y}, no end_year, Y early
+with edit set window {"kind": "range", "from": Y}, no "to", Y early
 enough, and set latest_periods on its charts. A plan keeps its own period
 moving.
 

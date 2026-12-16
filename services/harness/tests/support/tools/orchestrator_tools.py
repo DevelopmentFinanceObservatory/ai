@@ -17,7 +17,11 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.refusals.codes import ToolErrorCode
 from harness.pipeline.answer_digest import recorded_answer_digest
 from harness.pipeline.surface.tool_surface import ToolCallResult
-from harness.plan.state.plan_slots import current_earlier_blocks, current_recorded_identity
+from harness.plan.state.plan_slots import (
+    current_earlier_blocks,
+    current_recorded_identity,
+    dataset_window,
+)
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.state import ConversationState
@@ -678,3 +682,34 @@ def stored_copies(search: _UnitSearch) -> list[str]:
     (`StubDataset.made_by`), in order: `_UnitSearch.stored` without the copies over a
     window."""
     return [dataset for dataset in search.stored if as_asked(search, dataset) == dataset]
+
+
+# The contract's facet key of each axis a version 1 scope bound a facet by.
+_FACET_KEYS = {"measurementMethod": "measurement_method"}
+
+
+def fetch_edit(scope: Mapping[str, Any]) -> dict[str, Any]:
+    """The `fetch` edit that reads what a version 1 `scope` over a dataset named:
+    places by node, a `/v2` window with the `include` the scope's asked for, of any
+    kind, and facets by node under the contract's keys."""
+    edit_set: dict[str, Any] = {}
+    if (window := scope.get("window")) is not None:
+        edit_set["window"] = dataset_window(window)
+        if include := window.get("include"):
+            edit_set["window"]["include"] = list(include)
+    if (facets := scope.get("facets")) is not None:
+        edit_set["facets"] = {
+            _FACET_KEYS.get(axis, axis): binding.get("ref")
+            if isinstance(binding, Mapping)
+            else binding
+            for axis, binding in facets.items()
+        }
+    if (entities := scope.get("entities")) is not None:
+        edit_set["roles"] = {
+            role: [str(ref).removeprefix("dcid:") for ref in refs]
+            for role, refs in entities.items()
+        }
+    extra = {
+        key: value for key, value in scope.items() if key not in ("window", "facets", "entities")
+    }
+    return {"set": edit_set, **extra} if edit_set or not extra else extra

@@ -46,7 +46,7 @@ from harness.pipeline.surface.frame_columns import FRAME_PARAMETER
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.plan import Plan as PlannerPlan
-from harness.plan.model.plan import authored, frame_shapes, stored_plan
+from harness.plan.model.plan import authored, frame_shapes, plan_origins, stored_plan
 from harness.plan.model.requirements import (
     ComparisonRequirement,
     DatasetRequirement,
@@ -56,7 +56,6 @@ from harness.plan.model.requirements import (
     RequirementSide,
     ShareOfRequirement,
     SumOfRequirement,
-    copy_origins,
 )
 from harness.plan.search.groups import MembersAnswer, members_reading, total_reading
 from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
@@ -762,7 +761,7 @@ def _short_series_sentences(
         for requirement in authored(plan).evidence_requirements
         if isinstance(requirement, DatasetRequirement)
     }
-    origins = copy_origins(plan.rolling_copies)
+    origins = plan_origins(plan)
     steps_by_id = {step.id: step for step in plan.workflow.steps} if plan.workflow else {}
     sources: dict[str, str] = {}
     for binding in plan.workflow.evidence_bindings if plan.workflow else ():

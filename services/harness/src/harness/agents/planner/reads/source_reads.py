@@ -101,6 +101,7 @@ from harness.plan.search.dataset_edit import (
     EditNotAppliedError,
     described_answer,
     edited_answer,
+    ready_edit,
     whole_answer,
 )
 from harness.plan.search.groups import (
@@ -309,7 +310,7 @@ async def _edited_on(
                 ),
             )
         try:
-            answer = await edited_answer(option.edit)
+            answer = await edited_answer(ready_edit(option.edit))
         except EditNotAppliedError as exc:
             code = exc.code if not exc.retryable else _UNANSWERED
             return _Uncompiled(
@@ -1105,12 +1106,25 @@ def _window_not_minted(wanted: WindowWanted, exc: WindowNotCopiedError) -> dict[
     """The `SURFACE_UNAVAILABLE` problem for a copy of `wanted`'s dataset over its window
     that dfo-apis did not store just now, or cannot store on this deployment.
 
-    Nothing is recorded, so a later proposal asks for the copy again.
+    Nothing is recorded, so a later proposal asks for the copy again. Where the
+    deployment is at fault (`WindowNotCopiedError.configuration_fault`), the same
+    proposal meets the same refusal, so the message asks for another plan.
     """
+    if exc.configuration_fault:
+        say = (
+            f"{wanted.requirement_id!r} could not be read over the years it states: {exc}. "
+            "This deployment cannot copy datasets, so proposing the same plan again is "
+            "refused again. State the years its pinned dataset already covers, or answer "
+            "without it."
+        )
+    else:
+        say = (
+            f"{wanted.requirement_id!r} could not be read over the years it states: {exc}. "
+            "The plan is sound and nothing was recorded; propose it again."
+        )
     return problem(
         ProblemCode.SURFACE_UNAVAILABLE,
-        f"{wanted.requirement_id!r} could not be read over the years it states: {exc}. "
-        "The plan is sound and nothing was recorded; propose it again.",
+        say,
         outcome=Outcome.REFUSED,
         detail={"window": {**wanted._asdict(), "code": exc.code}},
     )

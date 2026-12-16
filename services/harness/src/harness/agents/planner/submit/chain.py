@@ -175,6 +175,7 @@ from harness.plan.model.plan import (
     check_wholes_span_their_totals,
     licensed_include,
     period_licences_held,
+    plan_origins,
     ranks_among_settled,
     repinned,
     split_of,
@@ -184,7 +185,6 @@ from harness.plan.model.requirements import (
     MAX_PLAN_ASKS,
     MAX_PLAN_DECISIONS,
     MAX_PLAN_REQUIREMENTS,
-    AggregateRequirement,
     AlignedInput,
     AskAnswer,
     DatasetRequirement,
@@ -192,17 +192,17 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     FirstYear,
     QuotientRequirement,
-    RankRequirement,
-    ShareOfRequirement,
     UnsupportedOperation,
     UnsupportedPlanError,
     aligned_entry,
     answer_mode_of,
     check_acyclic,
     check_references,
-    inputs_of,
+    named_party_reads,
     open_window,
     opened_role,
+    party_totals_split,
+    read_across_parties,
     requirement_digest,
     requirement_readings,
     requirement_roots,
@@ -1489,7 +1489,7 @@ def _refused_spec_retrieved(
     """
     if not refused:
         return None
-    origins = {copy.copy_id: copy.origin_id for copy in plan.rolling_copies}
+    origins = plan_origins(plan)
     stated = {requirement.id: requirement for requirement in written}
     for requirement in plan.evidence_requirements:
         retrieved = (
@@ -1596,7 +1596,11 @@ def _authored_referral(view: SessionView, recorded: Plan | None) -> Referral | N
     to each check that reads the referral.
     """
     referral = load_referral(view.state)
-    if referral is None or recorded is None or not recorded.rolling_copies:
+    if (
+        referral is None
+        or recorded is None
+        or not (recorded.rolling_copies or recorded.party_copies)
+    ):
         return referral
     return Referral.model_validate(
         authored_answer(referral.model_dump(mode="json"), split_of(recorded))
@@ -2018,18 +2022,80 @@ def _verdicts_on_final_pins(verdicts: Sequence[PinVerdict], plan: Plan) -> tuple
     `_window_pins` moves to a copy, or to a dataset on record that the copy
     equals (which mints no `WindowedPin`), is pinned to something else by the
     time the translator reads the verdict, so the verdict names the pin the
-    plan holds, which the translator compares with the requirement's.
+    plan holds, which the translator compares with the requirement's. A copy
+    `_party_totals_split` made for the readers across a requirement's parties takes
+    its origin's verdict, stamped with its own id and pin.
     """
     pinned = {
         requirement.id: requirement.source_spec_id
         for requirement in plan.evidence_requirements
         if isinstance(requirement, DatasetRequirement)
     }
-    return tuple(
+    stamped = [
         verdict.model_copy(
             update={"spec_id": pinned.get(verdict.requirement_id) or verdict.spec_id}
         )
         for verdict in verdicts
+    ]
+    # A copy for the readers across parties shares its origin's pin before the move.
+    by_origin = {verdict.requirement_id: verdict for verdict in verdicts}
+    stamped.extend(
+        origin.model_copy(
+            update={
+                "requirement_id": copy.copy_id,
+                "spec_id": pinned.get(copy.copy_id) or origin.spec_id,
+            }
+        )
+        for copy in plan.party_copies
+        if (origin := by_origin.get(copy.origin_id)) is not None
+    )
+    return tuple(stamped)
+
+
+def _party_totals_split(
+    plan: Plan,
+    *,
+    shown: Mapping[str, PinSource],
+    definition_lookup: Callable[[str], RecordedDefinition | None] | None,
+    narrowed: Collection[str],
+) -> Plan:
+    """`plan` with each pinned dataset requirement that keeps party totals and is read both
+    across its parties and by a side naming one entity copied for its readers across
+    parties (`party_totals_split`, `Plan.party_copies`).
+
+    The two readers want opposite datasets: one reading across the parties wants the
+    copy leaving group totals out, so it counts no member twice, and the side wants the
+    pin, whose versions hold the row it names even where that is a group's own total.
+    Whether the definition on record keeps the totals (`keeps_party_totals`) decides,
+    read as `_window_pins` reads it. A pin in `narrowed` keeps its own window and is
+    not copied.
+    """
+    across = read_across_parties(plan.evidence_requirements)
+    named = named_party_reads(plan.evidence_requirements)
+    origins: list[str] = []
+    for requirement in plan.evidence_requirements:
+        if (
+            not isinstance(requirement, DatasetRequirement)
+            or requirement.id not in across
+            or requirement.id not in named
+            or requirement.source_spec_id is None
+            or requirement.id in narrowed
+        ):
+            continue
+        recorded = identity_or_refusal(
+            requirement.source_spec_id, shown=shown, definition_lookup=definition_lookup
+        ).definition
+        if recorded is not None and keeps_party_totals(recorded.identity):
+            origins.append(requirement.id)
+    if not origins:
+        return plan
+    requirements, copies = party_totals_split(plan.evidence_requirements, origins)
+    return Plan.model_validate(
+        {
+            **plan.model_dump(),
+            "evidence_requirements": requirements,
+            "party_copies": (*plan.party_copies, *copies),
+        }
     )
 
 
@@ -2070,9 +2136,12 @@ def _window_pins(
     A pin whose definition keeps the group totals of its open party roles
     (`keeps_party_totals`) is copied with `party_totals: left_out` in the same edit
     wherever a step reads across its requirement's parties, directly or through other
-    steps (`_read_across_parties`): a rank would place a group total among its
+    steps (`read_across_parties`): a rank would place a group total among its
     members, and an aggregate, or the whole a share or a quotient divides by, would
-    count each member twice. The copy is wanted even when the pin is over the
+    count each member twice. Where a side naming one entity reads that requirement
+    too, the readers across its parties read a copy of it first
+    (`_party_totals_split`), so only the copy moves and the side keeps the row it
+    names, which may be a group's own total. The copy is wanted even when the pin is over the
     requirement's period already, so the approved plan names a dataset whose versions
     hold no group totals. A pin that keeps
     them and that no such step reads keeps them, and one that leaves them
@@ -2132,8 +2201,13 @@ def _window_pins(
             reads across the parties of without the group totals its definition keeps,
             naming every such pin. A copy still to mint is asked for first.
     """
+    plan = _party_totals_split(
+        plan, shown=shown, definition_lookup=definition_lookup, narrowed=narrowed
+    )
     whole_history = split_of(plan).whole_history
-    collapsed = _read_across_parties(plan.evidence_requirements)
+    collapsed = read_across_parties(plan.evidence_requirements)
+    # A copy for the readers across parties is named by the requirement the model wrote.
+    named_as = {copy.copy_id: copy.origin_id for copy in plan.party_copies}
     wanted: dict[str, WindowWanted] = {}
     pinning: dict[str, str] = {}
     retrieved: dict[str, str] = {}
@@ -2181,7 +2255,10 @@ def _window_pins(
             retrieved[requirement.id] = pin
             continue
         copy_wanted = WindowWanted(
-            spec_id=pin, requirement_id=requirement.id, window=stated, party_totals=totals
+            spec_id=pin,
+            requirement_id=named_as.get(requirement.id, requirement.id),
+            window=stated,
+            party_totals=totals,
         )
         held = minted.get(copy_wanted.key)
         if held is None:
@@ -2190,7 +2267,7 @@ def _window_pins(
         if held.windowed is None:
             if totals is not None:
                 # Its own versions would rank or sum each group total as a party.
-                kept[requirement.id] = held
+                kept[named_as.get(requirement.id, requirement.id)] = held
                 continue
             if requirement.period_end_open:
                 raise _no_source_on_record(requirement.id, pin, cause=held.reason)
@@ -2256,39 +2333,6 @@ def _window_pins(
         update={"decisions": tuple(decisions), "evidence_requirements": tuple(requirements)}
     )
     return Plan.model_validate(moved.model_dump()), list(minted_copies.values())
-
-
-def _read_across_parties(requirements: Sequence[EvidenceRequirement]) -> frozenset[str]:
-    """The dataset requirements among `requirements` whose parties a step reads across,
-    directly or through other steps (`inputs_of`).
-
-    A rank orders its input's parties against each other, an aggregate sums them, and a
-    share or a quotient divides by the total of each side that names no one entity
-    (`RequirementSide.entity`). A side naming one entity reads that party's own series,
-    which holds no other party's total.
-    """
-    by_id = {requirement.id: requirement for requirement in requirements}
-    found: set[str] = set()
-    seen: set[str] = set()
-    stack: list[str] = []
-    for requirement in requirements:
-        if isinstance(requirement, RankRequirement | AggregateRequirement):
-            stack.extend(inputs_of(requirement))
-        elif isinstance(requirement, ShareOfRequirement | QuotientRequirement):
-            stack.extend(
-                side.input_id
-                for side in (requirement.numerator, requirement.denominator)
-                if side.entity is None
-            )
-    while stack:
-        step_id = stack.pop()
-        if step_id in seen or (step := by_id.get(step_id)) is None:
-            continue
-        seen.add(step_id)
-        if isinstance(step, DatasetRequirement):
-            found.add(step_id)
-        stack.extend(inputs_of(step))
-    return frozenset(found)
 
 
 def _measure_decisions(

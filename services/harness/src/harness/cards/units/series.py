@@ -46,6 +46,7 @@ from harness.pipeline.translation.discovery.pins import (
     resolved_spec,
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.pipeline.window_copy import EDIT_ARG
 from harness.plan.search.dataset_definition import (
     NO_HELD_CURRENCIES,
     HeldCurrencies,
@@ -335,13 +336,31 @@ async def resolve_series(
 def series_args(served: Served, args: Mapping[str, Any]) -> dict[str, Any]:
     """The `get_data` arguments that fetch `served` as `args`, the part's
     arguments, fetch the part: its spec_id and scope, which binds no facets,
-    in place of the part's, the rest kept."""
-    kept = {key: value for key, value in args.items() if key not in ("spec_id", "scope")}
-    return {
-        "spec_id": served.spec_id,
-        **kept,
-        **({"scope": dict(served.scope)} if served.scope else {}),
+    in place of the part's, the rest kept. A fetch's edit of the part
+    (`EDIT_ARG`) is kept as the series' edit, which states the years itself,
+    so the series takes no scope beside it; the facets it binds to one node
+    are the series' own (`resolve_series`) and leave the edit."""
+    kept = {key: value for key, value in args.items() if key not in ("spec_id", "scope", EDIT_ARG)}
+    if EDIT_ARG not in args:
+        return {
+            "spec_id": served.spec_id,
+            **kept,
+            **({"scope": dict(served.scope)} if served.scope else {}),
+        }
+    edit = dict(args[EDIT_ARG])
+    edit_set = dict(edit.get("set") or {})
+    facets = {
+        axis: node
+        for axis, node in (edit_set.pop("facets", None) or {}).items()
+        if not isinstance(node, str)
     }
+    if facets:
+        edit_set["facets"] = facets
+    edit = {
+        **({"set": edit_set} if edit_set else {}),
+        **({"clear": edit["clear"]} if edit.get("clear") else {}),
+    }
+    return {"spec_id": served.spec_id, **kept, **({EDIT_ARG: edit} if edit else {})}
 
 
 def default_entry(

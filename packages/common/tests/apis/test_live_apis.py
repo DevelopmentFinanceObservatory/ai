@@ -17,6 +17,7 @@ from common.apis.client import (
     SPEC_NOT_FOUND,
     LiveApisClient,
 )
+from common.apis.edit import DatasetEdit
 from common.apis.errors import (
     RESPONSE_INVALID,
     ROUTE_GROUP_ABSENT,
@@ -247,6 +248,7 @@ V2_EDIT = next(
     for alternative in V2_PART["alternatives"]
     if alternative.get("id") == "provider:inclusive"
 )
+V2_DATASET_EDIT = DatasetEdit.model_validate(V2_EDIT)
 
 
 async def test_post_dataset_edit_posts_the_answers_edit_as_it_is() -> None:
@@ -254,7 +256,7 @@ async def test_post_dataset_edit_posts_the_answers_edit_as_it_is() -> None:
     calls = Calls(ok(stored, status=201))
 
     async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
-        dataset = await client.post_dataset_edit(edit=V2_EDIT)
+        dataset = await client.post_dataset_edit(edit=V2_DATASET_EDIT)
 
     (request,) = calls.requests
     assert (request.method, request.url.path) == ("POST", "/v2/datasets")
@@ -267,7 +269,7 @@ async def test_post_dataset_edit_posts_the_answers_edit_as_it_is() -> None:
 async def test_post_dataset_edit_answer_outside_the_contract_is_invalid(answer: object) -> None:
     async with make_client(Calls(ok(answer))) as client:
         with pytest.raises(LiveApisError) as raised:
-            await client.post_dataset_edit(edit=V2_EDIT)
+            await client.post_dataset_edit(edit=V2_DATASET_EDIT)
 
     assert raised.value.code == RESPONSE_INVALID
 
@@ -275,7 +277,7 @@ async def test_post_dataset_edit_answer_outside_the_contract_is_invalid(answer: 
 async def test_post_dataset_edit_raises_an_option_apis_cannot_apply() -> None:
     async with make_client(Calls(problem(422, "requested_option_unavailable"))) as client:
         with pytest.raises(LiveApisError) as raised:
-            await client.post_dataset_edit(edit=V2_EDIT)
+            await client.post_dataset_edit(edit=V2_DATASET_EDIT)
 
     assert (raised.value.status, raised.value.code) == (422, "requested_option_unavailable")
 

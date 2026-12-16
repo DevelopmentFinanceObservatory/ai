@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import Any, override
 
 import httpx2
+from common.apis.edit import DatasetEdit
 from common.apis.errors import LiveApisError
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
@@ -21,6 +22,7 @@ from harness.cards.units.moves import ChangeMove
 from harness.pipeline.answer_digest import answer_digest
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.answer import spec_block_view
+from harness.plan.search.dataset_definition import definition_role
 from harness.plan.state.plan_slots import requested_window
 from harness.turn.slots.frames import frame_id_for
 from harness.wire.units import (
@@ -613,7 +615,7 @@ class Changer:
             copied = args["spec_id"] if args["spec_id"] in WINDOW_COPIES else None
             args = as_asked(args)
             window = (args.get("scope") or {}).get("window")
-            if window is not None:
+            if window is not None and "start_year" in window:
                 self.window = (window["start_year"], window["end_year"])
             known = self._identity(args["spec_id"])
             if known is not None:
@@ -664,23 +666,22 @@ def change_move(title: str, change: Any) -> ChangeMove:
             )
         ],
     )
+    places: dict[str, list[str]] | None = None
     if isinstance(change, WindowChange):
-        scope: dict[str, Any] = {
-            "window": {
-                "kind": "range",
-                "start_year": change.start_year,
-                "end_year": change.end_year,
-            }
+        edit_set: dict[str, Any] = {
+            "window": {"kind": "range", "from": change.start_year, "to": change.end_year}
         }
         old: tuple[str, ...] = ()
         new: tuple[str, ...] = ()
     else:
         shown["destination"] = list(change.entities)
-        scope = {"entities": {role: [f"dcid:{r}" for r in refs] for role, refs in shown.items()}}
+        places = shown
+        edit_set = {"roles": {"recipient": list(change.entities)}}
         card = replace(card, labels={"country/UGA": "Uganda"})
         old, new = ("Kenya",), ("Uganda",)
+    edit = DatasetEdit.model_validate({"base": SPEC, "set": edit_set})
     return ChangeMove(
-        "cmp_01unit0001", title, card, change, scope, "", offer, block, old=old, new=new
+        "cmp_01unit0001", title, card, change, edit, places, "", offer, block, old=old, new=new
     )
 
 
@@ -690,14 +691,16 @@ class Places:
 
     def __init__(self, *, down: bool = False, refuses: bool = False) -> None:
         self.asked: list[str] = []
+        # The dataset each read listed places for, in order.
+        self.datasets: list[str] = []
         self.down = down
         self.refuses = refuses
 
     async def __call__(
         self, *, dataset_id: str, role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        del dataset_id
+    ) -> tuple[tuple[tuple[str, str, dict[str, Any]], ...], bool]:
         self.asked.append(role)
+        self.datasets.append(dataset_id)
         if self.down:
             raise LiveApisError(status=503, code=None, retryable=True)
         if self.refuses:
@@ -706,7 +709,11 @@ class Places:
             "destination": (("country/KEN", "Kenya"), ("country/UGA", "Uganda")),
             "origin": (("country/FRA", "France"), ("country/DEU", "Germany")),
         }
-        return listed[role], False
+        noun = definition_role(role)
+        return tuple(
+            (ref, label, {"base": dataset_id, "set": {"roles": {noun: [ref]}}})
+            for ref, label in listed[role]
+        ), False
 
 
 UGANDA = {"kind": "places", "role": "destination", "entities": ["country/UGA"]}
@@ -827,7 +834,14 @@ def as_asked(args: Mapping[str, Any]) -> dict[str, Any]:
     if copied is None:
         return dict(args)
     base, scope = copied
-    return {**args, "spec_id": base, "scope": {**(args.get("scope") or {}), **scope}}
+    # A copy of a copy reads its base's scope with its own members over it.
+    under = as_asked({"spec_id": base})
+    held = {**(under.get("scope") or {}), **(args.get("scope") or {})}
+    for member, value in scope.items():
+        held[member] = (
+            {**(held.get(member) or {}), **value} if member in ("entities", "facets") else value
+        )
+    return {**args, "spec_id": under["spec_id"], "scope": held}
 
 
 def _edit_scope(edit_set: Mapping[str, Any]) -> dict[str, Any]:

@@ -222,6 +222,7 @@ from ...support.agents.session_events import (
 )
 from ...support.agents.translated_plan import _translated_plan
 from ...support.cards.turn_records import (
+    scoped_part,
     switchable_scope,
 )
 from ...support.pipeline.evidence_manifest import (
@@ -3799,7 +3800,7 @@ def test_a_declared_wholes_compile_leaves_the_readings_unchanged() -> None:
             "variable": "US health aid",
             "status": "definite",
             "spec_id": HEALTH,
-            "scope": switchable_scope(),
+            "scope_options": scoped_part()["scope_options"],
         }
     ).model_dump(mode="json")
     block = {"spec_id": TOTAL, "resolved": {"scope_choices": None}}

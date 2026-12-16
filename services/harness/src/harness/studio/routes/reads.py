@@ -14,13 +14,15 @@ from fastapi import Header, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from harness.cards.units.changes import picker_scope, stored_card_changes, stored_unit_change
+from harness.cards.units.card import bound_facets
+from harness.cards.units.changes import drawn_set, stored_card_changes, stored_unit_change
 from harness.cards.units.moves import PLACES_UNREAD_NOTE, changeable
 from harness.cards.units.place_options import (
     PlaceOptionsReader,
     PlacesNotServedError,
     PlacesRefusedError,
     PlacesUnavailableError,
+    drawn_dataset,
     places_offered,
     read_role_places,
 )
@@ -344,10 +346,11 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         authorization: str | None = Header(default=None),
     ) -> Response:
         """The places role `role` of card `component_id` can change to
-        (`harness.wire.PlacesOptions`), read from route 7 for the card's dataset under
-        the places, years and facets it shows
+        (`harness.wire.PlacesOptions`), read from route 7 for the dataset the card draws
         (`harness.cards.units.place_options.read_role_places`), with no lock and no
-        lease, as `/state` reads.
+        lease, as `/state` reads. Nothing is posted, but for a card showing one year of
+        its dataset or facets its definition leaves unstated, which lists the places of
+        route 5's copy pinning them (`harness.cards.units.place_options.drawn_dataset`).
 
         An unknown conversation answers 404 `not_found`; a card off the
         canvas or offering no change 422 `scope_choice_stale`, pointer
@@ -385,13 +388,16 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 "The places of this card cannot change there.",
                 pointer="/role",
             )
-        definition = state.held_definition(card.spec_id)
+        definition = state.held_definition(card.drawn)
         try:
             listed = await read_role_places(
                 reader,
-                dataset_id=card.spec_id,
-                scope=picker_scope(card, definition),
-                definition=definition,
+                dataset_id=await drawn_dataset(
+                    card.drawn,
+                    drawn_set(card, definition, bound_facets(card, definition)),
+                    conversation_id=conversation_id,
+                    component_id=component_id,
+                ),
                 role=role,
                 conversation_id=conversation_id,
                 component_id=component_id,

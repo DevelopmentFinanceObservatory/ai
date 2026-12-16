@@ -12,6 +12,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
+from common.apis.edit import DatasetEdit
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from harness.plan.search.alternatives import part_alternatives
 from harness.plan.search.dataset_edit import (
@@ -78,7 +79,7 @@ async def test_the_edit_is_posted_as_the_answer_sends_it_then_described(served: 
     edit, answer = edit_and_describe(before, after, "provider:inclusive")
     requests = served(answer)
 
-    assert await edited_answer(edit) == after
+    assert await edited_answer(DatasetEdit.model_validate(edit)) == after
     post, describe = requests
     assert (post.method, post.url.path, json.loads(post.content)) == ("POST", "/v2/datasets", edit)
     assert (describe.method, describe.url.path, json.loads(describe.content)) == (
@@ -100,7 +101,7 @@ async def test_a_refused_edit_fails_under_its_code(served: Serve) -> None:
     )
 
     with pytest.raises(EditNotAppliedError) as raised:
-        await edited_answer(edit)
+        await edited_answer(DatasetEdit.model_validate(edit))
 
     assert (raised.value.code, raised.value.retryable) == ("requested_option_unavailable", False)
 
@@ -112,7 +113,7 @@ async def test_a_describe_with_no_definite_part_fails(served: Serve) -> None:
     served(answer)
 
     with pytest.raises(EditNotAppliedError) as raised:
-        await edited_answer(edit)
+        await edited_answer(DatasetEdit.model_validate(edit))
 
     assert raised.value.code == DESCRIBE_NOT_DEFINITE
 
@@ -121,6 +122,6 @@ async def test_a_process_with_no_apis_client_applies_nothing() -> None:
     await reset_record_lookup()
 
     with pytest.raises(EditNotAppliedError) as raised:
-        await edited_answer({"base": "spec_" + "1" * 32, "options": ["provider:inclusive"]})
+        await edited_answer(DatasetEdit(base="spec_" + "1" * 32, options=["provider:inclusive"]))
 
     assert raised.value.code == APIS_UNAVAILABLE

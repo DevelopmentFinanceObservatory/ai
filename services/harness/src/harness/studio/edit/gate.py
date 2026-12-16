@@ -8,16 +8,23 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any
 
-from harness.cards.units.card import ConversationBlocks, UnitCard, select_entry, stored_block
+from harness.cards.units.card import (
+    FACET_KEYS,
+    ConversationBlocks,
+    UnitCard,
+    select_entry,
+    stored_block,
+)
 from harness.cards.units.moves import ChangeMove, UnitMove, retitled
 from harness.cards.units.offer import ref_unit, served_unit, unit_words
 from harness.cards.units.price_decisions import decided, decision_keys, merged_decisions
 from harness.cards.units.series import default_entry, facet_ref
 from harness.cards.units.switch import UnitRefused, resubmit_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.pipeline.window_copy import read_as_stored
+from harness.pipeline.window_copy import EDIT_ARG, edit_arg, read_as_stored
 from harness.plan.search.dataset_definition import currency_items, read_currency_offer
-from harness.studio.edit.reads import DefaultedPart, Read, default_of, read_again
+from harness.plan.state.plan_slots import WindowedPin
+from harness.studio.edit.reads import DefaultedPart, Read, carried_edit, default_of, read_again
 from harness.studio.edit.titles import changed_meta, changed_title, shown_labels, unit_said
 from harness.studio.translate.fatal import failure_detail
 from harness.studio.translate.recording import RecordingExecutor
@@ -53,19 +60,36 @@ async def read_change(
 ) -> Read | UnitRefused:
     """What `move` fetches, each read through the price gate (`gated_fetch`):
     a unit change resubmits the card's spec in the new unit, with the route 7
-    currencies `conversation` holds (`ConversationState.held_currencies`), and keeps
-    the card's scope, and the currencies dfo-apis converts the new dataset to
+    currencies `conversation` holds (`ConversationState.held_currencies`), and the
+    currencies dfo-apis converts the new dataset to
     (`read_currency_offer`) join the open turn's (`TurnDraft.currencies`) unless the
-    conversation holds them, so the redrawn card offers them; a change of years or
-    places reads the card's spec over its new scope."""
+    conversation holds them, so the redrawn card offers them. A card drawing route 5's
+    copy of its spec reads the new spec under the places, open roles and window the
+    copy's definition on record states (`carried_edit`), and is refused where none is
+    on record. A change of years or places reads the change's edit of the dataset it
+    names as its base (`ChangeMove.edit`)."""
     if isinstance(move, ChangeMove):
         return Read(
             spec_id=move.card.spec_id,
-            scope=move.scope,
+            edit=edit_arg(move.edit),
             specs={},
             readings=[],
             phrase=f"for {move.words}",
+            dataset=move.edit.base,
         )
+    carried: dict[str, Any] | None = None
+    if move.card.dataset_id is not None:
+        drawn = conversation.held_definition(move.card.dataset_id)
+        if drawn is None:
+            logger.warning(
+                "unit change refused: no definition on record for %s", move.card.dataset_id
+            )
+            return UnitRefused(
+                code=None,
+                reason="The places and years this card shows were not read.",
+                retryable=False,
+            )
+        carried = carried_edit(drawn)
     words = unit_words(move.unit, move.offer)
     resubmitted = await resubmit_unit(
         surface,
@@ -88,7 +112,7 @@ async def read_change(
         }
     return Read(
         spec_id=resubmitted.spec_id,
-        scope=move.card.scope,
+        edit=carried,
         specs={resubmitted.spec_id: dict(resubmitted.spec)},
         readings=read_again(move, resubmitted),
         phrase=f"in {words[:1].lower()}{words[1:]}",
@@ -125,13 +149,14 @@ async def gated_fetch(
     A unit change reads the spec Search answered in the unit (`read`), the
     unit picked decided `user` for it and for the card's spec first, as the
     change's record writes it (`ConversationState.user_prices`). A change of
-    years or places reads the card's own spec, or the part a default's
-    series stood for, over the series' facets (`ConversationState.unit_defaults`),
-    and decides nothing. A scope reads route 5's copy of that dataset under it as
-    stored (`harness.pipeline.window_copy.read_as_stored`), as
-    Studio's `fetch` does. Returns the answer with `read`
-    naming the series that served it, or the sentence the user reads for
-    the gate's refusal (`failure_detail`)."""
+    years or places reads the change's edit of the dataset the card draws, or of the
+    part a default's series stood for, over the series' facets
+    (`ConversationState.unit_defaults`), and decides nothing. `facets`, by the
+    contract's facet keys, join the edit's `set`, so the data API elects none again.
+    An edit reads route 5's copy of that dataset, as stored
+    (`harness.pipeline.window_copy.read_as_stored`), which `read.copy` keeps. Returns
+    the answer with `read` naming the series that served it, or the sentence the
+    user reads for the gate's refusal (`failure_detail`)."""
     blocks = ConversationBlocks(conversation.turn.specs, conversation.turns, None)
 
     def block_of(spec_id: str) -> Mapping[str, Any] | None:
@@ -139,6 +164,7 @@ async def gated_fetch(
 
     view = _price_view(conversation)
     part_facets = dict(facets) if facets else None
+    dataset = read.dataset or read.spec_id
     if isinstance(move, UnitMove):
         part = read.spec_id
         part_block = block_of(part)
@@ -154,24 +180,31 @@ async def gated_fetch(
         )
     elif (held := default_of(conversation, move.card.spec_id)) is not None:
         link, part_block, _ = held
-        part = str(link["part"])
+        part = dataset = str(link["part"])
         linked = link.get("facets")
-        part_facets = dict(linked) if linked else None
+        part_facets = (
+            {
+                FACET_KEYS.get(axis, axis): facet_ref(facet).removeprefix("dcid:")
+                for axis, facet in linked.items()
+            }
+            if linked
+            else None
+        )
     else:
         part = move.card.spec_id
         part_block = stored_block(conversation.turn.specs, conversation.turns, part)
     part_facets = _decision_unit_facets(view, part, part_block, part_facets)
-    args = card.fetch_args(part, read.scope, facets=part_facets)
+    args = card.fetch_args(dataset, edit=_with_facets(read.edit, part_facets))
+    copies: list[WindowedPin] = []
 
     async def stored(sent: dict[str, Any]) -> dict[str, Any]:
         return await recorder(tool="get_data", args=sent)
 
     async def get_data(sent: dict[str, Any], _seconds: float | None) -> dict[str, Any]:
-        # A change of years or places reads the dataset's copy under them
-        # (`read_as_stored`).
-        data, _ = await read_as_stored(
-            sent, stored, definition=conversation.held_definition(str(sent["spec_id"]))
-        )
+        # An edit reads the dataset route 5 stores for it, as stored.
+        data, copy = await read_as_stored(sent, stored)
+        if copy is not None:
+            copies.append(copy)
         return data
 
     gated = await serve_part(
@@ -194,8 +227,12 @@ async def gated_fetch(
     if gated.error is not None:
         raise gated.error
     assert gated.data is not None
+    copy = copies[-1] if copies else None
     if gated.served is None:
-        return gated.data, replace(read, spec_id=part, scope=args.get("scope"))
+        spec_id = read.spec_id if isinstance(move, ChangeMove) else part
+        return gated.data, replace(
+            read, spec_id=spec_id, edit=args.get(EDIT_ARG), dataset=dataset, copy=copy
+        )
     unit = UnitChoice.model_validate(gated.served.link["unit"])
     entry = gated.entry.get("unit_served") or {
         **default_entry(part_block or {}, unit, currencies=held_currency_offers(view)),
@@ -205,11 +242,26 @@ async def gated_fetch(
     return gated.data, replace(
         read,
         spec_id=gated.served.spec_id,
-        scope=gated.served.scope,
+        # The edit the part was read under, which names the change over the part.
+        edit=args.get(EDIT_ARG),
+        dataset=None,
+        copy=copy,
         specs=specs,
         part=DefaultedPart(part, entry, part_facets),
         served=gated.served,
     )
+
+
+def _with_facets(
+    edit: Mapping[str, Any] | None, facets: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """`edit`, a `get_data` call's `EDIT_ARG`, with `facets` joining its `set`'s,
+    each facet the edit sets itself kept."""
+    if not facets:
+        return dict(edit) if edit else None
+    edit_set = dict((edit or {}).get("set") or {})
+    edit_set["facets"] = {**facets, **(edit_set.get("facets") or {})}
+    return {**(edit or {}), "set": edit_set}
 
 
 def _decision_unit_facets(
@@ -237,9 +289,9 @@ def _decision_unit_facets(
 
 def gated_card(card: UnitCard, read: Read, block_of: Callable[[str], Any]) -> UnitCard:
     """`card` redrawn on `read`, what the price gate read for the change: its
-    spec and scope, the unit facet it was drawn in dropped when the unit
-    read is another (the series' link's, else the unit `read`'s block is
-    served in)."""
+    spec, the copy it draws (`drawn_by`), the unit facet it was drawn in dropped
+    when the unit read is another (the series' link's, else the unit `read`'s block
+    is served in)."""
     served = (
         UnitChoice.model_validate(read.served.link["unit"])
         if read.served is not None
@@ -250,7 +302,14 @@ def gated_card(card: UnitCard, read: Read, block_of: Callable[[str], Any]) -> Un
     facets = card.facets
     if facets and "unit" in facets and served is not None and ref_unit(facets["unit"]) != served:
         facets = {axis: ref for axis, ref in facets.items() if axis != "unit"} or None
-    return replace(card, spec_id=read.spec_id, scope=read.scope, facets=facets)
+    return replace(card, spec_id=read.spec_id, dataset_id=drawn_by(read), facets=facets)
+
+
+def drawn_by(read: Read) -> str | None:
+    """The dataset a card redrawn on `read` draws where that is not its spec: the copy
+    route 5 stored for the edit read, else the dataset read; `None` for the spec."""
+    drawn = read.copy.spec_id if read.copy is not None else read.dataset
+    return drawn if drawn is not None and drawn != read.spec_id else None
 
 
 def served_words(unit_served: Mapping[str, Any]) -> str:
@@ -350,10 +409,13 @@ def _reselected(value: Any, old: set[str], new: list[str]) -> Any:
 
 
 def changed_card(move: UnitMove | ChangeMove, read: Read) -> UnitCard:
-    """The card `move` redraws, reading `read`'s spec over its scope. A unit
-    change drops the unit the card was drawn in from its bound facets, which
-    the new card's own drawn facets replace (`encoded`)."""
+    """The card `move` redraws, reading `read`'s spec, with the places the change
+    binds (`ChangeMove.places`). A unit change drops the unit the card was drawn in
+    from its bound facets, which the new card's own drawn facets replace (`encoded`)."""
     facets = move.card.facets
     if isinstance(move, UnitMove) and facets:
         facets = {axis: ref for axis, ref in facets.items() if axis != "unit"} or None
-    return replace(move.card, spec_id=read.spec_id, scope=read.scope, facets=facets)
+    places = move.places if isinstance(move, ChangeMove) else move.card.places
+    return replace(
+        move.card, spec_id=read.spec_id, dataset_id=drawn_by(read), places=places, facets=facets
+    )

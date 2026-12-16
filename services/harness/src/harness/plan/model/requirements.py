@@ -1104,6 +1104,17 @@ class RollingCopy(StrictModel):
     origin_id: Identifier
 
 
+class PartyTotalsCopy(StrictModel):
+    """A dataset requirement `party_totals_split` added, as a copy of one that steps read
+    both across its parties and for one entity's row.
+
+    `propose_plan` writes it, never the model (`Plan.party_copies`).
+    """
+
+    copy_id: Identifier
+    origin_id: Identifier
+
+
 class FirstYear(StrictModel):
     """The first year on record of the dataset a dataset requirement pins, as `propose_plan` read it.
 
@@ -1869,7 +1880,9 @@ class HistorySplit(NamedTuple):
     each whole an aggregate sums the open side of (`Plan.whole_sums`), a copy
     of one included, `sums` those aggregates, and `kept_open` maps each such
     aggregate, a copy of one included, to the parties it keeps open, read off
-    its whole's part (`whole_sum`, `split_of`).
+    its whole's part (`whole_sum`, `split_of`). `party` maps each copy the plan made
+    for the readers across a requirement's parties to the requirement it copies
+    (`Plan.party_copies`).
     """
 
     requirements: tuple[EvidenceRequirement, ...]
@@ -1880,10 +1893,13 @@ class HistorySplit(NamedTuple):
     summed: frozenset[str] = frozenset()
     sums: tuple[WholeSum, ...] = ()
     kept_open: Mapping[str, tuple[str, ...]] = {}
+    party: Mapping[str, str] = {}
 
     def origins(self) -> dict[str, str]:
-        """Each clone's id mapped to its origin's."""
-        return copy_origins(self.copies)
+        """Each clone's id mapped to its origin's, a copy for the readers across parties
+        (`party`) to its origin's origin."""
+        rolling = copy_origins(self.copies)
+        return rolling | {copy: rolling.get(origin, origin) for copy, origin in self.party.items()}
 
     def names(self) -> dict[str, str]:
         """Each id the model did not write mapped to the requirement outward text names
@@ -1923,6 +1939,7 @@ def whole_history_split(
     answering: Collection[str],
     first_years: Iterable[FirstYear],
     copies: Iterable[RollingCopy],
+    aliases: Mapping[str, str] = {},
 ) -> HistorySplit:
     """`requirements` split so a dataset read from its first year serves only its rolling-start readers.
 
@@ -1931,7 +1948,8 @@ def whole_history_split(
     `rolls_from_its_start` holds for that reads D through steps keeping its
     years (`passes_observation_years`). Its first year is the one
     `first_years` holds for D, or for the origin `copies` names when D is a
-    clone. Where that year is at or after D's stated start, the whole
+    clone, D read through `aliases` first: a requirement `aliases` maps to the one it
+    copies (`party_totals_split`) reads that one's year. Where that year is at or after D's stated start, the whole
     history and the stated period hold the same rows and nothing splits.
 
     Otherwise let H be the steps on R's paths from D, D included and R left
@@ -1968,7 +1986,8 @@ def whole_history_split(
         }
         if not readers:
             continue
-        origin = origins.get(dataset.id, dataset.id)
+        alias = aliases.get(dataset.id, dataset.id)
+        origin = origins.get(alias, alias)
         read.append(origin)
         first_year = years.get(origin)
         if first_year is None:
@@ -2032,13 +2051,13 @@ def _history_copies(
     return cloned, (between - copied) | set(readers)
 
 
-def _copy_id(origin_id: str, taken: set[str]) -> str:
-    """The first free id of `{stem}_history`, `{stem}_history_2` and on, which it then takes."""
+def _copy_id(origin_id: str, taken: set[str], *, kind: str = "history") -> str:
+    """The first free id of `{stem}_{kind}`, `{stem}_{kind}_2` and on, which it then takes."""
     stem = origin_id[:52]
     copy_id = next(
         candidate
         for candidate in itertools.chain(
-            (f"{stem}_history",), (f"{stem}_history_{n}" for n in itertools.count(2))
+            (f"{stem}_{kind}",), (f"{stem}_{kind}_{n}" for n in itertools.count(2))
         )
         if candidate not in taken
     )
@@ -2096,6 +2115,150 @@ def reading(requirement: EvidenceRequirement, renamed: Mapping[str, str]) -> Evi
     else:
         update = {"input_id": renamed.get(requirement.input_id, requirement.input_id)}
     return requirement.model_copy(update=update)
+
+
+_TWO_SIDED = (ComparisonRequirement, SumOfRequirement, ShareOfRequirement, QuotientRequirement)
+
+
+def _reads(requirement: EvidenceRequirement) -> tuple[tuple[str, str, str | None], ...]:
+    """Each read `requirement` makes: the field holding it, the requirement it reads, and
+    the one entity it narrows that requirement to, if one."""
+    if isinstance(requirement, DatasetRequirement):
+        return ()
+    if isinstance(requirement, ComparisonRequirement):
+        sides = {"minuend": requirement.minuend, "subtrahend": requirement.subtrahend}
+    elif isinstance(requirement, SumOfRequirement):
+        sides = {"left": requirement.left, "right": requirement.right}
+    elif isinstance(requirement, ShareOfRequirement | QuotientRequirement):
+        sides = {"numerator": requirement.numerator, "denominator": requirement.denominator}
+    elif isinstance(requirement, JoinRequirement):
+        return (("left_id", requirement.left_id, None), ("right_id", requirement.right_id, None))
+    else:
+        return (("input_id", requirement.input_id, None),)
+    return tuple((name, side.input_id, side.entity) for name, side in sides.items())
+
+
+def across_party_reads(
+    requirements: Sequence[EvidenceRequirement],
+) -> frozenset[tuple[str, str]]:
+    """Each read among `requirements` that reads across its input's parties, as the
+    reading step's id and the field holding the read, directly or through other steps.
+
+    A rank orders its input's parties against each other, an aggregate sums them, and a
+    share or a quotient divides by the total of each side that names no one entity
+    (`RequirementSide.entity`). A step such a read reaches reads its own inputs across
+    their parties too, except through a side naming one entity, which reads that
+    party's own series and no other party's total.
+    """
+    by_id = {requirement.id: requirement for requirement in requirements}
+    found: set[tuple[str, str]] = set()
+    seen: set[str] = set()
+    stack = [
+        requirement.id
+        for requirement in requirements
+        if isinstance(
+            requirement,
+            RankRequirement | AggregateRequirement | ShareOfRequirement | QuotientRequirement,
+        )
+    ]
+    while stack:
+        step_id = stack.pop()
+        if step_id in seen or (step := by_id.get(step_id)) is None:
+            continue
+        seen.add(step_id)
+        for name, input_id, entity in _reads(step):
+            if entity is not None and isinstance(step, _TWO_SIDED):
+                continue
+            found.add((step_id, name))
+            stack.append(input_id)
+    return frozenset(found)
+
+
+def read_across_parties(requirements: Sequence[EvidenceRequirement]) -> frozenset[str]:
+    """The ids among `requirements` a read across parties reads (`across_party_reads`)."""
+    by_id = {requirement.id: requirement for requirement in requirements}
+    return frozenset(
+        input_id
+        for step_id, name in across_party_reads(requirements)
+        for field, input_id, _ in _reads(by_id[step_id])
+        if field == name
+    )
+
+
+def named_party_reads(requirements: Sequence[EvidenceRequirement]) -> frozenset[str]:
+    """The ids among `requirements` a side naming one entity reads directly."""
+    return frozenset(
+        input_id
+        for requirement in requirements
+        if isinstance(requirement, _TWO_SIDED)
+        for _, input_id, entity in _reads(requirement)
+        if entity is not None
+    )
+
+
+def _rerouted(
+    requirement: EvidenceRequirement, fields: Collection[str], *, origin: str, copy: str
+) -> EvidenceRequirement:
+    """`requirement` with each read in `fields` that reads `origin` reading `copy`."""
+    update: dict[str, object] = {}
+    for name, input_id, _ in _reads(requirement):
+        if name not in fields or input_id != origin:
+            continue
+        value = getattr(requirement, name)
+        update[name] = (
+            value.model_copy(update={"input_id": copy})
+            if isinstance(value, RequirementSide)
+            else copy
+        )
+    return requirement.model_copy(update=update) if update else requirement
+
+
+def party_totals_split(
+    requirements: Sequence[EvidenceRequirement], origins: Sequence[str]
+) -> tuple[list[EvidenceRequirement], tuple[PartyTotalsCopy, ...]]:
+    """`requirements` with each dataset requirement of `origins` copied for its readers across parties.
+
+    The copy of a dataset requirement D takes the first free id of `{stem}_parties`,
+    `{stem}_parties_2` and on (`stem` D's first 52 characters), is placed after D and
+    states what D states. Every read of D across its parties (`across_party_reads`)
+    reads the copy, and every other read of D, a side naming one entity among them,
+    keeps reading D. So the copy can be pinned to a dataset leaving group totals out
+    while D keeps the pin holding the row each such side names.
+
+    The split of its own output less the copies (`party_totals_unsplit`) under the
+    same `origins` is that output again.
+    """
+    split = list(requirements)
+    taken = {requirement.id for requirement in split}
+    made: list[PartyTotalsCopy] = []
+    for origin in origins:
+        by_id = {requirement.id: requirement for requirement in split}
+        moved: dict[str, set[str]] = {}
+        for step_id, name in across_party_reads(split):
+            if any(f == name and i == origin for f, i, _ in _reads(by_id[step_id])):
+                moved.setdefault(step_id, set()).add(name)
+        copy_id = _copy_id(origin, taken, kind="parties")
+        rebuilt: list[EvidenceRequirement] = []
+        for requirement in split:
+            fields = moved.get(requirement.id, set())
+            rebuilt.append(_rerouted(requirement, fields, origin=origin, copy=copy_id))
+            if requirement.id == origin:
+                rebuilt.append(requirement.model_copy(update={"id": copy_id}))
+        split = rebuilt
+        made.append(PartyTotalsCopy(copy_id=copy_id, origin_id=origin))
+    return split, tuple(made)
+
+
+def party_totals_unsplit(
+    requirements: Sequence[EvidenceRequirement], copies: Iterable[PartyTotalsCopy]
+) -> list[EvidenceRequirement]:
+    """`requirements` without the copies `copies` names, every read of one reading its origin."""
+    origins = {copy.copy_id: copy.origin_id for copy in copies}
+    return [
+        reading(requirement, origins)
+        for requirement in requirements
+        if requirement.id not in origins
+    ]
 
 
 def check_rolling_reads_open_periods(
