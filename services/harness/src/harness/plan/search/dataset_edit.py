@@ -106,14 +106,22 @@ async def described_answer(dataset: str) -> dict[str, Any]:
 
 async def described_count(count: str, offered: Mapping[str, Any]) -> Mapping[str, Any]:
     """The block of `count`, another count a part offers: the route 4 part describing its
-    dataset (`described_answer`), as a block states it (`spec_block_view`); `offered`, the
-    block of the alternative naming it (`harness.plan.search.part_reads.count_block`),
-    which states only its dataset and label, where dfo-apis describes none."""
+    dataset (`described_count_block`); `offered`, the block of the alternative naming it
+    (`harness.plan.search.part_reads.count_block`), which states only its dataset and
+    label, where dfo-apis describes none."""
+    described = await described_count_block(count)
+    return described if described is not None else offered
+
+
+async def described_count_block(count: str) -> Mapping[str, Any] | None:
+    """The block of `count`, another count a part offers: the route 4 part describing its
+    dataset (`described_answer`), as a block states it (`spec_block_view`); `None` where
+    dfo-apis describes none."""
     try:
         answer = await described_answer(count)
     except EditNotAppliedError as exc:
         logger.info("count %s not described: code=%s: %s", count, exc.code, exc)
-        return offered
+        return None
     part = answer["parts"][0]
     return spec_block_view(part, part=part)
 

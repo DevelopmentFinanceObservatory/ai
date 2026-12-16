@@ -25,7 +25,7 @@ from typing import Any, override
 import httpx2
 import pytest
 from common.apis.errors import LiveApisError
-from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ANSWER_META_KEY
 from common.mcp.refusal import RetryMode
 from dfo_frame_grammar import Frame
 from harness.cards.charts import rows as frame_rows
@@ -1501,9 +1501,9 @@ class _ResubmitSearch(Search):
                 arguments = {**arguments, "spec_id": "spec_" + "9" * 32}
         result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
         if self.answer == "pending":
-            envelope = copy.deepcopy((result.meta or {})[SEARCH_ENVELOPE_META_KEY])
-            envelope["parts"][0]["status"] = "ambiguous"
-            return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
+            answered = copy.deepcopy((result.meta or {})[SEARCH_ANSWER_META_KEY])
+            answered["parts"][0]["status"] = "ambiguous"
+            return ToolCallResult(is_error=False, meta={SEARCH_ANSWER_META_KEY: answered})
         return result
 
 
@@ -3417,21 +3417,26 @@ def test_unit_words_keep_their_base_year_on_a_card_whose_unit_cannot_change() ->
 
 
 class _NarrowingSearch(Search):
-    """Search with no `years_with_data`, whose answer serves the window the
-    posted identity requests, as a data API that has not shipped the member
-    answers a narrowed card."""
+    """Search whose route 4 part for a retrieval a change of years drew covers only the
+    window the retrieval's identity requests, as a data API whose coverage states no
+    years beyond the ones asked."""
+
+    narrowed: int = 0
 
     async def call_tool(
         self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
         answered = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
-        window = (arguments.get("identity") or {}).get("requested_window") or {}
-        if window.get("kind") == "range":
-            (part,) = answered.meta[SEARCH_ENVELOPE_META_KEY]["parts"]
-            part["spec"]["resolved"]["download"]["window"] = {
-                "start_year": window["start_year"],
-                "end_year": window["end_year"],
+        identity = self.identity(arguments["spec_id"]) or {}
+        window = identity.get("requested_window") or {}
+        if window.get("kind") == "range" and answered.meta:
+            (part,) = answered.meta[SEARCH_ANSWER_META_KEY]["parts"]
+            part["coverage"] = {
+                **part["coverage"],
+                "from": window["start_year"],
+                "to": window["end_year"],
             }
+            self.narrowed += 1
         return answered
 
 
@@ -3442,7 +3447,7 @@ async def test_a_change_never_shrinks_the_years_a_card_offers(pg_engine: AsyncEn
         *first_turn(),
         resolver=Answers(),
         executor=ScriptedExecutor(first_turn_results()),
-        tool_surface=_NarrowingSearch(),  # ty: ignore[invalid-argument-type] -- the one tool a change reads
+        tool_surface=(search := _NarrowingSearch()),  # ty: ignore[invalid-argument-type] -- the one tool a change reads
         engine=pg_engine,
     )
     changer = Changer()
@@ -3463,6 +3468,7 @@ async def test_a_change_never_shrinks_the_years_a_card_offers(pg_engine: AsyncEn
             change_body(narrowed["component_id"], narrowed["card_changes"]["spec_id"], wide),
         )
 
+    assert search.narrowed >= 1
     window = narrowed["card_changes"]["window"]
     assert (window["first_year"], window["last_year"]) == (1978, 2024)
     assert frame_of(widened, "component.created")["card_changes"]["window"]["start_year"] == 1978
@@ -4800,7 +4806,7 @@ async def test_a_unit_change_of_a_defaulted_card_is_the_users_decision_on_its_pa
 
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     conversation.begin_turn()
-    user = {"unit": _CURRENT, "route": None, "sibling": None, "source": "user", "reason": None}
+    user = {"unit": _CURRENT, "route": None, "source": "user", "reason": None}
     assert [conversation.price_decision(spec) for spec in (series, SPEC)] == [user, user]
     (drawn,) = [args["spec_id"] for args in changer.fetched()]
     assert gated == [(drawn, user)]
@@ -6102,7 +6108,9 @@ async def _count_chip(pg_engine: AsyncEngine) -> tuple[list[dict[str, Any]], str
         definition_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool read
         engine=pg_engine,
     )
-    async with app_client(app) as client:
+    # The chip's fetch describes the net count on route 4 through the process's
+    # dfo-apis client (`harness.plan.search.dataset_edit.described_count`).
+    async with serving_apis(search.search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("France's aid to Kenya")
         )
