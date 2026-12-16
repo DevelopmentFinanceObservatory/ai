@@ -66,7 +66,7 @@ from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.frames import derived as derived_frames
 from harness.cards.frames.derived import DerivedFile
 from harness.cards.records.chips import basis_line
-from harness.cards.records.search import newest_per_spec_id
+from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
 from harness.cards.rolling.cards import CardWithheld, RollingCards
 from harness.cards.units import card as card_unit
@@ -189,7 +189,6 @@ from ..support.pipeline.unreachable_surface import unreachable_surface
 from ..support.replay_support import REPORTERS
 from ..support.resolved_revision import resolved_revision
 from ..support.runner_frames import hold_root
-from ..support.search_results import search_result_parts
 from ..support.tools.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
@@ -206,6 +205,7 @@ from ..support.tools.orchestrator_tools import (
     US_TOTAL_SENTENCE,
     VIEW,
     FakeExecutor,
+    _answering,
     _net_family_envelope,
     _next_turn,
     _resolver,
@@ -218,6 +218,7 @@ from ..support.tools.orchestrator_tools import (
     mint_record,
     oda_dataset,
     over_window,
+    search_answer,
     us_total_part,
 )
 
@@ -6705,113 +6706,60 @@ async def _searched_france_kenya(
     return by_name, ctx, executor
 
 
-async def test_a_fetch_of_a_sibling_reads_its_own_block_and_gains_a_reading():
-    """A fetched sibling gains a reading stating the count it reads, linked
-    to the reading that offered it, which a later turn renders."""
-    surface = describing(_net_family_envelope())
-    tools, ctx, executor = await _searched_france_kenya(surface)
-
-    found = await tools["fetch"](FRANCE_KENYA_NET, ctx)
-
-    assert surface.calls == [{"spec_id": FRANCE_KENYA_NET}]
-    assert surface.search.described() == [FRANCE_KENYA_NET]
-    assert [args for tool, args in executor.calls if tool == "get_data"] == [
-        {"spec_id": FRANCE_KENYA_NET, "stat_vars": "sum"}
-    ]
-    assert found["summary"] == "64 observations"
-    assert ctx.state["orchestrator:specs"][FRANCE_KENYA_NET]["spec_id"] == FRANCE_KENYA_NET
-    elected, chosen = (SearchReading.model_validate(r) for r in ctx.state["orchestrator:searches"])
-    assert (chosen.status, chosen.spec_id, chosen.text) == (
-        "chosen",
-        FRANCE_KENYA_NET,
-        elected.text,
-    )
-    assert chosen.fetch is not None and chosen.fetch.summary == "64 observations"
-    assert elected.fetch is None
-    assert (elected.sibling_of, chosen.sibling_of and chosen.sibling_of.spec_id) == (
-        None,
-        elected.spec_id,
-    )
-    rendered = render_readings([elected, chosen], budget=10_000).text.splitlines()
-    for line in (
-        f"   counted as gross disbursements; other counts: net disbursements [{FRANCE_KENYA_NET}]",
-        f"   counted as net disbursements, another count of {elected.spec_id}",
-    ):
-        assert line in rendered
-
-
 async def test_a_fetch_of_a_count_an_earlier_turn_offered_reads_as_that_offer() -> None:
-    """The net count an earlier turn's search offered, fetched in a later
+    """The gross count an earlier turn's search offered, fetched in a later
     turn that searched nothing, gains a reading linked to the earlier turn's
     reading, as a fetch in the offering turn gives it."""
-    tools, earlier, _ = await _searched_france_kenya(describing(_net_family_envelope()))
-    (offering,) = earlier.state["orchestrator:searches"]
-    later = OrchestratorCall(
-        state={
-            "surface": "studio",
-            ORCHESTRATOR_PRIOR_LEDGER_KEY: {"readings": [offering], "warnings": {}, "spec_ids": []},
-        },
-        turn_id="turn-2",
-    )
+    search = _UnitSearch()
+    gross = _offering_the_gross_count(search)
+    tools, earlier, _ = await _searched_us_total(search)
+    later = _next_turn(ConversationState(conversation_id="c1"), earlier.state, 2)
 
-    await tools["fetch"](FRANCE_KENYA_NET, later)
+    await tools["fetch"](gross, later, scope=_IN_CURRENT_USD)
 
-    (reading,) = (SearchReading.model_validate(r) for r in later.state["orchestrator:searches"])
+    (reading,) = (SearchReading.model_validate(r) for r in later.state[ORCHESTRATOR_SEARCHES_KEY])
     assert (reading.spec_id, reading.other_count_of, reading.counted_as) == (
-        FRANCE_KENYA_NET,
-        offering["spec_id"],
-        "net disbursements",
+        gross,
+        _US_TOTAL_ID,
+        "gross disbursements",
     )
     assert reading.fetch is not None and reading.fetch.summary == "64 observations"
 
 
-def _later_turn(readings: Sequence[Mapping[str, Any]], turn: int) -> OrchestratorCall:
-    """A later turn that searched nothing, its ledger holding the newest reading of
-    each spec_id among `readings`, as `ConversationState.prior_ledger_state` keeps it."""
-    newest = newest_per_spec_id([SearchReading.model_validate(r) for r in readings])
-    ledger = {"readings": [r.model_dump(mode="json") for r in newest], "warnings": {}}
-    return OrchestratorCall(
-        state={"surface": "studio", ORCHESTRATOR_PRIOR_LEDGER_KEY: {**ledger, "spec_ids": []}},
-        turn_id=f"turn-{turn}",
-    )
-
-
 async def test_a_round_trip_through_another_count_reads_the_elected_count_as_elected() -> None:
-    """Gross fetched, then net in a later turn, then gross again in a third, all
-    with no search: gross is the count Search elected, so its third-turn reading
+    """Net fetched, then gross in a later turn, then net again in a third, all
+    with no search: net is the count search elected, so its third-turn reading
     names no other count, and a plan pinning it from the ledger states how it is
-    counted, gross chosen beside net. Net stays the other count of gross."""
-    gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    surface = describing(FRANCE_KENYA, _net_family_envelope())
-    tools, first, _ = await _searched_france_kenya(surface)
-    await tools["fetch"](gross, first)
-    readings = list(first.state["orchestrator:searches"])
-    second = _later_turn(readings, 2)
-    await tools["fetch"](FRANCE_KENYA_NET, second)
-    readings += second.state["orchestrator:searches"]
-    third = _later_turn(readings, 3)
+    counted, net chosen beside gross. Gross stays the other count of net."""
+    search = _UnitSearch()
+    gross = _offering_the_gross_count(search)
+    conversation = ConversationState(conversation_id="c1")
+    tools, first, _ = await _searched_us_total(search)
+    await tools["fetch"](_US_TOTAL_ID, first, scope=_IN_CURRENT_USD)
+    second = _next_turn(conversation, first.state, 2)
+    await tools["fetch"](gross, second, scope=_IN_CURRENT_USD)
+    third = _next_turn(conversation, second.state, 3)
 
-    await tools["fetch"](gross, third)
+    await tools["fetch"](_US_TOTAL_ID, third, scope=_IN_CURRENT_USD)
 
-    readings += third.state["orchestrator:searches"]
-    (net,) = (SearchReading.model_validate(r) for r in second.state["orchestrator:searches"])
-    (again,) = (SearchReading.model_validate(r) for r in third.state["orchestrator:searches"])
-    assert (net.other_count_of, again.other_count_of, again.counted_as) == (
-        gross,
+    (counted,) = (SearchReading.model_validate(r) for r in second.state[ORCHESTRATOR_SEARCHES_KEY])
+    (again,) = (SearchReading.model_validate(r) for r in third.state[ORCHESTRATOR_SEARCHES_KEY])
+    assert (counted.other_count_of, again.other_count_of, again.counted_as) == (
+        _US_TOTAL_ID,
         None,
-        "gross disbursements",
+        "net disbursements",
     )
-    ledger = _later_turn(readings, 4).state[ORCHESTRATOR_PRIOR_LEDGER_KEY]["readings"]
+    ledger = _next_turn(conversation, third.state, 4).state[ORCHESTRATOR_PRIOR_LEDGER_KEY]
     pins = reading_pins._pin_sources(
-        [SearchReading.model_validate(r) for r in ledger],
-        [gross],
-        blocks={gross: FRANCE_KENYA["parts"][0]["spec"]},
+        [SearchReading.model_validate(r) for r in ledger["readings"]],
+        [_US_TOTAL_ID],
+        blocks={_US_TOTAL_ID: first.state["orchestrator:specs"][_US_TOTAL_ID]},
         earlier=(),
         warnings={},
     )
-    choice = submission_service.measure_choices(pins)[gross]
-    assert (pins[gross].other_count_of, choice.chosen) == (None, "gross disbursements")
-    assert choice.options == ("gross disbursements", "net disbursements")
+    choice = submission_service.measure_choices(pins)[_US_TOTAL_ID]
+    assert (pins[_US_TOTAL_ID].other_count_of, choice.chosen) == (None, "net disbursements")
+    assert choice.options == ("net disbursements", "gross disbursements")
 
 
 async def test_this_turns_offer_of_another_count_outranks_an_earlier_turns_candidate() -> None:
@@ -6889,7 +6837,13 @@ async def test_a_fetched_sibling_states_the_measure_search_elected(gross_first: 
             ToolErrorCode.DEFINITION_NOT_HELD.value,
         ),
         (
-            ToolCallResult(is_error=False, **search_result_parts(FRANCE_KENYA)),
+            ToolCallResult(
+                is_error=False,
+                structured_content={
+                    "status": "definite",
+                    "parts": [{**us_total_part(_US_TOTAL_ID), "index": 0}],
+                },
+            ),
             ToolErrorCode.DEFINITION_NOT_HELD.value,
         ),
         (
@@ -6905,17 +6859,37 @@ async def test_a_fetched_sibling_states_the_measure_search_elected(gross_first: 
     ],
     ids=["refused", "another-dataset", "unreachable"],
 )
-async def test_a_fetch_of_another_count_search_cannot_read_is_refused_without_get_data(
+async def test_a_fetch_of_a_dataset_on_record_search_cannot_read_is_refused_without_get_data(
     answer: ToolCallResult, code: str
 ):
-    tools, ctx, executor = await _searched_france_kenya(FakeSurface(answer))
+    """US bilateral ODA, on record from an earlier turn and offered by no reading,
+    is described again through data-mcp before it is fetched. A refusal, an answer
+    describing another dataset, or Search out of reach refuses the fetch, and
+    `get_data` is never called."""
+    search = _UnitSearch()
+    executor = FakeExecutor()
+    tools = {
+        fn.__name__: fn
+        for fn in build_orchestrator_tools(
+            resolver=_answering(search_answer(search, _US_TOTAL_ID)),
+            executor=executor,
+            definition_surface=FakeSurface(answer),
+        )
+    }
+    ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
+    on_record = RecordedIdentity(identity=US_BILATERAL_DEFINITION)
+    token = current_recorded_identity.set({US_BILATERAL_ID: on_record}.get)
+    try:
+        await tools["search"](ctx, [{"variable": "US total ODA"}])
 
-    refused = await tools["fetch"](FRANCE_KENYA_NET, ctx)
+        refused = await tools["fetch"](US_BILATERAL_ID, ctx)
+    finally:
+        current_recorded_identity.reset(token)
 
     assert refused["code"] == code
-    assert FRANCE_KENYA_NET in refused["refusal"]
+    assert US_BILATERAL_ID in refused["refusal"]
     assert not [call for call in executor.calls if call[0] == "get_data"]
-    assert FRANCE_KENYA_NET not in ctx.state["orchestrator:specs"]
+    assert US_BILATERAL_ID not in ctx.state["orchestrator:specs"]
 
 
 def test_plan_records_the_brief_once_per_turn():
@@ -7813,34 +7787,39 @@ async def test_remove_cards_stops_at_its_turn_budget():
     assert [b.component_id for b in state.composition.blocks] == ["cmp_new"]
 
 
-async def test_source_name_choices_reach_the_agent_and_saved_ledger():
-
-    groups = [
-        {
-            "text": "shared",
-            "candidates": [
-                {"ref": "provenance/a", "label": "Publisher A", "kind": "provenance"},
-                {"ref": "provenance/b", "label": "Publisher B", "kind": "provenance"},
-            ],
-        }
-    ]
-    envelope = {
-        "status": "no_data",
-        "parts": [
-            {
-                "status": "no_data",
-                "variable_text": "aid",
-                "no_data": {
-                    "category": "unresolved",
-                    "reason": "source_ambiguous",
-                    "ambiguous_sources": groups,
-                },
-            }
-        ],
+def _source_named(node: str, label: str) -> dict[str, Any]:
+    """Route 4's edit alternative re-asking aid with the wording "shared" set to the
+    source `node`, labelled `label`."""
+    sources = [{"text": "shared", "node": node}]
+    return {
+        "relation": "edit",
+        "label": label,
+        "ask": {"parts": [{"variable": "aid", "sources": sources}]},
     }
-    tools, ctx = _tools(_resolver(resolver_digest(envelope)))
+
+
+async def test_source_name_choices_reach_the_agent_and_saved_ledger():
+    """A part refused `source_ambiguous` offers each source the wording could name as
+    an edit alternative; the agent's result and the saved reading name each one."""
+    part = {
+        "status": "no_data",
+        "question": "aid",
+        "refusal": {
+            "code": "source_ambiguous",
+            "detail": "two sources answer to 'shared'",
+            "alternatives": [
+                _source_named("provenance/a", "Publisher A"),
+                _source_named("provenance/b", "Publisher B"),
+            ],
+        },
+    }
+    tools, ctx = _tools(_resolver(_digest_of(part)))
     found = await tools["search"](ctx, [{"variable": "aid", "sources": [{"text": "shared"}]}])
-    assert found["parts"][0]["ambiguous_sources"] == groups
+    candidates = [
+        {"ref": "provenance/a", "label": "Publisher A"},
+        {"ref": "provenance/b", "label": "Publisher B"},
+    ]
+    assert found["parts"][0]["ambiguous_sources"] == [{"text": "shared", "candidates": candidates}]
     reading = SearchReading.model_validate(ctx.state["orchestrator:searches"][0])
     rendered = render_readings([reading], budget=10000).text
     assert "Publisher A [provenance/a]" in rendered
@@ -7888,36 +7867,33 @@ async def test_source_alias_confirmation_survives_an_orchestrator_pin():
 
 
 async def test_fetching_an_alternative_preserves_recorded_source_confirmation():
-    envelope = copy.deepcopy(FRANCE_KENYA)
+    """US total ODA was asked for from "DAC", which its part names as the source asked.
+    A fetch of the gross count it offers, which route 4 describes with no words, keeps
+    that confirmation on the count's block, so a plan pinning the count meets a
+    requirement naming "DAC"."""
+    search = _UnitSearch()
+    gross = _offering_the_gross_count(search)
+    held = search.search.datasets[_US_TOTAL_ID]
+    asked = {"kind": "source", "label": "DAC", "role": "asked"}
+    search.hold(replace(held, part={**held.part, "names": [*held.part["names"], asked]}))
     mention = {"text": "DAC", "ref": None, "polarity": "include"}
-    envelope["parts"][0]["restatement"] = {"sources": [mention]}
-    surface = describing(_net_family_envelope())
-    tools = build_orchestrator_tools(
-        resolver=_resolver(_answer_digest_of(envelope)),
-        executor=FakeExecutor(),
-        definition_surface=surface,
-    )
-    by_name = {fn.__name__: fn for fn in tools}
+    tools = {
+        fn.__name__: fn
+        for fn in build_orchestrator_tools(
+            resolver=_answering(search_answer(search, _US_TOTAL_ID)),
+            executor=FakeExecutor(),
+            definition_surface=search,
+        )
+    }
     ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
-    conversation = ConversationState(conversation_id="c1")
-    token = current_recorded_identity.set(conversation.recorded_identity)
-    try:
-        await by_name["search"](ctx, [{"variable": "aid", "sources": [{"text": "DAC"}]}])
-        conversation.turn.specs = dict(ctx.state["orchestrator:specs"])
-        before = conversation.recorded_identity(FRANCE_KENYA_NET)
-        assert before is not None
-        assert [m.model_dump() for m in before.resolved_sources] == [mention]
+    await tools["search"](ctx, [{"variable": "US total ODA", "sources": [{"text": "DAC"}]}])
+    elected = source_from_spec_block(ctx.state["orchestrator:specs"][_US_TOTAL_ID])
+    assert [m.model_dump() for m in elected.resolved_sources] == [mention]
 
-        await by_name["fetch"](FRANCE_KENYA_NET, ctx)
+    await tools["fetch"](gross, ctx, scope=_IN_CURRENT_USD)
 
-        block = ctx.state["orchestrator:specs"][FRANCE_KENYA_NET]
-        assert [m.model_dump() for m in source_from_spec_block(block).resolved_sources] == [mention]
-        conversation.turn.specs = dict(ctx.state["orchestrator:specs"])
-        after = conversation.recorded_identity(FRANCE_KENYA_NET)
-        assert after is not None
-        assert after.resolved_sources == before.resolved_sources
-    finally:
-        current_recorded_identity.reset(token)
+    counted = source_from_spec_block(ctx.state["orchestrator:specs"][gross])
+    assert counted.resolved_sources == elected.resolved_sources
 
 
 class _Counted:
@@ -8893,14 +8869,16 @@ _US_TOTAL_GROSS_DEFINITION: dict[str, Any] = {
 }
 
 
-async def test_a_fetch_of_a_count_a_v2_part_offers_reads_the_count_s_own_part() -> None:
-    """US total ODA's `/v2` part, counted as net disbursements, offers its gross count
-    as another measure, by its dataset alone. A fetch of the gross count reads its
-    block off route 4's part describing its dataset, fetches it, and gains a reading
-    of its own, another count of the part search elected, counted as the alternative
-    names it. The fetch names current US dollars, so it reads the gross count's own
-    series, where an unscoped trend would read its constant-price copy."""
-    search = _UnitSearch()
+# A fetch scope naming current US dollars, so a trend reads the dataset's own series
+# where an unscoped one would read its constant-price copy.
+_IN_CURRENT_USD = {"facets": {"unit": {"ref": "CurrencyUSD"}}}
+
+
+def _offering_the_gross_count(search: _UnitSearch) -> str:
+    """Hold US total ODA counted as gross disbursements in `search`, and have each of
+    US total ODA's part and the gross count's name the measure it is counted as and
+    offer the other count as another measure, by its dataset alone: the gross count's
+    id."""
     gross = search.hold(
         oda_dataset(
             minted_id(_US_TOTAL_GROSS_DEFINITION),
@@ -8908,28 +8886,46 @@ async def test_a_fetch_of_a_count_a_v2_part_offers_reads_the_count_s_own_part() 
             sentence=US_TOTAL_SENTENCE.replace("net", "gross"),
         )
     )
-    held = search.search.datasets[_US_TOTAL_ID]
-    offered = {
-        "relation": "measure",
-        "axis": "what",
-        "label": "gross disbursements",
-        "dataset": {"id": gross, "href": f"/v2/datasets/{gross}"},
-    }
-    measure = {"kind": "measure", "label": "net disbursements", "node": "amount", "role": "assumed"}
-    part = {
-        **held.part,
-        "names": [*held.part["names"], measure],
-        "alternatives": [*held.part["alternatives"], offered],
-    }
-    search.hold(replace(held, part=part))
+    for counted, other, label, other_label in (
+        (_US_TOTAL_ID, gross, "net disbursements", "gross disbursements"),
+        (gross, _US_TOTAL_ID, "gross disbursements", "net disbursements"),
+    ):
+        held = search.search.datasets[counted]
+        offered = {
+            "relation": "measure",
+            "axis": "what",
+            "label": other_label,
+            "dataset": {"id": other, "href": f"/v2/datasets/{other}"},
+        }
+        measure = {"kind": "measure", "label": label, "node": "amount", "role": "assumed"}
+        part = {
+            **held.part,
+            "names": [*held.part["names"], measure],
+            "alternatives": [*held.part["alternatives"], offered],
+        }
+        search.hold(replace(held, part=part))
+    return gross
+
+
+async def test_a_fetch_of_a_count_a_v2_part_offers_reads_the_count_s_own_part() -> None:
+    """US total ODA's `/v2` part, counted as net disbursements, offers its gross count
+    as another measure, by its dataset alone. A fetch of the gross count reads its
+    block off route 4's part describing its dataset, fetches it, and gains a reading
+    of its own, another count of the part search elected, counted as the alternative
+    names it and in the elected reading's words, which a later turn renders. The fetch
+    names current US dollars, so it reads the gross count's own series, where an
+    unscoped trend would read its constant-price copy."""
+    search = _UnitSearch()
+    gross = _offering_the_gross_count(search)
     tools, ctx, executor = await _searched_us_total(search)
     assert gross not in ctx.state["orchestrator:specs"]
 
-    found = await tools["fetch"](gross, ctx, scope={"facets": {"unit": {"ref": "CurrencyUSD"}}})
+    found = await tools["fetch"](gross, ctx, scope=_IN_CURRENT_USD)
 
     assert "refusal" not in found, found
     assert gross in search.search.described()
     assert _fetched_ids(executor) == [gross]
+    assert found["summary"] == "64 observations"
     block = ctx.state["orchestrator:specs"][gross]
     assert served_unit(block) == UnitChoice(currency="USD", prices=UnitPrices.CURRENT)
     elected, counted = (
@@ -8940,8 +8936,16 @@ async def test_a_fetch_of_a_count_a_v2_part_offers_reads_the_count_s_own_part() 
         _US_TOTAL_ID,
         "gross disbursements",
     )
+    assert (counted.status, counted.text) == ("chosen", elected.text)
     assert elected.counted_as == "net disbursements"
-    assert counted.fetch is not None and elected.fetch is None
+    assert counted.fetch is not None and counted.fetch.summary == "64 observations"
+    assert elected.fetch is None
+    rendered = render_readings([elected, counted], budget=10_000).text.splitlines()
+    for line in (
+        f"   counted as net disbursements; other counts: gross disbursements [{gross}]",
+        f"   counted as gross disbursements, another count of {_US_TOTAL_ID}",
+    ):
+        assert line in rendered
 
 
 async def test_the_recorded_trend_part_leaves_its_prices_open() -> None:
