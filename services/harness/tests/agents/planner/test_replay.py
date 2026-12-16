@@ -34,6 +34,7 @@ from harness.settings import Settings
 from harness.wiring import build_planner
 
 from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, base_program, run_minimal
+from ...support.pipeline.dataset_copies import CopyingSurface
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
@@ -121,7 +122,9 @@ async def test_a_recorded_draft_lowers_to_a_plan_admission_admits(recorded: dict
         projected.append(switch_outcome.program(admitted, call.state) is not None)
         return await replay_drafts.untranslated(call)
 
-    rows = await replay_drafts.replay_record(task, record, recording, translate=translating)
+    # Admission posts route 5 window copies the replay's recorded tools never made.
+    async with CopyingSurface.from_searches(recording).apis():
+        rows = await replay_drafts.replay_record(task, record, recording, translate=translating)
 
     assert rows == [(0, "admission", ("ok",))]
     assert projected == [True]

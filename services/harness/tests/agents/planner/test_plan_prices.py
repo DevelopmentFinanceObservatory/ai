@@ -109,6 +109,7 @@ from ...support.tools.orchestrator_tools import (
     _unit_ref,
     _unit_requests,
     _UnitSearch,
+    fetch_edit,
     in_unit,
     oda_dataset,
     over_window,
@@ -476,7 +477,7 @@ async def _conversation(
         fetch_search.hold(dataset)
     tools, ctx, _ = await _searched_parts(fetch_search, *(part.id for part in parts))
     for spec_id, scope in (fetches or {}).items():
-        await tools["fetch"](spec_id, ctx, scope=dict(scope) if scope is not None else None)
+        await tools["fetch"](spec_id, ctx, edit=fetch_edit(scope) if scope is not None else None)
     planner = _FakeToolContext()
     # The planner runs on the session state the fetch wrote.
     cast("Any", planner).state = ctx.state
@@ -1488,7 +1489,7 @@ async def test_a_plan_first_read_of_a_part_decides_the_unit_a_later_fetch_reads(
     )
     second = _next_turn(ConversationState(conversation_id="c1"), conversation.state, 2)
 
-    found = await conversation.tools["fetch"](_US_TOTAL_ID, second, scope=_TREND)
+    found = await conversation.tools["fetch"](_US_TOTAL_ID, second, edit=fetch_edit(_TREND))
 
     assert found["spec_id"] == _US_TOTAL_ID
     assert _unit_requests(conversation.fetch_search) == []
@@ -1677,7 +1678,7 @@ async def test_a_plan_read_of_one_year_decides_the_part_as_searched_for_the_turn
 
     assert _decision_unit(conversation.state, _US) == ("default_refused", _CURRENT_CHOICE)
     call = OrchestratorCall(state=conversation.state, turn_id="turn-1")
-    await conversation.tools["fetch"](_US_TOTAL_ID, call, scope=_TREND)
+    await conversation.tools["fetch"](_US_TOTAL_ID, call, edit=fetch_edit(_TREND))
     assert _unit_requests(conversation.fetch_search) == []
 
 
@@ -1881,7 +1882,7 @@ async def test_a_fetch_and_a_plan_read_a_part_by_one_answer(seed: str) -> None:
     fetched = await _conversation(_US)
     _seeded(fetched.state, seed)
     call = OrchestratorCall(state=fetched.state, turn_id="turn-1")
-    await fetched.tools["fetch"](_US_TOTAL_ID, call, scope=_TREND)
+    await fetched.tools["fetch"](_US_TOTAL_ID, call, edit=fetch_edit(_TREND))
     requested = [_unit_set(body) for body in _unit_requests(fetched.fetch_search)]
     assert requested == ([fetch_unit] if fetch_unit else [])
 

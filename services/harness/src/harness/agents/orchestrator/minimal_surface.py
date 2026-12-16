@@ -90,9 +90,9 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "fetch": {
         "edit": "Reads a copy with other places, years or facets.",
-        "edit.set": "Replaces the roles and facet axes it names; the rest stay.",
-        "edit.set.roles": 'Role -> node ids from a search, e.g. {"recipient": ["country/GHA"]}.',
-        "edit.set.window": 'Replaces the years, e.g. {"kind": "range", "from": 2015}.',
+        "edit.set": "Replaces named roles and facets; keeps the rest.",
+        "edit.set.roles": 'Node ids, e.g. {"recipient": ["country/GHA"]}.',
+        "edit.set.window": 'The years, e.g. {"kind": "range", "from": 2015}.',
         "edit.set.open_roles": "Roles listed member by member.",
         "edit.set.window.include": "Held-back years: partial, projected.",
         "edit.set.facets": 'Axis -> node id, e.g. {"provenance": "..."}.',

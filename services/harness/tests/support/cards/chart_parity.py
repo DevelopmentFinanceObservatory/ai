@@ -49,7 +49,7 @@ from harness.studio.refresh import build_live_refresh
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.tools.charts import Chart
-from harness.tools.fetch import FetchScope
+from harness.tools.fetch import FetchEdit, FetchSet
 from harness.turn.slots.frames import frame_id_for, register_frames
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 
@@ -172,8 +172,8 @@ class Surfaces:
 
     async def fetched(self, spec_id: str, *, every_year: bool = False) -> Held:
         """Studio's `fetch` of `spec_id`, over every year where `every_year` says."""
-        scope = FetchScope(window={"kind": "all"}) if every_year else None
-        fetched = await self.tools["fetch"](spec_id, self.call, scope=scope)
+        edit = FetchEdit(set=FetchSet(window={"kind": "all"})) if every_year else None
+        fetched = await self.tools["fetch"](spec_id, self.call, edit=edit)
         assert "frames" in fetched, fetched
         [frame] = fetched["frames"]
         return self._registered(frame["frame"])

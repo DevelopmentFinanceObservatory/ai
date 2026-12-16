@@ -69,6 +69,24 @@ class CopyingSurface(entry.RecordedSurface):
         self._served: dict[str, dict[str, Any]] = {}
         self.copies: dict[str, str] = {}
 
+    @classmethod
+    def from_searches(cls, recording: Mapping[str, Any]) -> CopyingSurface:
+        """The surface over the dfo-apis reads `recording`'s searches made, each dataset a
+        search answered with one `definite` part described as that search answered it:
+        for a recording that keeps its dfo-apis reads under its searches and holds no
+        translator's `resolve_definition` calls."""
+        tools: dict[str, Any] = {}
+        described: dict[str, Any] = {}
+        for search in recording.get("searches") or ():
+            tools.update(search.get("apis") or {})
+            answer = search["answer"]
+            if len(parts := answer["parts"]) == 1 and parts[0].get("status") == "definite":
+                key = entry.surface_key(
+                    "resolve_definition", {"spec_id": parts[0]["dataset"]["id"]}
+                )
+                described[key] = {"meta": {SEARCH_ANSWER_META_KEY: answer}}
+        return cls({"tools": tools, "translation": {"calls": described}})
+
     async def apis_exchange(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path + (f"?{request.url.query.decode()}" if request.url.query else "")
         body = json.loads(request.content) if request.content else None

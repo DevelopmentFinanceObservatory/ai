@@ -328,7 +328,7 @@
                   },
                   "EditWindow": {
                     "additionalProperties": false,
-                    "description": "Replaces the years, e.g. {\"kind\": \"range\", \"from\": 2015}.",
+                    "description": "The years, e.g. {\"kind\": \"range\", \"from\": 2015}.",
                     "properties": {
                       "kind": {
                         "enum": [
@@ -404,7 +404,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Replaces the roles and facet axes it names; the rest stay."
+                        "description": "Replaces named roles and facets; keeps the rest."
                       },
                       "clear": {
                         "anyOf": [
@@ -476,7 +476,7 @@
                   },
                   "FetchSet": {
                     "additionalProperties": false,
-                    "description": "Replaces the roles and facet axes it names; the rest stay.",
+                    "description": "Replaces named roles and facets; keeps the rest.",
                     "properties": {
                       "roles": {
                         "anyOf": [
@@ -494,7 +494,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Role -> node ids from a search, e.g. {\"recipient\": [\"country/GHA\"]}.",
+                        "description": "Node ids, e.g. {\"recipient\": [\"country/GHA\"]}.",
                         "title": "Roles"
                       },
                       "open_roles": {
@@ -523,7 +523,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Replaces the years, e.g. {\"kind\": \"range\", \"from\": 2015}."
+                        "description": "The years, e.g. {\"kind\": \"range\", \"from\": 2015}."
                       },
                       "facets": {
                         "anyOf": [
@@ -1436,7 +1436,7 @@
                   },
                   "EditWindow": {
                     "additionalProperties": false,
-                    "description": "Replaces the years, e.g. {\"kind\": \"range\", \"from\": 2015}.",
+                    "description": "The years, e.g. {\"kind\": \"range\", \"from\": 2015}.",
                     "properties": {
                       "kind": {
                         "enum": [
@@ -1512,7 +1512,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Replaces the roles and facet axes it names; the rest stay."
+                        "description": "Replaces named roles and facets; keeps the rest."
                       },
                       "clear": {
                         "anyOf": [
@@ -1584,7 +1584,7 @@
                   },
                   "FetchSet": {
                     "additionalProperties": false,
-                    "description": "Replaces the roles and facet axes it names; the rest stay.",
+                    "description": "Replaces named roles and facets; keeps the rest.",
                     "properties": {
                       "roles": {
                         "anyOf": [
@@ -1602,7 +1602,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Role -> node ids from a search, e.g. {\"recipient\": [\"country/GHA\"]}.",
+                        "description": "Node ids, e.g. {\"recipient\": [\"country/GHA\"]}.",
                         "title": "Roles"
                       },
                       "open_roles": {
@@ -1631,7 +1631,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Replaces the years, e.g. {\"kind\": \"range\", \"from\": 2015}."
+                        "description": "The years, e.g. {\"kind\": \"range\", \"from\": 2015}."
                       },
                       "facets": {
                         "anyOf": [
@@ -2579,7 +2579,7 @@
                   },
                   "EditWindow": {
                     "additionalProperties": false,
-                    "description": "Replaces the years, e.g. {\"kind\": \"range\", \"from\": 2015}.",
+                    "description": "The years, e.g. {\"kind\": \"range\", \"from\": 2015}.",
                     "properties": {
                       "kind": {
                         "enum": [
@@ -2655,7 +2655,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Replaces the roles and facet axes it names; the rest stay."
+                        "description": "Replaces named roles and facets; keeps the rest."
                       },
                       "clear": {
                         "anyOf": [
@@ -2727,7 +2727,7 @@
                   },
                   "FetchSet": {
                     "additionalProperties": false,
-                    "description": "Replaces the roles and facet axes it names; the rest stay.",
+                    "description": "Replaces named roles and facets; keeps the rest.",
                     "properties": {
                       "roles": {
                         "anyOf": [
@@ -2745,7 +2745,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Role -> node ids from a search, e.g. {\"recipient\": [\"country/GHA\"]}.",
+                        "description": "Node ids, e.g. {\"recipient\": [\"country/GHA\"]}.",
                         "title": "Roles"
                       },
                       "open_roles": {
@@ -2774,7 +2774,7 @@
                           }
                         ],
                         "default": null,
-                        "description": "Replaces the years, e.g. {\"kind\": \"range\", \"from\": 2015}."
+                        "description": "The years, e.g. {\"kind\": \"range\", \"from\": 2015}."
                       },
                       "facets": {
                         "anyOf": [
