@@ -69,7 +69,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import Slot, tuple_of_list
 from harness.plan.terms.parties import PARTY_ROLES
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 from harness.turn.slots.units import definitions_on_record
 
@@ -681,10 +681,16 @@ def _source_parties(source: SelectedSource | None, words: Mapping[str, str]) -> 
     it binds the set's members rather than its total, else each entity by label. A
     set read as its published total (`ResolvedGroup.total`) is a party even where
     the source binds no entity on its column, as a `/v2` part names a total
-    (`Name.total_of`) as no entity. A place a measure is about takes no role."""
+    (`Name.total_of`) as no entity. A column holding several sets, such as official
+    and private donors' totals beside Saudi Arabia for "all donors", binds each set and
+    each entity as a party of its own, since no one set's members are its entities. A
+    place a measure is about takes no role."""
     if source is None:
         return ()
-    groups = {group.role: group for group in source.groups}
+    by_column: dict[str, list[ResolvedGroup]] = {}
+    for group in source.groups:
+        by_column.setdefault(group.role, []).append(group)
+    groups = {role: sets[0] for role, sets in by_column.items() if len(sets) == 1}
     parties: list[Party] = []
     grouped: set[str] = set()
     for entity in source.entities:

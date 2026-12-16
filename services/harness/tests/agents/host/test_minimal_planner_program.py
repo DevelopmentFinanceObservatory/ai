@@ -1250,23 +1250,9 @@ async def test_every_switch_the_card_offers_on_a_stored_program_is_applied(fixtu
 _LEGACY_ROWS: dict[str, list[int]] = {"before": [], "offered": []}
 
 
-# A legacy plan pinning a version 1 window copy, spec_5d2e3e38ca49e7a9224d4e38266cee47,
-# which route 6 answers 404 `dataset_unknown`, so admission refuses each revision of the
-# ranked count.
-_V1_WINDOW_COPY = pytest.mark.xfail(
-    strict=True,
-    reason="the legacy plan pins a version 1 window copy route 6 does not know: admission "
-    "refuses ranking_limit",
-)
-_LEGACY_MARKS = {"rank-dac-humanitarian-2023/reference": _V1_WINDOW_COPY}
-
-
 @pytest.mark.parametrize(
     "legacy",
-    [
-        pytest.param(plan, id=plan["id"], marks=_LEGACY_MARKS.get(plan["id"], ()))
-        for plan in LEGACY_PLANS
-    ],
+    [pytest.param(plan, id=plan["id"]) for plan in LEGACY_PLANS],
 )
 async def test_every_switch_the_card_offers_on_a_legacy_plan_passes_admission(
     legacy: dict[str, Any],

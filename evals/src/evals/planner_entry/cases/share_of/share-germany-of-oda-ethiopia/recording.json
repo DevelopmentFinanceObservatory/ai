@@ -12783,6 +12783,12 @@
   "task": "share-germany-of-oda-ethiopia",
   "translation": {
     "answers": [],
-    "resolved": {}
+    "resolved": {
+      "official donors (DAC)": {
+        "dcid": "DACOfficialDonors",
+        "entity_type": "aggregate",
+        "name": "official donors (DAC)"
+      }
+    }
   }
 }

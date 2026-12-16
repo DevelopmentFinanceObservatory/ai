@@ -164,7 +164,7 @@ def test_an_amendment_names_only_messages_the_task_holds(stated: Any) -> None:
 @pytest.mark.parametrize(
     "broken",
     [
-        pytest.param(False, id="as-stored", marks=_PIN_NOT_DISCOVERED),
+        pytest.param(False, id="as-stored"),
         pytest.param(True, id="answering-nothing"),
     ],
 )
@@ -1123,11 +1123,6 @@ async def _matches_when_a_workflow_compiled(task: Any, run: Any) -> Any:
 # Six tasks, each arm sending every task's reference program. Broken, the arm loses
 # every task on both shape-free outcomes, more than the triggers' net margin, which fires
 # them; intact, it loses none.
-@pytest.mark.xfail(
-    strict=True,
-    reason="project raises InexpressibleError: a reference payload's draft lowers to another "
-    "plan (oda's parties differ) over the /v2 readings",
-)
 @pytest.mark.parametrize("broken", [False, True], ids=["intact", "broken"])
 async def test_a_broken_arm_fails_the_shape_free_triggers(
     broken: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

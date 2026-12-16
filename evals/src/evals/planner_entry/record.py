@@ -7,9 +7,9 @@ recording holds exactly the calls a replay makes. Then every skill a search name
 `dfo-faq`, is read with each file it lists, page by page, and each first-year read
 `propose_plan` can make for a dataset the planner is shown
 (`harness.agents.planner.submit.chain.first_year_reads`). Then every call `propose_plan` makes while
-it admits each of the task's payloads, and the re-draft of each plan-change amendment of it
-(`entry.plan_changes_on`), such as dfo-apis' route 5 edit that mints a `whole_of` total and the
-route 4 describe of it. Last, every call production's translation makes for each of those payloads: the
+it admits each of the task's payloads, the re-draft of each plan-change amendment of it
+(`entry.plan_changes_on`), and the lowering of each one's draft (`drafted`), such as dfo-apis'
+route 5 edit that mints a `whole_of` total and the route 4 describe of it. Last, every call production's translation makes for each of those payloads: the
 search `discover_source` sends for each dataset requirement, with its warnings, each
 definition it resolves or describes, each entity name it resolves, and each code node
 it reads to climb a breakdown's named codes up their hierarchy.
@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import dataclasses
 import datetime
 import sys
 from collections.abc import AsyncGenerator, Mapping, Sequence
@@ -46,8 +47,13 @@ from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp
 from data_mcp.settings import Settings as DataSettings
 from fastmcp import Client
+from harness.agents.planner.carried import proposal_arguments
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.model import DraftError, InexpressibleError, Readings
+from harness.agents.planner.draft.project import project
 from harness.agents.planner.reads.source_reads import read_full_history
-from harness.agents.planner.submit.chain import first_year_reads
+from harness.agents.planner.submit.chain import Proposal, first_year_reads
+from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.pipeline.contracts import ResolverError
 from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
@@ -248,6 +254,37 @@ def proposed(task: Task) -> list[tuple[Task, Payload]]:
     ]
 
 
+async def drafted(
+    task: Task, recording: Mapping[str, Any], *, surface: RecordedSurface | None = None
+) -> list[tuple[Task, Payload]]:
+    """Each plan `proposed(task)` names as the served planner sends it: the lowering
+    of the draft it projects to (`harness.agents.planner.draft.project.project`), over
+    the readings its entry over `recording` admits it on, where that lowering states
+    another payload. A lowering states each pinned read's parties by its reading's
+    labels, "Africa (DAC)" where the task says "Africa", so its translation resolves
+    other names. A plan the draft cannot state, or one its entry does not admit,
+    names none. With `surface`, the entries' calls go to it."""
+    found: list[tuple[Task, Payload]] = []
+    for proposer, payload in proposed(task):
+        run = await accepted_run(proposer, recording, payload, surface=surface)
+        if run.plan is None:
+            continue
+        picks = {"combine": COMBINE_OPTION} if payload.refusal else {}
+        readings = Readings.from_state(run.state, picks=picks)
+        try:
+            body = proposal_arguments(lower(project(Proposal(**payload.body), readings), readings))
+        except (DraftError, InexpressibleError):
+            continue
+        if body != dict(payload.body):
+            found.append(
+                (
+                    proposer,
+                    dataclasses.replace(payload, label=f"{payload.label} drafted", body=body),
+                )
+            )
+    return found
+
+
 class ProposalRecordError(RuntimeError):
     """A live proposal that would leave its recording short. The task is not saved."""
 
@@ -310,6 +347,7 @@ async def _proposals_recorded(
 ) -> dict[str, dict[str, Any]]:
     """`_proposal_calls` over `surface`, which makes live each call the recording lacks."""
     payloads = proposed(task)
+    payloads += await drafted(task, recording, surface=surface)
     for proposer, payload in payloads:
         run = await accepted_run(proposer, recording, payload, timeout_s=wall_s, surface=surface)
         if run.timed_out:
@@ -357,7 +395,7 @@ async def _translation_calls(
 
     schemas = await tool_schemas()
     calls = TranslationCalls(recording.get("translation") or {}, schemas=schemas, live=live)
-    payloads = proposed(task)
+    payloads = [*proposed(task), *await drafted(task, recording)]
     async with at_apis(wall_s) as apis:
         surface = RecordedSurface(recording["tools"], live_apis=apis)
         for proposer, payload in payloads:
