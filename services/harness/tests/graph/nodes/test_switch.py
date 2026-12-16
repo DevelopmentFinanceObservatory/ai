@@ -147,10 +147,16 @@ from testkit.harness.scripted_plan import scripted_fetch_series_stats
 from testkit.harness.scripted_tools import plan_call, scripted_orchestrator
 from testkit.harness.turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
 
-from ...support.agents.planner_entry import base_program
+from ...support.agents.planner_entry import RERECORD, base_program
 from ...support.agents.planner_host import node_ctx, served_planner
 from ...support.agents.planner_host import plan_call as minimal_plan
-from ...support.agents.route5_wholes import Route5Edits, Route5Wholes, definition_of, described
+from ...support.agents.route5_wholes import (
+    Route5Edits,
+    Route5Wholes,
+    definition_of,
+    described,
+    described_v1,
+)
 from ...support.agents.session_events import one_answer, turn_pause, user_answer
 from ...support.graph.graph_turns import given, opening_graph
 from ...support.graph.orchestrate_ask import (
@@ -1855,7 +1861,7 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     bilateral, inclusive = _dac2a_provider_blocks()
     pin = bilateral["spec_id"]
     # The card's pin is the `/v2` part route 4 describes the bilateral dataset with.
-    shown = described(bilateral)
+    shown = described_v1(bilateral)
     source = PinSource(block=spec_block_view(shown, part=shown), answer=shown, settled=True)
     scoped = scope_choice_decisions({pin: source})[pin]
     measure = Decision(
@@ -1918,10 +1924,13 @@ async def _provider_switched(real_schemas: list[ToolSchema]) -> _ProviderSwitche
     ctx.state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json")]
     # dfo-apis holds the bilateral dataset, whose part lists the inclusive provider with
     # its ready edit, and the inclusive dataset that edit stores.
-    held = StubDataset(part=described(bilateral), definition=definition_of(bilateral))
+    held = StubDataset(part=shown, definition=definition_of(bilateral))
     edit = {"base": pin, "options": ["provider:inclusive"]}
     # The mint adds the lines of the two StatVars it serves (`sums_components`).
-    inclusive_part = {**described(inclusive), "warnings": [{"code": "sums_components"}]}
+    inclusive_part = {
+        **described_v1(inclusive),
+        "warnings": [{"code": "sums_components"}],
+    }
     switched = StubDataset(
         part=inclusive_part, definition=definition_of(inclusive), made_by=(edit,)
     )
@@ -1985,17 +1994,16 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
     search keeps the user's pick and does not fall back to bilateral flows."""
     monkeypatch.delenv("SEARCH_SENDS_CONVERSATION_CONTEXT", raising=False)
     ctx, inclusive = await _provider_switched(real_schemas)
-    envelope = json.loads(
-        (
-            Path(__file__).parents[4]
-            / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
-        ).read_text()
-    )
+    # Route 4 answers the search with the inclusive dataset the switch stored.
+    answered = {
+        "status": "definite",
+        "parts": [{**described_v1(inclusive), "index": 0}],
+    }
     posted: list[dict[str, Any]] = []
 
     def search_api(request: httpx2.Request) -> httpx2.Response:
         posted.append(json.loads(request.content))
-        return httpx2.Response(200, json=envelope)
+        return httpx2.Response(200, json=answered)
 
     client_holder.set_client(
         UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(search_api))
@@ -2018,7 +2026,7 @@ async def test_a_search_after_a_provider_switch_posts_the_switched_provider_to_s
         client_holder.set_client(None)
 
     (body,) = posted
-    provider = [e for e in body["input"].get("carried_entries", []) if e["axis"] == "provider"]
+    provider = [e for e in body["context"]["carried_entries"] if e["axis"] == "provider"]
     # A `/v2` part's choice ids name the dataset it describes: the one the switch stored.
     base = inclusive["spec_id"]
     assert provider == [
@@ -2171,6 +2179,7 @@ async def _serving_copies(search: _SectorSwitchedSearch) -> AsyncIterator[None]:
         await reset_record_lookup()
 
 
+@RERECORD
 async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) -> None:
     """A turn on the recorded share of Kenya's ODA that goes to health: the planner
     asks which reading the user means, is answered, and drafts the plan from the
@@ -2304,6 +2313,7 @@ async def _counted_entry(
     return run.plan, run.state, recording
 
 
+@RERECORD
 async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_search() -> None:
     """The card's count row switched from gross to net disbursements re-pins
     the requirement to the net count Search named beside the pin, posts nothing
@@ -2369,6 +2379,7 @@ async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_sea
     assert count_choice_id(revised, moved) == row
 
 
+@RERECORD
 async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_it_back() -> None:
     """A count switch's revision, admitted for real, records how many
     transcript records it read as the point the plan on record landed
@@ -2416,6 +2427,7 @@ async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_
     assert ctx.state[PLAN_READ_STATE_KEY] == 1
 
 
+@RERECORD
 async def test_a_count_row_standing_for_two_pins_switches_both() -> None:
     """Germany's share of ODA to Ethiopia pins two sources, each counted as
     gross disbursements beside net, and the card lists their counts as one
