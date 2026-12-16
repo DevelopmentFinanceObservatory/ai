@@ -4355,7 +4355,11 @@ def _patch_mint(monkeypatch: pytest.MonkeyPatch, read: Callable[..., Awaitable[A
         del ref, logger
         return FrameNotNamed()
 
-    store = SimpleNamespace(get_mint_record=get_mint_record)
+    async def no_trace(ref: Any) -> None:
+        # No frame read from a `/v2` version (`holder.stored_version`).
+        del ref
+
+    store = SimpleNamespace(get_mint_record=get_mint_record, get_trace=no_trace)
     monkeypatch.setattr(holder, "get_store", lambda: store)
     monkeypatch.setattr(holder, "named_record", not_named)
 

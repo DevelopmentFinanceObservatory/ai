@@ -48,7 +48,9 @@ at its newest version. With no `rendering` it takes the enrichment columns the
 dataset's roles need (dfo-apis `analysis_roots.enrichment_columns`), the columns
 the public `get_data` adds, so its root record, and the `ops_` id of a call over
 it, are those of the same call over the frame `get_data` returns. A bare
-`spec_id` argument is held in the op-spec as `newest_ref`, a pair naming no
+`spec_id` argument that names a dfo-apis `/v2` dataset refuses
+`derived_dataset_unavailable` before any runner call (`bare_spec_refusal`); any other is
+held in the op-spec as `newest_ref`, a pair naming no
 version, and `verb_tree` sends its Spec root in its place (`replaced`). A frame
 fetched again after the runner lost it is the Spec root of the rendering its mint
 record states, pinning no file, since the newest version may link another. A frame
@@ -94,6 +96,7 @@ import asyncio
 import logging
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from typing import Any
 
 from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
@@ -116,7 +119,7 @@ from analysis_mcp.opspec.identity import OpSpecVariant
 from analysis_mcp.opspec.models import AggregateOpSpec, FilterOpSpec, RankOpSpec
 from analysis_mcp.opspec.types import PlaceLevelPredicate, Populations, Verb
 from analysis_mcp.runner.client import Anchor, Pair, Pin, RefsByPin, node_pin
-from analysis_mcp.runner.derived import DerivedUnread, read_derived_manifest
+from analysis_mcp.runner.derived import DerivedUnread, read_derived_manifest, runner_holder
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +200,24 @@ def _refused(ref: FrameRef, read: RecordVerdict, *, rebuilding: bool) -> ToolRef
             return gone.not_rebuilt() if rebuilding else gone
         case Verdict.REVOKED:
             return ToolRefusal.frame_revoked(spec_id=spec_id, content_version=content_version)
+
+
+# The `/v2` dataset read (route 6), which answers 200 for a `/v2` dataset id alone: an
+# identity version 1 id dfo-apis maps answers 308, and one it does not map 404.
+_V2_DATASET_PATH = "/v2/datasets/{spec_id}"
+
+
+async def bare_spec_refusal(spec_id: str) -> ToolRefusal | None:
+    """The refusal of a bare `spec_id` argument that names a dfo-apis `/v2` dataset,
+    which the runner's Spec root does not read (`_V2_DATASET_PATH`), or the refusal of a
+    read that got no answer; `None` for an id dfo-apis serves no `/v2` dataset under,
+    which goes to the runner as a Spec root."""
+    answer = await runner_holder.get().get(_V2_DATASET_PATH.format(spec_id=spec_id))
+    if isinstance(answer, ToolRefusal):
+        return answer
+    if answer.status_code == HTTPStatus.OK:
+        return ToolRefusal.derived_dataset_unavailable(spec_id=spec_id)
+    return None
 
 
 async def _version_refusal(ref: FrameRef) -> ToolRefusal | None:

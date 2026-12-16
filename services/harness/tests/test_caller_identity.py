@@ -279,6 +279,10 @@ class _Apis:
                 if request.headers.get(WRITE_TOKEN_HEADER) != _WRITE_TOKEN:
                     return httpx2.Response(403, json={"code": "forbidden", "retryable": False})
                 return self._written(200, revision=2)
+            if path.startswith("/v2/datasets/") and upstream == "analysis":
+                # No `/v2` dataset under the bare id, so the verb sends it as a Spec
+                # (`analysis_mcp.runner.tree.bare_spec_refusal`).
+                return httpx2.Response(404, json={"code": "not_found", "action": "stop"})
             return httpx2.Response(200, json={})
 
         return httpx2.MockTransport(handle)
@@ -410,6 +414,7 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     # only log the caller, so they take a vouched request that names none.
     assert shared == {
         ("data", "POST", _CALLER_PRINCIPAL, "studio", None, None),
+        ("analysis", "GET", _CALLER_PRINCIPAL, "studio", None, None),
         ("analysis", "POST", _CALLER_PRINCIPAL, "studio", None, None),
     }
     # One canvas: turn 1 creates the card and turn 2 revises it with turn 1's

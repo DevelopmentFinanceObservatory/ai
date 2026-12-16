@@ -5,9 +5,28 @@ from __future__ import annotations
 
 import logging
 
+import httpx2
 import pytest
-from common.materialisation.stores.holder import aclose_store, get_store, set_store
+from common.apis.client import LiveApisClient
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_lookup import (
+    FrameNotNamed,
+    reset_record_lookup,
+    set_record_lookup,
+)
+from common.materialisation.stores.holder import (
+    StoreUnread,
+    aclose_store,
+    frame_mint_record,
+    get_store,
+    set_store,
+)
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
+
+_SPEC = "spec_" + "1" * 32
+_FRAME_CV = "cv_" + "2" * 32
+_VERSION_CV = "cv_" + "3" * 32
 
 
 async def test_get_store_with_nothing_set_lazily_builds_an_in_memory_store() -> None:
@@ -45,3 +64,55 @@ async def test_aclose_store_twice_in_a_row_is_a_no_op(caplog: pytest.LogCaptureF
     assert not [
         entry for entry in caplog.records if entry.name == "common.materialisation.stores.holder"
     ]
+
+
+@pytest.mark.parametrize(
+    ("trace", "expected"),
+    [
+        (
+            MaterialisationTrace(
+                upstream_trace={},
+                spec_id=_SPEC,
+                content_version=_FRAME_CV,
+                dataset_content_version=_VERSION_CV,
+            ),
+            FrameNotNamed(),
+        ),
+        (OSError("storage unreachable"), StoreUnread()),
+    ],
+    ids=["v2-version", "store-unread"],
+)
+async def test_a_frame_read_from_a_v2_version_is_never_looked_up_on_the_version_1_route(
+    monkeypatch: pytest.MonkeyPatch, trace: MaterialisationTrace | Exception, expected: object
+) -> None:
+    """A frame the store holds with no mint record under a trace naming a `/v2` version
+    has no record dfo-apis' version 1 renderings route names, so `frame_mint_record`
+    answers `FrameNotNamed` without asking it, and a failed read of the frame
+    `StoreUnread`."""
+    store = InMemoryMaterialisationStore()
+
+    async def get_trace(ref: FrameRef) -> MaterialisationTrace | None:
+        if isinstance(trace, Exception):
+            raise trace
+        return trace
+
+    monkeypatch.setattr(store, "get_trace", get_trace)
+    asked: list[httpx2.Request] = []
+
+    def lookup(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request)
+        return httpx2.Response(404, json={"code": "snapshot_not_found", "retryable": False})
+
+    set_store(store)
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(lookup), max_attempts=1
+        )
+    )
+    try:
+        read = await frame_mint_record(_SPEC, _FRAME_CV, logger=logging.getLogger(__name__))
+    finally:
+        await reset_record_lookup()
+        set_store(None)
+
+    assert (read, asked) == (expected, [])

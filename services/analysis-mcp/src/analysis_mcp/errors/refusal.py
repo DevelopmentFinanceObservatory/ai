@@ -204,7 +204,8 @@ lost frame has no mint record to state its rendering, and `get_data` names a
 frame that has one.
 
 `derived_dataset_unavailable` fires when a root is a frame `get_data` read from a
-dfo-apis `/v2` dataset version (`analysis_mcp.runner.tree.root_node`). dfo-apis derives
+dfo-apis `/v2` dataset version (`analysis_mcp.runner.tree.root_node`), or a bare `spec_id`
+that names a `/v2` dataset (`analysis_mcp.runner.tree.bare_spec_refusal`). dfo-apis derives
 from a `/v2` version only through its route for steps, which this deployment does not
 serve, and the runner's own route reads version 1 frames alone. It is `do_not_retry`:
 the same frame refuses the same way until the deployment serves that route.
@@ -387,17 +388,27 @@ class ToolRefusal:
         )
 
     @classmethod
-    def derived_dataset_unavailable(cls, *, spec_id: str, content_version: str) -> Self:
+    def derived_dataset_unavailable(
+        cls, *, spec_id: str, content_version: str | None = None
+    ) -> Self:
         """The frame `{spec_id, content_version}` was read from a `/v2` dataset version,
-        which no service of this deployment derives from yet."""
+        or, with no `content_version`, the bare `spec_id` names a `/v2` dataset, which no
+        service of this deployment derives from yet."""
+        named = (
+            f"The frame {spec_id}, {content_version} was read from a stored dataset version"
+            if content_version is not None
+            else f"The dataset {spec_id} is a stored dataset"
+        )
+        fix = {"spec_id": spec_id}
+        if content_version is not None:
+            fix["content_version"] = content_version
         return cls(
             code=ToolErrorCode.DERIVED_DATASET_UNAVAILABLE,
             message=(
-                f"The frame {spec_id}, {content_version} was read from a stored dataset "
-                "version, and this deployment cannot compute steps over one yet. Read the "
+                f"{named}, and this deployment cannot compute steps over one yet. Read the "
                 "values with get_data and describe instead."
             ),
-            fix={"spec_id": spec_id, "content_version": content_version},
+            fix=fix,
         )
 
     @classmethod

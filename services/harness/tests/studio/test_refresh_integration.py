@@ -24,6 +24,8 @@ from analysis_mcp.runner import derived
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
 from common.apis.derived_replay import ANALYSIS_PATH
 from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.stores.holder import get_store
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
@@ -69,6 +71,15 @@ async def _no_token() -> Mapping[str, str]:
 
 
 _clean_env = clean_env(("DATABASE_URL", "PORT"))
+
+# A moved card is replayed on its root's latest `/v2` version (`read_recorded_root`), and
+# analysis-mcp refuses a verb over a frame read from a `/v2` version
+# `derived_dataset_unavailable` (`analysis_mcp.runner.tree.root_node`).
+_REPLAYS_ON_A_V2_VERSION = pytest.mark.xfail(
+    strict=True,
+    reason="derived datasets (route 5 derive): the replay runs analysis over the root's "
+    "latest /v2 version, refused derived_dataset_unavailable",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -145,6 +156,12 @@ class Harness:
         """Compute growth over two of the dataset's reporters, which the runner
         stores with its recipe, and store the card on it. Returns the frame."""
         root = (await self.call("data-mcp", "get_data", {"spec_id": SPEC}))["frame_ref"]
+        # The mint record a version 1 `get_data` wrote for the version's canonical frame,
+        # as the frames conversion at load carries are held, so analysis derives from it.
+        canonical = FrameRef(spec_id=root["spec_id"], content_version=root["content_version"])
+        await get_store().put_mint_record(
+            MintRecord(frame=canonical, dataset=canonical, options=dict(DEFAULT_MINT_OPTIONS))
+        )
         kept = await self.call(
             "analysis-mcp",
             "filter",
@@ -227,6 +244,7 @@ async def test_a_card_on_current_data_stands_and_one_with_a_rebuilding_root_wait
     assert harness.apis.calls("/render") == []
 
 
+@_REPLAYS_ON_A_V2_VERSION
 async def test_a_moved_card_is_replayed_once_and_later_requests_render_the_stored_frame(
     harness: Harness,
 ) -> None:
@@ -257,6 +275,7 @@ async def test_a_moved_card_is_replayed_once_and_later_requests_render_the_store
     assert harness.upstream.version_requests == requested
 
 
+@_REPLAYS_ON_A_V2_VERSION
 async def test_a_refresh_names_the_website_on_its_root_read_and_its_verbs(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -307,6 +326,7 @@ async def test_a_refresh_names_the_website_on_its_root_read_and_its_verbs(
         }
 
 
+@_REPLAYS_ON_A_V2_VERSION
 async def test_concurrent_requests_for_a_moved_card_replay_it_once(harness: Harness) -> None:
     await harness.draw_card()
     harness.move_dataset()
@@ -319,6 +339,7 @@ async def test_concurrent_requests_for_a_moved_card_replay_it_once(harness: Harn
     assert len(harness.apis.rendered_on()) == 1
 
 
+@_REPLAYS_ON_A_V2_VERSION
 async def test_a_deadline_too_short_to_read_the_root_waits_and_the_next_call_redraws(
     harness: Harness,
 ) -> None:

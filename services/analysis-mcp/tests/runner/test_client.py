@@ -94,11 +94,17 @@ async def _no_token() -> dict[str, str]:
     return {}
 
 
+# The `/v2` dataset read (route 6) a bare `spec_id` is checked against.
+_V2_DATASETS = "/v2/datasets/"
+
+
 class _Runner:
     """A runner answering every request with `answer`, or with what `answer` gives
     for the request's body, keeping each request. A graph nodes read is answered apart,
     from `nodes` by dcid with `not_held` for the rest, or with `nodes` when it is a
-    response, and kept in `node_reads` alone."""
+    response, and kept in `node_reads` alone. A `/v2` dataset read answers 404 unkept,
+    as a dfo-apis that serves no `/v2` dataset under the id
+    (`analysis_mcp.runner.tree.bare_spec_refusal`), unless `v2_datasets` names the id."""
 
     def __init__(
         self,
@@ -108,12 +114,19 @@ class _Runner:
     ) -> None:
         self.answer = answer
         self.nodes = nodes
+        self.v2_datasets: set[str] = set()
+        self.v2_reads: list[str] = []
         self.requests: list[httpx2.Request] = []
         self.node_reads: list[list[str]] = []
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         if request.url.path == NODES_PATH:
             return self._read_nodes(request)
+        if request.url.path.startswith(_V2_DATASETS):
+            dataset_id = request.url.path.removeprefix(_V2_DATASETS)
+            self.v2_reads.append(dataset_id)
+            served = dataset_id in self.v2_datasets
+            return httpx2.Response(200 if served else 404, json={"id": dataset_id})
         self.requests.append(request)
         if isinstance(self.answer, httpx2.Response):
             return self.answer
@@ -2795,6 +2808,29 @@ async def test_a_bare_spec_id_is_sent_as_its_spec_and_the_frame_it_read_is_recor
     # later call naming the pair reads the frame this call read.
     assert _READ_FRAME["content_version"] in _text(result)
     assert await store.get_mint_record(FrameRef(**_READ_FRAME)) == _READ_RECORD
+
+
+@pytest.mark.parametrize("served", [True, False], ids=["v2-dataset", "v1-spec"])
+async def test_a_bare_spec_id_naming_a_v2_dataset_refuses_before_any_runner_call(
+    store: InMemoryMaterialisationStore, served: bool
+) -> None:
+    """A bare `spec_id` dfo-apis serves as a `/v2` dataset is read by no runner Spec root,
+    so the verb refuses `derived_dataset_unavailable` and sends nothing; one it serves no
+    `/v2` dataset under goes to the runner as its Spec."""
+    runner = _install(_reading_spec)
+    if served:
+        runner.v2_datasets.add(_SPEC)
+    result = await verbs.aggregate(frame_ref={"spec_id": _SPEC}, aggregation="sum")
+
+    assert runner.v2_reads == [_SPEC]
+    if served:
+        assert result.structured_content is not None
+        assert result.structured_content["code"] == "derived_dataset_unavailable"
+        assert result.structured_content["fix"] == {"spec_id": _SPEC}
+        assert runner.requests == []
+    else:
+        assert result.is_error is False, _text(result)
+        assert _posts(runner)[-1]["tree"]["inputs"] == {"data": {"spec_id": _SPEC}}
 
 
 class _HungMintRecordWrites(InMemoryMaterialisationStore):

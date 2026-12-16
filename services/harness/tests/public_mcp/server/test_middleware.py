@@ -3,7 +3,6 @@ keeps on a child's result."""
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from collections.abc import Iterator
@@ -130,30 +129,32 @@ async def test_a_v2_search_digest_names_the_served_years_of_a_part_that_sent_no_
 
 
 _SITE = "https://developmentfinance.org"
-_EXPORT_PATH = "/api/datasets/exports/exp_" + "a" * 32
 _RESOLVED = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "5" * 32}
+_VERSION_PATH = f"/v2/datasets/{_RESOLVED['spec_id']}/versions/{_RESOLVED['content_version']}"
+_EXPORT_PATH = f"{_VERSION_PATH}/data?format=csv"
 
 
 @pytest.fixture
 def _exports_door() -> Iterator[None]:
-    """dfo-apis's exports door, which resolves a bare `spec_id` to `_RESOLVED`."""
+    """dfo-apis's version request (route 8), which answers a bare `spec_id` with the
+    facts of its latest version, `_RESOLVED`."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        assert json.loads(request.content)["frame"] == {"spec_id": _RESOLVED["spec_id"]}
+        assert (request.method, request.url.path) == (
+            "POST",
+            f"/v2/datasets/{_RESOLVED['spec_id']}/versions",
+        )
         facts = {
-            "url_path": _EXPORT_PATH,
-            "file_name": "oda.csv",
-            "media_type": "text/csv",
-            "format": "csv",
-            "bundle": False,
-            "bytes": 100,
-            "rows": 2,
-            "columns": 3,
-            "sha256": "f" * 64,
-            "frame": _RESOLVED,
-            "citation": "OECD (2026).",
-            "licences": [],
-            "pinned": True,
+            "id": _RESOLVED["content_version"],
+            "dataset": _RESOLVED["spec_id"],
+            "coverage": {"rows": 2},
+            "citation": [{"source": "OECD", "licence": "OECD Terms and Conditions"}],
+            "files": {
+                "csv": {"href": _EXPORT_PATH, "bytes": 100, "sha256": "f" * 64, "state": "stored"}
+            },
+            "kept": False,
+            "permanent": False,
+            "expires_at": "2027-01-15T11:00:41Z",
         }
         return httpx2.Response(200, json=facts)
 
@@ -188,7 +189,7 @@ async def test_a_bare_spec_export_names_its_version_and_keeps_its_link_on_mcp() 
             "link": {
                 "type": "resource_link",
                 "uri": url,
-                "name": "oda.csv",
+                "name": f"{_RESOLVED['content_version']}.csv",
                 "mimeType": "text/csv",
                 "size": 100,
             },

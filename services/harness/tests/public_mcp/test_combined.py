@@ -1722,9 +1722,10 @@ _REFUSED_BLOCK: dict[str, Any] = json.loads(
 _REFUSED_IDENTITY: dict[str, Any] = _REFUSED_BLOCK["definition"]["identity"]
 _REFUSED_SPEC = spec_id_for(canonicalize(_REFUSED_IDENTITY))
 _BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
+    # The imported id names a `/v2` dataset, which the verb reads before it refuses.
     "aggregate": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "aggregation": "sum"},
-        "/api/datasets/analysis",
+        "/v2/datasets/",
     ),
     "describe_frame": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}}, "/api/presentation/frames"),
     "write_component": (
@@ -1978,8 +1979,12 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
             client, "aggregate", {"frame_ref": {"spec_id": _BARE_UNSTORED}, "aggregation": "sum"}
         )
 
-    assert [request.url.path for request in requests] == ["/api/datasets/analysis"]
-    assert _BARE_UNSTORED in _names(requests[0])
+    # dfo-apis serves no `/v2` dataset under the id, so it goes to the runner as a Spec.
+    assert [request.url.path for request in requests] == [
+        f"/v2/datasets/{_BARE_UNSTORED}",
+        "/api/datasets/analysis",
+    ]
+    assert _BARE_UNSTORED in _names(requests[-1])
     assert search.imported == []
     assert envelope_of(result)["code"] == "frame_not_held"
 
