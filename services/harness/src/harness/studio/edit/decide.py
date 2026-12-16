@@ -1134,7 +1134,9 @@ def revised_card(
     a card the canvas no longer shows. `cut` says whether the edit cut the card to
     its largest members, None to keep the card's own (`harness.cards.units.card.encoded`)."""
     held = UnitCard.from_json((conversation.components.get(component_id) or {}).get(CARD_UNIT_KEY))
-    blocks = ConversationBlocks(conversation.turn.specs, conversation.turns)
+    blocks = ConversationBlocks(
+        conversation.turn.specs, conversation.turns, definitions=conversation.held_definition
+    )
     drawn = unit_card(component, lineage, blocks, total=held.total if held is not None else None)
     if drawn is None:
         return _RevisedOffers(card=None, changes=None)

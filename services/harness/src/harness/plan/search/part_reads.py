@@ -15,7 +15,10 @@ members and currencies read them here, off the part, through the part's own read
   (`served_unit_facts`);
 - the variables a build of its dataset serves (`served_members`);
 - route 7's currencies of its dataset, which the conversation holds by dataset id and
-  no block holds (`dataset_currencies`).
+  no block holds (`dataset_currencies`);
+- the parties and places it serves (`served_places`), the years its coverage spans
+  (`served_span`), and the rows of its names the question's words bound
+  (`asked_rows`).
 
 A block keeping no part reads as stating none of these.
 """
@@ -31,12 +34,14 @@ from harness.plan.search.answer import (
     measure_alternatives,
     measure_label,
     named_facet,
+    served_years,
+    source_of_answer,
     spec_block_view,
     whole,
 )
 from harness.plan.search.dataset_definition import CurrencyOption, HeldCurrencies
-from harness.plan.search.groups import mapping, sequence
-from harness.plan.terms.workflow import MeasureAlternative
+from harness.plan.search.groups import mapping, sequence, text
+from harness.plan.terms.workflow import BoundEntity, MeasureAlternative, ResolvedEntity
 
 
 def measure_offers(block: Mapping[str, Any] | None) -> tuple[MeasureAlternative, ...]:
@@ -126,3 +131,60 @@ def dataset_currencies(
     spec_id, by code in route 7's order; `None` when it holds none."""
     spec_id = (block or {}).get("spec_id")
     return currencies.get(spec_id) if isinstance(spec_id, str) else None
+
+
+# The `/v2` name kinds that name a party or a place.
+_PLACE_KINDS = frozenset({"provider", "recipient", "place", "creditor", "debtor"})
+
+
+def served_places(block: Mapping[str, Any] | None) -> tuple[ResolvedEntity, ...]:
+    """The parties and places the part `block` keeps says it serves, each by the
+    column it fills, its node and its label, in the part's order, as
+    `harness.plan.search.answer.source_of_answer` reads them; none for a block keeping
+    no part, or one naming no dataset."""
+    part = answered_part(block)
+    if part is None:
+        return ()
+    try:
+        return source_of_answer(part, part=part).entities
+    except ValueError:
+        return ()
+
+
+def served_span(block: Mapping[str, Any] | None) -> tuple[int, int] | None:
+    """The first and last years the coverage of the part `block` keeps states it
+    serves (`served_years`); `None` where it states either not as a whole year. A
+    part states no years between them it holds nothing for."""
+    part = answered_part(block)
+    return served_years(part) if part is not None else None
+
+
+def asked_rows(block: Mapping[str, Any] | None) -> tuple[BoundEntity, ...]:
+    """The parties and places the question's words named that the part `block` keeps
+    bound, one `BoundEntity` per name of role `asked` stating a node, in the part's
+    order: its node as its identity, its label as its text, and its node as its ref,
+    followed, for a set the part reads as its members, by each name whose
+    `member_of` is that node. A name of a kind that is no party or place, and every
+    name the answer assumed or the question left out, is no row."""
+    part = answered_part(block)
+    if part is None:
+        return ()
+    names = sequence(part.get("names"))
+    rows = []
+    for name in names:
+        node = text(name.get("node"))
+        if name.get("role") != "asked" or name.get("kind") not in _PLACE_KINDS or node is None:
+            continue
+        members = (
+            member
+            for other in names
+            if text(other.get("member_of")) == node and (member := text(other.get("node")))
+        )
+        rows.append(
+            BoundEntity(
+                identity=node,
+                text=text(name.get("label")) or node,
+                refs=tuple(dict.fromkeys((node, *members))),
+            )
+        )
+    return tuple(rows)

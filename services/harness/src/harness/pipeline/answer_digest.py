@@ -12,7 +12,12 @@ names are its `skills`.
 
 A part's `spec_block` and `candidate_blocks` are its dataset's and its offered
 datasets' blocks as `harness.plan.search.answer.spec_block_view` puts them, the one
-adapter from the answer to the readers that read blocks.
+adapter from the answer to the readers that read blocks. Each holds the parties and
+places the question's words named that the part bound
+(`harness.plan.search.part_reads.asked_rows`) under `_bound_refs`, as
+`harness.pipeline.contracts.resolver_digest` writes an envelope's rows, so a block
+compiled from it later keeps the rows that still name its places
+(`harness.plan.search.envelope.with_origin_showing_keys`).
 """
 
 from __future__ import annotations
@@ -42,6 +47,7 @@ from harness.plan.search.answer import (
 from harness.plan.search.dataset_definition import PartRecords, read_part_records
 from harness.plan.search.envelope import warning_code
 from harness.plan.search.groups import mapping, sequence, text
+from harness.plan.search.part_reads import asked_rows
 
 # How a caller reacts to a declined answer, by the refusal's `action`.
 _RETRY_MODES = {
@@ -233,6 +239,7 @@ def _part_summary(
     refusal = mapping(part.get("refusal"))
     reason, message = text(refusal.get("code")), text(refusal.get("detail"))
     offered = offered_entries(part)
+    rows = [row.model_dump(mode="json") for row in asked_rows(spec_block_view(part, part=part))]
     candidates = [
         {"spec_id": dataset_id(entry), "label": entry_sentence(entry) or dataset_id(entry)}
         for entry in offered
@@ -250,7 +257,7 @@ def _part_summary(
         definition = definitions.get(str(dataset_id(part)))
         if (window := answer_window(part, definition)) is not None:
             summary["window"] = window
-        summary["spec_block"] = spec_block_view(part, part=part)
+        summary["spec_block"] = _with_rows(spec_block_view(part, part=part), rows)
     elif status == "candidates":
         summary = {
             "status": "candidates",
@@ -285,7 +292,8 @@ def _part_summary(
         summary = _refused_summary(warnings, code=UNSUPPORTED_WARNING, message=message)
     summary["variable"] = text(part.get("question"))
     summary["candidate_blocks"] = {
-        str(dataset_id(entry)): spec_block_view(entry, part=part) for entry in offered
+        str(dataset_id(entry)): _with_rows(spec_block_view(entry, part=part), rows)
+        for entry in offered
     }
     if status in ("definite", "candidates") and (mentions := source_mentions(part)):
         summary["resolved_sources"] = mentions
@@ -297,3 +305,9 @@ def _part_summary(
     if departures and not words_unread(part):
         summary["departures"] = departures
     return summary
+
+
+def _with_rows(block: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """`block` with `rows`, the rows of the part that carried it, under `_bound_refs`
+    when there are any."""
+    return {**block, "_bound_refs": rows} if rows else block

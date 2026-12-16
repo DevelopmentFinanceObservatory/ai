@@ -7,8 +7,8 @@ retrieval that named a `scope` is served under a spec of its own, and the
 card reads the spec Search answered (its Search block's) with that scope
 (`UnitCard.scope`), read back from the served definition (`unit_card`).
 
-The unit can change when Search converts the spec (`resolved.unit_conversion`,
-read by `harness.cards.units.offer.unit_offer`). The years can change when the card
+The unit can change when the part the spec's block keeps lists other units
+(`harness.cards.units.offer.unit_offer`). The years can change when the card
 draws more than one and the spec holds data over more than one
 (`card_changes`). The places of a role can change when the role binds places;
 the places it can change to are read from Search only when asked
@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -76,6 +76,8 @@ from harness.cards.charts.binding import chart_draws, window_period_bound
 from harness.cards.frames.arguments import frame_arguments
 from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput, data_artifact
+from harness.plan.search.part_reads import served_places
+from harness.plan.state.plan_slots import definition_unit_request, requested_window
 
 # The key of a stored component entry holding its `UnitCard` as JSON. No
 # digest, listing or recall states it.
@@ -480,22 +482,20 @@ class ScopeYears:
 FACET_AXES = ("provenance", "measurementMethod", "unit")
 
 
-def bound_facets(card: UnitCard, block: Mapping[str, Any] | None) -> dict[str, Any] | None:
+def bound_facets(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """The `facets` a fetch of `card`'s spec over a new scope binds, so the
     data API serves the facets the card was drawn with (`UnitCard.facets`)
-    and elects none again: each axis the spec's identity binds by ref, as it
-    binds it, and each other drawn facet by its ref. A scope's `facets`
-    replaces the identity's whole, and holds refs only, so a spec whose
-    identity binds a facet otherwise, as a unit request for constant prices
-    does, binds none here, and its redraw is checked instead
-    (`strayed_facets`). `None` when nothing is bound."""
-    identity = ((block or {}).get("definition") or {}).get("identity") or {}
-    own: dict[str, str] = {}
-    for axis, binding in (identity.get("facets") or {}).items():
-        ref = binding.get("ref") if isinstance(binding, Mapping) else None
-        if not isinstance(ref, str) or set(binding) - {"state", "ref"}:
-            return None
-        own[str(axis)] = ref
+    and elects none again: each axis `definition`, the `/v2` definition on
+    record for the spec's dataset, binds, by the ref it binds, and each other
+    drawn facet by its ref. A scope's `facets` holds refs only, so a dataset
+    whose definition requests a unit, as one in constant prices does, binds
+    none here, and its redraw is checked instead (`strayed_facets`). `None`
+    when nothing is bound."""
+    if definition_unit_request(definition) is not None:
+        return None
+    own = _ref_facets((definition or {}).get("facets"))
+    if own is None:
+        return None
     refs = {**(card.bindable_facets or {}), **own}
     return {axis: {"ref": ref} for axis, ref in refs.items()} or None
 
@@ -863,7 +863,7 @@ def _selected_places(
 def unit_card(
     component: Mapping[str, Any],
     lineage: CardLineage | None,
-    blocks: Mapping[str, Mapping[str, Any]] | None = None,
+    blocks: ConversationBlocks | None = None,
     *,
     total: SummedFrame | None = None,
 ) -> UnitCard | None:
@@ -876,18 +876,19 @@ def unit_card(
     The card reads the served spec when `blocks`, the Search blocks the
     conversation keeps by spec_id (`ConversationBlocks`), hold one for it.
     Otherwise it reads the spec the retrieval asked for
-    (`ProvenanceInput.requested_spec_id`) when the served definition's
-    identity matches that spec's block outside its places and window: with
-    the places and window the served definition names as its scope
+    (`ProvenanceInput.requested_spec_id`) when the definition the retrieval
+    was served under differs from the `/v2` definition on record for that
+    spec's dataset (`ConversationBlocks.definition`) only in what a scope
+    sets: with the places and window the served definition names as its scope
     (`_scope_over`), the places as Search resolved them, under the block's
     own roles, labelled by the names the retrieval resolved them by
-    (`get_data`'s `entity_labels`). The served identity is the one source,
+    (`get_data`'s `entity_labels`). The served definition is the one source,
     since the model's `get_data` arguments name places as spoken, under its
     own role names, and may name facets the scope cannot carry. A retrieval
     recorded without the requested spec reads the one block that
     matches so; with several, or none, it reads its own spec and offers no
-    change. A served identity that differs in anything else offers no
-    change, facets other than refs among them."""
+    change. A served definition that differs in anything else offers no
+    change, facets the card was not drawn with among them."""
     if lineage is None or len(lineage.lineage) != 1:
         return None
     (member,) = lineage.lineage
@@ -915,7 +916,7 @@ def unit_card(
 def _retrieval_card(
     member: ProvenanceInput,
     spec_id: str,
-    blocks: Mapping[str, Mapping[str, Any]] | None,
+    blocks: ConversationBlocks | None,
     *,
     fact_summary: Mapping[str, Any] | None,
 ) -> UnitCard | None:
@@ -931,7 +932,7 @@ def _retrieval_card(
     continued = continues_estimates(member.manifest)
     if blocks is None or blocks.get(spec_id) is not None:
         return UnitCard(spec_id=spec_id, args=args, nouns=nouns, continued=continued)
-    served_identity = (member.manifest.get("definition") or {}).get("identity")
+    served_definition = (member.manifest.get("definition") or {}).get("identity")
     drawn = UnitCard(
         spec_id=spec_id,
         args=args,
@@ -939,19 +940,25 @@ def _retrieval_card(
         continued=continued,
     ).bindable_facets
 
-    def scope_of(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    def scope_of(base_id: str, block: Mapping[str, Any] | None) -> dict[str, Any] | None:
         if block is None:
             return None
         return _scope_over(
-            (block.get("definition") or {}).get("identity"), served_identity, bound=drawn or {}
+            blocks.definition(base_id),
+            served_definition,
+            bound=drawn or {},
+            roles=_block_roles(block),
         )
 
     requested = member.requested_spec_id
     if requested is not None:
-        matched = [(requested, scope)] if (scope := scope_of(blocks.get(requested))) else []
+        scope = scope_of(requested, blocks.get(requested))
+        matched = [(requested, scope)] if scope else []
     else:
         matched = [
-            (base_id, scope) for base_id, block in blocks.items() if (scope := scope_of(block))
+            (base_id, scope)
+            for base_id, block in blocks.items()
+            if (scope := scope_of(base_id, block))
         ]
     if len(matched) != 1:
         return UnitCard(spec_id=spec_id, args=args, nouns=nouns, continued=continued)
@@ -1031,109 +1038,137 @@ def _read_nouns(stored: Any) -> dict[str, dict[str, str]] | None:
     return nouns or None
 
 
-def open_roles_left_open(base: Mapping[str, Any], bound: Iterable[str]) -> list[str]:
-    """`base`'s `open_roles` less each one whose flow axis a key of `bound`
-    names, an axis label or a known role on it (`creditor` names `origin`),
-    as the datasets API closes them (`datasets_api.surgery.open_roles_left_open`)."""
-    axes = {IDENTITY_KEY_AXES.get(role) for role in bound} & {"origin", "destination"}
-    return [role for role in base.get("open_roles") or () if role not in axes]
-
-
 def _ref_facets(facets: Any) -> dict[str, str] | None:
-    """The ref each binding of an identity's `facets` binds by value, by
-    axis; `None` when one binds otherwise, as a unit request does."""
+    """The ref each axis of a `/v2` definition's `facets` binds, by axis, `{}`
+    for none; `None` when one binds no ref."""
+    if facets is None:
+        return {}
+    if not isinstance(facets, Mapping):
+        return None
     refs: dict[str, str] = {}
-    for axis, binding in (facets or {}).items():
-        if not isinstance(binding, Mapping) or binding != {
-            "state": "value",
-            "ref": binding.get("ref"),
-        }:
+    for axis, ref in facets.items():
+        if not isinstance(ref, str) or not ref:
             return None
-        if not isinstance(binding["ref"], str):
-            return None
-        refs[str(axis)] = binding["ref"]
+        refs[str(axis)] = ref
     return refs
 
 
-def _scope_over(base: Any, served: Any, *, bound: Mapping[str, str]) -> dict[str, Any] | None:
-    """The `get_data` scope that serves identity `served` over identity
-    `base`, as the datasets API applies a scope (`datasets_api.surgery`):
-    their places (`entities`) and window (`requested_window`) where they
-    differ; `None` where the two differ elsewhere or either is unread.
+# The members of a `/v2` definition a `get_data` scope sets: the places on each role
+# (`roles`), the years (`window`), and the roles left open, which places on a role
+# close (`open_roles`).
+_SCOPE_MEMBERS = frozenset({"roles", "window", "open_roles"})
 
-    Scoped places close each of `base`'s `open_roles` on an axis they bind,
-    so `served` drops those and keeps the rest. Facets may differ only as a
-    fetch binding the card's drawn facets does (`bound_facets`), so three
-    things hold:
 
-    - every facet `served` binds is a ref bound by value;
-    - each one `base` binds, `served` binds alike;
-    - each other one `served` binds, `bound` binds to the same ref, where
-      `bound` is the drawn facets a later fetch of the card binds.
+# The role a block keys the places of each `/v2` definition role noun under where the
+# block binds no place on that role, the inverse of `definition_role`.
+_NOUN_ROLES = {noun: role for role, noun in _DEFINITION_ROLES.items()}
 
-    The scope leaves them out, since every later fetch of the card binds its
-    drawn facets again, and a unit change binds a unit of its own. A facet
-    the drawn facets leave out would go unbound on that fetch, and the data
-    API could elect another source, so such a served identity matches no
-    block. Slots compare in any order."""
-    if not isinstance(base, Mapping) or not isinstance(served, Mapping):
+
+def roles_left_open(open_roles: Iterable[str], places: Mapping[str, Any]) -> list[str]:
+    """`open_roles`, the roles a `/v2` definition leaves open, less each one `places`,
+    its places by role noun, binds, a role named by its noun or by a role key on
+    its axis (`definition_role`), as the data API closes them."""
+    return [
+        role for role in open_roles if role not in places and definition_role(role) not in places
+    ]
+
+
+def _block_roles(block: Mapping[str, Any]) -> dict[str, str]:
+    """The role `block` keys the places of each `/v2` definition role noun under
+    (`definition_role`), by noun."""
+    return {definition_role(role): role for role in block_places(block)}
+
+
+def _scope_over(
+    base: Any, served: Any, *, bound: Mapping[str, str], roles: Mapping[str, str]
+) -> dict[str, Any] | None:
+    """The `get_data` scope that serves the `/v2` definition `served` over the
+    `/v2` definition `base`: their places (`roles`) and years (`window`) where they
+    differ, the places keyed by the role a card names them under, `roles`'s for each
+    noun and the axis's own name for any other (`_NOUN_ROLES`), each `dcid:`-marked;
+    `None` where the two differ elsewhere (`_differ_by_scope`)."""
+    if not _differ_by_scope(base, served, bound=bound):
         return None
     scope: dict[str, Any] = {}
-    expected = dict(base)
-    entities = served.get("entities")
-    if entities != base.get("entities") and isinstance(entities, Mapping):
+    places = served.get("roles")
+    if places != base.get("roles") and isinstance(places, Mapping):
         scope["entities"] = {
-            str(role): [f"dcid:{ref}" for ref in refs] for role, refs in entities.items()
+            roles.get(noun) or _NOUN_ROLES.get(noun, noun): [f"dcid:{ref}" for ref in refs]
+            for noun, refs in places.items()
         }
-        expected["entities"] = entities
-        expected.pop("open_roles", None)
-        if left := open_roles_left_open(base, entities):
-            expected["open_roles"] = left
-    window = served.get("requested_window")
-    if window != base.get("requested_window") and isinstance(window, Mapping):
-        scope["window"] = dict(window)
-        expected["requested_window"] = window
-    facets = served.get("facets")
-    if facets != base.get("facets"):
-        refs, own = _ref_facets(facets), _ref_facets(base.get("facets"))
-        if not refs or own is None or any(refs.get(axis) != ref for axis, ref in own.items()):
-            return None
-        if any(
-            str(bound.get(axis, "")).removeprefix("dcid:") != ref.removeprefix("dcid:")
+    window = served.get("window")
+    if window != base.get("window") and (asked := requested_window(window)) is not None:
+        scope["window"] = asked
+    return scope
+
+
+def _differ_by_scope(base: Any, served: Any, *, bound: Mapping[str, str]) -> bool:
+    """Whether `served` and `base`, two `/v2` definitions, differ only as a
+    `get_data` scope of `base` makes them differ: in their places (`roles`, a
+    mapping), their years (`window`, one `requested_window` reads), and the roles
+    they leave open, which places on a role close, so `served` leaves open the
+    roles `base` does less each one its places bind (`roles_left_open`).
+
+    Facets may differ only as a fetch binding the card's drawn facets does
+    (`bound_facets`), so each facet `base` binds, `served` binds alike, and each
+    other one `served` binds, `bound` binds to the same ref, where `bound` is the
+    drawn facets a later fetch of the card binds. The scope leaves them out, since
+    every later fetch of the card binds its drawn facets again, and a unit change
+    binds a unit of its own. A facet the drawn facets leave out would go unbound on
+    that fetch, and the data API could elect another source, so such a served
+    definition matches no block."""
+    if not (isinstance(base, Mapping) and isinstance(served, Mapping)):
+        return False
+    if base.get("identity_version") != 2 or served.get("identity_version") != 2:
+        return False
+    places, window = served.get("roles"), served.get("window")
+    moved = places != base.get("roles")
+    own_open = base.get("open_roles") or []
+    left = roles_left_open(own_open, places) if moved and isinstance(places, Mapping) else own_open
+    refs, own = _ref_facets(served.get("facets")), _ref_facets(base.get("facets"))
+    return (
+        all(
+            base.get(member) == served.get(member)
+            for member in (set(base) | set(served)) - _SCOPE_MEMBERS - {"facets"}
+        )
+        and (not moved or isinstance(places, Mapping))
+        and list(served.get("open_roles") or []) == left
+        and (window == base.get("window") or requested_window(window) is not None)
+        and refs is not None
+        and own is not None
+        and all(refs.get(axis) == ref for axis, ref in own.items())
+        and all(
+            str(bound.get(axis, "")).removeprefix("dcid:") == ref.removeprefix("dcid:")
             for axis, ref in refs.items()
             if axis not in own
-        ):
-            return None
-        expected["facets"] = facets
-
-    def normal(identity: Mapping[str, Any]) -> dict[str, Any]:
-        kept = dict(identity)
-        slots = kept.get("slots")
-        if isinstance(slots, list):
-            kept["slots"] = sorted(
-                slots,
-                key=lambda slot: (
-                    str(slot.get("property")) if isinstance(slot, Mapping) else str(slot)
-                ),
-            )
-        return kept
-
-    return scope if normal(expected) == normal(served) else None
+        )
+    )
 
 
 class ConversationBlocks(Mapping[str, Mapping[str, Any]]):
     """Every Search block the conversation keeps, by spec_id, with `extra`
     over them: the open turn's (`turn_specs`), else the newest an earlier
     turn's record kept, as `stored_block` reads one. A lookup reads the one
-    block asked for; only iterating reads them all."""
+    block asked for; only iterating reads them all. `definitions` looks up the
+    `/v2` definition on record for a dataset
+    (`harness.turn.conversation.state.ConversationState.held_definition`), which
+    no block holds (`definition`)."""
 
     def __init__(
         self,
         turn_specs: Mapping[str, Any],
         turns: list[dict[str, Any]],
         extra: Mapping[str, Any] | None = None,
+        *,
+        definitions: Callable[[str], Mapping[str, Any] | None] | None = None,
     ) -> None:
         self._turn_specs, self._turns, self._extra = turn_specs, turns, extra or {}
+        self._definitions = definitions
+
+    def definition(self, spec_id: str) -> Mapping[str, Any] | None:
+        """The `/v2` definition on record for the dataset `spec_id`; `None` where
+        none is, or the blocks were read with no lookup of definitions."""
+        return self._definitions(spec_id) if self._definitions is not None else None
 
     def __getitem__(self, spec_id: str) -> Mapping[str, Any]:
         block = self._extra.get(spec_id)
@@ -1189,20 +1224,11 @@ def chosen_places(card: UnitCard, block: Mapping[str, Any]) -> dict[str, list[st
 
 
 def block_places(block: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The places `block` binds by role: its definition's identity's `entities`, else,
-    for a `/v2` part's block, which states no definition, the places its names say the
-    part serves (`resolved.entities`), by the column each sits on."""
-    identity = (block.get("definition") or {}).get("identity") or {}
-    if identity:
-        return {
-            str(role): [str(ref) for ref in refs]
-            for role, refs in (identity.get("entities") or {}).items()
-            if isinstance(refs, list)
-        }
+    """The places `block` binds by role: the places the names of the part it keeps say
+    the part serves (`served_places`), by the column each sits on."""
     places: dict[str, list[str]] = {}
-    for entity in (block.get("resolved") or {}).get("entities") or ():
-        if isinstance(entity, Mapping) and entity.get("role") and entity.get("ref"):
-            places.setdefault(str(entity["role"]), []).append(str(entity["ref"]))
+    for entity in served_places(block):
+        places.setdefault(entity.role, []).append(entity.ref)
     return places
 
 

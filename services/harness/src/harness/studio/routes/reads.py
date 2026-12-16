@@ -379,7 +379,7 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         if len(held) == 2:
             constraint, detail = held
             return places_refusal(constraint, detail, pointer="/component_id")
-        card, block, offer, _ = held
+        card, _, offer, _ = held
         if not any(p.role == role for p in offer.places or ()):
             return places_refusal(
                 "change_not_offered",
@@ -389,7 +389,7 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         try:
             listed = await read_role_places(
                 reader,
-                identity=effective_identity(card, block),
+                identity=effective_identity(card, state.held_definition(card.spec_id)),
                 role=role,
                 conversation_id=conversation_id,
                 component_id=component_id,

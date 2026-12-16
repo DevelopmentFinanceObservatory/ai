@@ -266,7 +266,7 @@ def basis_move(
     ):
         return move, None
     block = stored_block(conversation.turn.specs, conversation.turns, move.card.spec_id)
-    if not facets_held(move.card, block):
+    if not facets_held(move.card, conversation.held_definition(move.card.spec_id)):
         return move, None
     if (held := default_of(conversation, move.card.spec_id)) is not None and not set(
         move.card.facets or {}
@@ -526,7 +526,12 @@ def swapped(
     created = component_created(component, step_id=step_id, plan=plan)
     token = recorder.write_token(component)
     lineage = recorder.card_lineage(component)
-    blocks = ConversationBlocks(conversation.turn.specs, conversation.turns, specs)
+    blocks = ConversationBlocks(
+        conversation.turn.specs,
+        conversation.turns,
+        specs,
+        definitions=conversation.held_definition,
+    )
     # A card on a sum reads its sum off the card it was fetched or rebuilt
     # as, which names the frame the sum gave and the retrieval it read: the
     # lineage of the written card must name both.
@@ -549,7 +554,9 @@ def swapped(
         )
     # The facets a later fetch of the card binds, which the next turn's model
     # reads with the rest of its `get_data` arguments.
-    fetched_facets = bound_facets(card, blocks.get(card.spec_id)) if card is not None else None
+    fetched_facets = (
+        bound_facets(card, blocks.definition(card.spec_id)) if card is not None else None
+    )
     kept = (
         card.as_json()
         if card is not None

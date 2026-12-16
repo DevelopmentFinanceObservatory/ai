@@ -438,6 +438,7 @@ async def card_move(
             body.apply_change,
             reader=places,
             listed=listed,
+            definitions=conversation.held_definition,
         )
     else:
         return None

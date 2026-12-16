@@ -106,6 +106,7 @@ from testkit.harness.turn_driver import CONVERSATION
 from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer, switch_datasets
 from ...support.studio.apply_unit import (
     CONSTANT_2023,
+    DEFINITION,
     RECIPIENTS,
     REF,
     SERVED_IDENTITY,
@@ -1754,9 +1755,9 @@ async def test_a_cards_places_are_read_over_the_years_and_places_it_shows(
     pg_engine: AsyncEngine,
 ) -> None:
     """After a change of years, the places door is read for the card as it
-    stands, by the picker and by a change of places alike: the years and
-    places its scope names, where Search filters one role's places by the
-    other's and by the years."""
+    stands, by the picker and by a change of places alike: the dataset's
+    definition with the years its scope names and the places on each role,
+    where Search filters one role's places by the other's and by the years."""
     app = _changes_app(pg_engine)
     door = _Asked()
     app.state.studio.place_options = door
@@ -1778,9 +1779,9 @@ async def test_a_cards_places_are_read_over_the_years_and_places_it_shows(
         )
 
     assert picker.status_code == 200
-    window = {"kind": "range", "start_year": 2010, "end_year": 2024}
-    assert [(i["requested_window"], i["entities"]) for i in door.identities] == [
-        (window, {"destination": ["country/KEN"], "origin": ["country/FRA"]})
+    window = {"kind": "range", "from": 2010, "to": 2024}
+    assert [(i["window"], i["roles"]) for i in door.identities] == [
+        (window, {"provider": ["country/FRA"], "recipient": ["country/KEN"]})
     ] * 2
 
 
@@ -1839,6 +1840,32 @@ async def test_after_a_change_of_places_the_years_offered_are_the_new_places(
     (years,) = search.posted
     assert years["set"]["roles"] == {"provider": ["country/FRA"], "recipient": ["country/UGA"]}
     assert search.search.described()[-1] == changer.redrawn[-1]
+
+
+@pytest.mark.parametrize(
+    ("change", "kept"),
+    [(YEARS, ["Kenya", "France"]), (UGANDA, ["France"])],
+    ids=["years", "places"],
+)
+async def test_a_changed_cards_drawn_block_keeps_the_rows_that_still_name_its_places(
+    pg_engine: AsyncEngine, change: dict[str, Any], kept: list[str]
+) -> None:
+    """The first turn's search named Kenya and France. Search answers the
+    retrieval a changed card drew for its dataset with no words, and the block
+    the turn records holds the rows that still name its places: both after a
+    change of years, France's alone after the card moves to Uganda."""
+    app = _changes_app(pg_engine)
+    app.state.studio.place_options = Places()
+    changer = Changer()
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        await stream_frames(client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, change))
+
+    conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+    write = next(call for call in changer.calls if call["tool"] == "write_component")
+    block = conversation.turns[-1]["specs"][write["args"]["intent"]["frame_ref"]["spec_id"]]
+    assert [row["text"] for row in block.get("_bound_refs") or ()] == kept
 
 
 class _Overlap:
@@ -2546,7 +2573,9 @@ async def test_a_card_showing_one_year_changes_place_at_that_year(
     window = {"kind": "range", "start_year": shown, "end_year": shown}
     assert fetched["scope"]["window"] == window
     assert picker.status_code == 200
-    assert [i.get("requested_window") for i in door.identities] == [window] * 2
+    assert [i.get("window") for i in door.identities] == [
+        {"kind": "range", "from": shown, "to": shown}
+    ] * 2
     if rows:
         created = frame_of(frames, "component.created")
         assert created["card_changes"]["window"]["start_year"] == shown
@@ -2904,12 +2933,12 @@ async def test_a_bar_chart_over_time_keeps_one_place(pg_engine: AsyncEngine) -> 
 
 
 # A retrieval scoped to Togo. The model named the place as spoken under its
-# own role name, and Search served the spec's identity with Togo's ref under
-# the block's own role.
+# own role name, and the data API served the dataset's definition with Togo's ref
+# on the recipient role.
 _TOGO_REF = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
 _TOGO_IDENTITY = {
-    **SERVED_IDENTITY,
-    "entities": {"destination": ["country/TGO"], "origin": ["country/FRA"]},
+    **DEFINITION,
+    "roles": {"provider": ["country/FRA"], "recipient": ["country/TGO"]},
 }
 
 
@@ -2982,19 +3011,26 @@ async def test_a_card_fetched_by_spoken_names_offers_the_blocks_roles_and_refs(
     }
 
 
-async def test_a_card_fetched_with_facets_offers_no_change(pg_engine: AsyncEngine) -> None:
-    """A served identity that differs from the block's in its facets is a
-    source the scope cannot name, so the card offers no change of years or
-    places."""
-    faceted = {**_TOGO_IDENTITY, "facets": {"provenance": {"ref": "OECD_DAC2A"}}}
-    app = _togo_app(pg_engine, faceted)
+@pytest.mark.parametrize(
+    ("facets", "offers"),
+    [(None, True), ({"provenance": "OECD_DAC2A"}, False)],
+    ids=["no-facets", "facets"],
+)
+async def test_a_card_fetched_with_facets_offers_no_change(
+    pg_engine: AsyncEngine, facets: dict[str, str] | None, offers: bool
+) -> None:
+    """A served definition that differs from the dataset's in a facet the card
+    was not drawn with is a source the scope cannot name, so the card offers no
+    change of years or places. The same card served without it offers them."""
+    served = {**_TOGO_IDENTITY, **({"facets": facets} if facets is not None else {})}
+    app = _togo_app(pg_engine, served)
     app.state.studio.place_options = Places()
     async with app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("France's aid to Togo")
         )
 
-    assert "card_changes" not in frame_of(first, "component.created")
+    assert ("card_changes" in frame_of(first, "component.created")) is offers
 
 
 def test_a_changed_cards_unit_words_keep_their_base_year() -> None:
@@ -3356,8 +3392,7 @@ async def test_a_card_rebuilt_while_the_offers_are_stopped_offers_places_once_th
 def test_long_places_give_way_before_the_subject(origin: str, destination: str) -> None:
     """The subject stays whole and the title opens on it, and the flow falls
     back to a count of its places."""
-    block = copy.deepcopy(spec_block())
-    block["resolved"]["concept_label"] = "Official development assistance"
+    block = spec_block(measure="Official development assistance")
     card = UnitCard(
         spec_id=SPEC,
         args={},
@@ -3833,10 +3868,12 @@ def test_a_changed_sums_title_and_labels_count_no_members(change: Any, title: st
     "Gross ODA disbursements"), places and period, and an axis label stating
     a count is dropped, so neither states a count the new sum may not have,
     and the measure is the block's whole heading."""
-    block = {**spec_block(), "resolved": _REDRAWS["block_labels"]["resolved"]}
     (what,) = [
-        part["text"] for part in block["resolved"]["sentence_plan"] if part.get("axis") == "what"
+        part["text"]
+        for part in _REDRAWS["block_labels"]["resolved"]["sentence_plan"]
+        if part.get("axis") == "what"
     ]
+    block = spec_block(measure=what)
     move = replace(change_move(title, change), block=block)
     move = replace(move, card=replace(move.card, total=_SUMMED_CARD))
     stored = {"title": title, "type": "line_chart", "frame_ref": dict(_SUM_OPS)}
@@ -5450,8 +5487,8 @@ async def test_a_headline_moved_again_lists_places_at_the_year_it_draws(
         )
 
     assert picker.status_code == 200
-    one_year = {"kind": "range", "start_year": 2020, "end_year": 2020}
-    assert [identity.get("requested_window") for identity in door.identities] == [one_year] * 2
+    one_year = {"kind": "range", "from": 2020, "to": 2020}
+    assert [identity.get("window") for identity in door.identities] == [one_year] * 2
     assert [fetched["scope"]["window"] for fetched in changer.fetched()] == [
         {"kind": "range", "start_year": 2019, "end_year": 2020}
     ] * 2

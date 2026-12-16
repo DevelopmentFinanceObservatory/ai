@@ -1096,7 +1096,7 @@ class Translator:
         (`harness.cards.units.changes.kept_card`). The encoding is the one `intent`, the card's
         written intent, fixes (`harness.cards.units.card.encoded`)."""
         c = self._conversation
-        blocks = ConversationBlocks(c.turn.specs, c.turns)
+        blocks = ConversationBlocks(c.turn.specs, c.turns, definitions=c.held_definition)
         card = unit_card(component, lineage, blocks, total=total)
         if card is None:
             return None

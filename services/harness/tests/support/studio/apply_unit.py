@@ -250,14 +250,21 @@ def _edited_identity(identity: Mapping[str, Any], body: Mapping[str, Any]) -> di
 _SPEC_YEARS = (1978, 2024)
 
 
+# The measure France's aid to Kenya serves, as the part's measure name labels it.
+MEASURE = "Gross disbursements"
+
+
 def _part_for(
-    identity: Mapping[str, Any], dataset_id: str, years: tuple[int, int] = (2010, 2024)
+    identity: Mapping[str, Any],
+    dataset_id: str,
+    years: tuple[int, int] = (2010, 2024),
+    measure: str = MEASURE,
 ) -> dict[str, Any]:
     """The route 4 part describing `dataset_id` as France's aid to Kenya over `years`,
-    one row a year, its places renamed to the ones `identity` binds on each side where
-    it binds one other place, in the unit `identity` requests, else current US dollars,
-    listing each other unit of `_UNITS` with the ready route 5 edit storing `dataset_id`
-    in it."""
+    one row a year, measuring `measure`, its places renamed to the ones `identity`
+    binds on each side where it binds one other place, in the unit `identity` requests,
+    else current US dollars, listing each other unit of `_UNITS` with the ready route 5
+    edit storing `dataset_id` in it."""
     places = {"origin": "country/FRA", "destination": "country/KEN"}
     for key, refs in (identity.get("entities") or {}).items():
         side = IDENTITY_KEY_AXES.get(key) or _COLUMN_SIDES.get(key, key)
@@ -276,6 +283,7 @@ def _part_for(
     # dfo-apis names the recipient before the provider here, as its answer for
     # Nigeria's education and health aid does.
     part["names"] = [
+        {"kind": "measure", "label": measure, "node": "amount", "role": "asked"},
         {
             "kind": "recipient",
             "label": recipient,
@@ -752,14 +760,16 @@ class Answers:
         )
 
 
-def spec_part(unit: Mapping[str, Any] | None = None, *, converts: bool = True) -> dict[str, Any]:
-    """`SPEC`'s route 4 part over the years Search serves it, in `unit`, by default current
-    US dollars, listing each other unit of `_UNITS` with its ready route 5 edit where it
-    `converts`, else the unit it is served in alone."""
+def spec_part(
+    unit: Mapping[str, Any] | None = None, *, converts: bool = True, measure: str = MEASURE
+) -> dict[str, Any]:
+    """`SPEC`'s route 4 part over the years Search serves it, measuring `measure`, in
+    `unit`, by default current US dollars, listing each other unit of `_UNITS` with its
+    ready route 5 edit where it `converts`, else the unit it is served in alone."""
     identity: dict[str, Any] = copy.deepcopy(dict(SERVED_IDENTITY))
     if unit is not None:
         identity["facets"] = {"unit": {"state": "value", "request": dict(unit)}}
-    part = _part_for(identity, SPEC, _SPEC_YEARS)
+    part = _part_for(identity, SPEC, _SPEC_YEARS, measure)
     if not converts:
         part["alternatives"] = [
             one for one in part["alternatives"] if one.get("axis") != "unit" or one["active"]
@@ -767,7 +777,9 @@ def spec_part(unit: Mapping[str, Any] | None = None, *, converts: bool = True) -
     return part
 
 
-def spec_block(unit: Mapping[str, Any] | None = None, *, converts: bool = True) -> dict[str, Any]:
+def spec_block(
+    unit: Mapping[str, Any] | None = None, *, converts: bool = True, measure: str = MEASURE
+) -> dict[str, Any]:
     """`SPEC`'s block as a search keeps it (`spec_block_view`) of its part `spec_part`."""
-    part = spec_part(unit, converts=converts)
+    part = spec_part(unit, converts=converts, measure=measure)
     return spec_block_view(part, part=part)
