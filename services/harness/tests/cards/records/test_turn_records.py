@@ -44,6 +44,7 @@ from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, se
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
 from harness.plan.model.text import CUT_MARKER
+from harness.plan.search.alternatives import PartAlternatives
 from harness.plan.search.answer import spec_block_view
 from harness.plan.search.dataset_definition import held_currency_map
 from harness.plan.state.plan_slots import RefusedSpec
@@ -758,6 +759,29 @@ def test_the_basis_line_states_each_label_as_search_wrote_it() -> None:
     assert basis_line([fetched_part(part)], specs={}, plans=[]) == (
         "Counted as: sector:120 · region:members_only · measure_basis:gross."
     )
+
+
+def test_the_basis_line_names_the_unit_of_the_series_a_default_served() -> None:
+    """A part searched in current dollars and fetched through the series a price default
+    serves it in states the series' basis, as the series' own scope alternatives label
+    it, so the line names the unit the figures are in."""
+    part = scoped_part()
+    options = copy.deepcopy(part["scope_options"])
+    for axis in options["axes"]:
+        for option in axis["options"]:
+            if option["id"] == "measure_basis:gross":
+                option["label"] = "gross disbursements, constant 2024 USD"
+    series = PartAlternatives.model_validate(options)
+    reading = SearchReading.from_part(part).with_fetch(
+        {"summary": "30 observations"}, series_options=series
+    )
+    stored = SearchReading.model_validate_json(reading.model_dump_json())
+
+    line = basis_line([stored.model_dump(mode="json")], specs={}, plans=[])
+
+    assert line is not None
+    assert "gross disbursements, constant 2024 USD" in line
+    assert "current USD" not in line
 
 
 def _plan_step_served(reading: SearchReading, identity: dict[str, Any]) -> SearchReading:

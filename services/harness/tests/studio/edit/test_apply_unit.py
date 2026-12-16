@@ -60,6 +60,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 from harness.plan.search.dataset_definition import definition_role, read_dataset_definition
+from harness.plan.state.plan_slots import WindowedPin
 from harness.studio.edit import decide, gate
 from harness.studio.edit import reads as reads_
 from harness.studio.edit.decide import _redrawn_edit, redrawn
@@ -913,6 +914,14 @@ def test_a_card_replaces_another_only_on_the_edit_routes_which_never_pause() -> 
 
 
 # --- `apply_change`: a card's years and places, through the unit's own flow --
+
+
+def test_a_converted_unit_never_reaches_a_change_edit_as_a_facet() -> None:
+    """A converted unit's coordinate text is no graph node, so a change's fetch binds
+    no unit facet to it: the decision or the series serves the unit."""
+    facets = {"provenance": {"ref": "CRS"}, "unit": {"ref": "USD/constant/2024/donor"}}
+
+    assert gate._decision_unit_facets({}, SPEC, None, facets) == {"provenance": {"ref": "CRS"}}
 
 
 def _changes_app(pg_engine: AsyncEngine) -> Any:
@@ -1780,9 +1789,10 @@ async def test_after_a_change_of_places_the_years_offered_are_the_new_places(
     pg_engine: AsyncEngine, unknown: bool, window: tuple[int, int] | None
 ) -> None:
     """Kenya's data runs from 1978, Uganda's from 1999 to 2020. After the card
-    moves to Uganda, one Search read states Uganda's years, and the card
-    offers them, widened to the years it draws; where Search states none, it
-    offers no years."""
+    moves to Uganda, the card offers Uganda's years, widened to the years it draws;
+    where Search states none, it offers no years. The copy route 5 stored for the
+    pick is the card's spec over Uganda, so route 4's describe of it states those
+    years and the pick posts one edit, the one route 7 wrote."""
     search = _ScopedSearch(unknown=unknown)
     app = build_app(
         *first_turn(),
@@ -1793,7 +1803,7 @@ async def test_after_a_change_of_places_the_years_offered_are_the_new_places(
     )
     app.state.studio.place_options = Places()
     changer = Changer()
-    async with app_client(app) as client:
+    async with serving_apis(search.search), app_client(app) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body("France's aid to Kenya"))
         app.state.studio.recorder._executor = changer
         frames = await stream_frames(
@@ -1804,10 +1814,11 @@ async def test_after_a_change_of_places_the_years_offered_are_the_new_places(
     assert (
         (offered["first_year"], offered["last_year"]) if offered is not None else None
     ) == window
-    # The years read on route 5, then route 4's read again of the retrieval the card drew.
-    (years,) = search.posted
-    assert years["set"]["roles"] == {"provider": ["country/FRA"], "recipient": ["country/UGA"]}
-    assert search.search.described()[-1] == changer.redrawn[-1]
+    # One route 5 edit, the pick's, whose copy route 4 describes for its years and
+    # again as the retrieval the card drew.
+    (picked,) = search.posted
+    assert picked["set"]["roles"] == {"recipient": ["country/UGA"]}
+    assert search.search.described() == [search.stored(picked)] * 2
 
 
 @pytest.mark.parametrize(
@@ -1858,55 +1869,15 @@ async def test_a_changed_cards_drawn_block_keeps_the_rows_that_still_name_its_pl
     assert [row["text"] for row in block.get("_bound_refs") or ()] == kept
 
 
-class _Overlap:
-    """Two calls that each wait, up to a second, until the other has started:
-    both finish only when they run at the same time."""
-
-    def __init__(self) -> None:
-        self.started: list[str] = []
-        self.finished: list[str] = []
-        self.both = asyncio.Event()
-
-    async def run(self, name: str) -> None:
-        self.started.append(name)
-        if len(self.started) == 2:
-            self.both.set()
-        await asyncio.wait_for(self.both.wait(), timeout=1)
-        self.finished.append(name)
-
-
-class _OverlappingSearch(_ScopedSearch):
-    def __init__(self, overlap: _Overlap) -> None:
-        super().__init__()
-        self.overlap = overlap
-
-    async def call_tool(
-        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
-    ) -> ToolCallResult:
-        await self.overlap.run("years")
-        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
-
-
-class _OverlappingChanger(Changer):
-    def __init__(self, overlap: _Overlap, *, rows: int = 12) -> None:
-        super().__init__(rows=rows)
-        self.overlap = overlap
-
-    async def __call__(self, *, tool: str, args: dict[str, Any], **kw: Any) -> dict[str, Any]:
-        if tool == "get_data":
-            await self.overlap.run("fetch")
-        return await super().__call__(tool=tool, args=args, **kw)
-
-
 @pytest.mark.parametrize("rows", [12, 0], ids=["fetched", "empty"])
-async def test_a_change_of_places_reads_the_new_places_years_while_it_fetches(
+async def test_a_change_of_places_reads_its_years_from_the_copy_it_fetched(
     pg_engine: AsyncEngine, rows: int
 ) -> None:
-    """A change of places reads the years Search holds for the new places
-    alongside the data, so both start before either ends. A fetch that comes
-    back empty ends the change, and the card keeps its offer."""
-    overlap = _Overlap()
-    search = _OverlappingSearch(overlap)
+    """The copy route 5 stores for a pick is the card's spec over the new places, so
+    the years offered after the change are the ones route 4 states for that copy, and
+    the change posts no other edit. A fetch that comes back empty ends the change, and
+    the card keeps its offer."""
+    search = _ScopedSearch()
     app = build_app(
         *first_turn(),
         resolver=Answers(),
@@ -1915,11 +1886,11 @@ async def test_a_change_of_places_reads_the_new_places_years_while_it_fetches(
         engine=pg_engine,
     )
     app.state.studio.place_options = Places()
-    async with app_client(app) as client:
+    async with serving_apis(search.search), app_client(app) as client:
         first = await stream_frames(
             client, "/api/studio/turn", studio_turn_body("France's aid to Kenya")
         )
-        app.state.studio.recorder._executor = _OverlappingChanger(overlap, rows=rows)
+        app.state.studio.recorder._executor = Changer(rows=rows)
         frames = await stream_frames(
             client, "/api/studio/turn", change_body("cmp_01unit0001", SPEC, UGANDA)
         )
@@ -1927,10 +1898,8 @@ async def test_a_change_of_places_reads_the_new_places_years_while_it_fetches(
             "/api/studio/state", params={"conversation_id": CONVERSATION, "since": 0}, headers=AUTH
         )
 
-    # A fetch with data is followed by the read again of the retrieval the
-    # card drew, a third call.
-    assert sorted(overlap.started[:2]) == ["fetch", "years"]
-    assert sorted(overlap.finished[:2]) == ["fetch", "years"]
+    (picked,) = search.posted
+    assert picked["set"] == {"roles": {"recipient": ["country/UGA"]}}
     if rows:
         assert frame_of(frames, "component.created")["card_changes"]["window"]["first_year"] == 1999
         return
@@ -1938,6 +1907,38 @@ async def test_a_change_of_places_reads_the_new_places_years_while_it_fetches(
     (card,) = read.json()["closed_since"][0]["cards"]
     assert card["component_id"] == "cmp_01unit0001"
     assert card["card_changes"] == frame_of(first, "component.created")["card_changes"]
+
+
+@pytest.mark.parametrize(
+    ("copied", "reused"),
+    [
+        ({}, True),
+        ({"facets": {"unit": "USD/constant/2024/donor"}}, False),
+        ({"window": {"kind": "range", "from": 2019, "to": 2019}}, False),
+        ({"roles": {"recipient": ["country/RWA"]}}, False),
+    ],
+    ids=["spec-over-the-places", "another-facet", "another-window", "other-places"],
+)
+def test_only_a_copy_that_is_the_spec_over_the_cards_places_gives_its_years(
+    copied: dict[str, Any], reused: bool
+) -> None:
+    """A copy whose definition differs from the card's spec by more than the places
+    the card shows is another dataset, so its years are not the card's."""
+    definition = {
+        "identity_version": 2,
+        "family": "f",
+        "roles": {"provider": ["country/FRA"], "recipient": ["country/KEN"]},
+        "window": {"kind": "range", "from": 2010, "to": 2024},
+    }
+    places = {"destination": ["country/UGA"]}
+    stored = {
+        **definition,
+        "roles": {"provider": ["country/FRA"], "recipient": ["country/UGA"]},
+        **copied,
+    }
+    copy = WindowedPin(spec_id="spec_" + "1" * 32, identity=stored, windowed_from=SPEC, block={})
+
+    assert (reads_._scope_copy(copy, definition, places) is copy) is reused
 
 
 # The facets the data API elected for France's aid to Kenya, as the drawn

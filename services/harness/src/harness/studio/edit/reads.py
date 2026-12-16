@@ -306,13 +306,15 @@ def basis_move(
 async def with_years(
     surface: ToolSurface, conversation: ConversationState, card: UnitCard, read: Read
 ) -> UnitCard:
-    """`card` with the years its spec holds over the places its copy binds,
-    read from Search (`harness.cards.units.switch.scope_years`) when its copy binds
-    other places than the spec's block and the card holds none for them: one
-    route 5 edit of the card's spec setting those places as its roles, described on
-    route 4, made only after a change that leaves the card on other places than its
-    block's. A
-    read that fails leaves the card with no years, and it offers none
+    """`card` with the years its spec holds over the places its copy binds, when its
+    copy binds other places than the spec's block and the card holds none for them.
+
+    They are the years route 4 stated for the copy the change read (`read.copy`) where
+    that copy is the card's spec with those places set and nothing else changed
+    (`_scope_copy`), so the change's one route 5 edit serves both. Otherwise Search is
+    read for them (`harness.cards.units.switch.scope_years`): one route 5 edit of the
+    card's spec setting those places as its roles, described on route 4. A read that
+    fails leaves the card with no years, and it offers none
     (`harness.cards.units.changes.card_changes`)."""
     block = read.specs.get(read.spec_id) or stored_block(
         conversation.turn.specs, conversation.turns, read.spec_id
@@ -330,7 +332,14 @@ async def with_years(
         == {r: sorted(v) for r, v in entities.items()}
     ):
         return card
-    years = await scope_years(surface, base=card.spec_id, roles=entities)
+    copy = _scope_copy(read.copy, conversation.held_definition(card.spec_id), entities)
+    if copy is not None and copy.block is not None:
+        held_years = years_held(copy.block)
+        years = (
+            (held_years[0], held_years[1], tuple(held_years[2])) if held_years is not None else None
+        )
+    else:
+        years = await scope_years(surface, base=card.spec_id, roles=entities)
     if years is None:
         return replace(card, years=None)
     first, last, gaps = years
@@ -340,6 +349,29 @@ async def with_years(
             spec_id=card.spec_id, entities=entities, first=first, last=last, gaps=gaps
         ),
     )
+
+
+def _scope_copy(
+    copy: WindowedPin | None,
+    definition: Mapping[str, Any] | None,
+    entities: Mapping[str, list[str]],
+) -> WindowedPin | None:
+    """`copy` where its definition is `definition`, the card's spec's, with the places
+    `entities` set on its roles and nothing else changed: the dataset route 5 stores for
+    the edit `scope_years` would post, since route 5 names a dataset by its definition.
+    `None` for any other copy, or with no definition on record."""
+    if copy is None or definition is None:
+        return None
+    roles = {
+        **{definition_role(r): sorted(refs) for r, refs in (definition.get("roles") or {}).items()},
+        **{definition_role(r): sorted(refs) for r, refs in entities.items()},
+    }
+    stored = dict(copy.identity)
+    stored_roles = {
+        definition_role(r): sorted(refs) for r, refs in (stored.pop("roles", None) or {}).items()
+    }
+    expected = {k: v for k, v in definition.items() if k != "roles"}
+    return copy if stored == expected and stored_roles == roles else None
 
 
 def carried_edit(drawn: Mapping[str, Any]) -> dict[str, Any] | None:

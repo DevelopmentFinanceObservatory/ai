@@ -185,13 +185,20 @@ class FetchReading(StrictModel):
     reading that returned data, oldest first, the arguments that shaped its
     frame (`edit`, `stat_vars`, `breakdown`), as JSON, so a chip fetches the
     switched reading, or the other count it moves to, each of those ways
-    (`harness.graph.nodes.switch.apply_stored_choice`)."""
+    (`harness.graph.nodes.switch.apply_stored_choice`). `series_options` are the
+    scope alternatives of the series a price default served the newest fetch through
+    (`harness.turn.price_gate`), as its block states them in the unit the figures
+    are served in (`harness.plan.search.alternatives.settled_alternatives`), and name
+    no series; `None` for a fetch of the reading's own dataset."""
 
     summary: str | None = None
     refusal_code: str | None = None
     plan_step: bool = Field(default=False, exclude_if=lambda plan_step: not plan_step)
     served: ServedScope | None = Field(default=None, exclude_if=lambda served: served is None)
     args: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda args: not args)
+    series_options: PartAlternatives | None = Field(
+        default=None, exclude_if=lambda options: options is None
+    )
 
 
 class HeldChoice(NamedTuple):
@@ -466,13 +473,16 @@ class SearchReading(StrictModel):
         result: Mapping[str, Any],
         *,
         args: Mapping[str, Any] | None = None,
+        series_options: PartAlternatives | None = None,
     ) -> SearchReading:
         """This reading with the outcome of a `fetch` result for its spec_id. A fetch
         that returned data adds `args`, the arguments that shaped it, to those of the
         reading's earlier fetches (`FetchReading.args`) unless they hold the same; a
         refused one keeps the earlier ones. Only a reading that offers chips keeps them,
         since only its chips read them: one with scope choices, or one
-        offering other counts (`alternatives`)."""
+        offering other counts (`alternatives`). `series_options` are the scope
+        alternatives of the series a price default served data through
+        (`FetchReading.series_options`)."""
         held = self.fetch.args if self.fetch is not None else ()
         if result.get("code"):
             fetched = FetchReading(refusal_code=str(result["code"]), args=held)
@@ -480,6 +490,7 @@ class SearchReading(StrictModel):
             shaped = dict(args or {})
             fetched = FetchReading(
                 summary=str_or_none(result.get("summary")),
+                series_options=series_options,
                 args=(
                     held
                     if (not self.held_choices and not self.alternatives) or shaped in held

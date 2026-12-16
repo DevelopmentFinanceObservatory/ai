@@ -12,6 +12,7 @@ from harness.cards.units.card import (
     FACET_KEYS,
     ConversationBlocks,
     UnitCard,
+    converted_unit,
     select_entry,
     stored_block,
 )
@@ -284,9 +285,12 @@ def _decision_unit_facets(
     that axis names (`harness.turn.price_gate.part_unit` over `view`), so
     the decision picks the unit the gate reads it in. A unit axis in the
     unit decided, or on a part no such decision holds, is kept, so the
-    data API elects no other."""
+    data API elects no other. A converted unit (`converted_unit`) is no facet, and is
+    left out: the decision or series serves it."""
     if not facets or "unit" not in facets:
         return facets
+    if converted_unit(facet_ref(facets["unit"])) is not None:
+        return {axis: facet for axis, facet in facets.items() if axis != "unit"} or None
     decision = part_unit(view, PartRead(part, block=block), None).decision or {}
     held = decision.get("unit") if decision.get("source") in ("user", "default") else None
     if not held:

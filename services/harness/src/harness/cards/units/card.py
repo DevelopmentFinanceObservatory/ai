@@ -473,6 +473,43 @@ FACET_KEYS: Final = {
 }
 
 
+# A converted unit's coordinate text, `currency/prices[/base_year][/deflation_basis]`, as
+# dfo-apis' assembler writes a frame's converted `unit` cell
+# (`analysis_mcp.opspec.units.coordinate_text`). It names a conversion route 5 states
+# as `set.unit`, and no graph node a facet can bind.
+_CONVERTED_UNIT = re.compile(
+    r"(?P<currency>[A-Z]{3})/(?:current|constant/(?P<base_year>\d{4}))(?:/[a-z_]+)?"
+)
+
+
+def converted_unit(ref: object) -> dict[str, Any] | None:
+    """The route 5 unit (`common.apis.edit.EditUnit`) the unit coordinate `ref` names
+    when it is a converted unit's text (`_CONVERTED_UNIT`), `{"currency": "USD",
+    "prices": "constant", "base_year": 2024}`; `None` for a unit node or anything
+    else."""
+    if not isinstance(ref, str):
+        return None
+    match = _CONVERTED_UNIT.fullmatch(ref.removeprefix("dcid:"))
+    if match is None:
+        return None
+    if match["base_year"] is None:
+        return {"currency": match["currency"], "prices": "current"}
+    return {
+        "currency": match["currency"],
+        "prices": "constant",
+        "base_year": int(match["base_year"]),
+    }
+
+
+def drawn_unit(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The converted unit `card` was drawn in (`converted_unit` of its unit facet), which
+    route 5 states as `set.unit`, where `definition`, the `/v2` definition on record for
+    the dataset it draws, requests no unit of its own; `None` otherwise."""
+    if definition_unit_request(definition) is not None:
+        return None
+    return converted_unit((card.facets or {}).get("unit"))
+
+
 def bound_facets(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[str, str] | None:
     """The facets a change of `card` binds on the dataset it draws, by the contract's
     facet keys (`FACET_KEYS`), each to one node, so the data API serves the facets the
@@ -480,7 +517,8 @@ def bound_facets(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[s
     `definition`, the `/v2` definition on record for that dataset, binds, by the node it
     binds, and each other drawn facet by its ref. A dataset whose definition requests a
     unit, as one in constant prices does, binds none here, and its redraw is checked
-    instead (`strayed_facets`). `None` when nothing is bound.
+    instead (`strayed_facets`). A converted unit is no node, so it binds no facet: route 5
+    states it as `set.unit` (`drawn_unit`). `None` when nothing is bound.
 
     This is the one place a frame's facet columns (`FACET_AXES`) meet a definition's
     facet keys."""
@@ -492,7 +530,7 @@ def bound_facets(card: UnitCard, definition: Mapping[str, Any] | None) -> dict[s
     drawn = {
         FACET_KEYS[axis]: ref.removeprefix("dcid:")
         for axis, ref in (card.facets or {}).items()
-        if axis in FACET_KEYS
+        if axis in FACET_KEYS and not (axis == "unit" and converted_unit(ref) is not None)
     }
     return {**drawn, **own} or None
 

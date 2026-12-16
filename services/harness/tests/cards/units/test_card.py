@@ -1190,17 +1190,34 @@ _PROJECTED = {"kind": "all", "include": ["projected"]}
         "line-chart-reads-the-dataset-as-it-stands",
     ],
 )
+@pytest.mark.parametrize(
+    ("unit", "unit_set"),
+    [
+        ("dcid:USD", {"facets": {"provenance": "CRS", "unit": "USD"}}),
+        (
+            "USD/constant/2024/donor",
+            {
+                "facets": {"provenance": "CRS"},
+                "unit": {"currency": "USD", "prices": "constant", "base_year": 2024},
+            },
+        ),
+    ],
+    ids=["unit-node", "converted-unit"],
+)
 async def test_the_picker_and_a_change_of_places_read_one_dataset(
     monkeypatch: pytest.MonkeyPatch,
     drawn: dict[str, Any],
     years: tuple[int, int] | None,
     drawn_window: dict[str, Any] | None,
     pinned: dict[str, Any] | None,
+    unit: str,
+    unit_set: dict[str, Any],
 ) -> None:
     """The picker lists places from route 7 for the dataset the card draws, posting
     only the one edit that pins what the card shows and its definition leaves unstated:
-    the year a key number draws, with the `include` of the window it reads, and the
-    facets the card was drawn with. A change of places posts the edit route 7 wrote for
+    the year a key number draws, with the `include` of the window it reads, the
+    facets the card was drawn with, and a converted unit it was drawn in as route 5's
+    `set.unit`, which is no facet node. A change of places posts the edit route 7 wrote for
     the place picked, of that same dataset, and draws the places picked beside the
     other role's. A card whose definition states it all lists the places of its own
     dataset and posts nothing."""
@@ -1212,7 +1229,7 @@ async def test_the_picker_and_a_change_of_places_read_one_dataset(
         intent={"type": drawn["type"], "select": {"stat_var": "dcid:Aid"}},
         component={"payload": {"component": drawn}},
     )
-    card = replace(card, facets={"provenance": "dcid:CRS", "unit": "dcid:USD"})
+    card = replace(card, facets={"provenance": "dcid:CRS", "unit": unit})
     offer = changes.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True)
     assert offer is not None
     posted: list[DatasetEdit] = []
@@ -1241,10 +1258,7 @@ async def test_the_picker_and_a_change_of_places_read_one_dataset(
     moved = moves._places_move("cmp_1", "Aid to Kenya", card, block, offer, change, listed)
     assert isinstance(moved, moves.ChangeMove)
 
-    expected = {
-        **({"window": pinned} if pinned is not None else {}),
-        "facets": {"provenance": "CRS", "unit": "USD"},
-    }
+    expected = {**({"window": pinned} if pinned is not None else {}), **unit_set}
     assert [edit.body() for edit in posted] == [{"base": _COPY, "set": expected}]
     assert asked == [_PINNED]
     assert moved.edit.body() == _pick("country/UGA", base=_PINNED)

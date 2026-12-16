@@ -43,6 +43,7 @@ from typing import Any
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.units.card import (
+    UnitCard,
     bound_facets,
     drawn_year,
     root_facets,
@@ -229,11 +230,11 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     # (`resubmit_unit`); a change of years or places binds them all on the
     # fetch, so the data API elects none of them again.
     card = changed_card(move, read)
-    # The years held over the new places depend on the spec and its places
-    # alone, so Search reads them while the data is fetched. A change refused
-    # meanwhile drops them with the card.
-    years = asyncio.create_task(with_years(surface, conversation, card, read))
-    years.add_done_callback(lambda task: task.cancelled() or task.exception())
+    # The years held over the new places, read once the data is fetched, so the
+    # copy route 5 stored for the change's edit serves them where it is the spec
+    # over those places (`with_years`). A change refused meanwhile drops them with
+    # the card.
+    years: asyncio.Task[UnitCard] | None = None
     try:
         if card.total is not None:
             # A card on a sum keeps the facets its retrieval was counted in,
@@ -271,6 +272,8 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 or stored_block(conversation.turn.specs, conversation.turns, spec_id)
             ),
         )
+        years = asyncio.create_task(with_years(surface, conversation, card, read))
+        years.add_done_callback(lambda task: task.cancelled() or task.exception())
         frame_refs = fetched.get("frame_refs") or []
         if fetched.get("outcome") != "ok" or not frame_refs:
             for event in refused("u2", label, UNIT_UNCHANGED, fetched):
@@ -312,7 +315,8 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             card = replace(card, total=total)
         card = replace(card, years=(await years).years)
     finally:
-        years.cancel()
+        if years is not None:
+            years.cancel()
     yield step("u2", label)
 
     # The card left the canvas while its data was read. The change is
