@@ -302,6 +302,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
             resolved_sources="[ResolvedSourceMention]",
             coverage_window="Period",
             open_axes="[OpenAxis]",
+            unit_in_force="UnitInForce",
         ),
         "EvidenceBinding": _fields("requirement_id step_id spec_id"),
         "SourcePolicy": _fields("sources version_policy"),
@@ -323,6 +324,7 @@ _SHAPES: Final[Mapping[str, Mapping[str, str | None]]] = MappingProxyType(
         "ResolvedSourceMention": _fields("text ref polarity"),
         "OpenAxis": _fields("property summable"),
         "MeasureAlternative": _fields("spec_id label axis identity"),
+        "UnitInForce": _fields("currency prices base_year"),
     }
 )
 
@@ -440,6 +442,7 @@ _WHEN_SET: Final[Mapping[tuple[str, str], JsonValue]] = MappingProxyType(
         ("SelectedSource", "unit_per_series"): None,
         ("SelectedSource", "provenance_account"): None,
         ("SelectedSource", "resolved_sources"): [],
+        ("SelectedSource", "unit_in_force"): None,
         ("SelectedSource", "exact_codes"): [],
         ("SelectedSource", "slot_codes"): None,
         ("ResolvedGroup", "group_id"): None,
